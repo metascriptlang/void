@@ -2,6 +2,7 @@ import { SimParams, SimStep } from "../simBlocks";
 import { SimCurves } from "../simTables";
 import { ColliderTable, DepthRows } from "../collisionBlock";
 import { FieldTable } from "../fieldBlock";
+import { bindKernel } from "../gpuKernel";
 import { shaderCompute } from "../../shader/program";
 import {
 	applyComputePipeline, applyComputeResources, applyComputeUniformsOf, beginComputePass,
@@ -27,8 +28,7 @@ shaderCompute(simUpdateProgram, simUpdateCs, [64, 1, 1]);
 shaderCompute(simFinishProgram, simFinishCs, [1, 1, 1]);
 
 function run(program: int32, params: SimParams, resources: Readonly<Span<uint32>>): void {
-	applyComputePipeline(computePipelineFor(program) as uint32);
-	applyComputeResources(resources, [], [], []);
+	bindKernel(program, resources);
 	applyComputeUniformsOf(0, [params][0..1]);
 }
 
@@ -95,8 +95,7 @@ export function recordPart(plan: GpuStepPlan, part: int32, curves: SimCurves, up
 		return;
 	}
 	if (after == 2) {
-		applyComputePipeline(computePipelineFor(simFinishProgram) as uint32);
-		applyComputeResources(plan.resources[0..SLOTS], [], [], []);
+		bindKernel(simFinishProgram, plan.resources[0..SLOTS]);
 		computeDispatch(1, 1, 1);
 		return;
 	}

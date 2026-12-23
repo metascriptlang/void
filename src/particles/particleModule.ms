@@ -66,12 +66,12 @@ export struct ModuleParams {
 
 when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
 	import { ALIVE_ARGS_OFFSET, COUNT_ALIVE, GpuSimState, SimInput, cell } from "./gpuExecutor";
+	import { bindKernel } from "./gpuKernel";
 	import { Counter } from "./stepBindings";
 	import { shaderCompute } from "../shader/program";
 	import { access, atomicLoad, binding } from "../shader/std";
 	import {
-		applyComputePipeline, applyComputeResources, applyComputeUniformsOf, beginComputePass, computeDispatchIndirect,
-		computePipelineFor, endComputePass,
+		applyComputeUniformsOf, beginComputePass, computeDispatchIndirect, endComputePass,
 	} from "../gpu/doorCompute.ms";
 
 	export struct ModuleBindings {
@@ -119,10 +119,9 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 			a: values[0], b: values[1], c: values[2], d: values[3],
 		};
 		beginComputePass();
-		applyComputePipeline(computePipelineFor(particleModuleProgram(module)) as uint32);
-		applyComputeResources(
-			[sim.columnsBuffer(), sim.aliveList(), sim.countersBuffer(), sim.seedsBuffer()][0..4], [], [], [],
-		);
+		bindKernel(particleModuleProgram(module), [
+			sim.columnsBuffer(), sim.aliveList(), sim.countersBuffer(), sim.seedsBuffer(),
+		][0..4]);
 		applyComputeUniformsOf(0, [params][0..1]);
 		computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
 		endComputePass();

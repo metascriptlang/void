@@ -4,6 +4,7 @@ import { AxisRows } from "../spawnRun";
 import {
 	ALIVE_ARGS_OFFSET, GpuSimState, SORT_ARGS_OFFSET, SORT_BLOCK, aliveArgs, columnsBuffer,
 } from "../gpuExecutor";
+import { bindKernel } from "../gpuKernel";
 import { CullList, Listed, Seen, culled, destroy } from "../gpuCull";
 import { shaderCompute } from "../../shader/program";
 import { vec4f } from "../../shader/std";
@@ -12,7 +13,6 @@ import {
 	applyComputeUniformsOf, beginComputePass, computeDispatchIndirect, endComputePass,
 } from "../../gpu/doorCompute.ms";
 import { KeyParams, simKeysCs } from "./keys";
-import { apply } from "./shared";
 import { SortParams, simMergeCs, simSortBlocksCs } from "./sort";
 
 shaderCompute(simKeysProgram, simKeysCs, [64, 1, 1]);
@@ -79,18 +79,18 @@ export function ordered(ref order: GpuOrder, sim: GpuSimState, view: DrawView): 
 		eye: vec4f(view.eye.x, view.eye.y, view.eye.z, 0.0),
 		forward: vec4f(view.forward.x, view.forward.y, view.forward.z, 0.0),
 	};
-	apply(simKeysProgram, [sim.columnsBuffer(), shown.slots, shown.counters, order.keys[0], order.slots[0]][0..5]);
+	bindKernel(simKeysProgram, [sim.columnsBuffer(), shown.slots, shown.counters, order.keys[0], order.slots[0]][0..5]);
 	applyComputeUniformsOf(0, [keyParams][0..1]);
 	computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
 	const blocks: SortParams = { shape: vec4f(counter, SORT_BLOCK as float32, 0.0, 0.0) };
-	apply(simSortBlocksProgram, [shown.counters, order.keys[0], order.slots[0]][0..3]);
+	bindKernel(simSortBlocksProgram, [shown.counters, order.keys[0], order.slots[0]][0..3]);
 	applyComputeUniformsOf(0, [blocks][0..1]);
 	computeDispatchIndirect(sim.aliveArgs(), SORT_ARGS_OFFSET);
 	let from: int32 = 0;
 	for (let run: int32 = SORT_BLOCK; run < sim.capacity; run = run * 2) {
 		const merge: SortParams = { shape: vec4f(counter, run as float32, 0.0, 0.0) };
 		const to: int32 = 1 - from;
-		apply(simMergeProgram, [
+		bindKernel(simMergeProgram, [
 			shown.counters, order.keys[from], order.slots[from], order.keys[to], order.slots[to],
 		][0..5]);
 		applyComputeUniformsOf(0, [merge][0..1]);

@@ -8,6 +8,7 @@ import { MeshPlace, MeshRows, meshOf, meshPlace } from "../meshBlock";
 import {
 	ALIVE_ARGS_OFFSET, GpuSimState, SimInput, aliveArgs, cell, columnsBuffer, seedsBuffer,
 } from "../gpuExecutor";
+import { bindKernel } from "../gpuKernel";
 import { Counter } from "../stepBindings";
 import { shaderCompute } from "../../shader/program";
 import { Vec4f, access, atomicLoad, binding, dot, vec3f, vec4f } from "../../shader/std";
@@ -15,7 +16,7 @@ import {
 	applyComputeUniformsOf, beginComputePass, computeDispatchIndirect, endComputePass,
 } from "../../gpu/doorCompute.ms";
 import { DrawView, GpuOrder, ordered } from "./order";
-import { GpuStream, Instance, apply, asCount, placed } from "./shared";
+import { GpuStream, Instance, asCount, placed } from "./shared";
 
 // A mesh stream's instance (draw.ms MeshInstances): the affine's three rows, then rgba. Each of a
 // system's meshes is a stream of its own that keeps every particle's place in the order, one of
@@ -129,7 +130,7 @@ export function writeMeshesGpu(
 			bounds: vec4f(streams[m].bounds.x, streams[m].bounds.y, streams[m].bounds.z, 0.0),
 			...rows,
 		};
-		apply(simMeshesProgram, [
+		bindKernel(simMeshesProgram, [
 			sim.columnsBuffer(), listed.slots, listed.counters, streams[m].stream.instances, streams[m].stream.record, sim.seedsBuffer(),
 		][0..6]);
 		applyComputeUniformsOf(0, [params][0..1]);

@@ -2,10 +2,11 @@ import { Vec4f, vec4f } from "../../shader/std";
 import { shaderCompute } from "../../shader/program";
 import { Mat4, Vec3, identity, position } from "../../math/math3d";
 import {
-	applyComputePipeline, applyComputeResources, applyComputeUniformsOf, beginComputePass,
-	computeDispatch, computeDispatchIndirect, computePipelineFor, endComputePass,
+	applyComputeUniformsOf, beginComputePass, computeDispatch, computeDispatchIndirect,
+	endComputePass,
 } from "../../gpu/doorCompute.ms";
 import { ALIVE_ARGS_OFFSET, COUNT_ALIVE, GpuSimState } from "../gpuExecutor";
+import { bindKernel } from "../gpuKernel";
 import { axisRows } from "../spawnRun";
 import { TrailParams } from "./bindings";
 import { trailRecordCs } from "./record";
@@ -25,8 +26,7 @@ shaderCompute(ribbonWalkProgram, ribbonWalkCs, [1, 1, 1]);
 shaderCompute(ribbonWriteProgram, ribbonWriteCs, [64, 1, 1]);
 
 function apply(program: int32, params: TrailParams, resources: Readonly<Span<uint32>>): void {
-	applyComputePipeline(computePipelineFor(program) as uint32);
-	applyComputeResources(resources, [], [], []);
+	bindKernel(program, resources);
 	applyComputeUniformsOf(0, [params][0..1]);
 }
 

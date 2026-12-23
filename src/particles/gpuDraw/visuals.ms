@@ -7,6 +7,7 @@ import { VisualRows, visualUv } from "../visual";
 import {
 	ALIVE_ARGS_OFFSET, GpuSimState, SimInput, aliveArgs, cell, columnsBuffer, seedsBuffer,
 } from "../gpuExecutor";
+import { bindKernel } from "../gpuKernel";
 import { Counter } from "../stepBindings";
 import { shaderCompute } from "../../shader/program";
 import { access, atomicLoad, binding, vec3f, vec4f } from "../../shader/std";
@@ -14,7 +15,7 @@ import {
 	applyComputeUniformsOf, beginComputePass, computeDispatchIndirect, endComputePass,
 } from "../../gpu/doorCompute.ms";
 import { DrawView, GpuOrder, ordered } from "./order";
-import { GpuStream, Instance, QUAD_INDICES, apply, asCount, placed } from "./shared";
+import { GpuStream, Instance, QUAD_INDICES, asCount, placed } from "./shared";
 
 // Program.ParticleVisual, float for float what particleWriter.ms writeParticles writes, in nine vec4.
 export struct VisualBindings {
@@ -91,7 +92,7 @@ export function writeVisualsGpu(
 	const params: VisualRows = {
 		...rows, shape: vec4f(sim.stride as float32, listed.counter as float32, rows.shape.z, rows.shape.w),
 	};
-	apply(simVisualsProgram, [
+	bindKernel(simVisualsProgram, [
 		sim.columnsBuffer(), listed.slots, listed.counters, stream.instances, stream.record, sim.seedsBuffer(),
 	][0..6]);
 	applyComputeUniformsOf(0, [params][0..1]);

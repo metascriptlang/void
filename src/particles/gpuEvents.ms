@@ -13,14 +13,14 @@ import {
 	COUNT_BIRTHS, COUNT_EVENTS, EVENT_ARGS_OFFSET, EVENT_BIRTH, EVENT_BORN, EVENT_COLLISION, EVENT_DEATH, GpuSimState,
 	SimInput, aliveArgs, birthSeedsBuffer, birthsBuffer, cell, columnsBuffer, countersBuffer, eventsBuffer,
 } from "./gpuExecutor";
+import { bindKernel } from "./gpuKernel";
 import { LINK_BURSTS, LinkParams, StepBindings } from "./stepBindings";
 import { asked } from "./moduleValues";
 import { ASK_CONSTANTS, ASK_HEADER, SimTables, V_RATE, rateTables } from "./simTables";
 import { shaderCompute } from "../shader/program";
 import { Vec4f, atomicAdd, atomicLoad, floor, length, vec2i, vec2u, vec3f, vec4f } from "../shader/std";
 import {
-	applyComputePipeline, applyComputeResources, applyComputeUniformsOf, beginComputePass, computeDispatchIndirect,
-	computePipelineFor, endComputePass,
+	applyComputeUniformsOf, beginComputePass, computeDispatchIndirect, endComputePass,
 } from "../gpu/doorCompute.ms";
 
 function word(v: float32): uint32 {
@@ -153,11 +153,10 @@ export function emitGpu(parent: GpuSimState, child: GpuSimState, link: GpuLink, 
 	let params = link.params;
 	params.entry.z = (stepIndex % 16777216) as float32;
 	beginComputePass();
-	applyComputePipeline(computePipelineFor(simEmitProgram) as uint32);
-	applyComputeResources([
+	bindKernel(simEmitProgram, [
 		parent.columnsBuffer(), 0, 0, parent.countersBuffer(), 0, 0, 0, parent.eventsBuffer(), child.birthsBuffer(),
 		child.birthSeedsBuffer(), child.countersBuffer(),
-	][0..11], [], [], []);
+	][0..11]);
 	applyComputeUniformsOf(2, [link.rates][0..1]);
 	applyComputeUniformsOf(3, [params][0..1]);
 	computeDispatchIndirect(parent.aliveArgs(), EVENT_ARGS_OFFSET);

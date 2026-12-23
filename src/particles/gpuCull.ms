@@ -10,6 +10,7 @@ import { throughRows } from "./visual";
 import {
 	ALIVE_ARGS_OFFSET, GpuSimState, SimInput, aliveArgs, COUNT_ALIVE, aliveList, cell, columnsBuffer, countersBuffer,
 } from "./gpuExecutor";
+import { bindKernel } from "./gpuKernel";
 import { Counter } from "./stepBindings";
 import { shaderCompute } from "../shader/program";
 import {
@@ -17,8 +18,7 @@ import {
 } from "../shader/std";
 import { DOOR_BUFFER_STORAGE, doorDestroyBuffer, doorMakeBuffer } from "../gpu/doorGpu.ms";
 import {
-	applyComputePipeline, applyComputeResources, applyComputeUniformsOf, computeDispatch, computeDispatchIndirect,
-	computePipelineFor,
+	applyComputeUniformsOf, computeDispatch, computeDispatchIndirect,
 } from "../gpu/doorCompute.ms";
 
 export const PLANES: int32 = 6;
@@ -132,8 +132,7 @@ export function culled(ref list: CullList, sim: GpuSimState, toWorld: AxisRows, 
 			capacity: sim.capacity,
 		};
 	}
-	applyComputePipeline(computePipelineFor(simCullBeginProgram) as uint32);
-	applyComputeResources([list.seen][0..1], [], [], []);
+	bindKernel(simCullBeginProgram, [list.seen][0..1]);
 	computeDispatch(1, 1, 1);
 	let planes: Vec4f[PLANES] = [
 		vec4f(0.0, 0.0, 0.0, 0.0), vec4f(0.0, 0.0, 0.0, 0.0), vec4f(0.0, 0.0, 0.0, 0.0),
@@ -149,8 +148,9 @@ export function culled(ref list: CullList, sim: GpuSimState, toWorld: AxisRows, 
 		shape: vec4f(sim.stride as float32, alive.counter as float32, 0.0, 0.0),
 		toX: toWorld.x, toY: toWorld.y, toZ: toWorld.z, reach: seen.reach, planes,
 	};
-	applyComputePipeline(computePipelineFor(simCullProgram) as uint32);
-	applyComputeResources([sim.columnsBuffer(), alive.slots, alive.counters, list.slots, list.seen][0..5], [], [], []);
+	bindKernel(simCullProgram, [
+		sim.columnsBuffer(), alive.slots, alive.counters, list.slots, list.seen,
+	][0..5]);
 	applyComputeUniformsOf(0, [params][0..1]);
 	computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
 	return { slots: list.slots, counters: list.seen, counter: 0 };

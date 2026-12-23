@@ -1,7 +1,4 @@
 import { Vec3f, Vec4f, vec2i, vec2u, vec3f } from "../../shader/std";
-import {
-	applyComputePipeline, applyComputeResources, computePipelineFor,
-} from "../../gpu/doorCompute.ms";
 
 export const QUAD_INDICES: uint32 = 6;
 
@@ -18,11 +15,6 @@ export function placed(p: Vec3f, x: Vec4f, y: Vec4f, z: Vec4f): Vec3f {
 
 export struct Instance {
 	v: Vec4f;
-}
-
-export function apply(program: int32, resources: Readonly<Span<uint32>>): void {
-	applyComputePipeline(computePipelineFor(program) as uint32);
-	applyComputeResources(resources, [], [], []);
 }
 
 // The stream a pass fills: its instances and the indirect record whose instance count the pass sets.

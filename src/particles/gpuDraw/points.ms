@@ -3,6 +3,7 @@ import { COLOR_A, COLOR_B, COLOR_G, COLOR_R, POS_X, POS_Y, POS_Z, SIZE_X } from 
 import {
 	ALIVE_ARGS_OFFSET, GpuSimState, SimInput, aliveArgs, cell, columnsBuffer,
 } from "../gpuExecutor";
+import { bindKernel } from "../gpuKernel";
 import { Counter } from "../stepBindings";
 import { shaderCompute } from "../../shader/program";
 import { Vec4f, access, atomicLoad, binding, vec3f, vec4f } from "../../shader/std";
@@ -10,7 +11,7 @@ import {
 	applyComputeUniformsOf, beginComputePass, computeDispatchIndirect, endComputePass,
 } from "../../gpu/doorCompute.ms";
 import { DrawView, GpuOrder, ordered } from "./order";
-import { GpuStream, Instance, QUAD_INDICES, apply, asCount, placed } from "./shared";
+import { GpuStream, Instance, QUAD_INDICES, asCount, placed } from "./shared";
 
 // Program.Particle: position, width, then rgba; particleWriter.ms writeParticlePoints writes the same.
 export struct PointParams {
@@ -60,7 +61,7 @@ export function writePointsGpu(ref order: GpuOrder, sim: GpuSimState, view: Draw
 		shape: vec4f(sim.stride as float32, listed.counter as float32, 0.0, 0.0),
 		toX: view.toWorld.x, toY: view.toWorld.y, toZ: view.toWorld.z,
 	};
-	apply(simPointsProgram, [sim.columnsBuffer(), listed.slots, listed.counters, stream.instances, stream.record][0..5]);
+	bindKernel(simPointsProgram, [sim.columnsBuffer(), listed.slots, listed.counters, stream.instances, stream.record][0..5]);
 	applyComputeUniformsOf(0, [params][0..1]);
 	computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
 	endComputePass();
