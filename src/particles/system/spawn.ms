@@ -56,7 +56,9 @@ export function shapeOf(sys: ParticleSystem): ShapeRows {
 }
 
 // A spawn on the mesh or the distance field the app placed (surfaceBlock.ms).
-function spotOnPlaced(sys: ParticleSystem, shape: ShapeRows, seed: uint32): ShapeSpot {
+function spotOnPlaced(
+	sys: Borrow<ParticleSystem>, shape: ShapeRows, seed: uint32,
+): ShapeSpot {
 	if (shape.kind.x == SHAPE_MESH) {
 		if (sys.patches.length == 0) { unreachable("ShapeType.Mesh spawns on the mesh placeSpawnMesh gives, and the app gave none"); }
 		let at: int32 = patchDrawn(seed, shape.kind.w) * PATCH_ROWS;
