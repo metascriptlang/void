@@ -39,7 +39,7 @@ let recordsBeforeSubmit: boolean = false;
 // Systems freed while their work waits.
 let leaving: Vec<int32> = [];
 
-export function wait(work: GpuWork, parts: int32): void {
+export function wait(sink work: GpuWork, parts: int32): void {
 	if (waitingFor != contextGeneration()) {
 		waitingFor = contextGeneration();
 		waiting = { works: [], entries: [], last: [], turns: 0 };

@@ -81,18 +81,18 @@ function meetSurroundings(sys: Borrow<ParticleSystem>, at: int32): void {
 }
 
 // Takes the step. A context loss takes the particles with it; the system then starts again empty.
-export function runGpuStep(s: GpuStep): void {
-	const at: int32 = s.sim;
-	renewTarget(at, s.step.events);
+export function runGpuStep(sink s: GpuStep): void {
+	const { sim: at, step } = s;
+	renewTarget(at, step.events);
 	let update: GpuUpdate | null = null;
 	if (targets[at].interaction.needed) { update = updateOf(targets[at].interaction); }
-	let sim: GpuSimState = targets[at].sim;
-	const plan: GpuStepPlan = planStep(sim, s.step);
-	targets[at].sim = sim;
+	let state: GpuSimState = targets[at].sim;
+	const plan: GpuStepPlan = planStep(state, step);
+	targets[at].sim = state;
 	const parts: int32 = plan.endPart() - plan.firstPart() + (s.modules.length as int32)
 		+ (targets[at].trails >= 0 ? 1 : 0);
 	wait({
-		sim: at, state: sim, plan, update, modules: s.modules, dt: s.step.dt, time: s.time,
+		sim: at, state, plan, update, modules: s.modules, dt: step.dt, time: s.time,
 		trailPlace: s.trailPlace, link: null, child: -1, stepIndex: 0,
 	}, parts);
 }
