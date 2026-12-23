@@ -71,7 +71,10 @@ export struct SerializedRoot {
 	bytes: uint64;
 }
 
-export const NO_LAYOUT: PipelineLayout = { shader: { compute: false, uniforms: [], tables: [] }, signature: 0 };
+export const NO_LAYOUT: PipelineLayout = {
+	shader: { compute: false, uniforms: [], tables: [] },
+	signature: 0,
+};
 
 function writable(binding: GPUShaderBinding, kind: BindingKind): boolean {
 	return match (kind) {
@@ -84,7 +87,9 @@ function writable(binding: GPUShaderBinding, kind: BindingKind): boolean {
 function storageBufferWritable(binding: GPUShaderBinding): boolean {
 	const bufferType: string = binding.bufferType ?? "";
 	if (bufferType == "storage") { return true; }
-	if (bufferType != "read-only-storage") { stop(`shader binding ${binding.binding} has GPUShaderBinding.bufferType '${bufferType}'`); }
+	if (bufferType != "read-only-storage") {
+		stop(`shader binding ${binding.binding} has GPUShaderBinding.bufferType '${bufferType}'`);
+	}
 	return false;
 }
 
@@ -93,45 +98,80 @@ function registerLimit(kind: BindingKind, isWritable: boolean): int32 {
 	return match (kind) {
 		BindingKind.Uniform => MAX_CONSTANT_BUFFER_REGISTERS,
 		BindingKind.Sampler => MAX_SAMPLER_REGISTERS,
-		BindingKind.Texture | BindingKind.StorageBuffer | BindingKind.StorageTexture => MAX_SHADER_RESOURCE_REGISTERS,
+		BindingKind.Texture | BindingKind.StorageBuffer | BindingKind.StorageTexture =>
+			MAX_SHADER_RESOURCE_REGISTERS,
 	};
 }
 
-@noinline function checkedBinding(binding: GPUShaderBinding, kind: BindingKind, isWritable: boolean, compute: boolean): void {
-	const allowed = compute ? GPUShaderStage.COMPUTE as int32 : (GPUShaderStage.VERTEX as int32) | (GPUShaderStage.FRAGMENT as int32);
+@noinline function checkedBinding(
+	binding: GPUShaderBinding,
+	kind: BindingKind,
+	isWritable: boolean,
+	compute: boolean,
+): void {
+	const allowed = compute
+		? GPUShaderStage.COMPUTE as int32
+		: (GPUShaderStage.VERTEX as int32) | (GPUShaderStage.FRAGMENT as int32);
 	if (binding.visibility == 0 || (binding.visibility & ~allowed) != 0) {
-		stop(`shader binding ${binding.binding} has visibility ${binding.visibility}, which a ${compute ? "compute" : "render"} root signature cannot place`);
+		stop(
+			`shader binding ${binding.binding} has visibility ${binding.visibility}, which a ` +
+				`${compute ? "compute" : "render"} root signature cannot place`,
+		);
 	}
 	const limit = registerLimit(kind, isWritable);
 	if (binding.nativeSlot < 0 || binding.nativeSlot >= limit) {
-		stop(`shader binding ${binding.binding} has HLSL register ${binding.nativeSlot}, outside 0..${limit - 1}`);
+		stop(
+			`shader binding ${binding.binding} has HLSL register ${binding.nativeSlot}, outside ` +
+				`0..${limit - 1}`,
+		);
 	}
 }
 
-function stageTable(bindings: Readonly<Span<GPUShaderBinding>>, compute: boolean, stage: int32, samplers: boolean): RootTable {
+function stageTable(
+	bindings: Readonly<Span<GPUShaderBinding>>,
+	compute: boolean,
+	stage: int32,
+	samplers: boolean,
+): RootTable {
 	let slots: Vec<TableSlot> = [];
 	for (const binding of bindings) {
 		const kindName = binding.kind;
 		if (kindName == null || (binding.visibility & stage) == 0) { continue; }
 		const kind = bindingKind(kindName, "d3d12");
 		if (kind == BindingKind.Uniform || (kind == BindingKind.Sampler) != samplers) { continue; }
-		slots.push({ binding: binding.binding, kind: kind, writable: writable(binding, kind), register: binding.nativeSlot, stride: binding.size });
+		slots.push({
+			binding: binding.binding,
+			kind: kind,
+			writable: writable(binding, kind),
+			register: binding.nativeSlot,
+			stride: binding.size,
+		});
 	}
-	slots.sort((a, b) => a.writable != b.writable ? (a.writable ? 1 : -1) : a.register - b.register);
+	slots.sort(
+		(a, b) => a.writable != b.writable ? (a.writable ? 1 : -1) : a.register - b.register,
+	);
 	return { stage: stage, samplers: samplers, slots: slots };
 }
 
-export function shaderLayout(bindings: Readonly<Span<GPUShaderBinding>>, compute: boolean): ShaderLayout {
+export function shaderLayout(
+	bindings: Readonly<Span<GPUShaderBinding>>,
+	compute: boolean,
+): ShaderLayout {
 	let layout: ShaderLayout = { compute: compute, uniforms: [], tables: [] };
 	for (const binding of bindings) {
 		const kindName = binding.kind;
 		if (kindName == null) { continue; }
 		const kind = bindingKind(kindName, "d3d12");
 		checkedBinding(binding, kind, writable(binding, kind), compute);
-		if (kind == BindingKind.Uniform) { layout.uniforms.push({ binding: binding.binding, register: binding.nativeSlot }); }
+		if (kind == BindingKind.Uniform) {
+			layout.uniforms.push({ binding: binding.binding, register: binding.nativeSlot });
+		}
 	}
 	if (layout.uniforms.length > GPU_MAX_UNIFORM_BLOCKS) {
-		stop(`a pipeline layout of ${layout.uniforms.length} uniform blocks is over the ${GPU_MAX_UNIFORM_BLOCKS} root constant buffer views`);
+		stop(
+			`a pipeline layout of ${layout.uniforms.length} uniform blocks is over the ` +
+				`${GPU_MAX_UNIFORM_BLOCKS} root constant buffer views`,
+		);
 	}
 	layout.uniforms.sort((a, b) => a.binding - b.binding);
 	const stages: int32[] = compute
@@ -158,8 +198,14 @@ function rangeType(this slot: TableSlot): uint32 {
 }
 
 function rootFlags(compute: boolean): uint32 {
-	const unused = ROOT_DENY_HULL | ROOT_DENY_DOMAIN | ROOT_DENY_GEOMETRY | ROOT_DENY_AMPLIFICATION | ROOT_DENY_MESH;
-	return compute ? unused | ROOT_DENY_PIXEL | ROOT_DENY_VERTEX : unused | ROOT_ALLOW_INPUT_ASSEMBLER;
+	const unused = ROOT_DENY_HULL |
+		ROOT_DENY_DOMAIN |
+		ROOT_DENY_GEOMETRY |
+		ROOT_DENY_AMPLIFICATION |
+		ROOT_DENY_MESH;
+	return compute
+		? unused | ROOT_DENY_PIXEL | ROOT_DENY_VERTEX
+		: unused | ROOT_ALLOW_INPUT_ASSEMBLER;
 }
 
 export function serializeRootSignature(layout: ShaderLayout): Result<SerializedRoot, NativeError> {
@@ -191,11 +237,23 @@ export function serializeRootSignature(layout: ShaderLayout): Result<SerializedR
 	}
 	let blob: uint64 = 0;
 	let bytes: uint64 = 0;
-	try checked(dx12RootSignatureSerialize(parameters[0], parameter as uint32, ranges[0], range as uint32, rootFlags(layout.compute), blob, bytes));
+	try checked(dx12RootSignatureSerialize(
+		parameters[0],
+		parameter as uint32,
+		ranges[0],
+		range as uint32,
+		rootFlags(layout.compute),
+		blob,
+		bytes,
+	));
 	return Result.ok({ blob: blob, bytes: bytes });
 }
 
-export function createPipelineLayout(d: Descriptors, bindings: Readonly<Span<GPUShaderBinding>>, compute: boolean): Result<PipelineLayout, NativeError> {
+export function createPipelineLayout(
+	d: Descriptors,
+	bindings: Readonly<Span<GPUShaderBinding>>,
+	compute: boolean,
+): Result<PipelineLayout, NativeError> {
 	const shader = shaderLayout(bindings, compute);
 	const serialized = try serializeRootSignature(shader);
 	let signature: uint64 = 0;

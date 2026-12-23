@@ -27,24 +27,62 @@ export struct ScratchHeap {
 	cursor: int32;
 }
 
-export const NO_HEAP: DescriptorHeap = { heapType: DescriptorHeapType.View, native: 0, start: 0, gpu: 0, increment: 0, capacity: 0 };
+export const NO_HEAP: DescriptorHeap = {
+	heapType: DescriptorHeapType.View,
+	native: 0,
+	start: 0,
+	gpu: 0,
+	increment: 0,
+	capacity: 0,
+};
 
-export function descriptorHeap(device: uint64, heapType: DescriptorHeapType, capacity: int32, visible: boolean): Result<DescriptorHeap, NativeError> {
+export function descriptorHeap(
+	device: uint64,
+	heapType: DescriptorHeapType,
+	capacity: int32,
+	visible: boolean,
+): Result<DescriptorHeap, NativeError> {
 	let native: uint64 = 0;
 	let start: uint64 = 0;
 	let gpu: uint64 = 0;
 	let increment: uint32 = 0;
-	try checked(dx12DescriptorHeapCreate(device, heapType as int32, capacity as uint32, visible ? 1 : 0, native, start, gpu, increment));
-	return Result.ok({ heapType: heapType, native: native, start: start, gpu: gpu, increment: increment, capacity: capacity });
+	try checked(dx12DescriptorHeapCreate(
+		device,
+		heapType as int32,
+		capacity as uint32,
+		visible ? 1 : 0,
+		native,
+		start,
+		gpu,
+		increment,
+	));
+	return Result.ok({
+		heapType: heapType,
+		native: native,
+		start: start,
+		gpu: gpu,
+		increment: increment,
+		capacity: capacity,
+	});
 }
 
 @inline export function handleAt(this heap: DescriptorHeap, index: int32): uint64 {
 	return heap.start + (index as uint64) * (heap.increment as uint64);
 }
 
-export function grownCopy(device: uint64, heap: DescriptorHeap, kept: int32): Result<DescriptorHeap, NativeError> {
+export function grownCopy(
+	device: uint64,
+	heap: DescriptorHeap,
+	kept: int32,
+): Result<DescriptorHeap, NativeError> {
 	const grown = try descriptorHeap(device, heap.heapType, (heap.capacity * 3) >> 1, false);
-	try checked(dx12DescriptorsCopy(device, kept as uint32, grown.start, heap.start, heap.heapType as int32));
+	try checked(dx12DescriptorsCopy(
+		device,
+		kept as uint32,
+		grown.start,
+		heap.start,
+		heap.heapType as int32,
+	));
 	dx12Release(heap.native);
 	return Result.ok(grown);
 }
@@ -53,7 +91,11 @@ export function closedFreeList(): FreeListHeap {
 	return { heap: NO_HEAP, free: [] };
 }
 
-export function openFreeList(device: uint64, heapType: DescriptorHeapType, capacity: int32): Result<FreeListHeap, NativeError> {
+export function openFreeList(
+	device: uint64,
+	heapType: DescriptorHeapType,
+	capacity: int32,
+): Result<FreeListHeap, NativeError> {
 	let list = closedFreeList();
 	list.heap = try descriptorHeap(device, heapType, capacity, false);
 	freeFrom(list, 0);
@@ -79,12 +121,20 @@ export function closedScratch(): ScratchHeap {
 	return { heap: NO_HEAP, cursor: 0 };
 }
 
-export function openScratch(device: uint64, heapType: DescriptorHeapType, capacity: int32): Result<ScratchHeap, NativeError> {
+export function openScratch(
+	device: uint64,
+	heapType: DescriptorHeapType,
+	capacity: int32,
+): Result<ScratchHeap, NativeError> {
 	const heap = try descriptorHeap(device, heapType, capacity, false);
 	return Result.ok({ heap: heap, cursor: 0 });
 }
 
-export function scratchHandle(device: uint64, ref ring: FrameRing, ref scratch: ScratchHeap): Result<uint64, NativeError> {
+export function scratchHandle(
+	device: uint64,
+	ref ring: FrameRing,
+	ref scratch: ScratchHeap,
+): Result<uint64, NativeError> {
 	const heap = scratch.heap;
 	if (scratch.cursor == heap.capacity) {
 		retire(ring, heap.native);

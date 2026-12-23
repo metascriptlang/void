@@ -28,7 +28,11 @@ function viewDimensionOf(name: string): int32 {
 	stop(`GPUTextureViewDescriptor.dimension '${name}' is not supported`);
 }
 
-export function createView(ref d: Descriptors, r: Resources, view: ViewRecord): Result<void, NativeError> {
+export function createView(
+	ref d: Descriptors,
+	r: Resources,
+	view: ViewRecord,
+): Result<void, NativeError> {
 	const t = textureRecords.slotIndex(view.texture);
 	const texture = textureRecords.slots[t];
 	const info = r.textures[t].info;
@@ -40,7 +44,12 @@ export function createView(ref d: Descriptors, r: Resources, view: ViewRecord): 
 		texture: view.texture,
 		range: texture.volume
 			? { baseMip: view.baseMip, mips: view.mipCount, baseLayer: 0, layers: 1 }
-			: { baseMip: view.baseMip, mips: view.mipCount, baseLayer: view.baseLayer, layers: view.layerCount },
+			: {
+				baseMip: view.baseMip,
+				mips: view.mipCount,
+				baseLayer: view.baseLayer,
+				layers: view.layerCount,
+			},
 	};
 	if (has(texture.usage, GPUTextureUsage.TEXTURE_BINDING as int32)) {
 		const sampled = dimension == VIEW_2D && view.baseLayer > 0 ? VIEW_2D_ARRAY : dimension;

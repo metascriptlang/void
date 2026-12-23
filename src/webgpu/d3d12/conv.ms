@@ -1,5 +1,11 @@
 import * as dxgi from "./dxgiFormat.ms";
-import { FORMAT_COUNT, GPUTextureFormat, compareNative, nativeAt, textureFormatFacts } from "../types.ms";
+import {
+	FORMAT_COUNT,
+	GPUTextureFormat,
+	compareNative,
+	nativeAt,
+	textureFormatFacts,
+} from "../types.ms";
 
 export const COMPARISON_NEVER: int32 = 1;
 export const COMPARISON_ALWAYS: int32 = 8;
@@ -24,11 +30,21 @@ struct DxgiFormats {
 }
 
 function dxgiColor(format: int32): DxgiFormats {
-	return { texture: format, shaderResource: format, renderTarget: format, depthStencil: dxgi.UNKNOWN };
+	return {
+		texture: format,
+		shaderResource: format,
+		renderTarget: format,
+		depthStencil: dxgi.UNKNOWN,
+	};
 }
 
 function dxgiSrgb(typeless: int32, format: int32): DxgiFormats {
-	return { texture: typeless, shaderResource: format, renderTarget: format, depthStencil: dxgi.UNKNOWN };
+	return {
+		texture: typeless,
+		shaderResource: format,
+		renderTarget: format,
+		depthStencil: dxgi.UNKNOWN,
+	};
 }
 
 // D3D12 samples no ETC2, EAC or ASTC, and reports neither feature.
@@ -54,8 +70,18 @@ const DXGI_FORMATS: DxgiFormats[] = [
 	dxgiColor(dxgi.R32_UINT),
 	dxgiColor(dxgi.R10G10B10A2_UNORM),
 	dxgiColor(dxgi.R11G11B10_FLOAT),
-	{ texture: dxgi.R16_TYPELESS, shaderResource: dxgi.R16_UNORM, renderTarget: dxgi.R16_UNORM, depthStencil: dxgi.D16_UNORM },
-	{ texture: dxgi.R32_TYPELESS, shaderResource: dxgi.R32_FLOAT, renderTarget: dxgi.R32_FLOAT, depthStencil: dxgi.D32_FLOAT },
+	{
+		texture: dxgi.R16_TYPELESS,
+		shaderResource: dxgi.R16_UNORM,
+		renderTarget: dxgi.R16_UNORM,
+		depthStencil: dxgi.D16_UNORM,
+	},
+	{
+		texture: dxgi.R32_TYPELESS,
+		shaderResource: dxgi.R32_FLOAT,
+		renderTarget: dxgi.R32_FLOAT,
+		depthStencil: dxgi.D32_FLOAT,
+	},
 	{
 		texture: dxgi.R32G8X24_TYPELESS,
 		shaderResource: dxgi.R32_FLOAT_X8X24_TYPELESS,

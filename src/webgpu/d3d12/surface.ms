@@ -66,7 +66,10 @@ export function presentCall(plan: PresentPlan, modal: boolean): PresentCall {
 }
 
 export function flipFormat(format: int32): boolean {
-	return format == dxgi.B8G8R8A8_UNORM || format == dxgi.R8G8B8A8_UNORM || format == dxgi.R10G10B10A2_UNORM || format == dxgi.R16G16B16A16_FLOAT;
+	return format == dxgi.B8G8R8A8_UNORM ||
+		format == dxgi.R8G8B8A8_UNORM ||
+		format == dxgi.R10G10B10A2_UNORM ||
+		format == dxgi.R16G16B16A16_FLOAT;
 }
 
 export function fits(chain: Swapchain, width: int32, height: int32): boolean {

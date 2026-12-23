@@ -16,17 +16,36 @@ struct Staged {
 }
 
 function uploadPage(ref r: Resources, capacity: uint64): Result<UploadPage, NativeError> {
-	const made = try allocateBuffer(r.memory, capacity, HeapType.Upload, STATE_GENERIC_READ, false, true);
+	const made = try allocateBuffer(
+		r.memory,
+		capacity,
+		HeapType.Upload,
+		STATE_GENERIC_READ,
+		false,
+		true,
+	);
 	let pointer: uint64 = 0;
 	const mapped = checked(dx12ResourceMap(made.native, 0, 0, pointer));
 	if (!mapped.ok) {
 		releaseNow(r.memory, made.native, made.placement);
 		return Result.err(mapped.error);
 	}
-	return Result.ok({ native: made.native, placement: made.placement, pointer: pointer, capacity: capacity, offset: 0, unusedFrames: 0 });
+	return Result.ok({
+		native: made.native,
+		placement: made.placement,
+		pointer: pointer,
+		capacity: capacity,
+		offset: 0,
+		unusedFrames: 0,
+	});
 }
 
-export function upload(ref r: Resources, frame: int32, bytes: uint64, alignment: uint64): Result<Staged, NativeError> {
+export function upload(
+	ref r: Resources,
+	frame: int32,
+	bytes: uint64,
+	alignment: uint64,
+): Result<Staged, NativeError> {
 	const size = alignUp(bytes, UPLOAD_ALIGNMENT);
 	const count = r.uploads[frame].pages.length as int32;
 	for (let i: int32 = 0; i < count; i++) {
@@ -34,7 +53,11 @@ export function upload(ref r: Resources, frame: int32, bytes: uint64, alignment:
 		const offset = alignUp(page.offset, alignment);
 		if (offset + size <= page.capacity) {
 			r.uploads[frame].pages[i].offset = offset + size;
-			return Result.ok({ native: page.native, offset: offset, pointer: page.pointer + offset });
+			return Result.ok({
+				native: page.native,
+				offset: offset,
+				pointer: page.pointer + offset,
+			});
 		}
 	}
 	const capacity = count == 0
@@ -56,7 +79,14 @@ export function resetUploads(ref r: Resources, frame: int32): void {
 		if (kept.length > 0 && (unusedFrames > UPLOAD_KEEP_UNUSED_FRAMES || disposeAll)) {
 			releaseNow(r.memory, page.native, page.placement);
 		} else {
-			kept.push({ native: page.native, placement: page.placement, pointer: page.pointer, capacity: page.capacity, offset: 0, unusedFrames: unusedFrames });
+			kept.push({
+				native: page.native,
+				placement: page.placement,
+				pointer: page.pointer,
+				capacity: page.capacity,
+				offset: 0,
+				unusedFrames: unusedFrames,
+			});
 		}
 	}
 	r.uploads[frame].pages = kept;

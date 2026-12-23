@@ -21,10 +21,24 @@ export struct ShaderNative {
 	attributes: GPUShaderAttribute[GPU_MAX_VERTEX_ATTRIBUTES];
 }
 
-export const NO_SHADER: ShaderNative = { label: null, compute: false, vertex: [], pixel: [], computeBytes: [], computeEntry: "", bindings: [] };
+export const NO_SHADER: ShaderNative = {
+	label: null,
+	compute: false,
+	vertex: [],
+	pixel: [],
+	computeBytes: [],
+	computeEntry: "",
+	bindings: [],
+};
 
 // A stage's precompiled bytes skip D3DCompile; no stage reaching it loads d3dcompiler_47.dll.
-function stageBytes(code: string, bytecode: Vec<uint8>, entryPoint: string, target: string, label: string | null): Vec<uint8> {
+function stageBytes(
+	code: string,
+	bytecode: Vec<uint8>,
+	entryPoint: string,
+	target: string,
+	label: string | null,
+): Vec<uint8> {
 	if (bytecode.length > 0) { return bytecode; }
 	return compileStage(code, entryName(entryPoint), target, label);
 }
@@ -33,7 +47,12 @@ export function entryName(entryPoint: string): string {
 	return entryPoint == "" ? "main" : entryPoint;
 }
 
-function compileStage(code: string, entryPoint: string, target: string, label: string | null): Vec<uint8> {
+function compileStage(
+	code: string,
+	entryPoint: string,
+	target: string,
+	label: string | null,
+): Vec<uint8> {
 	let blob: uint64 = 0;
 	let pointer: uint64 = 0;
 	let size: uint64 = 0;
@@ -47,16 +66,44 @@ function compileStage(code: string, entryPoint: string, target: string, label: s
 	return bytes;
 }
 
-export function createShaderModule(ref shaders: Vec<ShaderNative>, id: uint32, descriptor: GPUShaderModuleDescriptor): void {
+export function createShaderModule(
+	ref shaders: Vec<ShaderNative>,
+	id: uint32,
+	descriptor: GPUShaderModuleDescriptor,
+): void {
 	stopOnUnportedShaderBindings("d3d12", descriptor);
 	const compute = descriptor.computeCode != "" || descriptor.computeBytecode.length > 0;
 	const label = descriptor.label;
 	put(shaders, id, {
 		label: label,
 		compute: compute,
-		vertex: compute ? [] : stageBytes(descriptor.vertexCode, descriptor.vertexBytecode, descriptor.vertexEntryPoint, "vs_5_0", label),
-		pixel: compute ? [] : stageBytes(descriptor.fragmentCode, descriptor.fragmentBytecode, descriptor.fragmentEntryPoint, "ps_5_0", label),
-		computeBytes: compute ? stageBytes(descriptor.computeCode, descriptor.computeBytecode, descriptor.computeEntryPoint, "cs_5_0", label) : [],
+		vertex: compute
+			? []
+			: stageBytes(
+				descriptor.vertexCode,
+				descriptor.vertexBytecode,
+				descriptor.vertexEntryPoint,
+				"vs_5_0",
+				label,
+			),
+		pixel: compute
+			? []
+			: stageBytes(
+				descriptor.fragmentCode,
+				descriptor.fragmentBytecode,
+				descriptor.fragmentEntryPoint,
+				"ps_5_0",
+				label,
+			),
+		computeBytes: compute
+			? stageBytes(
+				descriptor.computeCode,
+				descriptor.computeBytecode,
+				descriptor.computeEntryPoint,
+				"cs_5_0",
+				label,
+			)
+			: [],
 		computeEntry: entryName(descriptor.computeEntryPoint),
 		bindings: descriptor.bindings,
 		attributes: descriptor.attributes,

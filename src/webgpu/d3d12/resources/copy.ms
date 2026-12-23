@@ -37,16 +37,38 @@ import { upload } from "./upload.ms";
 
 const TEXTURE_DATA_PITCH_ALIGNMENT: uint64 = 256;
 
-function rangeOf(this texture: TextureRecord, mipLevel: int32, z: int32, images: int32): SubresourceRange {
+function rangeOf(
+	this texture: TextureRecord,
+	mipLevel: int32,
+	z: int32,
+	images: int32,
+): SubresourceRange {
 	return texture.volume
 		? { baseMip: mipLevel, mips: 1, baseLayer: 0, layers: 1 }
 		: { baseMip: mipLevel, mips: 1, baseLayer: z, layers: images };
 }
 
-function copiedTexel(r: Resources, member: string, texture: TextureRecord, writes: boolean, mipLevel: int32, size: GPUExtent3D): FormatInfo {
+function copiedTexel(
+	r: Resources,
+	member: string,
+	texture: TextureRecord,
+	writes: boolean,
+	mipLevel: int32,
+	size: GPUExtent3D,
+): FormatInfo {
 	const info = r.textures[slotOf(texture.id)].info;
 	if (info.depth) {
-		checkedDepthTexelCopy(member, texture.id, texture.format, info.stencil, writes, texture.width, texture.height, mipLevel, size);
+		checkedDepthTexelCopy(
+			member,
+			texture.id,
+			texture.format,
+			info.stencil,
+			writes,
+			texture.width,
+			texture.height,
+			mipLevel,
+			size,
+		);
 	}
 	return info;
 }
@@ -63,10 +85,14 @@ export function writeTexture<T>(
 	if (!has(texture.usage, GPUTextureUsage.COPY_DST as int32)) {
 		stop(`writeTexture on GPUTexture ${texture.id}, created without COPY_DST`);
 	}
-	if (texture.sampleCount != 1) { stop(`writeTexture on GPUTexture ${texture.id}, which is multisampled`); }
+	if (texture.sampleCount != 1) {
+		stop(`writeTexture on GPUTexture ${texture.id}, which is multisampled`);
+	}
 	const mip = destination.mipLevel;
 	const info = copiedTexel(r, "writeTexture", texture, true, mip, size);
-	const depth = texture.volume && mip >= 0 && mip < texture.mipLevels ? Math.max(1, texture.layers >> mip) : texture.layers;
+	const depth = texture.volume && mip >= 0 && mip < texture.mipLevels
+		? Math.max(1, texture.layers >> mip)
+		: texture.layers;
 	const dataPitch = checkedTexelWritePitch(
 		texture.width,
 		texture.height,
@@ -79,15 +105,28 @@ export function writeTexture<T>(
 		layout,
 		size,
 	);
-	const rowsPerImage = layout.rowsPerImage == 0 ? size.height / info.blockSide : layout.rowsPerImage;
+	const rowsPerImage = layout.rowsPerImage == 0
+		? size.height / info.blockSide
+		: layout.rowsPerImage;
 	const index = slotOf(texture.id);
 	const format = copyableFormat(info);
 	const footprint = try footprintOf(r, format, size.width, size.height);
-	useSubresources(r, texture, texture.rangeOf(mip, destination.origin.z, size.depthOrArrayLayers), STATE_COPY_DEST);
+	useSubresources(
+		r,
+		texture,
+		texture.rangeOf(mip, destination.origin.z, size.depthOrArrayLayers),
+		STATE_COPY_DEST,
+	);
 	try checked(flushTransitions(r.tracker, ring.list));
 	for (let image: int32 = 0; image < size.depthOrArrayLayers; image++) {
-		const staged = try upload(r, ring.slot(), footprint.bytes, TEXTURE_DATA_PLACEMENT_ALIGNMENT);
-		const dataOffset = (layout.offset as uint64) + (dataPitch as uint64) * (rowsPerImage as uint64) * (image as uint64);
+		const staged = try upload(
+			r,
+			ring.slot(),
+			footprint.bytes,
+			TEXTURE_DATA_PLACEMENT_ALIGNMENT,
+		);
+		const dataOffset = (layout.offset as uint64) +
+			(dataPitch as uint64) * (rowsPerImage as uint64) * (image as uint64);
 		try checked(dx12MemoryWriteRows(
 			staged.pointer,
 			data[0],
@@ -182,13 +221,43 @@ export function copyBufferToTexture(
 ): Result<void, NativeError> {
 	const from = bufferRecords.slotIndex(source.buffer.id);
 	const texture = textureRecords.record(destination.texture.id);
-	const info = copiedTexel(r, "copyBufferToTexture destination", texture, true, destination.mipLevel, size);
-	const bytesPerRow = checkedTexelBufferLayout("copyBufferToTexture source", info.blockBytes, bufferRecords.slots[from].size, source, size);
+	const info = copiedTexel(
+		r,
+		"copyBufferToTexture destination",
+		texture,
+		true,
+		destination.mipLevel,
+		size,
+	);
+	const bytesPerRow = checkedTexelBufferLayout(
+		"copyBufferToTexture source",
+		info.blockBytes,
+		bufferRecords.slots[from].size,
+		source,
+		size,
+	);
 	const rowsPerImage = source.rowsPerImage == 0 ? size.height : source.rowsPerImage;
 	useBuffer(r, source.buffer.id, from, STATE_COPY_SOURCE);
-	useSubresources(r, texture, texture.rangeOf(destination.mipLevel, destination.origin.z, size.depthOrArrayLayers), STATE_COPY_DEST);
+	useSubresources(
+		r,
+		texture,
+		texture.rangeOf(destination.mipLevel, destination.origin.z, size.depthOrArrayLayers),
+		STATE_COPY_DEST,
+	);
 	const native = r.buffers[from].native;
-	try copyBufferTexture(r, ring, true, native, (r.buffers[from].frameBase(ring) as int64) + source.offset, bytesPerRow, rowsPerImage, texture, info, destination, size);
+	try copyBufferTexture(
+		r,
+		ring,
+		true,
+		native,
+		(r.buffers[from].frameBase(ring) as int64) + source.offset,
+		bytesPerRow,
+		rowsPerImage,
+		texture,
+		info,
+		destination,
+		size,
+	);
 	r.buffers[from].lastUse = ring.recording();
 	return Result.ok(null);
 }
@@ -202,7 +271,14 @@ export function copyTextureToBuffer(
 ): Result<void, NativeError> {
 	const texture = textureRecords.record(source.texture.id);
 	const target = bufferRecords.slotIndex(destination.buffer.id);
-	const info = copiedTexel(r, "copyTextureToBuffer source", texture, false, source.mipLevel, size);
+	const info = copiedTexel(
+		r,
+		"copyTextureToBuffer source",
+		texture,
+		false,
+		source.mipLevel,
+		size,
+	);
 	const bytesPerRow = checkedTexelBufferLayout(
 		"copyTextureToBuffer destination",
 		info.blockBytes,
@@ -211,10 +287,27 @@ export function copyTextureToBuffer(
 		size,
 	);
 	const rowsPerImage = destination.rowsPerImage == 0 ? size.height : destination.rowsPerImage;
-	useSubresources(r, texture, texture.rangeOf(source.mipLevel, source.origin.z, size.depthOrArrayLayers), STATE_COPY_SOURCE);
+	useSubresources(
+		r,
+		texture,
+		texture.rangeOf(source.mipLevel, source.origin.z, size.depthOrArrayLayers),
+		STATE_COPY_SOURCE,
+	);
 	useBuffer(r, destination.buffer.id, target, STATE_COPY_DEST);
 	const native = r.buffers[target].native;
-	try copyBufferTexture(r, ring, false, native, destination.offset, bytesPerRow, rowsPerImage, texture, info, source, size);
+	try copyBufferTexture(
+		r,
+		ring,
+		false,
+		native,
+		destination.offset,
+		bytesPerRow,
+		rowsPerImage,
+		texture,
+		info,
+		source,
+		size,
+	);
 	r.buffers[target].lastUse = ring.recording();
 	return Result.ok(null);
 }
@@ -234,10 +327,15 @@ export function copyTextureToTexture(
 	const read = fromRecord.rangeOf(source.mipLevel, source.origin.z, images);
 	const written = toRecord.rangeOf(destination.mipLevel, destination.origin.z, images);
 	if (
-		from == to && read.baseMip == written.baseMip
-			&& read.baseLayer < written.baseLayer + written.layers && written.baseLayer < read.baseLayer + read.layers
+		from == to &&
+		read.baseMip == written.baseMip &&
+		read.baseLayer < written.baseLayer + written.layers &&
+		written.baseLayer < read.baseLayer + read.layers
 	) {
-		stop(`copyTextureToTexture reads and writes one subresource of mip ${source.mipLevel} of GPUTexture ${source.texture.id}, which d3d12 holds in one state`);
+		stop(
+			`copyTextureToTexture reads and writes one subresource of mip ${source.mipLevel} of ` +
+				`GPUTexture ${source.texture.id}, which d3d12 holds in one state`,
+		);
 	}
 	useSubresources(r, fromRecord, read, STATE_COPY_SOURCE);
 	useSubresources(r, toRecord, written, STATE_COPY_DEST);

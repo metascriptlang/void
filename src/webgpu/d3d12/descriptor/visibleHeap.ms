@@ -87,20 +87,44 @@ export function closedVisible(): VisibleHeap {
 	return { heap: NO_HEAP, ring: newRing(0), generation: 1, maximum: 0, pool: [] };
 }
 
-export function openVisible(device: uint64, heapType: DescriptorHeapType, minimum: int32, maximum: int32): Result<VisibleHeap, NativeError> {
+export function openVisible(
+	device: uint64,
+	heapType: DescriptorHeapType,
+	minimum: int32,
+	maximum: int32,
+): Result<VisibleHeap, NativeError> {
 	const heap = try descriptorHeap(device, heapType, minimum, true);
-	return Result.ok({ heap: heap, ring: newRing(minimum), generation: 1, maximum: maximum, pool: [] });
+	return Result.ok({
+		heap: heap,
+		ring: newRing(minimum),
+		generation: 1,
+		maximum: maximum,
+		pool: [],
+	});
 }
 
-export function switchVisible(device: uint64, ref frames: FrameRing, ref visible: VisibleHeap, ref stats: DescriptorStats, needed: int32): Result<void, NativeError> {
+export function switchVisible(
+	device: uint64,
+	ref frames: FrameRing,
+	ref visible: VisibleHeap,
+	ref stats: DescriptorStats,
+	needed: int32,
+): Result<void, NativeError> {
 	if (needed > visible.maximum) {
-		stop(`one bind group needs ${needed} descriptors, over the ${visible.maximum} a shader-visible heap of type ${visible.heap.heapType as int32} holds`);
+		stop(
+			`one bind group needs ${needed} descriptors, over the ${visible.maximum} a ` +
+				`shader-visible heap of type ${visible.heap.heapType as int32} holds`,
+		);
 	}
 	let capacity = visible.heap.capacity * 2;
 	if (capacity < needed) { capacity = needed; }
 	if (capacity > visible.maximum) { capacity = visible.maximum; }
 	let next = NO_HEAP;
-	if (capacity == visible.maximum && visible.pool.length > 0 && visible.pool[0].lastUse <= frames.completed) {
+	if (
+		capacity == visible.maximum &&
+		visible.pool.length > 0 &&
+		visible.pool[0].lastUse <= frames.completed
+	) {
 		next = visible.pool[0].heap;
 		visible.pool.splice(0, 1);
 	} else {

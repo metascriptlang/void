@@ -49,29 +49,50 @@ function initialState(heap: HeapType): uint32 {
 	};
 }
 
-// A transient buffer read in place by draws gets one upload-heap copy per frame slot, so writeBuffer is a
-// memcpy with no copy and no barrier inside the pass (Heaps DX12Driver BufferAllocator).
+// A transient buffer read in place by draws gets one upload-heap copy per frame slot, so
+// writeBuffer is a memcpy with no copy and no barrier inside the pass (Heaps DX12Driver
+// BufferAllocator).
 function rotates(descriptor: GPUBufferDescriptor): boolean {
 	const usage = descriptor.usage;
-	return descriptor.transient && heapOf(usage) == HeapType.Default && has(usage, GPUBufferUsage.COPY_DST as int32)
-		&& !has(usage, GPUBufferUsage.STORAGE as int32) && !has(usage, GPUBufferUsage.QUERY_RESOLVE as int32);
+	return descriptor.transient &&
+		heapOf(usage) == HeapType.Default &&
+		has(usage, GPUBufferUsage.COPY_DST as int32) &&
+		!has(usage, GPUBufferUsage.STORAGE as int32) &&
+		!has(usage, GPUBufferUsage.QUERY_RESOLVE as int32);
 }
 
-function zeroBuffer(ref r: Resources, ring: FrameRing, id: uint32, bytes: uint64): Result<void, NativeError> {
+function zeroBuffer(
+	ref r: Resources,
+	ring: FrameRing,
+	id: uint32,
+	bytes: uint64,
+): Result<void, NativeError> {
 	const staged = try upload(r, ring.slot(), bytes, UPLOAD_ALIGNMENT);
 	try checked(dx12MemoryZero(staged.pointer, bytes));
 	useBuffer(r, id, slotOf(id), STATE_COPY_DEST);
 	return copyRegion(r, ring, slotOf(id), 0, staged.native, staged.offset, bytes);
 }
 
-export function createBuffer(ref r: Resources, ring: FrameRing, id: uint32, descriptor: GPUBufferDescriptor): Result<void, NativeError> {
+export function createBuffer(
+	ref r: Resources,
+	ring: FrameRing,
+	id: uint32,
+	descriptor: GPUBufferDescriptor,
+): Result<void, NativeError> {
 	const frames = ring.allocators.length as uint64;
 	const size = has(descriptor.usage, GPUBufferUsage.UNIFORM as int32)
 		? alignUp(descriptor.size as uint64, CONSTANT_BUFFER_ALIGNMENT)
 		: descriptor.size as uint64;
 	if (rotates(descriptor)) {
 		const slice = alignUp(size, CONSTANT_BUFFER_ALIGNMENT);
-		const ringed = try allocateBuffer(r.memory, slice * frames, HeapType.Upload, STATE_GENERIC_READ, false, true);
+		const ringed = try allocateBuffer(
+			r.memory,
+			slice * frames,
+			HeapType.Upload,
+			STATE_GENERIC_READ,
+			false,
+			true,
+		);
 		let base: uint64 = 0;
 		let pointer: uint64 = 0;
 		const mapped = checked(dx12ResourceMap(ringed.native, 0, 0, pointer));
@@ -80,18 +101,48 @@ export function createBuffer(ref r: Resources, ring: FrameRing, id: uint32, desc
 			return mapped;
 		}
 		try checked(dx12ResourceAddress(ringed.native, base));
-		put(r.buffers, id, { native: ringed.native, placement: ringed.placement, address: base, heap: HeapType.Upload, tracked: NO_TRACKING, lastUse: 0, slice: slice, pointer: pointer });
+		put(r.buffers, id, {
+			native: ringed.native,
+			placement: ringed.placement,
+			address: base,
+			heap: HeapType.Upload,
+			tracked: NO_TRACKING,
+			lastUse: 0,
+			slice: slice,
+			pointer: pointer,
+		});
 		return Result.ok(null);
 	}
 	const heap = heapOf(descriptor.usage);
-	const unordered = heap == HeapType.Default && (has(descriptor.usage, GPUBufferUsage.STORAGE as int32) || has(descriptor.usage, GPUBufferUsage.QUERY_RESOLVE as int32));
+	const unordered = heap == HeapType.Default && (
+		has(descriptor.usage, GPUBufferUsage.STORAGE as int32) ||
+		has(descriptor.usage, GPUBufferUsage.QUERY_RESOLVE as int32)
+	);
 	const state = initialState(heap);
-	const made = try allocateBuffer(r.memory, size, heap, state, unordered, heap == HeapType.Default);
+	const made = try allocateBuffer(
+		r.memory,
+		size,
+		heap,
+		state,
+		unordered,
+		heap == HeapType.Default,
+	);
 	const native = made.native;
 	let address: uint64 = 0;
 	try checked(dx12ResourceAddress(native, address));
-	const tracked = heap == HeapType.Default ? track(r.tracker, native, state, Tracking.Buffer) : NO_TRACKING;
-	put(r.buffers, id, { native: native, placement: made.placement, address: address, heap: heap, tracked: tracked, lastUse: 0, slice: 0, pointer: 0 });
+	const tracked = heap == HeapType.Default
+		? track(r.tracker, native, state, Tracking.Buffer)
+		: NO_TRACKING;
+	put(r.buffers, id, {
+		native: native,
+		placement: made.placement,
+		address: address,
+		heap: heap,
+		tracked: tracked,
+		lastUse: 0,
+		slice: 0,
+		pointer: 0,
+	});
 	if (made.holdsOldBytes) { return zeroBuffer(r, ring, id, size); }
 	return Result.ok(null);
 }
@@ -111,7 +162,10 @@ export function useBuffer(ref r: Resources, id: uint32, index: int32, state: uin
 	}
 	const fixed = initialState(buffer.heap);
 	if ((fixed & state) != state) {
-		stop(`GPUBuffer ${id} lives on heap type ${buffer.heap as int32} in state ${fixed} and cannot take state ${state}`);
+		stop(
+			`GPUBuffer ${id} lives on heap type ${buffer.heap as int32} in state ${fixed} and ` +
+				`cannot take state ${state}`,
+		);
 	}
 }
 
@@ -125,7 +179,14 @@ function copyRegion(
 	bytes: uint64,
 ): Result<void, NativeError> {
 	try checked(flushTransitions(r.tracker, ring.list));
-	try checked(dx12CopyBufferRegion(ring.list, r.buffers[target].native, targetOffset, source, sourceOffset, bytes));
+	try checked(dx12CopyBufferRegion(
+		ring.list,
+		r.buffers[target].native,
+		targetOffset,
+		source,
+		sourceOffset,
+		bytes,
+	));
 	r.buffers[target].lastUse = ring.recording();
 	return Result.ok(null);
 }
@@ -143,32 +204,74 @@ export function copyBufferToBuffer(
 	const target = bufferRecords.slotIndex(destination.id);
 	useBuffer(r, source.id, from, STATE_COPY_SOURCE);
 	useBuffer(r, destination.id, target, STATE_COPY_DEST);
-	try copyRegion(r, ring, target, destinationOffset as uint64, r.buffers[from].native, r.buffers[from].frameBase(ring) + (sourceOffset as uint64), size as uint64);
+	try copyRegion(
+		r,
+		ring,
+		target,
+		destinationOffset as uint64,
+		r.buffers[from].native,
+		r.buffers[from].frameBase(ring) + (sourceOffset as uint64),
+		size as uint64,
+	);
 	r.buffers[from].lastUse = ring.recording();
 	return Result.ok(null);
 }
 
-export function resolveQueries(ref r: Resources, ring: FrameRing, heap: uint64, kind: int32, first: int32, count: int32, destination: GPUBuffer, destinationOffset: int64): Result<void, NativeError> {
+export function resolveQueries(
+	ref r: Resources,
+	ring: FrameRing,
+	heap: uint64,
+	kind: int32,
+	first: int32,
+	count: int32,
+	destination: GPUBuffer,
+	destinationOffset: int64,
+): Result<void, NativeError> {
 	const target = bufferRecords.slotIndex(destination.id);
 	useBuffer(r, destination.id, target, STATE_COPY_DEST);
 	try checked(flushTransitions(r.tracker, ring.list));
-	try checked(dx12QueryResolve(ring.list, heap, kind, first as uint32, count as uint32, r.buffers[target].native, destinationOffset as uint64));
+	try checked(dx12QueryResolve(
+		ring.list,
+		heap,
+		kind,
+		first as uint32,
+		count as uint32,
+		r.buffers[target].native,
+		destinationOffset as uint64,
+	));
 	r.buffers[target].lastUse = ring.recording();
 	return Result.ok(null);
 }
 
-export function writeBuffer<T>(ref r: Resources, ring: FrameRing, buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): Result<void, NativeError> {
+export function writeBuffer<T>(
+	ref r: Resources,
+	ring: FrameRing,
+	buffer: GPUBuffer,
+	offset: int64,
+	data: Readonly<Span<T>>,
+): Result<void, NativeError> {
 	const target = bufferRecords.slotIndex(buffer.id);
 	const bytes = (data.length as uint64) * (sizeof T as uint64);
 	const native = r.buffers[target];
-	if (native.slice != 0) { return checked(dx12MemoryWrite(native.pointer + native.frameBase(ring) + (offset as uint64), data[0], bytes)); }
+	if (native.slice != 0) {
+		return checked(dx12MemoryWrite(
+			native.pointer + native.frameBase(ring) + (offset as uint64),
+			data[0],
+			bytes,
+		));
+	}
 	const staged = try upload(r, ring.slot(), bytes, UPLOAD_ALIGNMENT);
 	try checked(dx12MemoryWrite(staged.pointer, data[0], bytes));
 	useBuffer(r, buffer.id, target, STATE_COPY_DEST);
 	return copyRegion(r, ring, target, offset as uint64, staged.native, staged.offset, bytes);
 }
 
-export function readMapped(r: Resources, buffer: GPUBuffer, offset: int64, size: int64): Result<Vec<uint8>, NativeError> {
+export function readMapped(
+	r: Resources,
+	buffer: GPUBuffer,
+	offset: int64,
+	size: int64,
+): Result<Vec<uint8>, NativeError> {
 	const native = r.buffers[bufferRecords.slotIndex(buffer.id)].native;
 	let pointer: uint64 = 0;
 	try checked(dx12ResourceMap(native, offset as uint64, (offset + size) as uint64, pointer));
@@ -178,7 +281,12 @@ export function readMapped(r: Resources, buffer: GPUBuffer, offset: int64, size:
 	return Result.ok(bytes);
 }
 
-export function writeMapped<T>(r: Resources, buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): Result<void, NativeError> {
+export function writeMapped<T>(
+	r: Resources,
+	buffer: GPUBuffer,
+	offset: int64,
+	data: Readonly<Span<T>>,
+): Result<void, NativeError> {
 	const native = r.buffers[bufferRecords.slotIndex(buffer.id)].native;
 	const bytes = (data.length as uint64) * (sizeof T as uint64);
 	let pointer: uint64 = 0;

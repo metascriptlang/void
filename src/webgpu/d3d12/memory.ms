@@ -67,9 +67,24 @@ export function openMemory(device: uint64): Memory {
 	let memory = closedMemory();
 	memory.device = device;
 	memory.lists = [
-		{ kind: HeapKind.Buffers, heapType: HeapType.Default, heapFlags: ALLOW_ONLY_BUFFERS, heaps: [] },
-		{ kind: HeapKind.UploadBuffers, heapType: HeapType.Upload, heapFlags: ALLOW_ONLY_BUFFERS, heaps: [] },
-		{ kind: HeapKind.Textures, heapType: HeapType.Default, heapFlags: ALLOW_ONLY_NON_RT_DS_TEXTURES, heaps: [] },
+		{
+			kind: HeapKind.Buffers,
+			heapType: HeapType.Default,
+			heapFlags: ALLOW_ONLY_BUFFERS,
+			heaps: [],
+		},
+		{
+			kind: HeapKind.UploadBuffers,
+			heapType: HeapType.Upload,
+			heapFlags: ALLOW_ONLY_BUFFERS,
+			heaps: [],
+		},
+		{
+			kind: HeapKind.Textures,
+			heapType: HeapType.Default,
+			heapFlags: ALLOW_ONLY_NON_RT_DS_TEXTURES,
+			heaps: [],
+		},
 	];
 	return memory;
 }
@@ -99,7 +114,13 @@ function reserve(ref m: Memory, list: int32, bytes: uint64): Result<Placement, N
 		if (range.ok) { return Result.ok({ list: list, heap: i, node: range.value.node }); }
 	}
 	let native: uint64 = 0;
-	try checked(dx12HeapCreate(m.device, HEAP_BYTES, m.lists[list].heapType as int32, m.lists[list].heapFlags, native));
+	try checked(dx12HeapCreate(
+		m.device,
+		HEAP_BYTES,
+		m.lists[list].heapType as int32,
+		m.lists[list].heapFlags,
+		native,
+	));
 	let offsets = OffsetAllocator.sized(HEAP_BYTES as uint32, HEAP_RANGES);
 	const range = offsetAllocate(offsets, bytes as uint32);
 	if (!range.ok) { stop(`a new ${HEAP_BYTES}-byte heap has no room for ${bytes} bytes`); }
@@ -112,9 +133,24 @@ function unreserve(ref m: Memory, placement: Placement): void {
 	if (!freed.ok) { stop(`heap ${placement.heap} of list ${placement.list} gave back range ${placement.node} twice`); }
 }
 
-function committed(m: Memory, size: uint64, heapType: HeapType, state: uint32, unordered: boolean): Result<Allocation, NativeError> {
+function committed(
+	m: Memory,
+	size: uint64,
+	heapType: HeapType,
+	state: uint32,
+	unordered: boolean,
+): Result<Allocation, NativeError> {
 	let native: uint64 = 0;
-	try checked(dx12BufferCreate(m.device, 0, 0, size, heapType as int32, state, unordered ? 1 : 0, native));
+	try checked(dx12BufferCreate(
+		m.device,
+		0,
+		0,
+		size,
+		heapType as int32,
+		state,
+		unordered ? 1 : 0,
+		native,
+	));
 	return Result.ok({ native: native, placement: COMMITTED, holdsOldBytes: false });
 }
 
@@ -133,7 +169,16 @@ export function allocateBuffer(
 	}
 	const placement = try reserve(m, m.listOf(kind), bytes);
 	let native: uint64 = 0;
-	const created = checked(dx12BufferCreate(m.device, m.heapOf(placement), m.offsetOf(placement), size, heapType as int32, state, unordered ? 1 : 0, native));
+	const created = checked(dx12BufferCreate(
+		m.device,
+		m.heapOf(placement),
+		m.offsetOf(placement),
+		size,
+		heapType as int32,
+		state,
+		unordered ? 1 : 0,
+		native,
+	));
 	if (!created.ok) {
 		unreserve(m, placement);
 		return Result.err(created.error);

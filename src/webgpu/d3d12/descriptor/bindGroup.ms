@@ -42,7 +42,11 @@ function entryFor(
 	stop(`bind group ${group} has no entry for shader binding ${binding}`);
 }
 
-export function tableEntries(layout: ShaderLayout, group: int32, descriptor: GPUBindGroupDescriptor): Vec<TableEntries> {
+export function tableEntries(
+	layout: ShaderLayout,
+	group: int32,
+	descriptor: GPUBindGroupDescriptor,
+): Vec<TableEntries> {
 	let tables: Vec<TableEntries> = [];
 	for (const table of layout.tables) {
 		let entries: Vec<int32> = [];
@@ -63,7 +67,13 @@ function compactIndex(descriptor: GPUBindGroupDescriptor, e: int32): int32 {
 	return compact;
 }
 
-function uniformsOf(r: Resources, ref native: GroupNative, layout: ShaderLayout, id: uint32, descriptor: GPUBindGroupDescriptor): void {
+function uniformsOf(
+	r: Resources,
+	ref native: GroupNative,
+	layout: ShaderLayout,
+	id: uint32,
+	descriptor: GPUBindGroupDescriptor,
+): void {
 	const record = bindGroupRecords.record(id);
 	for (const uniform of layout.uniforms) {
 		const e = entryFor(descriptor, GPU_UNIFORM_GROUP, uniform.binding, BindingKind.Uniform);
@@ -79,15 +89,27 @@ function uniformsOf(r: Resources, ref native: GroupNative, layout: ShaderLayout,
 }
 
 function readState(stage: int32): uint32 {
-	return stage == (GPUShaderStage.FRAGMENT as int32) ? STATE_PIXEL_SHADER_RESOURCE : STATE_NON_PIXEL_SHADER_RESOURCE;
+	return stage == (GPUShaderStage.FRAGMENT as int32)
+		? STATE_PIXEL_SHADER_RESOURCE
+		: STATE_NON_PIXEL_SHADER_RESOURCE;
 }
 
-// HLSL declares every storage buffer as a StructuredBuffer of its element struct, so the view carries the
-// element's std430 size as its stride (D3D12: a structured buffer view needs DXGI_FORMAT_UNKNOWN and a
-// StructureByteStride, and a raw view under a StructuredBuffer declaration reads every element at byte 0).
-function storageBufferView(ref d: Descriptors, r: Resources, entry: GPUBindGroupEntry, isWritable: boolean, stride: int32): Result<int32, NativeError> {
+// HLSL declares every storage buffer as a StructuredBuffer of its element struct, so the view
+// carries the element's std430 size as its stride (D3D12: a structured buffer view needs
+// DXGI_FORMAT_UNKNOWN and a StructureByteStride, and a raw view under a StructuredBuffer
+// declaration reads every element at byte 0).
+function storageBufferView(
+	ref d: Descriptors,
+	r: Resources,
+	entry: GPUBindGroupEntry,
+	isWritable: boolean,
+	stride: int32,
+): Result<int32, NativeError> {
 	if (stride <= 0 || entry.offset % stride != 0) {
-		stop(`storage buffer binding ${entry.binding} at offset ${entry.offset} is not a multiple of its ${stride} byte element`);
+		stop(
+			`storage buffer binding ${entry.binding} at offset ${entry.offset} is not a multiple ` +
+				`of its ${stride} byte element`,
+		);
 	}
 	const b = bufferRecords.slotIndex(entry.buffer.id);
 	const bytes = entryBytes(entry, bufferRecords.slots[b].size) as uint64;
@@ -95,17 +117,30 @@ function storageBufferView(ref d: Descriptors, r: Resources, entry: GPUBindGroup
 	const handle = d.views.heap.handleAt(index);
 	const native = r.buffers[b].native;
 	const offset = entry.offset as uint64;
-	try checked(isWritable ? dx12BufferUav(d.device, native, offset, bytes, stride as uint32, handle) : dx12BufferSrv(d.device, native, offset, bytes, stride as uint32, handle));
+	try checked(
+		isWritable
+			? dx12BufferUav(d.device, native, offset, bytes, stride as uint32, handle)
+			: dx12BufferSrv(d.device, native, offset, bytes, stride as uint32, handle),
+	);
 	return Result.ok(index);
 }
 
-function slotDescriptor(ref d: Descriptors, r: Resources, ref owned: int32[GPU_MAX_BIND_GROUP_ENTRIES], slot: TableSlot, e: int32, entry: GPUBindGroupEntry): Result<int32, NativeError> {
+function slotDescriptor(
+	ref d: Descriptors,
+	r: Resources,
+	ref owned: int32[GPU_MAX_BIND_GROUP_ENTRIES],
+	slot: TableSlot,
+	e: int32,
+	entry: GPUBindGroupEntry,
+): Result<int32, NativeError> {
 	return match (slot.kind) {
 		BindingKind.Texture => Result.ok(viewDescriptor(d, entry, false)),
 		BindingKind.StorageTexture => Result.ok(viewDescriptor(d, entry, true)),
 		BindingKind.Sampler => Result.ok(d.samplerNatives[samplerSlot(entry)]),
 		BindingKind.StorageBuffer => {
-			if (owned[e] == NO_DESCRIPTOR) { owned[e] = try storageBufferView(d, r, entry, slot.writable, slot.stride); }
+			if (owned[e] == NO_DESCRIPTOR) {
+				owned[e] = try storageBufferView(d, r, entry, slot.writable, slot.stride);
+			}
 			return Result.ok(owned[e]);
 		},
 		BindingKind.Uniform => stopOnTableUniform(slot),
@@ -113,7 +148,10 @@ function slotDescriptor(ref d: Descriptors, r: Resources, ref owned: int32[GPU_M
 }
 
 @noinline function stopOnTableUniform(slot: TableSlot): never {
-	stop(`uniform binding ${slot.binding} reached a descriptor table; group ${GPU_UNIFORM_GROUP} binds it as a root constant buffer view`);
+	stop(
+		`uniform binding ${slot.binding} reached a descriptor table; group ${GPU_UNIFORM_GROUP} ` +
+			`binds it as a root constant buffer view`,
+	);
 }
 
 function samplerSlot(entry: GPUBindGroupEntry): int32 {
@@ -122,16 +160,30 @@ function samplerSlot(entry: GPUBindGroupEntry): int32 {
 }
 
 function viewDescriptor(d: Descriptors, entry: GPUBindGroupEntry, unordered: boolean): int32 {
-	if (entry.textureView.id == 0) { stop(`bind group entry ${entry.binding} needs a texture view`); }
+	if (entry.textureView.id == 0) {
+		stop(`bind group entry ${entry.binding} needs a texture view`);
+	}
 	const view = d.viewNatives[slotOf(entry.textureView.id)];
 	const index = unordered ? view.unordered : view.shaderResource;
 	if (index == NO_DESCRIPTOR) {
-		stop(`texture view ${entry.textureView.id} of bind group entry ${entry.binding} has no ${unordered ? "unordered access (STORAGE_BINDING, one mip)" : "shader resource (TEXTURE_BINDING)"} view`);
+		stop(
+			`texture view ${entry.textureView.id} of bind group entry ${entry.binding} has no ` +
+				(unordered
+					? "unordered access (STORAGE_BINDING, one mip)"
+					: "shader resource (TEXTURE_BINDING)") +
+				` view`,
+		);
 	}
 	return index;
 }
 
-function tablesOf(ref d: Descriptors, r: Resources, ref native: GroupNative, layout: ShaderLayout, descriptor: GPUBindGroupDescriptor): Result<void, NativeError> {
+function tablesOf(
+	ref d: Descriptors,
+	r: Resources,
+	ref native: GroupNative,
+	layout: ShaderLayout,
+	descriptor: GPUBindGroupDescriptor,
+): Result<void, NativeError> {
 	const entries = tableEntries(layout, GPU_RESOURCE_GROUP, descriptor);
 	let owned: int32[GPU_MAX_BIND_GROUP_ENTRIES] = [NO_DESCRIPTOR];
 	for (let e: int32 = 0; e < GPU_MAX_BIND_GROUP_ENTRIES; e++) { owned[e] = NO_DESCRIPTOR; }
@@ -144,7 +196,9 @@ function tablesOf(ref d: Descriptors, r: Resources, ref native: GroupNative, lay
 			const e = entries[t].entries[i];
 			const entry: GPUBindGroupEntry = descriptor.entries[e];
 			descriptors.push(try slotDescriptor(d, r, owned, slot, e, entry));
-			if (slot.kind != BindingKind.Sampler) { states[e] |= slot.writable ? STATE_UNORDERED_ACCESS : readState(table.stage); }
+			if (slot.kind != BindingKind.Sampler) {
+				states[e] |= slot.writable ? STATE_UNORDERED_ACCESS : readState(table.stage);
+			}
 		}
 		native.tables.push({ descriptors: descriptors, generation: 0, gpu: 0 });
 	}
@@ -157,7 +211,13 @@ function tablesOf(ref d: Descriptors, r: Resources, ref native: GroupNative, lay
 	return Result.ok(null);
 }
 
-export function createGroup(ref d: Descriptors, r: Resources, id: uint32, layout: ShaderLayout, descriptor: GPUBindGroupDescriptor): Result<void, NativeError> {
+export function createGroup(
+	ref d: Descriptors,
+	r: Resources,
+	id: uint32,
+	layout: ShaderLayout,
+	descriptor: GPUBindGroupDescriptor,
+): Result<void, NativeError> {
 	let native: GroupNative = { uniforms: [], tables: [], owned: [], uses: [] };
 	const group = bindGroupRecords.record(id).group;
 	if (group == GPU_UNIFORM_GROUP) {

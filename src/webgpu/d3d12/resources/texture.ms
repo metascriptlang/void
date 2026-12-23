@@ -39,14 +39,21 @@ function textureFlags(texture: TextureRecord, info: FormatInfo): uint32 {
 	}
 	if (has(texture.usage, GPUTextureUsage.STORAGE_BINDING as int32)) {
 		if (info.depth || info.texture != info.renderTarget || texture.sampleCount > 1) {
-			stop(`STORAGE_BINDING on GPUTexture ${texture.id} needs a single-sample color format that is not sRGB on d3d12`);
+			stop(
+				`STORAGE_BINDING on GPUTexture ${texture.id} needs a single-sample color format ` +
+					`that is not sRGB on d3d12`,
+			);
 		}
 		flags |= RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 	}
 	return flags;
 }
 
-export function createTexture(ref r: Resources, ring: FrameRing, texture: TextureRecord): Result<void, NativeError> {
+export function createTexture(
+	ref r: Resources,
+	ring: FrameRing,
+	texture: TextureRecord,
+): Result<void, NativeError> {
 	const info = formatInfo(texture.format, "GPUTextureDescriptor.format");
 	const flags = textureFlags(texture, info);
 	const pooled = flags == 0 && !info.depth && texture.sampleCount == 1;
@@ -56,13 +63,22 @@ export function createTexture(ref r: Resources, ring: FrameRing, texture: Textur
 	return Result.ok(null);
 }
 
-export function makeTexture(ref r: Resources, texture: TextureRecord): Result<TextureNative, NativeError> {
+export function makeTexture(
+	ref r: Resources,
+	texture: TextureRecord,
+): Result<TextureNative, NativeError> {
 	const info = formatInfo(texture.format, "GPUTextureDescriptor.format");
 	const made = try placeTexture(r, texture, info, textureFlags(texture, info), false);
 	return Result.ok(made.texture);
 }
 
-function placeTexture(ref r: Resources, texture: TextureRecord, info: FormatInfo, flags: uint32, pooled: boolean): Result<PlacedTexture, NativeError> {
+function placeTexture(
+	ref r: Resources,
+	texture: TextureRecord,
+	info: FormatInfo,
+	flags: uint32,
+	pooled: boolean,
+): Result<PlacedTexture, NativeError> {
 	const made = try allocateTexture(
 		r.memory,
 		texture.volume,
@@ -76,11 +92,30 @@ function placeTexture(ref r: Resources, texture: TextureRecord, info: FormatInfo
 		pooled,
 	);
 	const layers = texture.volume ? 1 : texture.layers;
-	const tracked = trackTexture(r.tracker, made.native, texture.mipLevels, layers, info.stencil ? 2 : 1);
-	return Result.ok({ texture: { native: made.native, placement: made.placement, info: info, tracked: tracked, target: NO_TARGET }, holdsOldBytes: made.holdsOldBytes });
+	const tracked = trackTexture(
+		r.tracker,
+		made.native,
+		texture.mipLevels,
+		layers,
+		info.stencil ? 2 : 1,
+	);
+	return Result.ok({
+		texture: {
+			native: made.native,
+			placement: made.placement,
+			info: info,
+			tracked: tracked,
+			target: NO_TARGET,
+		},
+		holdsOldBytes: made.holdsOldBytes,
+	});
 }
 
-function zeroTexture(ref r: Resources, ring: FrameRing, texture: TextureRecord): Result<void, NativeError> {
+function zeroTexture(
+	ref r: Resources,
+	ring: FrameRing,
+	texture: TextureRecord,
+): Result<void, NativeError> {
 	const index = slotOf(texture.id);
 	const side = r.textures[index].info.blockSide;
 	const format = copyableFormat(r.textures[index].info);
@@ -88,7 +123,12 @@ function zeroTexture(ref r: Resources, ring: FrameRing, texture: TextureRecord):
 	const staged = try upload(r, ring.slot(), footprint.bytes, TEXTURE_DATA_PLACEMENT_ALIGNMENT);
 	try checked(dx12MemoryZero(staged.pointer, footprint.bytes));
 	const layers = texture.volume ? 1 : texture.layers;
-	useSubresources(r, texture, { baseMip: 0, mips: texture.mipLevels, baseLayer: 0, layers: layers }, STATE_COPY_DEST);
+	useSubresources(
+		r,
+		texture,
+		{ baseMip: 0, mips: texture.mipLevels, baseLayer: 0, layers: layers },
+		STATE_COPY_DEST,
+	);
 	try checked(flushTransitions(r.tracker, ring.list));
 	for (let mip: int32 = 0; mip < texture.mipLevels; mip++) {
 		const width = alignedToBlock(Math.max(1, texture.width >> mip), side) as uint32;
@@ -126,7 +166,12 @@ export function destroyTexture(ref r: Resources, ref ring: FrameRing, id: uint32
 	vacate(r.textures, id);
 }
 
-export function useSubresources(ref r: Resources, texture: TextureRecord, range: SubresourceRange, state: uint32): void {
+export function useSubresources(
+	ref r: Resources,
+	texture: TextureRecord,
+	range: SubresourceRange,
+	state: uint32,
+): void {
 	transitionRange(r.tracker, r.textures[slotOf(texture.id)].tracked, state, range);
 }
 
@@ -138,11 +183,25 @@ export function sliceOf(this texture: TextureRecord, z: int32): uint32 {
 	return (texture.volume ? z : 0) as uint32;
 }
 
-export function footprintOf(r: Resources, format: int32, width: int32, height: int32): Result<Footprint, NativeError> {
+export function footprintOf(
+	r: Resources,
+	format: int32,
+	width: int32,
+	height: int32,
+): Result<Footprint, NativeError> {
 	let rowPitch: uint32 = 0;
 	let rows: uint32 = 0;
 	let rowBytes: uint64 = 0;
 	let bytes: uint64 = 0;
-	try checked(dx12CopyableFootprint(r.device, format, width as uint32, height as uint32, rowPitch, rows, rowBytes, bytes));
+	try checked(dx12CopyableFootprint(
+		r.device,
+		format,
+		width as uint32,
+		height as uint32,
+		rowPitch,
+		rows,
+		rowBytes,
+		bytes,
+	));
 	return Result.ok({ rowPitch: rowPitch, rows: rows, rowBytes: rowBytes, bytes: bytes });
 }

@@ -59,7 +59,16 @@ export struct Resources {
 	uploads: Vec<UploadPages>;
 }
 
-const NO_BUFFER: BufferNative = { native: 0, placement: COMMITTED, address: 0, heap: HeapType.Default, tracked: NO_TRACKING, lastUse: 0, slice: 0, pointer: 0 };
+const NO_BUFFER: BufferNative = {
+	native: 0,
+	placement: COMMITTED,
+	address: 0,
+	heap: HeapType.Default,
+	tracked: NO_TRACKING,
+	lastUse: 0,
+	slice: 0,
+	pointer: 0,
+};
 const NO_FORMAT: FormatInfo = {
 	texture: 0,
 	shaderResource: 0,
@@ -69,10 +78,23 @@ const NO_FORMAT: FormatInfo = {
 	depth: false,
 	stencil: false,
 };
-export const NO_TEXTURE: TextureNative = { native: 0, placement: COMMITTED, info: NO_FORMAT, tracked: NO_TRACKING, target: NO_TARGET };
+export const NO_TEXTURE: TextureNative = {
+	native: 0,
+	placement: COMMITTED,
+	info: NO_FORMAT,
+	tracked: NO_TRACKING,
+	target: NO_TARGET,
+};
 
 export function closedResources(): Resources {
-	return { device: 0, memory: closedMemory(), tracker: newTracker(), buffers: [NO_BUFFER], textures: [NO_TEXTURE], uploads: [] };
+	return {
+		device: 0,
+		memory: closedMemory(),
+		tracker: newTracker(),
+		buffers: [NO_BUFFER],
+		textures: [NO_TEXTURE],
+		uploads: [],
+	};
 }
 
 export function openResources(device: uint64, frames: int32): Resources {
@@ -96,9 +118,13 @@ export function closeResources(ref r: Resources): void {
 }
 
 // The byte offset of this frame's copy of a buffer; 0 unless the buffer rotates per frame slot.
-export function frameBase(this buffer: BufferNative, ring: FrameRing): uint64 { return buffer.slice * (ring.frameSlot() as uint64); }
+export function frameBase(this buffer: BufferNative, ring: FrameRing): uint64 {
+	return buffer.slice * (ring.frameSlot() as uint64);
+}
 
-export function rotating(this r: Resources, buffer: GPUBuffer): boolean { return r.buffers[bufferRecords.slotIndex(buffer.id)].slice != 0; }
+export function rotating(this r: Resources, buffer: GPUBuffer): boolean {
+	return r.buffers[bufferRecords.slotIndex(buffer.id)].slice != 0;
+}
 
 export function lastUse(this r: Resources, buffer: GPUBuffer): uint64 {
 	return r.buffers[bufferRecords.slotIndex(buffer.id)].lastUse;

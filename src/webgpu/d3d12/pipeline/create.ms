@@ -17,15 +17,24 @@ import {
 	topologyIndex,
 	vertexFormatNative,
 } from "../../types.ms";
-import { checkedComputeModule, checkedRenderModule, colorWriteBits, stencil8Mask } from "../../validate.ms";
+import {
+	checkedComputeModule,
+	checkedRenderModule,
+	colorWriteBits,
+	stencil8Mask,
+} from "../../validate.ms";
 import { put } from "../../pool.ms";
 import { ShaderNative, entryName } from "./shader.ms";
 
 const VERTEX_FORMATS: int32[] = [
-	dxgi.R8G8_UINT, dxgi.R8G8B8A8_UINT, dxgi.R8G8_SINT, dxgi.R8G8B8A8_SINT, dxgi.R8G8_UNORM, dxgi.R8G8B8A8_UNORM, dxgi.R8G8_SNORM, dxgi.R8G8B8A8_SNORM,
-	dxgi.R16G16_UINT, dxgi.R16G16B16A16_UINT, dxgi.R16G16_SINT, dxgi.R16G16B16A16_SINT, dxgi.R16G16_UNORM, dxgi.R16G16B16A16_UNORM, dxgi.R16G16_SNORM, dxgi.R16G16B16A16_SNORM,
-	dxgi.R16G16_FLOAT, dxgi.R16G16B16A16_FLOAT, dxgi.R32_FLOAT, dxgi.R32G32_FLOAT, dxgi.R32G32B32_FLOAT, dxgi.R32G32B32A32_FLOAT, dxgi.R32_UINT, dxgi.R32G32_UINT,
-	dxgi.R32G32B32_UINT, dxgi.R32G32B32A32_UINT, dxgi.R32_SINT, dxgi.R32G32_SINT, dxgi.R32G32B32_SINT, dxgi.R32G32B32A32_SINT,
+	dxgi.R8G8_UINT, dxgi.R8G8B8A8_UINT, dxgi.R8G8_SINT, dxgi.R8G8B8A8_SINT,
+	dxgi.R8G8_UNORM, dxgi.R8G8B8A8_UNORM, dxgi.R8G8_SNORM, dxgi.R8G8B8A8_SNORM,
+	dxgi.R16G16_UINT, dxgi.R16G16B16A16_UINT, dxgi.R16G16_SINT, dxgi.R16G16B16A16_SINT,
+	dxgi.R16G16_UNORM, dxgi.R16G16B16A16_UNORM, dxgi.R16G16_SNORM, dxgi.R16G16B16A16_SNORM,
+	dxgi.R16G16_FLOAT, dxgi.R16G16B16A16_FLOAT, dxgi.R32_FLOAT, dxgi.R32G32_FLOAT,
+	dxgi.R32G32B32_FLOAT, dxgi.R32G32B32A32_FLOAT, dxgi.R32_UINT, dxgi.R32G32_UINT,
+	dxgi.R32G32B32_UINT, dxgi.R32G32B32A32_UINT, dxgi.R32_SINT, dxgi.R32G32_SINT,
+	dxgi.R32G32B32_SINT, dxgi.R32G32B32A32_SINT,
 ];
 
 const BLEND_ZERO = 1;
@@ -42,12 +51,16 @@ const BLEND_SRC_ALPHA_SAT = 11;
 const BLEND_BLEND_FACTOR = 14;
 const BLEND_INV_BLEND_FACTOR = 15;
 const BLEND_FACTORS: int32[] = [
-	BLEND_ZERO, BLEND_ONE, BLEND_SRC_COLOR, BLEND_INV_SRC_COLOR, BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA, BLEND_DEST_COLOR, BLEND_INV_DEST_COLOR,
-	BLEND_DEST_ALPHA, BLEND_INV_DEST_ALPHA, BLEND_SRC_ALPHA_SAT, BLEND_BLEND_FACTOR, BLEND_INV_BLEND_FACTOR,
+	BLEND_ZERO, BLEND_ONE, BLEND_SRC_COLOR, BLEND_INV_SRC_COLOR,
+	BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA, BLEND_DEST_COLOR, BLEND_INV_DEST_COLOR,
+	BLEND_DEST_ALPHA, BLEND_INV_DEST_ALPHA, BLEND_SRC_ALPHA_SAT, BLEND_BLEND_FACTOR,
+	BLEND_INV_BLEND_FACTOR,
 ];
 const ALPHA_BLEND_FACTORS: int32[] = [
-	BLEND_ZERO, BLEND_ONE, BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA, BLEND_DEST_ALPHA, BLEND_INV_DEST_ALPHA,
-	BLEND_DEST_ALPHA, BLEND_INV_DEST_ALPHA, BLEND_SRC_ALPHA_SAT, BLEND_BLEND_FACTOR, BLEND_INV_BLEND_FACTOR,
+	BLEND_ZERO, BLEND_ONE, BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA,
+	BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA, BLEND_DEST_ALPHA, BLEND_INV_DEST_ALPHA,
+	BLEND_DEST_ALPHA, BLEND_INV_DEST_ALPHA, BLEND_SRC_ALPHA_SAT, BLEND_BLEND_FACTOR,
+	BLEND_INV_BLEND_FACTOR,
 ];
 const BLEND_OPERATIONS: int32[] = [1, 2, 3, 4, 5];
 const STENCIL_OPERATIONS: int32[] = [1, 2, 3, 6, 4, 5, 7, 8];
@@ -132,17 +145,43 @@ function semanticIndexOf(shader: ShaderNative, location: int32): int32 {
 	for (const attribute of shader.attributes) {
 		if (attribute.location == location) { return attribute.semanticIndex; }
 	}
-	return stopOnMember("vertex attribute shaderLocation (absent from the shader reflection)", `${location}`);
+	return stopOnMember(
+		"vertex attribute shaderLocation (absent from the shader reflection)",
+		`${location}`,
+	);
 }
 
-function stencilFace(ref words: int32[PIPELINE_WORDS], at: int32, face: GPUStencilFaceState, side: string): void {
-	words[at] = stencilOperationNative(STENCIL_OPERATIONS, face.failOp ?? "", `depthStencil.${side}.failOp`, "d3d12");
-	words[at + 1] = stencilOperationNative(STENCIL_OPERATIONS, face.depthFailOp ?? "", `depthStencil.${side}.depthFailOp`, "d3d12");
-	words[at + 2] = stencilOperationNative(STENCIL_OPERATIONS, face.passOp ?? "", `depthStencil.${side}.passOp`, "d3d12");
+function stencilFace(
+	ref words: int32[PIPELINE_WORDS],
+	at: int32,
+	face: GPUStencilFaceState,
+	side: string,
+): void {
+	words[at] = stencilOperationNative(
+		STENCIL_OPERATIONS,
+		face.failOp ?? "",
+		`depthStencil.${side}.failOp`,
+		"d3d12",
+	);
+	words[at + 1] = stencilOperationNative(
+		STENCIL_OPERATIONS,
+		face.depthFailOp ?? "",
+		`depthStencil.${side}.depthFailOp`,
+		"d3d12",
+	);
+	words[at + 2] = stencilOperationNative(
+		STENCIL_OPERATIONS,
+		face.passOp ?? "",
+		`depthStencil.${side}.passOp`,
+		"d3d12",
+	);
 	words[at + 3] = compareFunction(face.compare, `depthStencil.${side}.compare`);
 }
 
-function pipelineWords(descriptor: GPURenderPipelineDescriptor, topology: int32): int32[PIPELINE_WORDS] {
+function pipelineWords(
+	descriptor: GPURenderPipelineDescriptor,
+	topology: int32,
+): int32[PIPELINE_WORDS] {
 	let words: int32[PIPELINE_WORDS] = [0];
 	words[PIPELINE_TOPOLOGY_TYPE] = TOPOLOGY_TYPES[topology];
 	words[PIPELINE_SAMPLE_COUNT] = descriptor.multisample.count;
@@ -164,7 +203,10 @@ function pipelineWords(descriptor: GPURenderPipelineDescriptor, topology: int32)
 	words[PIPELINE_DSV_FORMAT] = info.depthStencil;
 	words[PIPELINE_DEPTH_ENABLE] = 1;
 	words[PIPELINE_DEPTH_WRITE] = descriptor.depthStencil.depthWriteEnabled ? 1 : 0;
-	words[PIPELINE_DEPTH_FUNC] = compareFunction(descriptor.depthStencil.depthCompare, "depthStencil.depthCompare");
+	words[PIPELINE_DEPTH_FUNC] = compareFunction(
+		descriptor.depthStencil.depthCompare,
+		"depthStencil.depthCompare",
+	);
 	words[PIPELINE_STENCIL_ENABLE] = info.stencil ? 1 : 0;
 	return words;
 }
@@ -178,14 +220,26 @@ function inputElements(
 	for (let b: int32 = 0; b < GPU_MAX_VERTEX_BUFFERS; b++) {
 		const buffer = descriptor.vertex.buffers[b];
 		const stepMode: string | null = buffer.stepMode;
-		if (stepMode != null && stepMode != "vertex" && stepMode != "instance") { stopOnMember("vertex.buffers stepMode", stepMode); }
+		if (stepMode != null && stepMode != "vertex" && stepMode != "instance") {
+			stopOnMember("vertex.buffers stepMode", stepMode);
+		}
 		for (const attribute of buffer.attributes) {
 			const format = attribute.format;
 			if (format == null) { continue; }
-			if (count == GPU_MAX_VERTEX_ATTRIBUTES) { stop(`pipeline ${labelOf(descriptor.label)} has over ${GPU_MAX_VERTEX_ATTRIBUTES} vertex attributes`); }
+			if (count == GPU_MAX_VERTEX_ATTRIBUTES) {
+				stop(
+					`pipeline ${labelOf(descriptor.label)} has over ${GPU_MAX_VERTEX_ATTRIBUTES} ` +
+						`vertex attributes`,
+				);
+			}
 			const e = count * INPUT_ELEMENT_WORDS;
 			words[e] = semanticIndexOf(shader, attribute.shaderLocation);
-			words[e + 1] = vertexFormatNative(VERTEX_FORMATS, format, "vertex attribute format", "d3d12");
+			words[e + 1] = vertexFormatNative(
+				VERTEX_FORMATS,
+				format,
+				"vertex attribute format",
+				"d3d12",
+			);
 			words[e + 2] = b;
 			words[e + 3] = attribute.offset;
 			words[e + 4] = stepMode == "instance" ? 1 : 0;
@@ -211,10 +265,20 @@ function colorTargets(
 		words[t + 1] = target.blendEnabled ? 1 : 0;
 		words[t + 2] = blendFactor(color.srcFactor, false, "blend.color.srcFactor");
 		words[t + 3] = destinationFactor(color.dstFactor, false, "blend.color.dstFactor");
-		words[t + 4] = blendOperationNative(BLEND_OPERATIONS, color.operation ?? "", "blend.color.operation", "d3d12");
+		words[t + 4] = blendOperationNative(
+			BLEND_OPERATIONS,
+			color.operation ?? "",
+			"blend.color.operation",
+			"d3d12",
+		);
 		words[t + 5] = blendFactor(alpha.srcFactor, true, "blend.alpha.srcFactor");
 		words[t + 6] = destinationFactor(alpha.dstFactor, true, "blend.alpha.dstFactor");
-		words[t + 7] = blendOperationNative(BLEND_OPERATIONS, alpha.operation ?? "", "blend.alpha.operation", "d3d12");
+		words[t + 7] = blendOperationNative(
+			BLEND_OPERATIONS,
+			alpha.operation ?? "",
+			"blend.alpha.operation",
+			"d3d12",
+		);
 		words[t + 8] = colorWriteBits(target.writeMask);
 		words[t + 9] = formatInfo(format, `fragment.targets[${i}].format`).renderTarget;
 		count += 1;
@@ -272,10 +336,20 @@ export function createComputePipeline(
 	id: uint32,
 	descriptor: GPUComputePipelineDescriptor,
 ): Result<void, NativeError> {
-	checkedComputeModule(shader.compute, entryName(descriptor.compute.entryPoint), shader.computeEntry);
+	checkedComputeModule(
+		shader.compute,
+		entryName(descriptor.compute.entryPoint),
+		shader.computeEntry,
+	);
 	let state: uint64 = 0;
 	try checkedFor(
-		dx12ComputePipelineCreate(device, signature, shader.computeBytes[0], shader.computeBytes.length as uint64, state),
+		dx12ComputePipelineCreate(
+			device,
+			signature,
+			shader.computeBytes[0],
+			shader.computeBytes.length as uint64,
+			state,
+		),
 		`pipeline ${labelOf(descriptor.label)} built from module ${labelOf(shader.label)}`,
 	);
 	put(pipelines, id, { state: state, topology: 0 });

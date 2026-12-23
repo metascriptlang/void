@@ -112,7 +112,12 @@ export struct Descriptors {
 }
 
 const NO_RANGE: SubresourceRange = { baseMip: 0, mips: 0, baseLayer: 0, layers: 0 };
-const NO_VIEW: ViewNative = { shaderResource: NO_DESCRIPTOR, unordered: NO_DESCRIPTOR, texture: 0, range: NO_RANGE };
+const NO_VIEW: ViewNative = {
+	shaderResource: NO_DESCRIPTOR,
+	unordered: NO_DESCRIPTOR,
+	texture: 0,
+	range: NO_RANGE,
+};
 const NO_GROUP: GroupNative = { uniforms: [], tables: [], owned: [], uses: [] };
 
 export function closedDescriptors(): Descriptors {
@@ -150,13 +155,36 @@ export function openDescriptors(device: uint64): Result<Descriptors, NativeError
 
 function makeHeaps(ref d: Descriptors): Result<void, NativeError> {
 	d.views = try openFreeList(d.device, DescriptorHeapType.View, INITIAL_VIEW_COUNT);
-	d.samplers = try descriptorHeap(d.device, DescriptorHeapType.Sampler, INITIAL_SAMPLER_COUNT, false);
+	d.samplers = try descriptorHeap(
+		d.device,
+		DescriptorHeapType.Sampler,
+		INITIAL_SAMPLER_COUNT,
+		false,
+	);
 	d.targets = try openScratch(d.device, DescriptorHeapType.RenderTarget, INITIAL_TARGET_COUNT);
 	d.depths = try openScratch(d.device, DescriptorHeapType.DepthStencil, INITIAL_TARGET_COUNT);
-	d.attachments = try openFreeList(d.device, DescriptorHeapType.RenderTarget, INITIAL_ATTACHMENT_COUNT);
-	d.depthAttachments = try openFreeList(d.device, DescriptorHeapType.DepthStencil, INITIAL_ATTACHMENT_COUNT);
-	d.visibleViews = try openVisible(d.device, DescriptorHeapType.View, VISIBLE_VIEW_MINIMUM, VISIBLE_VIEW_MAXIMUM);
-	d.visibleSamplers = try openVisible(d.device, DescriptorHeapType.Sampler, VISIBLE_SAMPLER_MINIMUM, VISIBLE_SAMPLER_MAXIMUM);
+	d.attachments = try openFreeList(
+		d.device,
+		DescriptorHeapType.RenderTarget,
+		INITIAL_ATTACHMENT_COUNT,
+	);
+	d.depthAttachments = try openFreeList(
+		d.device,
+		DescriptorHeapType.DepthStencil,
+		INITIAL_ATTACHMENT_COUNT,
+	);
+	d.visibleViews = try openVisible(
+		d.device,
+		DescriptorHeapType.View,
+		VISIBLE_VIEW_MINIMUM,
+		VISIBLE_VIEW_MAXIMUM,
+	);
+	d.visibleSamplers = try openVisible(
+		d.device,
+		DescriptorHeapType.Sampler,
+		VISIBLE_SAMPLER_MINIMUM,
+		VISIBLE_SAMPLER_MAXIMUM,
+	);
 	return Result.ok(null);
 }
 
