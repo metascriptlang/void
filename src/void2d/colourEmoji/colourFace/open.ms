@@ -14,6 +14,35 @@ export class ColourFaceOpened {
 	face: ColourFace | null = null;
 }
 
+function openTables(face: ColourFace, bytes: uint8[]): int32 {
+	if (face.cblc.found != face.cbdt.found) {
+		return fail(
+			face.cblc.found
+				? "CBLC is present without CBDT"
+				: "CBDT is present without CBLC",
+		);
+	}
+	if (!face.cblc.found && !face.sbix.found && !face.colr.found) {
+		return COLOUR_NONE;
+	}
+	const m = tableSpan(bytes, face.maxp);
+	face.numGlyphs = rd16(m, 4);
+	if (!face.maxp.found || m.bad) {
+		return fail("a colour font needs a maxp with a glyph count");
+	}
+	if (!face.cmap.found) {
+		return fail("a colour font without cmap");
+	}
+	let status = face.cblc.found ? openCblc(face, bytes) : COLOUR_OK;
+	if (status == COLOUR_OK && face.sbix.found) {
+		status = openSbix(face, bytes);
+	}
+	if (status == COLOUR_OK && face.colr.found) {
+		status = openColr(face, bytes);
+	}
+	return status == COLOUR_OK ? chooseIndex(face, bytes) : status;
+}
+
 export function colourFaceOpen(
 	bytes: uint8[],
 	fontStart: int64,
@@ -51,37 +80,8 @@ export function colourFaceOpen(
 	face.sbix = findTable(face, bytes, dir, tables, "sbix");
 	face.colr = findTable(face, bytes, dir, tables, "COLR");
 	face.cpal = findTable(face, bytes, dir, tables, "CPAL");
-	let status = COLOUR_NONE;
-	if (face.cblc.found != face.cbdt.found) {
-		status = fail(
-			`${face.cblc.found ? "CBLC" : "CBDT"} is present without ${face.cblc.found ? "CBDT" : "CBLC"}`,
-		);
-	} else if (face.cblc.found || face.sbix.found || face.colr.found) {
-		status = COLOUR_OK;
-	}
-	if (status == COLOUR_OK) {
-		const m = tableSpan(bytes, face.maxp);
-		face.numGlyphs = rd16(m, 4);
-		if (!face.maxp.found || m.bad) {
-			status = fail("a colour font needs a maxp with a glyph count");
-		} else if (!face.cmap.found) {
-			status = fail("a colour font without cmap");
-		}
-	}
-	if (status == COLOUR_OK && face.cblc.found) {
-		status = openCblc(face, bytes);
-	}
-	if (status == COLOUR_OK && face.sbix.found) {
-		status = openSbix(face, bytes);
-	}
-	if (status == COLOUR_OK && face.colr.found) {
-		status = openColr(face, bytes);
-	}
-	if (status == COLOUR_OK) {
-		status = chooseIndex(face, bytes);
-	}
-	result.status = status;
-	if (status == COLOUR_OK) {
+	result.status = openTables(face, bytes);
+	if (result.status == COLOUR_OK) {
 		result.face = face;
 	}
 	return result;
