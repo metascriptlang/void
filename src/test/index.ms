@@ -139,6 +139,7 @@ import "./preparePipelinesCheck";
 import "./screenDropCheck";
 import "./openingFillCheck";
 import "./alphaZeroCheck";
+import "./boxInteriorCheck";
 import "./keptFileCheck";
 import "./cascadesCheck";
 import "./cascadeShadowCheck";

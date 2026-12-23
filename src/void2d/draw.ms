@@ -40,7 +40,7 @@ import {
 	DrawContext2D, currentContext, useContext, useDefaultContext, isDefaultContext, uploaded,
 	spriteInstanceCount,
 	effectField, effectMatrix,
-	uiInstanceCount, pushUiInstance, recordUiDraw,
+	uiInstanceCount, pushUiInstance, pushUiInstancePart, recordUiDraw,
 	resetContext, commandCount, targetCommandCount, effectCount, vertexCount, drawCommandCount,
 	targetDepth, renderTargetScaleNow, beginTargetList, endTargetList,
 	pushVertex as pushVertexRaw, pushEffect, pushGradientEffect, recordProjectiveDraw, recordClip,
@@ -55,7 +55,7 @@ import {
 	shaderRowView, shaderRowSampler, SAVED_RUN_FLOATS,
 	shareBlockRow, shareEffectRow,
 } from "./displayList";
-import { Vec2, Color, Tile, Transform2D, Smooth, rgba } from "./types";
+import { Bounds2D, Vec2, Color, Tile, Transform2D, Smooth, rgba } from "./types";
 import { Homography2D, identityHomography } from "./homography";
 import { zeroFlags } from "./zeros";
 import { CornerRadii } from "./boxStyle";
@@ -1732,6 +1732,19 @@ export function appendSprite(
 export function drawUiInstance(view: uint32, blend: BlendMode, inst: UiInstance): void {
 	useRun(Pipeline.Ui, view == 0 ? void2dWhiteView() : view, false, blend);
 	pushUiInstance(inst, originXOffset(), originYOffset());
+}
+
+export function drawUiInstancePart(
+	view: uint32, blend: BlendMode, inst: UiInstance, part: Bounds2D,
+): void {
+	useRun(Pipeline.Ui, view == 0 ? void2dWhiteView() : view, false, blend);
+	pushUiInstancePart(inst, part, originXOffset(), originYOffset());
+}
+
+// A clip on turned axes is the command's, and then an instance's own clip rect is not read.
+export function instancePartsAvailable(): boolean {
+	const ctx: DrawContext2D = currentContext();
+	return ctx.clip.uMax <= ctx.clip.uMin;
 }
 
 export function useGlyphRun(view: uint32, blend: BlendMode): void {

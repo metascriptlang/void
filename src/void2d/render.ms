@@ -80,6 +80,8 @@ import {
 	rewriteSprite,
 	spriteInstancingAvailable,
 	drawUiInstance,
+	drawUiInstancePart,
+	instancePartsAvailable,
 	useGlyphRun,
 	originXOffset,
 	originYOffset,
@@ -119,7 +121,8 @@ import {
 	reopenLast,
 	FRINGE_HALF_WIDTH,
 } from "./draw";
-import { InstanceMode, SDF_GLYPH_FLAG, RAW_COVERAGE_FLAG, uiInstance } from "./instance";
+import { InstanceMode, SDF_GLYPH_FLAG, RAW_COVERAGE_FLAG, UiInstance, uiInstance } from "./instance";
+import { boxInterior, stripsAround } from "./boxInterior";
 import {
 	NO_LABEL_TEXT,
 	shapeLabel,
@@ -196,6 +199,7 @@ import { PixelFormat, contextGeneration } from "../gpu/door";
 import { colorMatrixAlphaOnly, colorMatrixAlphaMask, NO_COLOR_MATRIX } from "./effect";
 import {
 	NO_BOX_STYLE, BorderStyle, BorderWidths, BoxFill, BoxFillKind, BoxShadow, CornerRadii, boxStyles,
+	paintsAlone,
 } from "./boxStyle";
 import { GradientSpace } from "./gradient";
 import { axisAligned, snapEdge, snapOffset, snapBoxEdges, snapStroke } from "./snap";
@@ -1266,6 +1270,31 @@ function drawBoxShadow(
 	});
 }
 
+// GPUI's insert_quad (window.rs:5283 @a923622) for a box with a border and no fill: the box again
+// for each strip around its interior, so the interior is not shaded for nothing. A filled box stays
+// whole, because without a depth pass its parts shade the same pixels.
+function emitHollowBox(box: UiInstance, scale: float32, blend: BlendMode): boolean {
+	const deviceX: float32 = box.affine.a * scale;
+	const deviceY: float32 = box.affine.d * scale;
+	const most: float32 = deviceX > deviceY ? deviceX : deviceY;
+	const [tl, tr, br, bl] = box.uvRadii;
+	const [left, top, right, bottom] = box.borders;
+	const whole: Bounds2D = {
+		xMin: box.x * scale, yMin: box.y * scale,
+		xMax: box.x * scale + box.w * deviceX, yMax: box.y * scale + box.h * deviceY,
+	};
+	const inside = boxInterior(whole, [tl * most, tr * most, br * most, bl * most],
+		[left * deviceX, top * deviceY, right * deviceX, bottom * deviceY]);
+	if (inside == null) { return false; }
+	for (const part of stripsAround(whole, inside)) {
+		drawUiInstancePart(sharedGlyphView(), blend, box, {
+			xMin: part.xMin / scale, yMin: part.yMin / scale,
+			xMax: part.xMax / scale, yMax: part.yMax / scale,
+		});
+	}
+	return true;
+}
+
 // cardOneInstance: one visible shadow with no spread over a solid fill is ONE instance carrying
 // shadow, fill and border; an inset one also needs an opaque solid border, because its shader path
 // draws no fill under the ring. Anything else is GPUI's paint order as instances: drop shadows, the
@@ -1332,7 +1361,7 @@ function emitBox(
 			];
 			extra = rgba(shadow.color.r, shadow.color.g, shadow.color.b, shadow.color.a * na);
 		}
-		drawUiInstance(sharedGlyphView(), blend, {
+		const box: UiInstance = {
 			...uiInstance(InstanceMode.Box, world, at.x, at.y, w, h, col),
 			uvRadii: radii,
 			borders: borders,
@@ -1340,7 +1369,12 @@ function emitBox(
 			params1: params1,
 			border: edge,
 			extra: extra,
-		});
+		};
+		const hollow: boolean = aligned && visible == 0 && col.a <= 0.0 &&
+			rowUnseen(s, i, 0.0) && instancePartsAvailable();
+		if (!hollow || !emitHollowBox(box, scale, blend)) {
+			drawUiInstance(sharedGlyphView(), blend, box);
+		}
 		return;
 	}
 	const margin: Vec2 = dropMargin(boxStyles[payload].shadows, aligned, deviceAX, deviceDX);
@@ -1719,8 +1753,9 @@ function drawOwn(s: Scene2D, i: int32, na: float32, vw: float32, vh: float32): v
 	const scoped: boolean = inScope();
 	const clipped: boolean = clipIntersectsQuad(vtl, vtr, vbr, vbl);
 	const unpainted: boolean = s.kinds[i] === DrawKind.Rect
-		&& s.payloads[i] == NO_BOX_STYLE
-		&& s.paints[i].color.a <= 0.0;
+		&& s.paints[i].color.a <= 0.0
+		&& (s.payloads[i] == NO_BOX_STYLE
+			|| (rowUnseen(s, i, 0.0) && !boxStyles[s.payloads[i]].paintsAlone()));
 	const blank: boolean = s.kinds[i] === DrawKind.Group || s.kinds[i] === DrawKind.Mask
 		|| unpainted;
 	s.culls[i] = scoped || !clipped || blank ? emptyBounds() : reach;

@@ -25,6 +25,7 @@
 // the hardware scissor.
 
 import { Bounds2D, Color, Transform2D, rgba } from "./types";
+import { overlap } from "./boxInterior";
 import { Homography2D, identityHomography } from "./homography";
 import { Mat4 } from "../math/math3d";
 import { NO_COLOR_MATRIX, writeColorMatrix, readColorMatrix } from "./effect";
@@ -1148,12 +1149,27 @@ export function pushVertex(
 // Append one UI instance as the words the GPU reads: float lanes by their bits and colours
 // packed to UBYTE4N here, once, instead of on every upload.
 export function pushUiInstance(inst: UiInstance, originX: float32, originY: float32): void {
+	pushClippedUi(inst, originX, originY, clipLane());
+}
+
+// The instance cut to `part`, a rect in the same units as its origin.
+export function pushUiInstancePart(
+	inst: UiInstance, part: Bounds2D, originX: float32, originY: float32,
+): void {
+	pushClippedUi(inst, originX, originY, overlap(clipLane(), {
+		xMin: part.xMin - originX, yMin: part.yMin - originY,
+		xMax: part.xMax - originX, yMax: part.yMax - originY,
+	}));
+}
+
+function pushClippedUi(
+	inst: UiInstance, originX: float32, originY: float32, clip: Bounds2D,
+): void {
 	const [u0, u1, u2, u3] = inst.uvRadii;
 	const [bl, bt, br, bb] = inst.borders;
 	const [p1, p2, p3] = inst.params;
 	const [q0, q1, q2, q3] = inst.params1;
 	const a: Transform2D = inst.affine;
-	const clip: Bounds2D = clipLane();
 	pushUiWords([
 		floatBits(a.a), floatBits(a.b), floatBits(a.c), floatBits(a.d),
 		floatBits(inst.x - originX), floatBits(inst.y - originY), floatBits(inst.w), floatBits(inst.h),

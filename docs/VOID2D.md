@@ -199,13 +199,24 @@ attributes the web intersection gives (31 words a record). `src/test/instanceLay
 arithmetic, so the commit that first overflows either is the commit that goes red — which is
 the commit that has to take the fallback.
 
+**A box records only what it shows** (2026-12-24, after GPUI's `insert_quad`, `window.rs:5283` at
+`a923622`). One with no visible fill, border or shadow records nothing (`boxStyle.ms` `paintsAlone`).
+One with a border and no fill records four instances, itself cut to each strip around its interior
+(`boxInterior.ms`), when that leaves out at least 128 x 128 device pixels, Chromium's least saving
+for a split. Its corners and dashes are still worked out from the whole box, so the picture is the
+same: of 135 golden scenes drawn on GL before and after, two moved, by one level of 255 where a cut
+quad's interpolated colour rounds the other way. A filled box stays whole: GPUI cuts it for a depth pass void2d has
+not. A blend that writes where the source is empty (None, Multiply, Min), an app shader, a shadow, a
+turned box and a turned Mask keep one instance.
+
 **Each UI instance carries its own clip rect** (arc void2d-gpui, 2026-11). The recorder writes
 the active Mask's rect into the clip lane when the instance is recorded: snapped outward to device
 pixels exactly as the scissor snaps it (`coverage.ms` `scissorMin`/`scissorMax`), origin-relative
 and before a scroll scope's shift, which is whole device pixels, so the lane lands on the edges the
 scissor had. No Mask writes a wide sentinel (`NO_INSTANCE_CLIP`), an empty clip a zero rect. The UI
 vertex stage takes its four clip distances from the lane unless the draw's uniform carries a
-rotated Mask's planes. Because the instance clips itself, an axis-aligned unrounded Mask no longer
+rotated Mask's planes, and cuts an upright quad to the lane there, as GPUI's `clip_to_mask` does
+(`shaders.wgsl:225` at `a923622`): the fragment stage's `discard` drops a pixel only after shading it. Because the instance clips itself, an axis-aligned unrounded Mask no longer
 closes a UI run or records a scissor (`draw.ms` `moveClip`): a UI draw under such a clip carries
 an open scissor (`displayList.ms` `scissorClipFor`), so rect Masks share a draw and a promised list
 lays its rows out lane by lane across them. Vertex and sprite runs, and a rotated or rounded Mask,

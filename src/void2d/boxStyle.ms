@@ -229,6 +229,17 @@ export function checkFill(fill: BoxFill): void {
 	}
 }
 
+// Whether the style paints anything itself, whatever the node's own colour is.
+export function paintsAlone(this s: Readonly<BoxStyle>): boolean {
+	const b: BorderWidths = s.borders;
+	if (s.borderColor.a > 0.0 && b.left + b.top + b.right + b.bottom > 0.0) { return true; }
+	if (s.fill.kind !== BoxFillKind.Solid && (s.fill.from.a > 0.0 || s.fill.to.a > 0.0)) { return true; }
+	for (const shadow of s.shadows) {
+		if (shadow.color.a > 0.0) { return true; }
+	}
+	return false;
+}
+
 export function ditheredFill(this s: BoxStyle): BoxStyle {
 	return { ...s, fill: { ...s.fill, dither: true } };
 }

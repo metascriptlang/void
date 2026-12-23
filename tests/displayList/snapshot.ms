@@ -1326,6 +1326,37 @@ test "a box style beside a colour effect draws through the UI program with the e
 	assert uiEffects() == 1;
 }
 
+function outlined(fill: Color, style: BoxStyle, blend: BlendMode): int32 {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	s.add(s.rect(200.0, 160.0, fill).at(10.0, 10.0)).setBoxStyle(style).setBlend(blend);
+	record(s.refOf(s.root), 240.0, 200.0, 1.0);
+	return uiInstanceCount();
+}
+
+test "a large box with a border and no fill draws the strips its border is in" {
+	const clear = rgba(0.0, 0.0, 0.0, 0.0);
+	const red = rgba(1.0, 0.0, 0.0, 0.5);
+	const edge = BoxStyle.create(CornerRadii.uniform(8.0), BorderWidths.uniform(1.0), red);
+	assert outlined(clear, edge, BlendMode.Alpha) == 4;
+	assert uiInstanceField(2, WORD_UI_CLIP_RECT + 2) < 30.0 && uiInstanceField(3, WORD_UI_CLIP_RECT) > 190.0;
+	assert outlined(clear, edge.dashed(), BlendMode.Alpha) == 4;
+	assert outlined(red, edge, BlendMode.Alpha) == 1;
+	assert outlined(clear, edge, BlendMode.Multiply) == 1;
+	assert outlined(clear, edge.castShadow(red, 3.0, 2.0, 1.0), BlendMode.Alpha) == 1;
+}
+
+test "a styled box that shows neither fill, border nor shadow records nothing" {
+	const clear = rgba(0.0, 0.0, 0.0, 0.0);
+	const red = rgba(1.0, 0.0, 0.0, 1.0);
+	const round = BoxStyle.create(CornerRadii.uniform(8.0), BorderWidths.uniform(0.0), red);
+	assert outlined(clear, round, BlendMode.Alpha) == 0;
+	assert outlined(clear, BoxStyle.create(CornerRadii.uniform(8.0), BorderWidths.uniform(1.0), clear), BlendMode.Alpha) == 0;
+	assert outlined(clear, round, BlendMode.None) == 1;
+	assert outlined(red, round, BlendMode.Alpha) == 1;
+	assert outlined(clear, round.castShadow(red, 3.0, 2.0, 1.0), BlendMode.Alpha) == 1;
+	assert outlined(clear, round.checkerFill(red, clear, 4.0), BlendMode.Alpha) == 1;
+}
+
 const ADD_LANE: int32 = 16;
 const KEY_LANE: int32 = 20;
 

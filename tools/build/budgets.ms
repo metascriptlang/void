@@ -83,7 +83,7 @@ const FRAME: [string, string][] = [
 			"cellBounds emitImage appendTile quadTile rewriteTile drawScaleGrid " +
 			"sharedGlyphView renderScaleGrid showsEditing faded segmentBox emitRunBox " +
 			"emitRunLine emitDecorations neighbourSpan emitHighlights emitCaret emitTiles " +
-			"cellMatrix tileBounds drawnEnd tileTint retilable queueRetile retileRow " +
+			"emitHollowBox cellMatrix tileBounds drawnEnd tileTint retilable queueRetile retileRow " +
 			"lanesFor laneParent openLanes closeEnclosure closeLanes remapLaneRows " +
 			"checkNoOverlap",
 	],
@@ -96,18 +96,21 @@ const FRAME: [string, string][] = [
 	["glyphAtlas", "tile markDrawn beginFrame pageHandle"],
 	[
 		"displayList",
-		"resetContext growTo pushUiInstance pushSpriteInstance pushVertex recordProjectiveDraw " +
+		"resetContext growTo pushUiInstance pushUiInstancePart pushClippedUi " +
+			"pushSpriteInstance pushVertex recordProjectiveDraw " +
 			"recordUiDraw recordSpriteDraw startCommand pushEffect recordClip " +
 			"putSpriteInstance layLanes lanesReorderable laneSourceHolding",
 	],
 	[
 		"draw",
 		"openBracket startContext end2d flushTargets prepare drawScreen drawUiInstance " +
-			"drawSpriteAffine useRun openRun closeRun finishRecording applyClip " +
+			"drawUiInstancePart instancePartsAvailable drawSpriteAffine useRun openRun " +
+			"closeRun finishRecording applyClip " +
 			"pushRoundedClip popClip setEffect drawMeshRange beginSprites appendSprite " +
 			"rewriteSprite splitRun closeLaneRun restoreLaneRun reopenLast",
 	],
 	["snap", "snapBoxEdges"],
+	["boxInterior", "boxInterior stripsAround overlap"],
 	["textLayout", "lineBoxAt lineOfIndex"],
 ];
 const REBUILD: [string, string][] = [

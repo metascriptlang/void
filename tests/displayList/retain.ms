@@ -47,7 +47,7 @@ import {
 import { Color, rgba, tile, identity2d, vec2, Tile, whiteTile } from "../../src/void2d/types";
 import { TextRun, UnderlineStyle } from "../../src/void2d/textLayout";
 import { DEFAULT_FONT } from "../../src/void2d/font";
-import { CornerRadii } from "../../src/void2d/boxStyle";
+import { BorderWidths, BoxStyle, CornerRadii } from "../../src/void2d/boxStyle";
 
 export const W: float32 = 200.0;
 export const H: float32 = 120.0;
@@ -525,6 +525,31 @@ test "a fade that reaches 0 or leaves it changes what is recorded, and a fade be
 	assert check(s, "text set at 0", "patch");
 	c.editor.setAlpha(1.0);
 	assert check(s, "that text shown", "splice");
+}
+
+test "an outlined box that gains a fill, loses its edge or shrinks changes how many parts it records" {
+	const c: Corpus = corpus();
+	const s: Scene2D = c.s;
+	const clear = rgba(0.0, 0.0, 0.0, 0.0);
+	const red = rgba(1.0, 0.0, 0.0, 1.0);
+	const card = s.add(s.rect(180.0, 110.0, clear).at(4.0, 4.0));
+	card.setBoxStyle(BoxStyle.create(CornerRadii.uniform(6.0), BorderWidths.uniform(1.0), red));
+	frame(s);
+	assert check(s, "a still outline", "patch");
+	card.setX(9.0);
+	assert check(s, "a moved outline", "patch");
+	card.setColor(red);
+	assert check(s, "a filled outline", "splice");
+	card.setColor(clear);
+	assert check(s, "an outline again", "splice");
+	card.setSize(60.0, 40.0);
+	assert check(s, "a small outline", "splice");
+	card.setBoxStyle(BoxStyle.create(CornerRadii.uniform(6.0), BorderWidths.uniform(0.0), red));
+	assert check(s, "no outline", "splice");
+	card.setX(4.0);
+	assert check(s, "a move unseen", "patch");
+	card.setColor(red);
+	assert check(s, "a fill with no outline", "splice");
 }
 
 test "reverse-ordered local and inherited-alpha changes propagate in preorder" {
