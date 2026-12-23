@@ -29,7 +29,7 @@ import { pipelines } from "./pipeline";
 import { samplers } from "./sampler";
 import { NativeBinding, shaders } from "./shader";
 import {
-	STAGE_COMPUTE,
+	Stage,
 	bindBuffer,
 	bindSampler,
 	bindTexture,
@@ -89,7 +89,7 @@ function applyComputeUniforms(s: int32, g: int32): void {
 		const e = entryOf(bindGroups[g], shaders[s].uniforms[u].binding);
 		const offset = (boundFacts.dynamicOffsets[bindGroupRecords.slots[g].dynamicIndex[e]] as int64) + bindGroups[g].entries[e].offset;
 		const b = bufferRecords.slotIndex(bindGroups[g].entries[e].buffer.id);
-		bindBuffer(STAGE_COMPUTE, buffers[b].natives[buffers[b].active], offset, shaders[s].uniforms[u].nativeSlot);
+		bindBuffer(Stage.Compute, buffers[b].natives[buffers[b].active], offset, shaders[s].uniforms[u].nativeSlot);
 	}
 }
 
@@ -99,17 +99,17 @@ function applyComputeResources(s: int32, g: int32): void {
 		const binding: NativeBinding = shaders[s].resources[r];
 		const entry: GPUBindGroupEntry = bindGroups[g].entries[entryOf(bindGroups[g], binding.binding)];
 		if (binding.kind == BindingKind.Sampler) {
-			bindSampler(STAGE_COMPUTE, samplers[samplerRecords.slotIndex(entry.sampler.id)].native, binding.nativeSlot);
+			bindSampler(Stage.Compute, samplers[samplerRecords.slotIndex(entry.sampler.id)].native, binding.nativeSlot);
 		} else if (binding.kind == BindingKind.StorageBuffer) {
 			const b = bufferRecords.slotIndex(entry.buffer.id);
-			bindBuffer(STAGE_COMPUTE, liveBuffer(b), entry.offset, binding.nativeSlot);
-			noteLength(STAGE_COMPUTE, binding.nativeSlot, entryBytes(entry, bufferRecords.slots[b].size));
+			bindBuffer(Stage.Compute, liveBuffer(b), entry.offset, binding.nativeSlot);
+			noteLength(Stage.Compute, binding.nativeSlot, entryBytes(entry, bufferRecords.slots[b].size));
 			lengths = true;
 		} else {
-			bindTexture(STAGE_COMPUTE, viewNative(viewRecords.slotIndex(entry.textureView.id)), binding.nativeSlot);
+			bindTexture(Stage.Compute, viewNative(viewRecords.slotIndex(entry.textureView.id)), binding.nativeSlot);
 		}
 	}
-	if (lengths) { pushLengths(STAGE_COMPUTE); }
+	if (lengths) { pushLengths(Stage.Compute); }
 }
 
 // A pass's dispatches run side by side, but for one that reads what an earlier one wrote, or writes what

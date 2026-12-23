@@ -26,11 +26,14 @@ import {
 export const MAX_STAGE_TEXTURES = 32;
 export const MAX_STAGE_SAMPLERS = 16;
 const MAX_STAGE_BUFFERS = 31;
-export const STAGE_VERTEX = 0;
-export const STAGE_FRAGMENT = 1;
-export const STAGE_COMPUTE = 2;
 const STAGE_COUNT = 3;
 const NO_SAMPLER = null as unknown as Ptr<MtlSamplerImpl>;
+
+export enum Stage {
+	Vertex,
+	Fragment,
+	Compute,
+}
 
 export struct BindStats {
 	buffers: int64;
@@ -62,75 +65,65 @@ export function clearBinds(): void {
 	boundSamplers.fill(NO_SAMPLER);
 }
 
-export function bindBuffer(stage: int32, native: Ptr<MtlBufferImpl>, offset: int64, slot: int32): void {
-	const i = stage * MAX_STAGE_BUFFERS + slot;
+export function bindBuffer(stage: Stage, native: Ptr<MtlBufferImpl>, offset: int64, slot: int32): void {
+	const i = (stage as int32) * MAX_STAGE_BUFFERS + slot;
 	if (boundBuffers[i] == native) {
 		if (boundOffsets[i] == offset) { return; }
-		if (stage == STAGE_VERTEX) {
-			mtlSetVertexBufferOffset(encoder, offset, slot);
-		} else if (stage == STAGE_FRAGMENT) {
-			mtlSetFragmentBufferOffset(encoder, offset, slot);
-		} else {
-			mtlComputeSetBufferOffset(computeEncoder, offset, slot);
+		match (stage) {
+			Stage.Vertex => { mtlSetVertexBufferOffset(encoder, offset, slot); },
+			Stage.Fragment => { mtlSetFragmentBufferOffset(encoder, offset, slot); },
+			Stage.Compute => { mtlComputeSetBufferOffset(computeEncoder, offset, slot); },
 		}
 		boundOffsets[i] = offset;
 		stats.offsets += 1;
 		return;
 	}
-	if (stage == STAGE_VERTEX) {
-		mtlSetVertexBuffer(encoder, native, offset, slot);
-	} else if (stage == STAGE_FRAGMENT) {
-		mtlSetFragmentBuffer(encoder, native, offset, slot);
-	} else {
-		mtlComputeSetBuffer(computeEncoder, native, offset, slot);
+	match (stage) {
+		Stage.Vertex => { mtlSetVertexBuffer(encoder, native, offset, slot); },
+		Stage.Fragment => { mtlSetFragmentBuffer(encoder, native, offset, slot); },
+		Stage.Compute => { mtlComputeSetBuffer(computeEncoder, native, offset, slot); },
 	}
 	boundBuffers[i] = native;
 	boundOffsets[i] = offset;
 	stats.buffers += 1;
 }
 
-export function bindTexture(stage: int32, texture: Ptr<MtlTextureImpl>, slot: int32): void {
-	const i = stage * MAX_STAGE_TEXTURES + slot;
+export function bindTexture(stage: Stage, texture: Ptr<MtlTextureImpl>, slot: int32): void {
+	const i = (stage as int32) * MAX_STAGE_TEXTURES + slot;
 	if (boundTextures[i] == texture) { return; }
-	if (stage == STAGE_VERTEX) {
-		mtlSetVertexTexture(encoder, texture, slot);
-	} else if (stage == STAGE_FRAGMENT) {
-		mtlSetFragmentTexture(encoder, texture, slot);
-	} else {
-		mtlComputeSetTexture(computeEncoder, texture, slot);
+	match (stage) {
+		Stage.Vertex => { mtlSetVertexTexture(encoder, texture, slot); },
+		Stage.Fragment => { mtlSetFragmentTexture(encoder, texture, slot); },
+		Stage.Compute => { mtlComputeSetTexture(computeEncoder, texture, slot); },
 	}
 	boundTextures[i] = texture;
 	stats.textures += 1;
 }
 
-export function bindSampler(stage: int32, sampler: Ptr<MtlSamplerImpl>, slot: int32): void {
-	const i = stage * MAX_STAGE_SAMPLERS + slot;
+export function bindSampler(stage: Stage, sampler: Ptr<MtlSamplerImpl>, slot: int32): void {
+	const i = (stage as int32) * MAX_STAGE_SAMPLERS + slot;
 	if (boundSamplers[i] == sampler) { return; }
-	if (stage == STAGE_VERTEX) {
-		mtlSetVertexSampler(encoder, sampler, slot);
-	} else if (stage == STAGE_FRAGMENT) {
-		mtlSetFragmentSampler(encoder, sampler, slot);
-	} else {
-		mtlComputeSetSampler(computeEncoder, sampler, slot);
+	match (stage) {
+		Stage.Vertex => { mtlSetVertexSampler(encoder, sampler, slot); },
+		Stage.Fragment => { mtlSetFragmentSampler(encoder, sampler, slot); },
+		Stage.Compute => { mtlComputeSetSampler(computeEncoder, sampler, slot); },
 	}
 	boundSamplers[i] = sampler;
 	stats.samplers += 1;
 }
 
-export function noteLength(stage: int32, slot: int32, bytes: int64): void {
-	bufferLengths[stage * GPU_MSL_LENGTHS_SLOT + slot] = bytes as uint32;
+export function noteLength(stage: Stage, slot: int32, bytes: int64): void {
+	bufferLengths[(stage as int32) * GPU_MSL_LENGTHS_SLOT + slot] = bytes as uint32;
 }
 
 // The storage lengths MSL reads at GPU_MSL_LENGTHS_SLOT (Dawn's StorageBufferLengthTracker, set
 // with setBytes as Dawn's ImmediatesTracker uploads them).
-export function pushLengths(stage: int32): void {
-	const at = stage * GPU_MSL_LENGTHS_SLOT;
+export function pushLengths(stage: Stage): void {
+	const at = (stage as int32) * GPU_MSL_LENGTHS_SLOT;
 	const bytes = (GPU_MSL_LENGTHS_SLOT * 4) as int64;
-	if (stage == STAGE_VERTEX) {
-		mtlSetVertexBytes(encoder, bufferLengths[at], bytes, GPU_MSL_LENGTHS_SLOT);
-	} else if (stage == STAGE_FRAGMENT) {
-		mtlSetFragmentBytes(encoder, bufferLengths[at], bytes, GPU_MSL_LENGTHS_SLOT);
-	} else {
-		mtlComputeSetBytes(computeEncoder, bufferLengths[at], bytes, GPU_MSL_LENGTHS_SLOT);
+	match (stage) {
+		Stage.Vertex => { mtlSetVertexBytes(encoder, bufferLengths[at], bytes, GPU_MSL_LENGTHS_SLOT); },
+		Stage.Fragment => { mtlSetFragmentBytes(encoder, bufferLengths[at], bytes, GPU_MSL_LENGTHS_SLOT); },
+		Stage.Compute => { mtlComputeSetBytes(computeEncoder, bufferLengths[at], bytes, GPU_MSL_LENGTHS_SLOT); },
 	}
 }
