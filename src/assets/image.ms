@@ -19,11 +19,12 @@ const STB_MAX_DIMENSIONS: int32 = 1 << 24;
 
 function packRgba(rgba: Readonly<Span<uint8>>): uint32[] {
 	const count = rgba.length / 4;
+	const texels: Readonly<Span<uint8>> = rgba[0..count * 4];
 	let pixels: uint32[] = new Array(count);
 	for (let i: int32 = 0; i < count; i++) {
 		const at = i * 4;
-		pixels[i] = (rgba[at] as uint32) | ((rgba[at + 1] as uint32) << 8)
-			| ((rgba[at + 2] as uint32) << 16) | ((rgba[at + 3] as uint32) << 24);
+		pixels[i] = (texels[at] as uint32) | ((texels[at + 1] as uint32) << 8)
+			| ((texels[at + 2] as uint32) << 16) | ((texels[at + 3] as uint32) << 24);
 	}
 	return pixels;
 }
