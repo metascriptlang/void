@@ -2,14 +2,7 @@ import { Node, NodeKind, TypeFunctionData, getType } from "std/meta";
 import { Builtin, FeatureCondition, IoDirection, ShaderIo, ShaderStage, ShaderType } from "../ir";
 import { computeInput, fragmentInput, vertexInput } from "./builtinInputs";
 import { claim, varyingName } from "./claims";
-import {
-	argumentName,
-	argumentNumber,
-	decorator,
-	hasDecorator,
-	hasPosition,
-	isProgramKey,
-} from "./decorators";
+import { argumentName, argumentNumber, decorator, hasPosition, isStageInput } from "./decorators";
 import { featureCondition } from "./featureReads";
 import { interpolationOf, noInterpolate, samplingOf } from "./interpolation";
 import { Lowering } from "./lowering";
@@ -69,7 +62,7 @@ export @comptime function addAttributes(this l: Lowering, feeder: Node): void {
 	if (outputs == null || !hasPosition(outputs)) { return; }
 	for (const t of signature.typExprParams) {
 		const fields = objectFields(t);
-		if (fields == null || hasDecorator(fields, "binding") || isProgramKey(fields)) { continue; }
+		if (fields == null || !isStageInput(fields)) { continue; }
 		for (const field of l.entry.fieldsOf(t)) {
 			if (decorator(field.decorators, "builtin") != null) { continue; }
 			l.attributeNames.push(field.name);

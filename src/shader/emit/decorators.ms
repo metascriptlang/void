@@ -62,3 +62,7 @@ export @comptime function hasPosition(fields: TypeObjectData): boolean {
 export function isProgramKey(fields: TypeObjectData): boolean {
 	return fields.typExprFieldNames.length > 0 && everyDecorated(fields, "feature");
 }
+
+export function isStageInput(fields: TypeObjectData): boolean {
+	return !hasDecorator(fields, "binding") && !isProgramKey(fields);
+}
