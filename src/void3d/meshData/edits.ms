@@ -23,7 +23,7 @@ export function duplicateVertices(
 	const indexed: boolean = data.isIndexed();
 	let vertices: Vec<float32> = [];
 	for (let corner = 0; corner < corners; corner++) {
-		const vertex: int32 = indexed ? data.indexAt(corner) as int32 : corner;
+		const vertex: int32 = data.cornerVertex(corner, indexed);
 		sources.push(vertex);
 		for (let k = 0; k < width; k++) { vertices.push(data.vertices[vertex * width + k]); }
 	}
@@ -51,9 +51,9 @@ export function recomputeNormals(ref data: MeshData): Result<void, MeshError> {
 	const faces: int32 = data.triangleCount();
 	for (let face = 0; face < faces; face++) {
 		const corner: int32 = face * 3;
-		const a: int32 = indexed ? data.indexAt(corner) as int32 : corner;
-		const b: int32 = indexed ? data.indexAt(corner + 1) as int32 : corner + 1;
-		const c: int32 = indexed ? data.indexAt(corner + 2) as int32 : corner + 2;
+		const a: int32 = data.cornerVertex(corner, indexed);
+		const b: int32 = data.cornerVertex(corner + 1, indexed);
+		const c: int32 = data.cornerVertex(corner + 2, indexed);
 		const at: int32 = a * width;
 		const bt: int32 = b * width;
 		const ct: int32 = c * width;

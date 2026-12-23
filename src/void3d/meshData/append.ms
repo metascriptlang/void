@@ -1,6 +1,6 @@
 import { Vec3 } from "../../math/math3d";
 import { addPoint } from "../bounds";
-import { MeshData, MeshError, Rgba, Uv } from "./mesh";
+import { MAX_MESH_VERTICES, MeshData, MeshError, Rgba, Uv } from "./mesh";
 
 export function appendIndex(ref data: MeshData, index: uint32): void {
 	if (data.wideIndices === null && index >= 65535) {
@@ -11,6 +11,19 @@ export function appendIndex(ref data: MeshData, index: uint32): void {
 	}
 	if (data.wideIndices !== null) { data.wideIndices.push(index); }
 	else { data.indices.push(index as uint16); }
+}
+
+function pushVector(ref values: Vec<float32>, v: Vec3): void {
+	values.push(v.x);
+	values.push(v.y);
+	values.push(v.z);
+}
+
+function pushColor(ref values: Vec<float32>, color: Rgba): void {
+	values.push(color.red);
+	values.push(color.green);
+	values.push(color.blue);
+	values.push(color.alpha);
 }
 
 // Appends one vertex and returns its index, growing the bounds.
@@ -24,16 +37,9 @@ export function addVertex(
 	if (data.hasUvs) { return Result.err(MeshError.UvMismatch); }
 	const index: int32 = data.vertexCount();
 	if (!data.hasRoomFor(1)) { return Result.err(MeshError.TooManyVertices); }
-	data.vertices.push(position.x);
-	data.vertices.push(position.y);
-	data.vertices.push(position.z);
-	data.vertices.push(normal.x);
-	data.vertices.push(normal.y);
-	data.vertices.push(normal.z);
-	data.vertices.push(color.red);
-	data.vertices.push(color.green);
-	data.vertices.push(color.blue);
-	data.vertices.push(color.alpha);
+	pushVector(data.vertices, position);
+	pushVector(data.vertices, normal);
+	pushColor(data.vertices, color);
 	addPoint(data.bounds, position);
 	return Result.ok(index);
 }
@@ -48,18 +54,11 @@ export function addTexturedVertex(
 	const _textured = try data.checkLitTextured();
 	const index: int32 = data.vertexCount();
 	if (!data.hasRoomFor(1)) { return Result.err(MeshError.TooManyVertices); }
-	data.vertices.push(position.x);
-	data.vertices.push(position.y);
-	data.vertices.push(position.z);
-	data.vertices.push(normal.x);
-	data.vertices.push(normal.y);
-	data.vertices.push(normal.z);
+	pushVector(data.vertices, position);
+	pushVector(data.vertices, normal);
 	data.vertices.push(uv.u);
 	data.vertices.push(uv.v);
-	data.vertices.push(color.red);
-	data.vertices.push(color.green);
-	data.vertices.push(color.blue);
-	data.vertices.push(color.alpha);
+	pushColor(data.vertices, color);
 	addPoint(data.bounds, position);
 	return Result.ok(index);
 }
@@ -80,6 +79,36 @@ export function checkIndexedAppend(this data: Readonly<MeshData>): Result<void, 
 		return Result.err(MeshError.UnindexedAppend);
 	}
 	return Result.ok(null);
+}
+
+export function checkColoredAppend(this data: Readonly<MeshData>): Result<void, MeshError> {
+	if (data.hasUvs && !data.hasSkin) { return Result.err(MeshError.UvMismatch); }
+	return data.checkIndexedAppend();
+}
+
+export function checkRoom(
+	this data: Readonly<MeshData>,
+	vertices: int64,
+	corners: int64,
+): Result<void, MeshError> {
+	if (vertices > (MAX_MESH_VERTICES as int64) || !data.hasRoomFor(vertices as int32)) {
+		return Result.err(MeshError.TooManyVertices);
+	}
+	if (corners > (0x7fffffff as int64) - (data.indexCount() as int64)) {
+		return Result.err(MeshError.DrawRange);
+	}
+	return Result.ok(null);
+}
+
+export function addShapeVertex(
+	ref data: MeshData,
+	position: Vec3,
+	normal: Vec3,
+	uv: Uv,
+	color: Rgba,
+): Result<int32, MeshError> {
+	return data.hasUvs ? addTexturedVertex(data, position, normal, uv, color)
+		: addVertex(data, position, normal, color);
 }
 
 // Three vertex indices, counter-clockwise as seen from the front (doorGpu.ms sets CCW winding).

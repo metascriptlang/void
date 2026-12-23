@@ -134,6 +134,14 @@ export function validIndices(this data: Readonly<MeshData>): boolean {
 	return data.indices[index] as uint32;
 }
 
+@inline export function cornerVertex(
+	this data: Readonly<MeshData>,
+	corner: int32,
+	indexed: boolean,
+): int32 {
+	return indexed ? data.indexAt(corner) as int32 : corner;
+}
+
 @inline export function isIndexed(this data: Readonly<MeshData>): boolean {
 	return data.indexCount() > 0;
 }

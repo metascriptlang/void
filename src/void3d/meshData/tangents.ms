@@ -40,7 +40,7 @@ export function addTangentsWithSources(
 	let remapped = MeshData.empty();
 	if (data.wideIndices !== null) { remapped.wideIndices = []; }
 	for (let corner = 0; corner < cornerCount; corner++) {
-		const vertex: int32 = indexed ? (data.indexAt(corner) as int32) : corner;
+		const vertex: int32 = data.cornerVertex(corner, indexed);
 		let at: int32 = vertex;
 		if (filled[vertex] == 0) {
 			filled[vertex] = 1;

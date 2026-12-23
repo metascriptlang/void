@@ -71,9 +71,9 @@ function interpolateUv(this data: Readonly<MeshData>, triangle: int32, u: float3
 	const at: int32 = triangle * 3;
 	const stride: int32 = data.stride();
 	const indexed: boolean = data.isIndexed();
-	const a: int32 = (indexed ? (data.indexAt(at) as int32) : at) * stride + 6;
-	const b: int32 = (indexed ? (data.indexAt(at + 1) as int32) : at + 1) * stride + 6;
-	const c: int32 = (indexed ? (data.indexAt(at + 2) as int32) : at + 2) * stride + 6;
+	const a: int32 = data.cornerVertex(at, indexed) * stride + 6;
+	const b: int32 = data.cornerVertex(at + 1, indexed) * stride + 6;
+	const c: int32 = data.cornerVertex(at + 2, indexed) * stride + 6;
 	const w: float32 = 1.0 - u - v;
 	return {
 		u: data.vertices[a] * w + data.vertices[b] * u + data.vertices[c] * v,
@@ -94,7 +94,6 @@ function facesKept(det: float32, culling: Face): boolean {
 
 function cornerOf(this data: Readonly<MeshData>, triangle: int32, corner: int32): Vec3 {
 	const at: int32 = triangle * 3 + corner;
-	const vertex: int32 = data.isIndexed() ? (data.indexAt(at) as int32) : at;
-	const base: int32 = vertex * data.stride();
+	const base: int32 = data.cornerVertex(at, data.isIndexed()) * data.stride();
 	return vec3(data.vertices[base], data.vertices[base + 1], data.vertices[base + 2]);
 }

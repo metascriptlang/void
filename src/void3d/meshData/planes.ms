@@ -1,9 +1,7 @@
 import { Vec3, vec3 } from "../../math/math3d";
-import { cosf, sinf } from "../../math/scalar";
-import {
-	addQuad, addTexturedVertex, addTriangle, addVertex, checkIndexedAppend,
-} from "./append";
-import { MAX_MESH_VERTICES, MeshData, MeshError, Rgba } from "./mesh";
+import { TAU, cosf, sinf } from "../../math/scalar";
+import { addQuad, addShapeVertex, addTriangle, checkIndexedAppend, checkRoom } from "./append";
+import { MeshData, MeshError, Rgba, Uv } from "./mesh";
 
 // One quad in the XZ plane at y = 0, facing up: h3d.prim.Plane2D turned into the ground plane
 // this renderer's Y-up world wants. `halfSize` is half its edge, so the plane spans
@@ -40,23 +38,17 @@ export function addGrid(
 		return Result.err(MeshError.GridParameters);
 	}
 	const vertices: int64 = ((columns as int64) + 1) * ((rows as int64) + 1);
-	if (vertices > (MAX_MESH_VERTICES as int64) || !data.hasRoomFor(vertices as int32)) {
-		return Result.err(MeshError.TooManyVertices);
-	}
-	if ((columns as int64) * (rows as int64) * 6
-		> (0x7fffffff as int64) - (data.indexCount() as int64)) {
-		return Result.err(MeshError.DrawRange);
-	}
+	const _room = try data.checkRoom(vertices, (columns as int64) * (rows as int64) * 6);
 	const first: int32 = data.vertexCount();
 	const normal: Vec3 = vec3(0.0, 1.0, 0.0);
 	for (let y = 0; y <= rows; y++) {
 		for (let x = 0; x <= columns; x++) {
 			const point: Vec3 = vec3((x as float32) * cellWidth, 0.0, (y as float32) * cellDepth);
-			const added = data.hasUvs ? addTexturedVertex(data, point, normal,
-				{ u: (x as float32) / (columns as float32),
-					v: (y as float32) / (rows as float32) }, color)
-				: addVertex(data, point, normal, color);
-			if (!added.ok) { return Result.err(added.error); }
+			const uv: Uv = {
+				u: (x as float32) / (columns as float32),
+				v: (y as float32) / (rows as float32),
+			};
+			const _vertex = try addShapeVertex(data, point, normal, uv, color);
 		}
 	}
 	for (let y = 0; y < rows; y++) {
@@ -71,8 +63,6 @@ export function addGrid(
 	return Result.ok(first);
 }
 
-const FULL_TURN: float32 = 6.283185307179586;
-
 // PENDING3D: disc-sector-ends-at-angle
 export function addDisc(
 	ref data: MeshData,
@@ -80,32 +70,25 @@ export function addDisc(
 	color: Rgba,
 	segments: int32,
 	thetaStart: float32 = 0.0,
-	thetaLength: float32 = FULL_TURN,
+	thetaLength: float32 = TAU,
 ): Result<int32, MeshError> {
 	const _appendable = try data.checkIndexedAppend();
 	if (radius <= 0.0 || !Number.isFinite(radius) || segments < 3
-		|| !Number.isFinite(thetaStart) || !(thetaLength > 0.0 && thetaLength <= FULL_TURN)) {
+		|| !Number.isFinite(thetaStart) || !(thetaLength > 0.0 && thetaLength <= TAU)) {
 		return Result.err(MeshError.DiscParameters);
 	}
-	const closed: boolean = thetaLength == FULL_TURN;
+	const closed: boolean = thetaLength == TAU;
 	const rim: int32 = closed ? segments : segments + 1;
 	const vertices: int64 = (rim as int64) + 1;
-	if (vertices > (MAX_MESH_VERTICES as int64) || !data.hasRoomFor(vertices as int32)) {
-		return Result.err(MeshError.TooManyVertices);
-	}
-	if ((segments as int64) * 3 > (0x7fffffff as int64) - (data.indexCount() as int64)) {
-		return Result.err(MeshError.DrawRange);
-	}
+	const _room = try data.checkRoom(vertices, (segments as int64) * 3);
 	const first: int32 = data.vertexCount();
 	const normal: Vec3 = vec3(0.0, 1.0, 0.0);
 	for (let i = 0; i <= rim; i++) {
 		const angle: float32 = thetaStart + thetaLength * (i as float32) / (segments as float32);
 		const point: Vec3 = i == rim ? vec3(0.0, 0.0, 0.0)
 			: vec3(radius * cosf(angle), 0.0, radius * sinf(angle));
-		const added = data.hasUvs ? addTexturedVertex(data, point, normal,
-			{ u: (point.x / radius + 1.0) * 0.5, v: (point.z / radius + 1.0) * 0.5 }, color)
-			: addVertex(data, point, normal, color);
-		if (!added.ok) { return Result.err(added.error); }
+		const uv: Uv = { u: (point.x / radius + 1.0) * 0.5, v: (point.z / radius + 1.0) * 0.5 };
+		const _vertex = try addShapeVertex(data, point, normal, uv, color);
 	}
 	for (let i = 0; i < segments; i++) {
 		const _triangle = try addTriangle(data, first + i, first + rim,
