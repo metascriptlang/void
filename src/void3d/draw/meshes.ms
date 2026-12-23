@@ -19,7 +19,7 @@ import {
 	isStream,
 } from "./gpuMesh";
 import { MeshId, issuedMesh, hasMesh } from "./handles";
-import { DrawContext, VertexStorage, stopOnClosedContext } from "./context";
+import { DrawContext, VertexStorage, requireOpen } from "./context";
 import { newMesh, freeMesh } from "./meshHolders";
 import { remakeStream, uploadKeptRows } from "./streams";
 import { doomBuffersOf } from "./doomed";
@@ -55,7 +55,7 @@ export enum MeshUploadError {
 // remakes them after a context loss. Only a stream can be remade from nothing, so any other mesh
 // that is not the caller's is refused, and so is one that names buffers made in no context.
 export function addMesh(context: DrawContext, mesh: GpuMesh): Result<MeshId, MeshUploadError> {
-	if (context.closed) { stopOnClosedContext("addMesh"); }
+	context.requireOpen("addMesh");
 	if (mesh.generation != EXTERNAL_GENERATION && !mesh.isStream()) {
 		return Result.err(MeshUploadError.Unrebuildable);
 	}
@@ -122,7 +122,7 @@ export function addMeshData(
 	context: DrawContext,
 	data: MeshData,
 ): Result<MeshId, MeshUploadError> {
-	if (context.closed) { stopOnClosedContext("addMeshData"); }
+	context.requireOpen("addMeshData");
 	if (!data.validIndexStorage()) { return Result.err(MeshUploadError.InvalidIndices); }
 	const id: MeshId = newMesh(context, data.meshFor(0, 0, 0), data);
 	const uploaded: Result<int32, MeshUploadError> = uploadMesh(context, id.index);
@@ -141,7 +141,7 @@ export function addDynamicMeshData(
 	context: DrawContext,
 	data: MeshData,
 ): Result<MeshId, MeshUploadError> {
-	if (context.closed) { stopOnClosedContext("addDynamicMeshData"); }
+	context.requireOpen("addDynamicMeshData");
 	if (!data.validIndexStorage()) { return Result.err(MeshUploadError.InvalidIndices); }
 	const id: MeshId = newMesh(context, data.meshFor(0, 0, 0), data);
 	context.meshStorage[id.index] = VertexStorage.Pending;
@@ -161,7 +161,7 @@ export function setMeshVertices(
 	id: MeshId,
 	source: Readonly<MeshData>,
 ): Result<int32, MeshWriteError> {
-	if (context.closed) { stopOnClosedContext("setMeshVertices"); }
+	context.requireOpen("setMeshVertices");
 	if (!context.hasMesh(id)) {
 		return Result.err(
 			context.issuedMesh(id) ? MeshWriteError.StaleMesh : MeshWriteError.ForeignMesh,
@@ -190,7 +190,7 @@ export function setMeshVertices(
 // The GPU half: writes every Pending mesh's vertices into its buffer and answers how many;
 // renderer.ms beginFrame calls it after the scene refresh and before the first pass.
 export function uploadDirtyMeshes(context: DrawContext): Result<int32, MeshWriteError> {
-	if (context.closed) { stopOnClosedContext("uploadDirtyMeshes"); }
+	context.requireOpen("uploadDirtyMeshes");
 	let written: int32 = 0;
 	for (let i = 0; i < (context.meshes.length as int32); i++) {
 		if (context.meshHolders[i] == 0 || context.meshStorage[i] != VertexStorage.Pending) {
@@ -261,6 +261,6 @@ export function staleMeshes(context: DrawContext, generation: int32): int32 {
 // not counted here. Nothing on this path allocates: a MeshData parameter is passed by pointer,
 // not copied, because the struct is over 24 bytes (CODE-STYLE §5, measured on 0.2.53).
 export function rebuildMeshes(context: DrawContext): int32 {
-	if (context.closed) { stopOnClosedContext("rebuildMeshes"); }
+	context.requireOpen("rebuildMeshes");
 	return sweepStaleMeshes(context, contextGeneration(), true);
 }

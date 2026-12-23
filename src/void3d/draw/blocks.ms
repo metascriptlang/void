@@ -10,14 +10,14 @@ import {
 	reserveBlock as reserveTypedBlock,
 	writeBlock as writeTypedBlock,
 } from "../uniformPool";
-import { DrawContext, stopOnClosedContext } from "./context";
+import { DrawContext, requireOpen } from "./context";
 
 export function reserveUniforms(
 	context: DrawContext,
 	slot: int32,
 	length: int32,
 ): Result<UniformBlock, UniformError> {
-	if (context.closed) { stopOnClosedContext("reserveUniforms"); }
+	context.requireOpen("reserveUniforms");
 	return reserveRange(context.uniforms, slot, length);
 }
 
@@ -28,7 +28,7 @@ export function releaseUniforms(
 	context: DrawContext,
 	block: UniformBlock,
 ): Result<int32, UniformError> {
-	if (context.closed) { stopOnClosedContext("releaseUniforms"); }
+	context.requireOpen("releaseUniforms");
 	return releaseRange(context.uniforms, block);
 }
 
@@ -37,7 +37,7 @@ export function writeUniforms(
 	block: UniformBlock,
 	values: Readonly<Span<float32>>,
 ): Result<int32, UniformError> {
-	if (context.closed) { stopOnClosedContext("writeUniforms"); }
+	context.requireOpen("writeUniforms");
 	return writeRange(context.uniforms, block, values);
 }
 
@@ -45,7 +45,7 @@ export function reserveBlock<T>(
 	context: DrawContext,
 	slot: int32,
 ): Result<TypedBlock<T>, UniformError> {
-	if (context.closed) { stopOnClosedContext("reserveBlock"); }
+	context.requireOpen("reserveBlock");
 	return reserveTypedBlock<T>(context.uniforms, slot);
 }
 
@@ -53,7 +53,7 @@ export function releaseBlock<T>(
 	context: DrawContext,
 	handle: TypedBlock<T>,
 ): Result<int32, UniformError> {
-	if (context.closed) { stopOnClosedContext("releaseBlock"); }
+	context.requireOpen("releaseBlock");
 	return releaseRange(context.uniforms, handle.block);
 }
 
@@ -62,7 +62,7 @@ export function writeBlock<T>(
 	handle: TypedBlock<T>,
 	value: T,
 ): Result<int32, UniformError> {
-	if (context.closed) { stopOnClosedContext("writeBlock"); }
+	context.requireOpen("writeBlock");
 	return writeTypedBlock<T>(context.uniforms, handle, value);
 }
 

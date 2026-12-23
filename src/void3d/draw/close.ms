@@ -1,13 +1,13 @@
 import { releaseSkinJoints } from "../skinJoints";
 import { PassState, contextGeneration, destroySampler, passState } from "../../gpu/door";
 import { closeUniformPool, liveRanges } from "../uniformPool";
-import { DrawContext, SAMPLER_SETTINGS, stopOnClosedContext } from "./context";
+import { DrawContext, SAMPLER_SETTINGS, requireOpen } from "./context";
 import { liveMeshes, liveMaterials, liveTextures } from "./handles";
 import { doom, buryDoomed } from "./doomed";
 import { closeStandIns } from "./bindings";
 
 export function closeContext(context: DrawContext): void {
-	if (context.closed) { stopOnClosedContext("closeContext"); }
+	context.requireOpen("closeContext");
 	if (passState() != PassState.None) {
 		console.log("void3d: closeContext with a pass open; endPass ends it");
 		unreachable;

@@ -56,7 +56,7 @@ import {
 	NO_STAND_INS,
 	DrawContext,
 	KEPT_ROWS_SLOT,
-	stopOnClosedContext,
+	requireOpen,
 } from "./context";
 import { slotBit } from "./materialFits";
 import { samplerFor } from "./samplers";
@@ -64,7 +64,7 @@ import { samplerFor } from "./samplers";
 // Godot e7cfa29 get_default_texture_id (renderer_rd/storage_rd/material_storage.cpp:1077): a
 // sampler no texture is set for reads white, and a normal map's reads the flat normal.
 export function makeTextureStandIns(context: DrawContext): void {
-	if (context.closed) { stopOnClosedContext("makeTextureStandIns"); }
+	context.requireOpen("makeTextureStandIns");
 	const generation: int32 = contextGeneration();
 	if (context.standIns.generation == generation) { return; }
 	const whiteTexel: uint32[] = [0xFFFFFFFF];

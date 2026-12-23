@@ -5,7 +5,7 @@ import { TextureMipData, TextureSampler2D } from "../textureMip";
 import { TextureData, TextureId, TextureUploadError, TextureAlpha } from "../texture";
 import { RenderTarget } from "../../gpu/target";
 import { claim, vacate } from "../slots";
-import { GpuTexture, DrawContext, stopOnClosedContext } from "./context";
+import { GpuTexture, DrawContext, requireOpen } from "./context";
 import { HandleError, textureRefusal, hasTexture } from "./handles";
 import { doomOwner } from "./doomed";
 
@@ -93,7 +93,7 @@ export function retainTexture(
 	context: DrawContext,
 	id: TextureId,
 ): Result<int32, HandleError> {
-	if (context.closed) { stopOnClosedContext("retainTexture"); }
+	context.requireOpen("retainTexture");
 	if (!context.hasTexture(id)) { return Result.err(context.textureRefusal(id)); }
 	context.textureHolders[id.index] = context.textureHolders[id.index] + 1;
 	return Result.ok(context.textureHolders[id.index]);
@@ -113,7 +113,7 @@ export function releaseTexture(
 	context: DrawContext,
 	id: TextureId,
 ): Result<int32, HandleError> {
-	if (context.closed) { stopOnClosedContext("releaseTexture"); }
+	context.requireOpen("releaseTexture");
 	if (!context.hasTexture(id)) { return Result.err(context.textureRefusal(id)); }
 	if (context.textureHolders[id.index] == context.texturePins[id.index]) {
 		return Result.err(HandleError.OnlyPinned);

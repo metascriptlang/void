@@ -7,7 +7,7 @@ import { ImageEntry, holdImage } from "../../assets/imageLoad";
 import { ImageLevels, textureOf } from "../../assets/imageTexture";
 import { TextureMipFilter } from "../textureMip";
 import { TextureData, TextureId, TextureUploadError, TextureAlpha } from "../texture";
-import { DrawContext, stopOnClosedContext } from "./context";
+import { DrawContext, requireOpen } from "./context";
 import { samplerAt } from "./samplers";
 import {
 	imageAt,
@@ -35,7 +35,7 @@ export function addImageTexture(
 	minFilter: FilterMode | null = null,
 	wrapV: Wrap | null = null,
 ): Result<TextureId, TextureUploadError> {
-	if (context.closed) { stopOnClosedContext("addImageTexture"); }
+	context.requireOpen("addImageTexture");
 	const state: LoadState = entry.loadState();
 	if (state == LoadState.Failed && !failedDrawsNothing) { return Result.err(TextureUploadError.ImageFailed); }
 	const settings: TextureData = {

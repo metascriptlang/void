@@ -10,7 +10,7 @@ import {
 } from "../frameSteps";
 import { doorAppendBufferOf } from "../../gpu/doorGpu.ms";
 import { DrawItem, sameBatch, jointBase } from "./item";
-import { DrawContext, stopOnClosedContext } from "./context";
+import { DrawContext, requireOpen } from "./context";
 import { MESH_INSTANCE_STRIDE } from "./gpuMesh";
 import { doom } from "./doomed";
 
@@ -50,7 +50,7 @@ export function cutListRows(
 }
 
 export function requireNoList(this context: DrawContext, call: string): void {
-	if (context.closed) { stopOnClosedContext(call); }
+	context.requireOpen(call);
 	if (context.listActive) { stopOnNestedList(); }
 }
 

@@ -3,7 +3,7 @@ import { destroyView } from "../../gpu/door";
 import { Texture, DetachedHandles } from "../../gpu/texture";
 import { releaseImage } from "../../assets/imageLoad";
 import { GpuMesh, EXTERNAL_GENERATION } from "./gpuMesh";
-import { DrawContext, stopOnClosedContext } from "./context";
+import { DrawContext, requireOpen } from "./context";
 
 export function doom(context: DrawContext, buffer: uint32, generation: int32): void {
 	if (buffer != 0) { context.doomed.push({ buffer: buffer, generation: generation }); }
@@ -33,7 +33,7 @@ export function doomOwner(context: DrawContext, owner: Texture): void {
 // one of an older context died with it, and its handle may name an object of the new one
 // (docs/VOID3D.md, Android lifecycle).
 export function buryDoomed(context: DrawContext, generation: int32): int32 {
-	if (context.closed) { stopOnClosedContext("buryDoomed"); }
+	context.requireOpen("buryDoomed");
 	let destroyed: int32 = 0;
 	for (const doomed of context.doomed) {
 		if (doomed.generation != generation) { continue; }

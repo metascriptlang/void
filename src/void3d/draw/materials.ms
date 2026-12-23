@@ -12,7 +12,7 @@ import {
 	materialRefusal,
 	hasTexture,
 } from "./handles";
-import { DrawContext, stopOnClosedContext } from "./context";
+import { DrawContext, requireOpen } from "./context";
 import {
 	MaterialError,
 	uniformsError,
@@ -35,7 +35,7 @@ export function addMaterial(
 	context: DrawContext,
 	material: Material,
 ): Result<MaterialId, MaterialError> {
-	if (context.closed) { stopOnClosedContext("addMaterial"); }
+	context.requireOpen("addMaterial");
 	if (!declares(material.program)) { return Result.err(MaterialError.UndeclaredProgram); }
 	for (let role = 0; role < MATERIAL_TEXTURE_ROLES; role++) {
 		if (!material.textureOf(role).isTexture()) { continue; }
@@ -126,7 +126,7 @@ export function retainMaterial(
 	context: DrawContext,
 	id: MaterialId,
 ): Result<int32, HandleError> {
-	if (context.closed) { stopOnClosedContext("retainMaterial"); }
+	context.requireOpen("retainMaterial");
 	if (!context.hasMaterial(id)) { return Result.err(context.materialRefusal(id)); }
 	context.materialHolders[id.index] = context.materialHolders[id.index] + 1;
 	return Result.ok(context.materialHolders[id.index]);
@@ -176,7 +176,7 @@ export function releaseMaterial(
 	context: DrawContext,
 	id: MaterialId,
 ): Result<int32, HandleError> {
-	if (context.closed) { stopOnClosedContext("releaseMaterial"); }
+	context.requireOpen("releaseMaterial");
 	if (!context.hasMaterial(id)) { return Result.err(context.materialRefusal(id)); }
 	if (context.materialHolders[id.index] == context.materialPins[id.index]) {
 		return Result.err(HandleError.OnlyPinned);
@@ -188,7 +188,7 @@ export function pinMaterial(
 	context: DrawContext,
 	id: MaterialId,
 ): Result<int32, HandleError> {
-	if (context.closed) { stopOnClosedContext("pinMaterial"); }
+	context.requireOpen("pinMaterial");
 	if (!context.hasMaterial(id)) { return Result.err(context.materialRefusal(id)); }
 	context.materialPins[id.index] = context.materialPins[id.index] + 1;
 	context.materialHolders[id.index] = context.materialHolders[id.index] + 1;
@@ -199,7 +199,7 @@ export function unpinMaterial(
 	context: DrawContext,
 	id: MaterialId,
 ): Result<int32, HandleError> {
-	if (context.closed) { stopOnClosedContext("unpinMaterial"); }
+	context.requireOpen("unpinMaterial");
 	if (!context.hasMaterial(id)) { return Result.err(context.materialRefusal(id)); }
 	if (context.materialPins[id.index] == 0) { return Result.err(HandleError.NotPinned); }
 	context.materialPins[id.index] = context.materialPins[id.index] - 1;
@@ -207,7 +207,7 @@ export function unpinMaterial(
 }
 
 export function tallyMaterialPin(context: DrawContext, id: MaterialId): boolean {
-	if (context.closed) { stopOnClosedContext("tallyMaterialPin"); }
+	context.requireOpen("tallyMaterialPin");
 	if (!context.issuedMaterial(id)) {
 		console.log("void3d: tallyMaterialPin through a context that did not issue the material");
 		unreachable;
@@ -218,6 +218,6 @@ export function tallyMaterialPin(context: DrawContext, id: MaterialId): boolean 
 }
 
 export function clearMaterialTally(context: DrawContext, id: MaterialId): void {
-	if (context.closed) { stopOnClosedContext("clearMaterialTally"); }
+	context.requireOpen("clearMaterialTally");
 	if (context.hasMaterial(id)) { context.materialTally[id.index] = 0; }
 }

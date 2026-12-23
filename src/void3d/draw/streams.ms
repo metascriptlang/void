@@ -21,7 +21,7 @@ import {
 	streamMesh,
 } from "./gpuMesh";
 import { MeshId, issuedMesh, hasMesh } from "./handles";
-import { DrawContext, VertexStorage, stopOnClosedContext } from "./context";
+import { DrawContext, VertexStorage, requireOpen } from "./context";
 import { newMesh, freeMesh } from "./meshHolders";
 import { doomBuffersOf } from "./doomed";
 
@@ -96,7 +96,7 @@ export function addStreamMesh(
 	layout: VertexLayout = VertexLayout.Particle,
 	writer: StreamWriter = StreamWriter.Cpu,
 ): Result<MeshId, StreamError> {
-	if (context.closed) { stopOnClosedContext("addStreamMesh"); }
+	context.requireOpen("addStreamMesh");
 	if (capacity <= 0 || capacity > 2147483647 / streamStride(layout)) {
 		return Result.err(StreamError.OverCapacity);
 	}
@@ -121,7 +121,7 @@ export function reserveStream(
 	id: MeshId,
 	capacity: int32,
 ): Result<int32, StreamError> {
-	if (context.closed) { stopOnClosedContext("reserveStream"); }
+	context.requireOpen("reserveStream");
 	if (!context.hasMesh(id)) {
 		return Result.err(context.issuedMesh(id) ? StreamError.StaleMesh : StreamError.ForeignMesh);
 	}
@@ -152,7 +152,7 @@ export function writeStream(
 	instances: Readonly<Span<float32>>,
 	count: int32,
 ): Result<int32, StreamError> {
-	if (context.closed) { stopOnClosedContext("writeStream"); }
+	context.requireOpen("writeStream");
 	if (!context.hasMesh(id)) {
 		return Result.err(context.issuedMesh(id) ? StreamError.StaleMesh : StreamError.ForeignMesh);
 	}
@@ -196,7 +196,7 @@ export struct GpuStreamBuffers {
 }
 
 export function gpuStreamBuffers(context: DrawContext, id: MeshId): Result<GpuStreamBuffers, StreamError> {
-	if (context.closed) { stopOnClosedContext("gpuStreamBuffers"); }
+	context.requireOpen("gpuStreamBuffers");
 	if (!context.hasMesh(id)) {
 		return Result.err(context.issuedMesh(id) ? StreamError.StaleMesh : StreamError.ForeignMesh);
 	}
@@ -244,7 +244,7 @@ export function writeStreamRows(
 	rows: Readonly<Span<float32>>,
 	count: int32,
 ): Result<int32, StreamError> {
-	if (context.closed) { stopOnClosedContext("writeStreamRows"); }
+	context.requireOpen("writeStreamRows");
 	if (!context.hasMesh(id)) {
 		return Result.err(context.issuedMesh(id) ? StreamError.StaleMesh : StreamError.ForeignMesh);
 	}

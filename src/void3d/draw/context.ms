@@ -241,7 +241,7 @@ export function requireOpen(this context: DrawContext, call: string): void {
 	if (context.closed) { stopOnClosedContext(call); }
 }
 
-export function stopOnClosedContext(call: string): void {
+function stopOnClosedContext(call: string): void {
 	console.log(`void3d: ${call} on a draw context that was closed`);
 	unreachable;
 }

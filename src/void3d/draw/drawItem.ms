@@ -30,7 +30,7 @@ import {
 } from "./gpuMesh";
 import { logicalElementCount } from "./meshes";
 import { DrawItem, validRange, validInstances, skinPoseOf, validSkin, sameBatch } from "./item";
-import { DrawContext, VertexStorage, stopOnClosedContext } from "./context";
+import { DrawContext, VertexStorage, requireOpen } from "./context";
 import { hasMesh, hasMaterial } from "./handles";
 import { uploadKeptRows } from "./streams";
 import { keepsItsUniforms, keepsItsTexture } from "./materials";
@@ -101,7 +101,7 @@ export function drawItem(
 	targets: TargetLayout,
 	globals: Readonly<Span<UniformBlock>>,
 ): void {
-	if (context.closed) { stopOnClosedContext("drawItem"); }
+	context.requireOpen("drawItem");
 	if (!context.hasMaterial(item.material)) { stopOnUnheldItem(); }
 	const state: RenderState = context.materials[item.material.index].pass;
 	drawItemWith(context, item, program, state, targets, globals, NO_SCENE_TEXTURE);
@@ -117,7 +117,7 @@ export function drawItemWith(
 	globals: Readonly<Span<UniformBlock>>,
 	scene: SceneTexture,
 ): void {
-	if (context.closed) { stopOnClosedContext("drawItemWith"); }
+	context.requireOpen("drawItemWith");
 	let rowOffset: int32 = NOT_STAGED;
 	if (context.listActive) {
 		rowOffset = context.takeListRows(1);
@@ -144,7 +144,7 @@ export function drawBatchWith(
 	scene: SceneTexture,
 	cutByBins: boolean = false,
 ): void {
-	if (context.closed) { stopOnClosedContext("drawBatchWith"); }
+	context.requireOpen("drawBatchWith");
 	const count: int32 = batch.length as int32;
 	if (count == 0) { return; }
 	const first: Readonly<DrawItem> = items[batch[0]];
@@ -177,7 +177,7 @@ export function drawKeptBatch(
 	scene: SceneTexture,
 	kept: uint32,
 ): void {
-	if (context.closed) { stopOnClosedContext("drawKeptBatch"); }
+	context.requireOpen("drawKeptBatch");
 	if (count == 0) { return; }
 	drawStaged(context, first, count, slotOffset, program, state, targets, globals, scene, kept);
 }

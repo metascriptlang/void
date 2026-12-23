@@ -2,7 +2,7 @@ import { MeshData } from "../meshData";
 import { claim, vacate } from "../slots";
 import { GpuMesh, VACANT_MESH } from "./gpuMesh";
 import { MeshId, HandleError, issuedMesh, hasMesh, meshRefusal } from "./handles";
-import { DrawContext, VertexStorage, stopOnClosedContext } from "./context";
+import { DrawContext, VertexStorage, requireOpen } from "./context";
 import { doomBuffersOf } from "./doomed";
 
 // The caller holds the new mesh once.
@@ -48,7 +48,7 @@ export function freeMesh(context: DrawContext, index: int32): void {
 
 // Another holder of `id`, as Heaps' `Primitive.incref`; answers how many hold it now.
 export function retainMesh(context: DrawContext, id: MeshId): Result<int32, HandleError> {
-	if (context.closed) { stopOnClosedContext("retainMesh"); }
+	context.requireOpen("retainMesh");
 	if (!context.hasMesh(id)) { return Result.err(context.meshRefusal(id)); }
 	context.meshHolders[id.index] = context.meshHolders[id.index] + 1;
 	return Result.ok(context.meshHolders[id.index]);
@@ -68,7 +68,7 @@ function letGoOfMesh(context: DrawContext, index: int32): int32 {
 // Answers how many still hold it. A release that would take a pin is a caller releasing once
 // too often, and is refused.
 export function releaseMesh(context: DrawContext, id: MeshId): Result<int32, HandleError> {
-	if (context.closed) { stopOnClosedContext("releaseMesh"); }
+	context.requireOpen("releaseMesh");
 	if (!context.hasMesh(id)) { return Result.err(context.meshRefusal(id)); }
 	if (context.meshHolders[id.index] == context.meshPins[id.index]) {
 		return Result.err(HandleError.OnlyPinned);
@@ -78,7 +78,7 @@ export function releaseMesh(context: DrawContext, id: MeshId): Result<int32, Han
 
 // A hold only its holder lets go (a mesh node's, a baked animation's), with unpinMesh.
 export function pinMesh(context: DrawContext, id: MeshId): Result<int32, HandleError> {
-	if (context.closed) { stopOnClosedContext("pinMesh"); }
+	context.requireOpen("pinMesh");
 	if (!context.hasMesh(id)) { return Result.err(context.meshRefusal(id)); }
 	context.meshPins[id.index] = context.meshPins[id.index] + 1;
 	context.meshHolders[id.index] = context.meshHolders[id.index] + 1;
@@ -86,7 +86,7 @@ export function pinMesh(context: DrawContext, id: MeshId): Result<int32, HandleE
 }
 
 export function unpinMesh(context: DrawContext, id: MeshId): Result<int32, HandleError> {
-	if (context.closed) { stopOnClosedContext("unpinMesh"); }
+	context.requireOpen("unpinMesh");
 	if (!context.hasMesh(id)) { return Result.err(context.meshRefusal(id)); }
 	if (context.meshPins[id.index] == 0) { return Result.err(HandleError.NotPinned); }
 	context.meshPins[id.index] = context.meshPins[id.index] - 1;
@@ -101,7 +101,7 @@ export function meshPinned(this context: DrawContext, id: MeshId): int32 {
 // counted since the last clearMeshTally. A freed id counts nothing: whoever pinned it let go.
 // Linear where a pairwise count would be quadratic in the holders checked.
 export function tallyMeshPin(context: DrawContext, id: MeshId): boolean {
-	if (context.closed) { stopOnClosedContext("tallyMeshPin"); }
+	context.requireOpen("tallyMeshPin");
 	if (!context.issuedMesh(id)) {
 		console.log("void3d: tallyMeshPin through a context that did not issue the mesh");
 		unreachable;
@@ -112,6 +112,6 @@ export function tallyMeshPin(context: DrawContext, id: MeshId): boolean {
 }
 
 export function clearMeshTally(context: DrawContext, id: MeshId): void {
-	if (context.closed) { stopOnClosedContext("clearMeshTally"); }
+	context.requireOpen("clearMeshTally");
 	if (context.hasMesh(id)) { context.meshTally[id.index] = 0; }
 }

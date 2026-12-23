@@ -5,7 +5,7 @@ import { ImageEntry } from "../../assets/imageLoad";
 import { TextureMipData, TextureMipFilter, TextureSamplerError } from "../textureMip";
 import { TextureData, TextureId, TextureUploadError, TextureAlpha } from "../texture";
 import { RenderTarget } from "../../gpu/target";
-import { DrawContext, stopOnClosedContext } from "./context";
+import { DrawContext, requireOpen } from "./context";
 import { hasMips, samplerAt } from "./samplers";
 import {
 	imageAt,
@@ -66,7 +66,7 @@ export function addTexture(
 	context: DrawContext,
 	data: TextureData,
 ): Result<TextureId, TextureUploadError> {
-	if (context.closed) { stopOnClosedContext("addTexture"); }
+	context.requireOpen("addTexture");
 	if (!data.isWellFormed()) { return Result.err(TextureUploadError.BadSize); }
 	let index: int32 = claimTexture(context, data, null, TextureAlpha.Straight);
 	let uploaded: Result<int32, TextureUploadError> = uploadTexture(context, index);
@@ -84,7 +84,7 @@ export function addTextureMip(
 	context: DrawContext,
 	mips: TextureMipData,
 ): Result<TextureId, TextureUploadError> {
-	if (context.closed) { stopOnClosedContext("addTextureMip"); }
+	context.requireOpen("addTextureMip");
 	const levels: int32 = mips.levels.length as int32;
 	if (levels < 1) { return Result.err(TextureUploadError.BadSize); }
 	const admitted: Result<void, TextureSamplerError> =
@@ -121,7 +121,7 @@ export function addTargetTexture(
 	alpha: TextureAlpha,
 	mipFilter: TextureMipFilter = TextureMipFilter.None,
 ): Result<TextureId, TextureUploadError> {
-	if (context.closed) { stopOnClosedContext("addTargetTexture"); }
+	context.requireOpen("addTargetTexture");
 	if (target.isClosed()) {
 		console.log("void3d: addTargetTexture on a render target that was closed");
 		unreachable;
@@ -153,7 +153,7 @@ export function addTargetTexture(
 // it. A refused one is left without a view, so it is retried on the next rebuild and its
 // materials draw nothing meanwhile (drawItem).
 export function rebuildTextures(context: DrawContext): int32 {
-	if (context.closed) { stopOnClosedContext("rebuildTextures"); }
+	context.requireOpen("rebuildTextures");
 	let generation: int32 = contextGeneration();
 	let count: int32 = 0;
 	for (let i = 0; i < (context.textures.length as int32); i++) {
