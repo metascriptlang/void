@@ -73,6 +73,15 @@ function copiedTexel(
 	return info;
 }
 
+function checkedWriteTarget(texture: TextureRecord): void {
+	if (!has(texture.usage, GPUTextureUsage.COPY_DST as int32)) {
+		stop(`writeTexture on GPUTexture ${texture.id}, created without COPY_DST`);
+	}
+	if (texture.sampleCount != 1) {
+		stop(`writeTexture on GPUTexture ${texture.id}, which is multisampled`);
+	}
+}
+
 export function writeTexture<T>(
 	ref r: Resources,
 	ring: FrameRing,
@@ -82,12 +91,7 @@ export function writeTexture<T>(
 	size: GPUExtent3D,
 ): Result<void, NativeError> {
 	const texture = textureRecords.record(destination.texture.id);
-	if (!has(texture.usage, GPUTextureUsage.COPY_DST as int32)) {
-		stop(`writeTexture on GPUTexture ${texture.id}, created without COPY_DST`);
-	}
-	if (texture.sampleCount != 1) {
-		stop(`writeTexture on GPUTexture ${texture.id}, which is multisampled`);
-	}
+	checkedWriteTarget(texture);
 	const mip = destination.mipLevel;
 	const info = copiedTexel(r, "writeTexture", texture, true, mip, size);
 	const depth = texture.volume && mip >= 0 && mip < texture.mipLevels
