@@ -92,10 +92,7 @@ export function timerBuild(device: GPUDevice): void {
 
 export function timerEnable(device: GPUDevice, max: int32): int32 {
 	if (max < 1 || max > GPU_TIMER_MAX_PASSES) {
-		stop(
-			"the GPU timer takes 1.." + String(GPU_TIMER_MAX_PASSES) + " passes per frame, given " +
-				String(max),
-		);
+		stop(`the GPU timer takes 1..${GPU_TIMER_MAX_PASSES} passes per frame, given ${max}`);
 	}
 	if (state != GPU_TIMER_OFF) { stop("the GPU timer is already enabled"); }
 	maxPasses = max;
@@ -107,11 +104,8 @@ export function timerPassWrites(label: string): GPUPassTimestampWrites {
 	const slot = timerWriteSlot(frame, GPU_TIMER_RING);
 	const index = slots[slot].passes;
 	if (index == maxPasses) {
-		stop(
-			"the GPU timer was enabled for at most " + String(maxPasses) +
-				" passes per frame, and pass " + String(index + 1) + " (" + label + ") of frame " +
-				String(frame) + " is one more",
-		);
+		stop(`the GPU timer was enabled for at most ${maxPasses} passes per frame, and pass ` +
+			`${index + 1} (${label}) of frame ${frame} is one more`);
 	}
 	slots[slot].passes = index + 1;
 	slots[slot].labels.push(label);
@@ -153,10 +147,7 @@ function collect(slot: int32, which: int64): void {
 			const begin = counter(raw, i * 2);
 			const end = counter(raw, i * 2 + 1);
 			if (end < begin) {
-				stop(
-					"GPU timer pass " + String(i) + " of frame " + String(which) +
-						" ended before it began",
-				);
+				stop(`GPU timer pass ${i} of frame ${which} ended before it began`);
 			}
 			resultLabels.push(slots[slot].labels[i]);
 			resultMs.push(((end - begin) as float64) / NANOSECONDS_PER_MILLISECOND);
@@ -172,16 +163,21 @@ function counter(raw: Vec<uint8>, index: int32): uint64 {
 }
 
 function stopUnlessResult(what: string): void {
-	if (state == GPU_TIMER_OFF) { stop(what + ": the GPU timer is not enabled"); }
+	if (state == GPU_TIMER_OFF) { stop(`${what}: the GPU timer is not enabled`); }
 	if (state == GPU_TIMER_UNSUPPORTED) {
-		stop(what + ": this device has no timestamp-query, so the GPU timer measures nothing");
+		stop(`${what}: this device has no timestamp-query, so the GPU timer measures nothing`);
 	}
 	if (resultFrame < 0) {
-		stop(
-			what + ": no frame has been read yet, the first result arrives " +
-				String(GPU_TIMER_RING - 1) + " frames after the timer starts",
-		);
+		stop(`${what}: no frame has been read yet, the first result arrives ` +
+			`${GPU_TIMER_RING - 1} frames after the timer starts`);
 	}
+}
+
+function stopUnlessPass(what: string, index: int32): void {
+	stopUnlessResult(what);
+	if (index >= 0 && index < (resultMs.length as int32)) { return; }
+	stop(`gpu timer pass ${index} is outside the ${resultMs.length} passes of ` +
+		`frame ${resultFrame}`);
 }
 
 export function timerResultFrame(): int64 { return resultFrame; }
@@ -192,23 +188,11 @@ export function timerResultCount(): int32 {
 }
 
 export function timerResultMs(index: int32): float64 {
-	stopUnlessResult("gpu timer pass time");
-	if (index < 0 || index >= (resultMs.length as int32)) {
-		stop(
-			"gpu timer pass " + String(index) + " is outside the " + String(resultMs.length) +
-				" passes of frame " + String(resultFrame),
-		);
-	}
+	stopUnlessPass("gpu timer pass time", index);
 	return resultMs[index];
 }
 
 export function timerResultLabel(index: int32): string {
-	stopUnlessResult("gpu timer pass label");
-	if (index < 0 || index >= (resultMs.length as int32)) {
-		stop(
-			"gpu timer pass " + String(index) + " is outside the " + String(resultMs.length) +
-				" passes of frame " + String(resultFrame),
-		);
-	}
+	stopUnlessPass("gpu timer pass label", index);
 	return resultLabels[index];
 }
