@@ -10,7 +10,7 @@ import {
 	StmtKind,
 	rootOf,
 } from "../ir";
-import { hasEffect, stmtExprs } from "../irWalk";
+import { hasEffect, rewriteNested, stmtExprs } from "../irWalk";
 import { reachableExprs } from "./reach";
 
 function ioReads(e: ShaderExpr, out: int32[]): void {
@@ -40,13 +40,7 @@ function withoutStores(m: ShaderModule, stmts: ShaderStmt[], dropped: int32[],
 			}
 			continue;
 		}
-		s.init = withoutStores(m, s.init, dropped, effects, stray);
-		s.update = withoutStores(m, s.update, dropped, effects, stray);
-		s.body = withoutStores(m, s.body, dropped, effects, stray);
-		s.otherwise = withoutStores(m, s.otherwise, dropped, effects, stray);
-		for (const arm of s.cases) {
-			arm.body = withoutStores(m, arm.body, dropped, effects, stray);
-		}
+		rewriteNested(s, (nested) => withoutStores(m, nested, dropped, effects, stray));
 		out.push(s);
 	}
 	return out;

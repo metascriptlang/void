@@ -1,4 +1,4 @@
-import { Offsets, shiftExpr, shiftStmts, shiftType } from "../descriptor/offsets";
+import { Offsets, shiftExpr, shiftFunction, shiftType } from "../descriptor/offsets";
 import {
 	DeclarationKind,
 	ExprKind,
@@ -81,10 +81,7 @@ export function merge(into: ShaderModule, from: ShaderModule, effect: string): R
 	}
 	let functions: int32[] = [];
 	for (const f of from.functions) {
-		for (const p of f.params) { shiftType(o, p.type); }
-		for (const l of f.locals) { shiftType(o, l.type); }
-		shiftType(o, f.result);
-		shiftStmts(o, f.body);
+		shiftFunction(o, f);
 		stmtExprs(f.body, (e) => mapCalls(e, functions));
 		const text = functionIdentity(f);
 		const held = into.functions.findIndex((g) => g.name == f.name &&

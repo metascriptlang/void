@@ -8,12 +8,10 @@ import {
 	ShaderType,
 	ShaderTypeKind,
 	StmtKind,
-	exprOf,
-	literal,
 	rootOf,
-	scalarType,
+	zeroOf,
 } from "../ir";
-import { hasEffect } from "../irWalk";
+import { hasEffect, rewriteNested } from "../irWalk";
 
 class Liveness {
 	module: ShaderModule = new ShaderModule();
@@ -127,11 +125,6 @@ function isZeroable(t: ShaderType): boolean {
 	return t.kind == ShaderTypeKind.Scalar || t.kind == ShaderTypeKind.Vector;
 }
 
-export function zeroOf(t: ShaderType): ShaderExpr {
-	if (t.kind == ShaderTypeKind.Scalar) { return literal(t, 0.0); }
-	return exprOf(ExprKind.Construct, t, -1, [literal(scalarType(t.scalar), 0.0)]);
-}
-
 function pruneValue(l: Liveness, local: int32, value: ShaderExpr): void {
 	if (l.live[local].length == 0 || !isStructValue(value)) { return; }
 	for (let i = 0; i < value.operands.length; i++) {
@@ -152,11 +145,7 @@ function pruneStmts(l: Liveness, stmts: ShaderStmt[]): ShaderStmt[] {
 		} else if (isDeadStore(l, s)) {
 			continue;
 		}
-		s.init = pruneStmts(l, s.init);
-		s.update = pruneStmts(l, s.update);
-		s.body = pruneStmts(l, s.body);
-		s.otherwise = pruneStmts(l, s.otherwise);
-		for (const arm of s.cases) { arm.body = pruneStmts(l, arm.body); }
+		rewriteNested(s, (nested) => pruneStmts(l, nested));
 		out.push(s);
 	}
 	return out;

@@ -8,9 +8,9 @@ import {
 	ShaderModule,
 	ShaderResource,
 	ShaderStage,
-	ShaderStmt,
 	ShaderTypeKind,
 } from "../ir";
+import { stmtExprs } from "../irWalk";
 import { TexturePair, readsFrom } from "../specialize";
 import { ShaderTarget } from "./shaderTarget";
 import { uniformBlockLayout } from "./hostLayout";
@@ -112,15 +112,6 @@ function samplerlessReads(e: ShaderExpr, out: int32[]): void {
 	for (const o of e.operands) { samplerlessReads(o, out); }
 }
 
-function samplerlessStmts(stmts: ShaderStmt[], out: int32[]): void {
-	for (const s of stmts) {
-		samplerlessReads(s.expr, out);
-		samplerlessReads(s.target, out);
-		for (const list of [s.init, s.update, s.body, s.otherwise]) { samplerlessStmts(list, out); }
-		for (const k of s.cases) { samplerlessStmts(k.body, out); }
-	}
-}
-
 function fetchesThrough(m: ShaderModule, use: PairUse, texture: int32, stage: ShaderStage):
 	boolean {
 	return use.stage == stage && use.pair.texture == texture && use.pair.sampler >= 0 &&
@@ -187,7 +178,9 @@ export function bindingSlots(m: ShaderModule, entries: int32[], target: ShaderTa
 		}
 		for (const p of reads.pairs) { pairs.push({ pair: p, stage: entry.stage }); }
 		let samplerless: int32[] = [];
-		for (const f of reads.functions) { samplerlessStmts(m.functions[f].body, samplerless); }
+		for (const f of reads.functions) {
+			stmtExprs(m.functions[f].body, (e) => samplerlessReads(e, samplerless));
+		}
 		for (const texture of samplerless) {
 			if (pairs.some((u) => fetchesThrough(m, u, texture, entry.stage))) { continue; }
 			pairs.push({ pair: { texture, sampler: -1 }, stage: entry.stage });

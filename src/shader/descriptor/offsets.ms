@@ -1,4 +1,12 @@
-import { ExprKind, ShaderExpr, ShaderStmt, ShaderType, ShaderTypeKind } from "../ir";
+import {
+	ExprKind,
+	ShaderExpr,
+	ShaderFunction,
+	ShaderStmt,
+	ShaderType,
+	ShaderTypeKind,
+} from "../ir";
+import { stmtExprs } from "../irWalk";
 
 export struct Offsets {
 	structs: int32[];
@@ -28,13 +36,11 @@ export function shiftExpr(o: Offsets, e: ShaderExpr): void {
 }
 
 export function shiftStmts(o: Offsets, stmts: ShaderStmt[]): void {
-	for (const s of stmts) {
-		shiftExpr(o, s.target);
-		shiftExpr(o, s.expr);
-		for (const list of [s.init, s.update, s.body, s.otherwise]) { shiftStmts(o, list); }
-		for (const k of s.cases) {
-			for (const label of k.labels) { shiftExpr(o, label); }
-			shiftStmts(o, k.body);
-		}
-	}
+	stmtExprs(stmts, (e) => shiftExpr(o, e));
+}
+
+export function shiftFunction(o: Offsets, f: ShaderFunction): void {
+	for (const v of f.params.concat(f.locals)) { shiftType(o, v.type); }
+	shiftType(o, f.result);
+	shiftStmts(o, f.body);
 }

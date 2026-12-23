@@ -10,9 +10,9 @@ import {
 	assignOf,
 	exprOf,
 	stmtOf,
+	zeroOf,
 } from "../ir";
 import { Carrier, writesCarrier } from "./carriers";
-import { zeroOf } from "./liveFields";
 
 function localOn(f: ShaderFunction, name: string, type: ShaderType): int32 {
 	let v = new ShaderField();

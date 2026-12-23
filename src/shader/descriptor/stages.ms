@@ -18,8 +18,9 @@ import {
 	stmtOf,
 } from "../ir";
 import { irFromText } from "../irText";
+import { rewriteNested } from "../irWalk";
 import { specialize, withoutUnread } from "../specialize";
-import { Offsets, shiftExpr, shiftStmts, shiftType } from "./offsets";
+import { Offsets, shiftExpr, shiftFunction, shiftType } from "./offsets";
 
 function sameResourceType(m: ShaderModule, a: ShaderType, b: ShaderType): boolean {
 	if (a.kind != ShaderTypeKind.Struct || b.kind != ShaderTypeKind.Struct) {
@@ -89,10 +90,7 @@ function append(into: ShaderModule, from: ShaderModule): void {
 		into.ios.push(io);
 	}
 	for (const f of from.functions) {
-		for (const p of f.params) { shiftType(o, p.type); }
-		for (const l of f.locals) { shiftType(o, l.type); }
-		shiftType(o, f.result);
-		shiftStmts(o, f.body);
+		shiftFunction(o, f);
 		into.functions.push(f);
 	}
 	for (const w of from.workgroups) {
@@ -139,11 +137,7 @@ export function stageModule(text: string, on: string[], what: string):
 function returnsWritten(stmts: ShaderStmt[], output: ShaderExpr): ShaderStmt[] {
 	let out: ShaderStmt[] = [];
 	for (const s of stmts) {
-		s.init = returnsWritten(s.init, output);
-		s.update = returnsWritten(s.update, output);
-		s.body = returnsWritten(s.body, output);
-		s.otherwise = returnsWritten(s.otherwise, output);
-		for (const k of s.cases) { k.body = returnsWritten(k.body, output); }
+		rewriteNested(s, (nested) => returnsWritten(nested, output));
 		if (s.kind == StmtKind.Return && s.expr.type.kind != ShaderTypeKind.Void) {
 			out.push(assignOf(exprOf(ExprKind.Io, output.type, output.index, []), s.expr));
 			out.push(stmtOf(StmtKind.Return, new ShaderExpr(), []));
