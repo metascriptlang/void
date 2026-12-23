@@ -91,6 +91,25 @@ test "the camera's shift and a letterbox's bars count" {
 	}).instances == 0;
 }
 
+function foldInMask(cut: float32, dpi: float32): OpeningFill {
+	return foldOf((s, w, h): void => {
+		const screen = s.add(s.mask(w - cut, h));
+		screen.addChild(s.rect(w, h, INK));
+	}, dpi);
+}
+
+test "a mask as large as the frame keeps the fold, and one that cuts a pixel of it does not" {
+	for (const dpi of [1.0, 1.25, 2.625, 3.0] as float32[]) {
+		const fill = foldInMask(0.0, dpi);
+		assert fill.instances == 1 && sameColor(fill.color, INK);
+		assert foldInMask(1.0 / dpi, dpi).instances == 0;
+	}
+	assert foldOf((s, w, h): void => {
+		s.add(s.mask(w, h)).addChild(s.rect(3.0 * w, h, INK).at(-w, 0.0));
+		s.cam = { ...s.cam, x: 10.0 };
+	}).instances == 0;
+}
+
 test "only a plain opaque box that opens the list folds" {
 	const cases: ((s: Scene2D, w: float32, h: float32) => void)[] = [
 		(s, w, h): void => { s.add(s.rect(w, h, rgba(0.0, 0.0, 0.0, 0.5))); },
