@@ -17,6 +17,7 @@ web/wgpu/
 web/gl/
 web/js-wgpu/
 web/js-gl/
+web/assets/
 web/.claude/
 
 .playwright-mcp/
