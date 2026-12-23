@@ -4,6 +4,7 @@
 // on every target. Pixels are one 0xAABBGGRR word each.
 
 import { StbContext, get16le, get8, mad3Valid, skip, zeros32, zeros8 } from "./stbCommon";
+import { isGif } from "./imageTypes";
 
 export struct GifFrames {
 	width: int32;
@@ -27,11 +28,6 @@ export enum GifScanError {
 const GIF_SCAN_MAX_FRAMES: int32 = 0xFFFFFFF;
 const LZW_CODES: int32 = 8192;
 
-function isGifSignature(b: Readonly<Span<uint8>>): boolean {
-	return b.length >= 6 && b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x38
-		&& (b[4] == 0x37 || b[4] == 0x39) && b[5] == 0x61;
-}
-
 function skipSubBlocks(b: Readonly<Span<uint8>>, n: int64, start: int64): int64 {
 	let i = start;
 	while (true) {
@@ -49,10 +45,7 @@ function skipSubBlocks(b: Readonly<Span<uint8>>, n: int64, start: int64): int64 
 export function gifScan(bytes: Readonly<Span<uint8>>): Result<GifScan, GifScanError> {
 	const b = bytes;
 	const n = b.length as int64;
-	if (n < 13 || b[0] != 0x47 || b[1] != 0x49 || b[2] != 0x46 || b[3] != 0x38
-		|| (b[4] != 0x37 && b[4] != 0x39) || b[5] != 0x61) {
-		return Result.err(GifScanError.Undecodable);
-	}
+	if (n < 13 || !isGif(b)) { return Result.err(GifScanError.Undecodable); }
 	const width = (b[6] as int32) | ((b[7] as int32) << 8);
 	const height = (b[8] as int32) | ((b[9] as int32) << 8);
 	let i: int64 = 13;
@@ -275,129 +268,124 @@ enum Frame {
 	End,
 }
 
-// The next frame composed on g.out: Next when there is one, End on the stream terminator.
-// A disposal method 3 on a frame past the first would read before stb_image's buffer, so
-// it is refused here, which gifScan refuses first.
-function gifLoadNext(this g: GifDecoder, hasTwoBack: boolean): Result<Frame, string> {
-	let firstFrame: boolean = false;
-	if (!g.started) {
-		try g.gifHeader();
-		if (!mad3Valid(4, g.w, g.h, 0)) {
-			return Result.err("GIF image is too large");
+function openCanvas(this g: GifDecoder): Result<void, string> {
+	try g.gifHeader();
+	if (!mad3Valid(4, g.w, g.h, 0)) { return Result.err("GIF image is too large"); }
+	const pcount = g.w * g.h;
+	g.out = zeros8(4 * pcount);
+	g.background = zeros8(4 * pcount);
+	g.history = zeros8(pcount);
+	g.started = true;
+	return Result.ok(null);
+}
+
+// Disposal method 3 on a frame past the first would read before stb_image's buffer, so it is
+// refused here, which gifScan refuses first.
+function disposeFrame(this g: GifDecoder, hasTwoBack: boolean): Result<void, string> {
+	let dispose = (g.eflags & 0x1C) >> 2;
+	if (dispose == 3 && !hasTwoBack) { dispose = 2; }
+	if (dispose == 3) { return Result.err("GIF disposal method 3"); }
+	if (dispose == 2) {
+		for (let pi: int32 = 0; pi < g.w * g.h; pi++) {
+			if (g.history[pi] != 0) { putTexel(g.out, pi, g.background, pi); }
 		}
-		const pcount = g.w * g.h;
-		g.out = zeros8(4 * pcount);
-		g.background = zeros8(4 * pcount);
-		g.history = zeros8(pcount);
-		g.started = true;
-		firstFrame = true;
-	} else {
-		let dispose = (g.eflags & 0x1C) >> 2;
-		const pcount = g.w * g.h;
+	}
+	for (let i: int32 = 0; i < g.out.length; i++) { g.background[i] = g.out[i]; }
+	return Result.ok(null);
+}
 
-		if (dispose == 3 && !hasTwoBack) { dispose = 2; }
+@inline
+function putTexel(out: Span<uint8>, to: int32, from: Readonly<Span<uint8>>, at: int32): void {
+	for (let n: int32 = 0; n < 4; n++) { out[to * 4 + n] = from[at * 4 + n]; }
+}
 
-		if (dispose == 3) {
-			return Result.err("GIF disposal method 3");
-		} else if (dispose == 2) {
-			for (let pi: int32 = 0; pi < pcount; pi++) {
-				if (g.history[pi] != 0) {
-					for (let n: int32 = 0; n < 4; n++) { g.out[pi * 4 + n] = g.background[pi * 4 + n]; }
-				}
-			}
-		}
+// An image descriptor and its raster, onto the canvas.
+function readImage(this g: GifDecoder, firstFrame: boolean): Result<void, string> {
+	const x = g.get16le();
+	const y = g.get16le();
+	const w = g.get16le();
+	const h = g.get16le();
+	if (((x + w) > g.w) || ((y + h) > g.h)) { return Result.err("bad Image Descriptor"); }
 
-		for (let i: int32 = 0; i < 4 * pcount; i++) { g.background[i] = g.out[i]; }
+	g.lineSize = g.w * 4;
+	g.startX = x * 4;
+	g.startY = y * g.lineSize;
+	g.maxX = g.startX + w * 4;
+	g.maxY = g.startY + h * g.lineSize;
+	g.curX = g.startX;
+	g.curY = w == 0 ? g.maxY : g.startY;
+
+	g.lflags = g.get8();
+	const interlaced = (g.lflags & 0x40) != 0;
+	g.step = interlaced ? 8 * g.lineSize : g.lineSize;
+	g.parse = interlaced ? 3 : 0;
+
+	g.localTable = (g.lflags & 0x80) != 0;
+	if (g.localTable) {
+		const transparent = (g.eflags & 0x01) != 0 ? g.transparent : -1;
+		g.parseColortable(g.lpal, 2 << (g.lflags & 7), transparent);
+	} else if ((g.flags & 0x80) == 0) {
+		return Result.err("missing color table");
 	}
 
-	for (let i: int32 = 0; i < g.w * g.h; i++) { g.history[i] = 0; }
+	try g.processGifRaster();
+
+	if (firstFrame && g.bgindex > 0) {
+		for (let pi: int32 = 0; pi < g.w * g.h; pi++) {
+			if (g.history[pi] == 0) {
+				g.pal[g.bgindex * 4 + 3] = 255;
+				putTexel(g.out, pi, g.pal, g.bgindex);
+			}
+		}
+	}
+	return Result.ok(null);
+}
+
+// A graphic control extension says how the next frame is shown; any other is passed over.
+function readExtension(this g: GifDecoder): void {
+	if (g.get8() == 0xF9) {
+		const len = g.get8();
+		if (len != 4) {
+			g.skip(len);
+			return;
+		}
+		g.eflags = g.get8();
+		g.delay = 10 * g.get16le();
+		if (g.transparent >= 0) { g.pal[g.transparent * 4 + 3] = 255; }
+		if ((g.eflags & 0x01) != 0) {
+			g.transparent = g.get8();
+			g.pal[g.transparent * 4 + 3] = 0;
+		} else {
+			g.skip(1);
+			g.transparent = -1;
+		}
+	}
+	let len = g.get8();
+	while (len != 0) {
+		g.skip(len);
+		len = g.get8();
+	}
+}
+
+// The next frame composed on g.out: Next when there is one, End on the stream terminator.
+function gifLoadNext(this g: GifDecoder, hasTwoBack: boolean): Result<Frame, string> {
+	const firstFrame = !g.started;
+	if (firstFrame) {
+		try g.openCanvas();
+	} else {
+		try g.disposeFrame(hasTwoBack);
+	}
+	for (let i: int32 = 0; i < g.history.length; i++) { g.history[i] = 0; }
 
 	while (true) {
 		const tag = g.get8();
 		if (tag == 0x2C) {
-			const x = g.get16le();
-			const y = g.get16le();
-			const w = g.get16le();
-			const h = g.get16le();
-			if (((x + w) > g.w) || ((y + h) > g.h)) {
-				return Result.err("bad Image Descriptor");
-			}
-
-			g.lineSize = g.w * 4;
-			g.startX = x * 4;
-			g.startY = y * g.lineSize;
-			g.maxX = g.startX + w * 4;
-			g.maxY = g.startY + h * g.lineSize;
-			g.curX = g.startX;
-			g.curY = g.startY;
-
-			if (w == 0) { g.curY = g.maxY; }
-
-			g.lflags = g.get8();
-
-			if ((g.lflags & 0x40) != 0) {
-				g.step = 8 * g.lineSize;
-				g.parse = 3;
-			} else {
-				g.step = g.lineSize;
-				g.parse = 0;
-			}
-
-			if ((g.lflags & 0x80) != 0) {
-				g.parseColortable(
-					g.lpal, 2 << (g.lflags & 7), (g.eflags & 0x01) != 0 ? g.transparent : -1,
-				);
-				g.localTable = true;
-			} else if ((g.flags & 0x80) != 0) {
-				g.localTable = false;
-			} else {
-				return Result.err("missing color table");
-			}
-
-			try g.processGifRaster();
-
-			const pcount = g.w * g.h;
-			if (firstFrame && g.bgindex > 0) {
-				for (let pi: int32 = 0; pi < pcount; pi++) {
-					if (g.history[pi] == 0) {
-						g.pal[g.bgindex * 4 + 3] = 255;
-						for (let n: int32 = 0; n < 4; n++) { g.out[pi * 4 + n] = g.pal[g.bgindex * 4 + n]; }
-					}
-				}
-			}
-
+			try g.readImage(firstFrame);
 			return Result.ok(Frame.Next);
-		} else if (tag == 0x21) {
-			const ext = g.get8();
-			if (ext == 0xF9) {
-				const len = g.get8();
-				if (len == 4) {
-					g.eflags = g.get8();
-					g.delay = 10 * g.get16le();
-
-					if (g.transparent >= 0) { g.pal[g.transparent * 4 + 3] = 255; }
-					if ((g.eflags & 0x01) != 0) {
-						g.transparent = g.get8();
-						if (g.transparent >= 0) { g.pal[g.transparent * 4 + 3] = 0; }
-					} else {
-						g.skip(1);
-						g.transparent = -1;
-					}
-				} else {
-					g.skip(len);
-					continue;
-				}
-			}
-			let len = g.get8();
-			while (len != 0) {
-				g.skip(len);
-				len = g.get8();
-			}
-		} else if (tag == 0x3B) {
-			return Result.ok(Frame.End);
-		} else {
-			return Result.err("unknown code");
 		}
+		if (tag == 0x3B) { return Result.ok(Frame.End); }
+		if (tag != 0x21) { return Result.err("unknown code"); }
+		g.readExtension();
 	}
 }
 
@@ -406,9 +394,7 @@ function gifLoadNext(this g: GifDecoder, hasTwoBack: boolean): Result<Frame, str
 // the stream, as it does there, so the frame count is what decoded.
 export function decodeGif(bytes: Readonly<Span<uint8>>, maxSide: int32): Result<GifFrames, string> {
 	const g = new GifDecoder(bytes, maxSide);
-	if (!isGifSignature(bytes)) {
-		return Result.err("not GIF");
-	}
+	if (!isGif(bytes)) { return Result.err("not GIF"); }
 	let pixels: uint32[] = [];
 	let delays: Vec<int32> = [];
 	let layers: int32 = 0;
