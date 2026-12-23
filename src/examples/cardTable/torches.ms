@@ -39,7 +39,7 @@ struct Flicker {
 	offset: int32;
 }
 
-struct Torch {
+interface Torch {
 	flame: ParticleSystem;
 	emitter: NodeId3D;
 	light: NodeId3D;
@@ -48,7 +48,7 @@ struct Torch {
 	instances: Vec<float32>;
 }
 
-let torches: Vec<Torch> = [];
+const torches: Torch[] = [];
 let particleWriter = ParticleWriter3D.create();
 
 function flameState(): EmitterState {
@@ -142,16 +142,16 @@ export function plantTorches(): void {
 	torches.push(plantTorch(TORCH_X, 23, { stride: 3, offset: 2 }));
 }
 
-function play(this ref torch: Torch): void {
+function play(this torch: Torch): void {
 	playSystem(torch.flame, made(scene.worldOf(torch.emitter), "a flame's world"));
 }
 
-function advance(this ref torch: Torch): boolean {
+function advance(this torch: Torch): boolean {
 	const world = scene.worldOf(torch.emitter);
 	return world.ok && updateSystem(torch.flame, PARTICLE_STEP, world.value).ok;
 }
 
-function draw(this ref torch: Torch): boolean {
+function draw(this torch: Torch): boolean {
 	const written = writeParticlePoints(
 		particleWriter, torch.flame, vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), torch.instances,
 	);
@@ -160,10 +160,10 @@ function draw(this ref torch: Torch): boolean {
 
 // The flames already burn in the first frame.
 export function lightTorches(): void {
-	for (let i = 0; i < torches.length; i++) {
-		torches[i].play();
+	for (const torch of torches) {
+		torch.play();
 		for (let step = 0; step < PARTICLE_WARMUP; step++) {
-			if (!torches[i].advance()) { stop("a flame emitter refused a warm-up step"); }
+			if (!torch.advance()) { stop("a flame emitter refused a warm-up step"); }
 		}
 	}
 }
@@ -171,16 +171,16 @@ export function lightTorches(): void {
 // The torches' light steps at ten frames a second, as a campfire's does.
 export function flicker(frame: int32): void {
 	const step = frame / FLICKER_FRAMES;
-	for (let i = 0; i < torches.length; i++) {
-		const own = torches[i].flicker;
+	for (const torch of torches) {
+		const own = torch.flicker;
 		const power = 1.0 + 0.1 * (((step * own.stride + own.offset) % 5) as float32);
-		setLightPower(scene, torches[i].light, power);
+		setLightPower(scene, torch.light, power);
 	}
 }
 
 export function stepTorches(): boolean {
-	for (let i = 0; i < torches.length; i++) {
-		if (!torches[i].advance() || !torches[i].draw()) { return false; }
+	for (const torch of torches) {
+		if (!torch.advance() || !torch.draw()) { return false; }
 	}
 	return true;
 }
