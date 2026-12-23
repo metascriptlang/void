@@ -1,5 +1,7 @@
 import {
 	vulkanBufferBind,
+	vulkanBufferCreate,
+	vulkanBufferDestroy,
 	vulkanBufferRequirements,
 	vulkanImageBind,
 	vulkanImageRequirements,
@@ -11,6 +13,7 @@ import {
 	vulkanMemoryType,
 	vulkanMemoryTypeCount,
 } from "../vulkan.h";
+import { bufferUsageFlags } from "../conv";
 import { AdapterLimit, adapterLimit } from "../limits";
 import {
 	DedicatedOwner,
@@ -29,6 +32,11 @@ import {
 import { ResourceError, VULKAN_OUT_OF_MEMORY, checked, commanded } from "../status";
 import { stop } from "../../types.ms";
 import { VulkanResources } from "./state";
+
+export struct PlacedBuffer {
+	native: uint64;
+	memory: MemoryAllocation;
+}
 
 const NO_BLOCK: OpenedBlock = { memory: 0, mapped: 0 };
 
@@ -160,12 +168,20 @@ function place(
 	return Result.ok(placed);
 }
 
-export function placeBuffer(
+export function newBuffer(
 	ref r: VulkanResources,
-	native: uint64,
+	bytes: uint64,
+	usage: int32,
 	kind: MemoryKind,
-): Result<MemoryAllocation, ResourceError> {
-	return place(r, { buffer: native, image: 0 }, kind);
+): Result<PlacedBuffer, ResourceError> {
+	let native: uint64 = 0;
+	try checked(vulkanBufferCreate(bytes, bufferUsageFlags(usage), native));
+	const placed = place(r, { buffer: native, image: 0 }, kind);
+	if (!placed.ok) {
+		vulkanBufferDestroy(native);
+		return Result.err(placed.error);
+	}
+	return Result.ok({ native: native, memory: placed.value });
 }
 
 export function placeImage(

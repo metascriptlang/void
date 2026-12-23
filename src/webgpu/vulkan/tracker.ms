@@ -1,8 +1,10 @@
 import {
 	ACCESS_SHADER_READ,
 	ACCESS_TRANSFER_READ,
+	ACCESS_TRANSFER_WRITE,
 	LAYOUT_GENERAL,
 	LAYOUT_SHADER_READ_ONLY,
+	LAYOUT_TRANSFER_DST,
 	LAYOUT_TRANSFER_SRC,
 	LAYOUT_UNDEFINED,
 	STAGE_TRANSFER,
@@ -260,6 +262,10 @@ export function copyFromBuffer(ref t: StateTracker, id: uint64): void {
 	t.copyBuffers.push(id);
 }
 
+export function copyToBuffer(ref t: StateTracker, id: uint64, rest: BufferRest): void {
+	writeToBuffer(t, id, rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE);
+}
+
 export function readFromTexture(
 	ref t: StateTracker,
 	id: uint64,
@@ -331,6 +337,15 @@ export function forgetTexture(ref t: StateTracker, id: uint64): void {
 export function copyFromTexture(ref t: StateTracker, id: uint64, mip: int32, rest: TextureRest): void {
 	readFromTexture(t, id, mip, rest, STAGE_TRANSFER, ACCESS_TRANSFER_READ, LAYOUT_TRANSFER_SRC);
 	t.copyTextures.push({ id: id, mip: mip, rest: rest });
+}
+
+export function copyToTexture(
+	ref t: StateTracker,
+	id: uint64,
+	mip: int32,
+	rest: TextureRest,
+): void {
+	writeToTexture(t, id, mip, rest, STAGE_TRANSFER, ACCESS_TRANSFER_WRITE, LAYOUT_TRANSFER_DST);
 }
 
 export function acquireTexture(ref t: StateTracker, id: uint64, rest: TextureRest): void {

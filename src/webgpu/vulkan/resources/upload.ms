@@ -1,10 +1,9 @@
-import { vulkanBufferCreate, vulkanBufferDestroy, vulkanMappedWrite } from "../vulkan.h";
-import { bufferUsageFlags } from "../conv";
+import { vulkanMappedWrite } from "../vulkan.h";
 import { MemoryAllocation, MemoryKind, mappedRange } from "../memory";
 import { streamOpen } from "../queue";
 import { ResourceError, checked } from "../status";
 import { GPUBufferUsage } from "../../types.ms";
-import { placeBuffer } from "./placement";
+import { newBuffer } from "./placement";
 import { retire } from "./retire";
 import { NO_PAGE, RetiredKind, UploadPage, VulkanResources } from "./state";
 
@@ -23,14 +22,8 @@ struct Staged {
 
 function uploadPage(ref r: VulkanResources, bytes: uint64): Result<UploadPage, ResourceError> {
 	const usage = (GPUBufferUsage.MAP_WRITE as int32) | (GPUBufferUsage.COPY_SRC as int32);
-	let native: uint64 = 0;
-	try checked(vulkanBufferCreate(bytes, bufferUsageFlags(usage), native));
-	const placed = placeBuffer(r, native, MemoryKind.WriteMappable);
-	if (!placed.ok) {
-		vulkanBufferDestroy(native);
-		return Result.err(placed.error);
-	}
-	return Result.ok({ native: native, memory: placed.value, next: 0 });
+	const buffer = try newBuffer(r, bytes, usage, MemoryKind.WriteMappable);
+	return Result.ok({ native: buffer.native, memory: buffer.memory, next: 0 });
 }
 
 // The recording opens first, so what is retired here lives until the copy the caller records ends. A page takes
@@ -76,4 +69,18 @@ export function mappedWrite<T>(
 		range.offset,
 		range.size,
 	));
+}
+
+@inline export function byteLength<T>(data: Readonly<Span<T>>): uint64 {
+	return (data.length as uint64) * (sizeof T as uint64);
+}
+
+export function writeBytes<T>(
+	ref r: VulkanResources,
+	memory: MemoryAllocation,
+	offset: uint64,
+	data: Readonly<Span<T>>,
+): Result<void, ResourceError> {
+	const bytes = byteLength(data);
+	return mappedWrite(r, memory, offset, data, 0, bytes, bytes, 1);
 }
