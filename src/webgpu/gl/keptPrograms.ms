@@ -1,6 +1,6 @@
-import { mkdir, readFileBytes } from "std/fs";
+import { mkdir } from "std/fs";
 import { sha256 } from "std/crypto/sha256";
-import { writeKeptOnPool } from "../keptFile";
+import { readKept, writeKeptOnPool } from "../keptFile";
 import { oglProgramBinary, oglProgramBinaryLength, oglProgramFromBinary } from "./gl.h";
 
 const FORMAT_BYTES: int32 = 4;
@@ -21,8 +21,7 @@ function linked(data: Readonly<Span<uint8>>): uint32 {
 }
 
 export function keptProgram(path: string): uint32 {
-	const file = readFileBytes(path);
-	return file.ok ? linked(file.value) : 0;
+	return linked(readKept(path));
 }
 
 export function programBytes(program: uint32): uint8[] {

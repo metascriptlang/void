@@ -129,6 +129,7 @@ import "./materialStencilApplyCheck";
 import "./precompileFrameCheck";
 import "./preparePipelinesCheck";
 import "./screenDropCheck";
+import "./keptFileCheck";
 import "./cascadesCheck";
 import "./cascadeShadowCheck";
 import "./clusterAssignCheck";

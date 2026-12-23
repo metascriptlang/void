@@ -35,8 +35,14 @@ import {
 	GPU_UNIFORM_GROUP,
 } from "../webgpu/types.ms";
 import { requestDevice } from "../webgpu/device.ms";
-import { beginWindowFrame, endWindowFrame, screenPassBegins, submittedSerial } from "../webgpu/vulkan/backend.ms";
 import {
+	beginWindowFrame,
+	endWindowFrame,
+	screenPassBegins,
+	submittedSerial,
+} from "../webgpu/vulkan/backend.ms";
+import {
+	vulkanAdapterDriverVersion,
 	vulkanAdapterSelect,
 	vulkanDeviceCreate,
 	vulkanError,
@@ -1338,15 +1344,19 @@ test "pipelines made on this driver are kept once 120 frames made no other, and 
 	const data = takePipelines(kept);
 	assert data.length > 32 && (data.length as int32) == kept.keptBytes;
 	assert !quietEnough(kept) && takePipelines(kept).length == 0;
-	writeKept(path, data);
+	const driver = vulkanAdapterDriverVersion();
+	writeKept(path, data, driver);
 	assert !exists(path + ".part");
 	const again = openKeptPipelines(path);
 	assert again.ok && again.value.keptBytes == (data.length as int32);
+	writeKept(path, data, driver + 1);
+	const updated = openKeptPipelines(path);
+	assert updated.ok && updated.value.keptBytes == 0;
 	data[16] = data[16] ^ 0xff;
-	writeKept(path, data);
+	writeKept(path, data, driver);
 	const foreign = openKeptPipelines(path);
 	assert foreign.ok && foreign.value.keptBytes == 0;
-	writeKept(path, data.slice(0, 20));
+	writeKept(path, data.slice(0, 20), driver);
 	const cut = openKeptPipelines(path);
 	assert cut.ok && cut.value.keptBytes == 0;
 	assert validationErrorsAfterClose(device) == 0;

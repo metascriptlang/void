@@ -1,5 +1,6 @@
-import { readFileBytes } from "std/fs";
+import { readKept } from "../keptFile";
 import {
+	vulkanAdapterDriverVersion,
 	vulkanPipelineCacheCreate,
 	vulkanPipelineCacheHeader,
 	vulkanPipelineCacheRead,
@@ -47,12 +48,7 @@ function adopt(ref kept: KeptPipelines, data: Readonly<Span<uint8>>): Result<voi
 export function openKeptPipelines(path: string): Result<KeptPipelines, ResourceError> {
 	let kept = noKeptPipelines();
 	kept.path = path;
-	const file = readFileBytes(path);
-	if (file.ok) {
-		try adopt(kept, file.value);
-	} else {
-		try adopt(kept, []);
-	}
+	try adopt(kept, readKept(path, vulkanAdapterDriverVersion()));
 	return Result.ok(kept);
 }
 

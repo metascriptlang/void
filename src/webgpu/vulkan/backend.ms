@@ -1,4 +1,5 @@
 import {
+	vulkanAdapterDriverVersion,
 	vulkanAdapterLimit,
 	vulkanAdapterIsCpu,
 	vulkanAdapterName,
@@ -198,7 +199,7 @@ export function formatRenderable(format: GPUTextureFormat): boolean {
 export function shutdown(): void {
 	giveUpPipelines();
 	deviceName = "";
-	if (kept.grew && kept.path != "") { writeKept(kept.path, takePipelines(kept)); }
+	if (kept.grew && kept.path != "") { writeKept(kept.path, takePipelines(kept), vulkanAdapterDriverVersion()); }
 	kept = noKeptPipelines();
 	pass.closeRenderPasses(cache);
 	pipelines.closePipelines(p);
@@ -244,7 +245,7 @@ export function windowFrameUsed(): boolean { return frameUsed(r.commandQueue); }
 
 // Once per frame the host offers, drawn or not, so a still screen counts as quiet too.
 export function keepQuietPipelines(): void {
-	if (quietEnough(kept)) { writeKeptOnPool(kept.path, takePipelines(kept)); }
+	if (quietEnough(kept)) { writeKeptOnPool(kept.path, takePipelines(kept), vulkanAdapterDriverVersion()); }
 }
 
 export function adapterInfo(): GPUAdapterInfo {
