@@ -1,4 +1,4 @@
-import { kbU16 } from "../blob";
+import { kbU16, kbUn16 } from "../blob";
 
 export struct KbCoverGlyphResult {
 	valid: boolean;
@@ -10,42 +10,52 @@ export struct KbGlyphClassResult {
 	classValue: int32;
 }
 
+@inline function firstRecordReaching(
+	m: Readonly<Span<uint8>>,
+	records: int64,
+	count: int64,
+	stride: int64,
+	keyAt: int64,
+	key: int64,
+): int64 {
+	let record = records;
+	let left = count;
+	while (left > 1) {
+		const half = left / 2;
+		record =
+			m.kbU16(record + (half - 1) * stride + keyAt) < key ? record + half * stride : record;
+		left -= half;
+	}
+	return record;
+}
+
 export function kbGlyphClassFromTable(
 	m: Readonly<Span<uint8>>,
 	classDefinitionBase: int64,
 	id: int64,
 ): KbGlyphClassResult {
-	let result: KbGlyphClassResult = { found: false, classValue: 0 };
 	match (m.kbU16(classDefinitionBase)) {
 		1 => {
 			const offset = id - m.kbU16(classDefinitionBase + 2);
 			if (offset >= 0 && offset < m.kbU16(classDefinitionBase + 4)) {
-				result.classValue = m.kbU16(classDefinitionBase + 6 + offset * 2);
-				result.found = true;
+				const classValue = m.kbU16(classDefinitionBase + 6 + offset * 2);
+				return { found: true, classValue };
 			}
 		},
 		2 => {
-			let ranges = classDefinitionBase + 4;
-			let rangeCount = m.kbU16(classDefinitionBase + 2) as int64;
+			const rangeCount = m.kbUn16(classDefinitionBase + 2);
 			if (rangeCount != 0) {
-				while (rangeCount > 1) {
-					const halfCount = rangeCount / 2;
-					ranges =
-						m.kbU16(ranges + (halfCount - 1) * 6 + 2) < id
-							? ranges + halfCount * 6
-							: ranges;
-					rangeCount -= halfCount;
-				}
-				if (id >= m.kbU16(ranges) && id <= m.kbU16(ranges + 2)) {
-					result.classValue = m.kbU16(ranges + 4);
-					result.found = true;
+				const ranges = classDefinitionBase + 4;
+				const range = firstRecordReaching(m, ranges, rangeCount, 6, 2, id);
+				if (id >= m.kbU16(range) && id <= m.kbU16(range + 2)) {
+					return { found: true, classValue: m.kbU16(range + 4) };
 				}
 			}
 		},
 		_ => {
 		},
 	};
-	return result;
+	return { found: false, classValue: 0 };
 }
 
 export function kbCoverGlyph(
@@ -53,45 +63,26 @@ export function kbCoverGlyph(
 	coverage: int64,
 	glyphId: int32,
 ): KbCoverGlyphResult {
-	let result: KbCoverGlyphResult = { valid: false, index: 0 };
-	let count = m.kbU16(coverage + 2) as int64;
+	const count = m.kbUn16(coverage + 2);
 	if (count != 0) {
 		match (m.kbU16(coverage)) {
 			1 => {
 				const first = coverage + 4;
-				let glyphIds = first;
-				while (count > 1) {
-					const halfCount = count / 2;
-					glyphIds =
-						m.kbU16(glyphIds + (halfCount - 1) * 2) < glyphId
-							? glyphIds + halfCount * 2
-							: glyphIds;
-					count -= halfCount;
-				}
-				if (glyphId == m.kbU16(glyphIds)) {
-					result.valid = true;
-					result.index = (glyphIds - first) / 2;
+				const found = firstRecordReaching(m, first, count, 2, 0, glyphId);
+				if (glyphId == m.kbU16(found)) {
+					return { valid: true, index: (found - first) / 2 };
 				}
 			},
 			2 => {
-				let ranges = coverage + 4;
-				while (count > 1) {
-					const halfCount = count / 2;
-					ranges =
-						m.kbU16(ranges + (halfCount - 1) * 6 + 2) < glyphId
-							? ranges + halfCount * 6
-							: ranges;
-					count -= halfCount;
-				}
-				const start = m.kbU16(ranges);
-				if (glyphId >= start && glyphId <= m.kbU16(ranges + 2)) {
-					result.valid = true;
-					result.index = (m.kbU16(ranges + 4) + glyphId - start) as int64;
+				const range = firstRecordReaching(m, coverage + 4, count, 6, 2, glyphId);
+				const start = m.kbU16(range);
+				if (glyphId >= start && glyphId <= m.kbU16(range + 2)) {
+					return { valid: true, index: m.kbU16(range + 4) + glyphId - start };
 				}
 			},
 			_ => {
 			},
 		};
 	}
-	return result;
+	return { valid: false, index: 0 };
 }

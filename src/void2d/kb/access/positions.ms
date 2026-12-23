@@ -11,7 +11,7 @@ import {
 	kbU16,
 	kbS16,
 } from "../blob";
-import { offsetAt } from "./offsets";
+import { offsetAt, optionalOffsetAt } from "./offsets";
 
 export struct KbUnpackedValueRecord {
 	size: int32;
@@ -66,32 +66,20 @@ export function kbUnpackValueRecord(
 		at += 2;
 	}
 	if ((format & KB_VALUE_FORMAT_X_PLACEMENT_DEVICE) != 0) {
-		const offset = m.kbU16(at);
+		result.placementXDevice = optionalOffsetAt(m, parent, at, 0);
 		at += 2;
-		if (offset != 0) {
-			result.placementXDevice = parent + offset;
-		}
 	}
 	if ((format & KB_VALUE_FORMAT_Y_PLACEMENT_DEVICE) != 0) {
-		const offset = m.kbU16(at);
+		result.placementYDevice = optionalOffsetAt(m, parent, at, 0);
 		at += 2;
-		if (offset != 0) {
-			result.placementYDevice = parent + offset;
-		}
 	}
 	if ((format & KB_VALUE_FORMAT_X_ADVANCE_DEVICE) != 0) {
-		const offset = m.kbU16(at);
+		result.advanceXDevice = optionalOffsetAt(m, parent, at, 0);
 		at += 2;
-		if (offset != 0) {
-			result.advanceXDevice = parent + offset;
-		}
 	}
 	if ((format & KB_VALUE_FORMAT_Y_ADVANCE_DEVICE) != 0) {
-		const offset = m.kbU16(at);
+		result.advanceYDevice = optionalOffsetAt(m, parent, at, 0);
 		at += 2;
-		if (offset != 0) {
-			result.advanceYDevice = parent + offset;
-		}
 	}
 	result.size = ((at - record) / 2) as int32;
 	return result;

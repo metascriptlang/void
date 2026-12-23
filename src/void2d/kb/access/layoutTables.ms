@@ -24,33 +24,34 @@ function taggedRecord(
 	return { tag: m.kbU32(record), at: base + m.kbU16(record + 4) };
 }
 
+function markFilteringSet(m: Readonly<Span<uint8>>, gdef: int64, index: int64): int64 {
+	if (gdef == 0 || m.kbU16(gdef + 12) == 0) {
+		return 0;
+	}
+	const markGlyphSets = gdef + m.kbU16(gdef + 12);
+	return m.kbU16(markGlyphSets + 2) > index
+		? markGlyphSets + m.kbU32(markGlyphSets + 4 + index * 4)
+		: 0;
+}
+
 export function kbUnpackLookup(
 	m: Readonly<Span<uint8>>,
 	gdef: int64,
 	lookup: int64,
 ): KbUnpackedLookup {
-	let result: KbUnpackedLookup = {
-		subtableOffsets: lookup + 6,
-		markFilteringSet: 0,
+	const flags = m.kbU16(lookup + 2);
+	const subtableOffsets = lookup + 6;
+	const subtableCount = m.kbU16(lookup + 4);
+	const usesFilteringSet = (flags & KB_LOOKUP_FLAG_USE_MARK_FILTERING_SET) != 0;
+	return {
+		subtableOffsets,
+		markFilteringSet: usesFilteringSet
+			? markFilteringSet(m, gdef, m.kbU16(subtableOffsets + (subtableCount as int64) * 2))
+			: 0,
 		type: m.kbU16(lookup),
-		flags: m.kbU16(lookup + 2),
-		subtableCount: m.kbU16(lookup + 4),
+		flags,
+		subtableCount,
 	};
-	if ((result.flags & KB_LOOKUP_FLAG_USE_MARK_FILTERING_SET) != 0) {
-		const markFilteringSetIndex = m.kbU16(
-			result.subtableOffsets + (result.subtableCount as int64) * 2,
-		);
-		if (gdef != 0 && m.kbU16(gdef + 12) != 0) {
-			const markGlyphSets = gdef + m.kbU16(gdef + 12);
-			if (m.kbU16(markGlyphSets + 2) > markFilteringSetIndex) {
-				const coverageOffset = m.kbU32(
-					markGlyphSets + 4 + (markFilteringSetIndex as int64) * 4,
-				);
-				result.markFilteringSet = markGlyphSets + coverageOffset;
-			}
-		}
-	}
-	return result;
 }
 
 export function kbGetScript(

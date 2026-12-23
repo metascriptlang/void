@@ -32,13 +32,22 @@ export struct KbUnpackedReverseChainSubstitution {
 	glyphCount: int32;
 }
 
-function readCount(
+struct KbCountedArray {
+	at: int64;
+	count: int32;
+	after: int64;
+}
+
+function countedArray(
 	m: Readonly<Span<uint8>>,
-	at: int64,
+	countAt: int64,
 	byteSwap: boolean,
-): int32 {
-	const value = m.kbU16(at);
-	return byteSwap ? kbSwap16(value) : value;
+	countedButNotStored: int64,
+): KbCountedArray {
+	const stored = m.kbU16(countAt);
+	const count = byteSwap ? kbSwap16(stored) : stored;
+	const at = countAt + 2;
+	return { at, count, after: at + ((count as int64) - countedButNotStored) * 2 };
 }
 
 export function kbUnpackReverseChainSubstitution(
@@ -46,29 +55,16 @@ export function kbUnpackReverseChainSubstitution(
 	subst: int64,
 	byteSwap: boolean,
 ): KbUnpackedReverseChainSubstitution {
-	const backtrackCoverageOffsets = subst + 6;
-	const backtrackCount = readCount(m, subst + 4, byteSwap);
-	const lookaheadCoverageOffsets =
-		backtrackCoverageOffsets + (backtrackCount as int64) * 2 + 2;
-	const lookaheadCount = readCount(
-		m,
-		backtrackCoverageOffsets + (backtrackCount as int64) * 2,
-		byteSwap,
-	);
-	const substituteGlyphIds =
-		lookaheadCoverageOffsets + (lookaheadCount as int64) * 2 + 2;
-	const glyphCount = readCount(
-		m,
-		lookaheadCoverageOffsets + (lookaheadCount as int64) * 2,
-		byteSwap,
-	);
+	const backtrack = countedArray(m, subst + 4, byteSwap, 0);
+	const lookahead = countedArray(m, backtrack.after, byteSwap, 0);
+	const glyphs = countedArray(m, lookahead.after, byteSwap, 0);
 	return {
-		backtrackCoverageOffsets,
-		lookaheadCoverageOffsets,
-		substituteGlyphIds,
-		backtrackCount,
-		lookaheadCount,
-		glyphCount,
+		backtrackCoverageOffsets: backtrack.at,
+		lookaheadCoverageOffsets: lookahead.at,
+		substituteGlyphIds: glyphs.at,
+		backtrackCount: backtrack.count,
+		lookaheadCount: lookahead.count,
+		glyphCount: glyphs.count,
 	};
 }
 
@@ -77,35 +73,19 @@ export function kbUnpackChainedSequenceRule(
 	rule: int64,
 	byteSwap: boolean,
 ): KbUnpackedChainedSequenceRule {
-	const backtrack = rule + 2;
-	const backtrackCount = readCount(m, rule, byteSwap);
-	const input = backtrack + (backtrackCount as int64) * 2 + 2;
-	const inputCount = readCount(
-		m,
-		backtrack + (backtrackCount as int64) * 2,
-		byteSwap,
-	);
-	const lookahead = input + (inputCount as int64) * 2;
-	const lookaheadCount = readCount(
-		m,
-		input + ((inputCount as int64) - 1) * 2,
-		byteSwap,
-	);
-	const records = lookahead + (lookaheadCount as int64) * 2 + 2;
-	const recordCount = readCount(
-		m,
-		lookahead + (lookaheadCount as int64) * 2,
-		byteSwap,
-	);
+	const backtrack = countedArray(m, rule, byteSwap, 0);
+	const input = countedArray(m, backtrack.after, byteSwap, 1);
+	const lookahead = countedArray(m, input.after, byteSwap, 0);
+	const records = countedArray(m, lookahead.after, byteSwap, 0);
 	return {
-		input,
-		backtrack,
-		lookahead,
-		records,
-		backtrackCount,
-		inputCount,
-		lookaheadCount,
-		recordCount,
+		input: input.at,
+		backtrack: backtrack.at,
+		lookahead: lookahead.at,
+		records: records.at,
+		backtrackCount: backtrack.count,
+		inputCount: input.count,
+		lookaheadCount: lookahead.count,
+		recordCount: records.count,
 	};
 }
 
@@ -114,37 +94,19 @@ export function kbUnpackChainedSequenceContext3(
 	subst: int64,
 	byteSwap: boolean,
 ): KbUnpackedChainedSequenceContext3 {
-	const backtrackCoverageOffsets = subst + 4;
-	const backtrackCount = readCount(m, subst + 2, byteSwap);
-	const inputCoverageOffsets =
-		backtrackCoverageOffsets + (backtrackCount as int64) * 2 + 2;
-	const inputCount = readCount(
-		m,
-		backtrackCoverageOffsets + (backtrackCount as int64) * 2,
-		byteSwap,
-	);
-	const lookaheadCoverageOffsets =
-		inputCoverageOffsets + (inputCount as int64) * 2 + 2;
-	const lookaheadCount = readCount(
-		m,
-		inputCoverageOffsets + (inputCount as int64) * 2,
-		byteSwap,
-	);
-	const records = lookaheadCoverageOffsets + (lookaheadCount as int64) * 2 + 2;
-	const recordCount = readCount(
-		m,
-		lookaheadCoverageOffsets + (lookaheadCount as int64) * 2,
-		byteSwap,
-	);
+	const backtrack = countedArray(m, subst + 2, byteSwap, 0);
+	const input = countedArray(m, backtrack.after, byteSwap, 0);
+	const lookahead = countedArray(m, input.after, byteSwap, 0);
+	const records = countedArray(m, lookahead.after, byteSwap, 0);
 	return {
-		backtrackCoverageOffsets,
-		inputCoverageOffsets,
-		lookaheadCoverageOffsets,
-		records,
-		backtrackCount,
-		inputCount,
-		lookaheadCount,
-		recordCount,
+		backtrackCoverageOffsets: backtrack.at,
+		inputCoverageOffsets: input.at,
+		lookaheadCoverageOffsets: lookahead.at,
+		records: records.at,
+		backtrackCount: backtrack.count,
+		inputCount: input.count,
+		lookaheadCount: lookahead.count,
+		recordCount: records.count,
 	};
 }
 

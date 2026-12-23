@@ -45,8 +45,6 @@ export function kbSwapArray32Context(
 	return ok;
 }
 
-// A count at `at` and the u16s after it. Callers read the count again from the table, because what
-// they swap next may overlap it in a broken font.
 export function kbSwapCountedArray16(m: Span<uint8>, c: KbSwapContext, at: int64): void {
 	m.kbSwapU16At(at);
 	kbSwapArray16Context(m, c, at + 2, m.kbUn16(at));

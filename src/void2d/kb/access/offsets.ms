@@ -1,6 +1,6 @@
 import { kbU16 } from "../blob";
 
-export function offsetAt(
+@inline export function offsetAt(
 	m: Readonly<Span<uint8>>,
 	base: int64,
 	offsets: int64,
@@ -9,7 +9,7 @@ export function offsetAt(
 	return base + m.kbU16(offsets + index * 2);
 }
 
-export function optionalOffsetAt(
+@inline export function optionalOffsetAt(
 	m: Readonly<Span<uint8>>,
 	base: int64,
 	offsets: int64,

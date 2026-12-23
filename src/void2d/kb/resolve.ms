@@ -1,4 +1,4 @@
-import { kbBoundsFail, kbS16, kbU16, kbU32, kbU8 } from "./blob";
+import { kbBoundsFail, kbS16, kbU16, kbU32, kbU8, kbUn16 } from "./blob";
 import { kbUnpackValueRecord } from "./access";
 import { KbScratch } from "./scratch";
 
@@ -44,6 +44,39 @@ export function kbFixed2_14ToFloat(x: int32): float32 {
 	return (x as float32) * FIXED_2_14_SCALE;
 }
 
+function axisFactor(m: Readonly<Span<uint8>>, regionAxis: int64, input: int32): float32 {
+	const low = m.kbS16(regionAxis);
+	const peak = m.kbS16(regionAxis + 2);
+	const high = m.kbS16(regionAxis + 4);
+	if (
+		peak == 0 || low > peak || peak > high || (low < 0 && high > 0) || input == peak
+	) {
+		return 1;
+	}
+	if (input < low || input > high) {
+		return 0;
+	}
+	const inputFloat = kbFixed2_14ToFloat(input);
+	const peakFloat = kbFixed2_14ToFloat(peak);
+	const edgeFloat = kbFixed2_14ToFloat(input < peak ? low : high);
+	return input < peak
+		? (inputFloat - edgeFloat) / (peakFloat - edgeFloat)
+		: (edgeFloat - inputFloat) / (edgeFloat - peakFloat);
+}
+
+function regionFactor(
+	m: Readonly<Span<uint8>>,
+	regionCoords: int64,
+	axisCount: int64,
+	variationVectorNormalized: int32[],
+): float32 {
+	let factor: float32 = 1;
+	for (let axis: int64 = 0; axis < axisCount && factor != 0; axis++) {
+		factor *= axisFactor(m, regionCoords + axis * 6, variationVectorNormalized[axis]);
+	}
+	return factor;
+}
+
 export function kbItemVariationStoreDelta(
 	m: Readonly<Span<uint8>>,
 	store: int64,
@@ -51,83 +84,32 @@ export function kbItemVariationStoreDelta(
 	deltaSetInnerIndex: int64,
 	variationVectorNormalized: int32[],
 ): float32 {
-	let result: float32 = 0;
-
 	const regionList = store + m.kbU32(store + 2);
-	const axisCount = m.kbU16(regionList) as int64;
-	const regionAxisCoordinates = regionList + 4;
+	const axisCount = m.kbUn16(regionList);
 	if (axisCount > (variationVectorNormalized.length as int64)) {
-		throw kbBoundsFail(
-			"variation vector shorter than the region axis count",
-			axisCount,
-		);
+		throw kbBoundsFail("variation vector shorter than the region axis count", axisCount);
 	}
 
 	const data = store + m.kbU32(store + 8 + deltaSetOuterIndex * 4);
-	const wordDeltaCount = m.kbU16(data + 2) as int64;
-	const regionIndexCount = m.kbU16(data + 4) as int64;
-
+	const wordDeltaCount = m.kbUn16(data + 2);
+	const regionIndexCount = m.kbUn16(data + 4);
 	const regionIndices = data + 6;
 	const deltas = regionIndices + regionIndexCount * 2;
-	const wordDeltas =
-		deltas + deltaSetInnerIndex * (wordDeltaCount + regionIndexCount);
+	const wordDeltas = deltas + deltaSetInnerIndex * (wordDeltaCount + regionIndexCount);
 	const halfWordDeltas = wordDeltas + wordDeltaCount * 2;
 
-	for (let regionIndexIndex: int64 = 0; regionIndexIndex <
-	regionIndexCount; regionIndexIndex++) {
-		const regionIndex = m.kbU16(regionIndices + regionIndexIndex * 2) as int64;
-		const regionCoords = regionAxisCoordinates + regionIndex * axisCount * 6;
-
-		const regionDelta =
-			regionIndexIndex < wordDeltaCount
-				? m.kbS16(wordDeltas + regionIndexIndex * 2) as float32
-				: halfWordDelta(
-						m.kbU8(halfWordDeltas + (regionIndexIndex - wordDeltaCount)),
-					) as float32;
-
-		let regionFactor: float32 = 1;
-
-		for (let axisIndex: int64 = 0; axisIndex < axisCount; axisIndex++) {
-			const inputFixed = variationVectorNormalized[axisIndex];
-
-			const regionAxis = regionCoords + axisIndex * 6;
-			const lowFixed = m.kbS16(regionAxis);
-			const peakFixed = m.kbS16(regionAxis + 2);
-			const highFixed = m.kbS16(regionAxis + 4);
-
-			if (
-				peakFixed != 0 &&
-				lowFixed <= peakFixed &&
-				peakFixed <= highFixed &&
-				!(lowFixed < 0 && highFixed > 0 && peakFixed != 0) &&
-				inputFixed != peakFixed
-			) {
-				let axisFactor: float32 = 0;
-
-				if (inputFixed >= lowFixed && inputFixed <= highFixed) {
-					const inputFloat = kbFixed2_14ToFloat(inputFixed);
-					const peakFloat = kbFixed2_14ToFloat(peakFixed);
-
-					if (inputFixed < peakFixed) {
-						const lowFloat = kbFixed2_14ToFloat(lowFixed);
-						axisFactor = (inputFloat - lowFloat) / (peakFloat - lowFloat);
-					} else {
-						const highFloat = kbFixed2_14ToFloat(highFixed);
-						axisFactor = (highFloat - inputFloat) / (highFloat - peakFloat);
-					}
-				}
-
-				regionFactor *= axisFactor;
-			}
-
-			if (regionFactor == 0) {
-				break;
-			}
-		}
-
-		result += regionDelta * regionFactor;
+	let result: float32 = 0;
+	for (let index: int64 = 0; index < regionIndexCount; index++) {
+		const regionIndex = m.kbUn16(regionIndices + index * 2);
+		const regionCoords = regionList + 4 + regionIndex * axisCount * 6;
+		const delta =
+			index < wordDeltaCount
+				? m.kbS16(wordDeltas + index * 2)
+				: halfWordDelta(m.kbU8(halfWordDeltas + (index - wordDeltaCount)));
+		result +=
+			(delta as float32) *
+			regionFactor(m, regionCoords, axisCount, variationVectorNormalized);
 	}
-
 	return result;
 }
 
@@ -143,22 +125,16 @@ function resolveDevice(s: KbScratch, device: int64): float32 {
 	return kbItemVariationStoreDelta(
 		m,
 		s.gdefItemVariationStore,
-		m.kbU16(device) as int64,
-		m.kbU16(device + 2) as int64,
+		m.kbUn16(device),
+		m.kbUn16(device + 2),
 		s.variationVectorNormalized,
 	);
 }
 
 function adjustedByDevice(s: KbScratch, value: int32, device: int64): int32 {
-	return kbWrapS16(value + kbWrapS16(kbRound32(resolveDevice(s, device))));
-}
-
-function adjustedByOptionalDevice(
-	s: KbScratch,
-	value: int32,
-	device: int64,
-): int32 {
-	return device != 0 ? adjustedByDevice(s, value, device) : value;
+	return device != 0
+		? kbWrapS16(value + kbWrapS16(kbRound32(resolveDevice(s, device))))
+		: value;
 }
 
 export function kbResolveValueRecord(
@@ -170,26 +146,10 @@ export function kbResolveValueRecord(
 	const m: Span<uint8> = s.font.blob[0 .. s.font.blob.length];
 	const unpacked = kbUnpackValueRecord(m, parent, format, record);
 	return {
-		placementX: adjustedByOptionalDevice(
-			s,
-			unpacked.placementX,
-			unpacked.placementXDevice,
-		),
-		placementY: adjustedByOptionalDevice(
-			s,
-			unpacked.placementY,
-			unpacked.placementYDevice,
-		),
-		advanceX: adjustedByOptionalDevice(
-			s,
-			unpacked.advanceX,
-			unpacked.advanceXDevice,
-		),
-		advanceY: adjustedByOptionalDevice(
-			s,
-			unpacked.advanceY,
-			unpacked.advanceYDevice,
-		),
+		placementX: adjustedByDevice(s, unpacked.placementX, unpacked.placementXDevice),
+		placementY: adjustedByDevice(s, unpacked.placementY, unpacked.placementYDevice),
+		advanceX: adjustedByDevice(s, unpacked.advanceX, unpacked.advanceXDevice),
+		advanceY: adjustedByDevice(s, unpacked.advanceY, unpacked.advanceYDevice),
 	};
 }
 
