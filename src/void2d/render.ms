@@ -186,6 +186,7 @@ import {
 	STALE_VIEW,
 } from "./types";
 import { BlendMode } from "../gpu/state";
+import { Mat4 } from "../math/math3d";
 import { roundedRectDistance } from "./sdf";
 import { FilterPlan, planFilter, resolutionScale, targetRect } from "./filterPlan";
 import { shaderBlockFloats, shaderTextureCount } from "./programs.ms";
@@ -1671,7 +1672,31 @@ export function draw(this n: NodeRef, a: float32, vw: float32, vh: float32): voi
 	drawRow(n.scene, n.liveRow("draw"), a, vw, vh);
 }
 
+function writesWhereSourceIsEmpty(blend: BlendMode): boolean {
+	return blend == BlendMode.None || blend == BlendMode.Multiply || blend == BlendMode.Min;
+}
+
+function raisesAlpha(matrix: Mat4, add: Color): boolean {
+	return add.a != 0.0 || matrix.m14 != 0.0 || matrix.m24 != 0.0 || matrix.m34 != 0.0;
+}
+
+function rowUnseen(s: Scene2D, i: int32, alpha: float32): boolean {
+	return alpha == 0.0 && !writesWhereSourceIsEmpty(s.paints[i].blend) &&
+		s.shaderOf(i) == NO_SHADER && !raisesAlpha(s.colorMatrixOf(i), s.paints[i].colorAdd);
+}
+
+function filteredUnseen(s: Scene2D, i: int32, alpha: float32): boolean {
+	if (alpha != 0.0 || writesWhereSourceIsEmpty(s.paints[i].blend)) { return false; }
+	const last: int32 = (s.filters[i].steps.length as int32) - 1;
+	return last < 0 || s.filters[i].steps[last].kind !== FilterKind.ColorMatrix ||
+		!raisesAlpha(s.filters[i].steps[last].matrix, s.filters[i].steps[last].color);
+}
+
 function drawOwn(s: Scene2D, i: int32, na: float32, vw: float32, vh: float32): void {
+	if (rowUnseen(s, i, na)) {
+		s.culls[i] = emptyBounds();
+		return;
+	}
 	const world = s.worlds[i];
 	const color: Color = s.paints[i].color;
 	const col = rgba(color.r, color.g, color.b, color.a * na);
@@ -2196,7 +2221,7 @@ function retileRow(s: Scene2D, i: int32): void {
 // nothing else, outside every clip and scope, and it stays on screen. Anything else goes through
 // drawOwn, which also decides what a sprite that leaves or enters the cull rect records.
 function restampable(s: Scene2D, i: int32, vw: float32, vh: float32): boolean {
-	if (s.kinds[i] !== DrawKind.Sprite) { return false; }
+	if (s.kinds[i] !== DrawKind.Sprite || rowUnseen(s, i, s.alphas[i])) { return false; }
 	const bits: BitSet<Changed> = s.changed[i];
 	if (!bits.isEmpty() && bits != (0 as BitSet<Changed>).incl(Changed.Local)) { return false; }
 	if (s.imageStyleOf(i) != NO_IMAGE_STYLE || s.contents[i].tile.source.currentView() == STALE_VIEW) {
@@ -2397,8 +2422,9 @@ function drawFiltered(s: Scene2D, i: int32, a: float32, vw: float32, vh: float32
 	const blend: BlendMode = s.paints[i].blend;
 	const flat: boolean = !s.projected(i);
 	let b = emptyBounds();
-	planeRow(s, i, b);
 	s.culls[i] = emptyBounds();
+	if (filteredUnseen(s, i, a * s.paints[i].alpha)) { return; }
+	planeRow(s, i, b);
 	if (b.xMin >= b.xMax || b.yMin >= b.yMax) { return; }
 	if (!flat && !invertible(s.worlds[i])) { return; }
 	const dpi: float32 = currentRenderScale();
