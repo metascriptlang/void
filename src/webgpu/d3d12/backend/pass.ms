@@ -122,30 +122,16 @@ function resetDrawState(extent: GPUExtent3D): void {
 export function endPass(): void {
 	for (let i: int32 = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
 		if (pass.colorViews[i] == 0) { continue; }
-		const sourceView = viewRecords.record(pass.colorViews[i]);
-		const s = textureRecords.slotIndex(sourceView.texture);
-		const source = attachedNative(sourceView.texture, s);
-		if (sourceView.texture == swapchainColor && textureRecords.slots[s].sampleCount > 1) {
-			resolveInto(
-				source,
-				sourceView,
-				textureRecords.slots[s],
-				natives.textures[s],
-				sourceView,
-				textureRecords.slots[s],
-			);
+		const view = viewRecords.record(pass.colorViews[i]);
+		const t = textureRecords.slotIndex(view.texture);
+		const source = attachedNative(view.texture, t);
+		if (view.texture == swapchainColor && textureRecords.slots[t].sampleCount > 1) {
+			resolveInto(source, view, natives.textures[t], view);
 		}
 		if (pass.resolveViews[i] == 0) { continue; }
 		const targetView = viewRecords.record(pass.resolveViews[i]);
-		const t = textureRecords.slotIndex(targetView.texture);
-		resolveInto(
-			source,
-			sourceView,
-			textureRecords.slots[s],
-			attachedNative(targetView.texture, t),
-			targetView,
-			textureRecords.slots[t],
-		);
+		const target = textureRecords.slotIndex(targetView.texture);
+		resolveInto(source, view, attachedNative(targetView.texture, target), targetView);
 	}
 	closePass();
 }

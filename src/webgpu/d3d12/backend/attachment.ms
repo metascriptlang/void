@@ -39,9 +39,6 @@ export function attachmentTarget(view: uint32, depthSlice: int32, depthStencil: 
 	const t = textureRecords.slotIndex(record.texture);
 	const texture = textureRecords.slots[t];
 	const native = attachedNative(record.texture, t);
-	const dimension = texture.volume ? VIEW_3D : (texture.layers > 1 ? VIEW_2D_ARRAY : VIEW_2D);
-	const layer = texture.volume ? depthSlice : record.baseLayer;
-	const multisampled = texture.sampleCount > 1 ? 1 : 0;
 	const range: SubresourceRange = {
 		baseMip: record.baseMip,
 		mips: 1,
@@ -57,6 +54,19 @@ export function attachmentTarget(view: uint32, depthSlice: int32, depthStencil: 
 	if (native.target != resources.NO_TARGET) {
 		return descriptors.attachmentHandle(depthStencil, native.target);
 	}
+	return scratchTarget(native, record, texture, depthSlice, depthStencil);
+}
+
+function scratchTarget(
+	native: resources.TextureNative,
+	view: ViewRecord,
+	texture: TextureRecord,
+	depthSlice: int32,
+	depthStencil: boolean,
+): uint64 {
+	const dimension = texture.volume ? VIEW_3D : (texture.layers > 1 ? VIEW_2D_ARRAY : VIEW_2D);
+	const layer = texture.volume ? depthSlice : view.baseLayer;
+	const multisampled = texture.sampleCount > 1 ? 1 : 0;
 	const handle = depthStencil
 		? descriptor.depthStencilHandle(descriptors, ring)
 		: descriptor.renderTargetHandle(descriptors, ring);
@@ -68,7 +78,7 @@ export function attachmentTarget(view: uint32, depthSlice: int32, depthStencil: 
 			native.info.depthStencil,
 			dimension,
 			multisampled,
-			record.baseMip as uint32,
+			view.baseMip as uint32,
 			layer as uint32,
 			handle.value,
 		));
@@ -79,7 +89,7 @@ export function attachmentTarget(view: uint32, depthSlice: int32, depthStencil: 
 			native.info.renderTarget,
 			dimension,
 			multisampled,
-			record.baseMip as uint32,
+			view.baseMip as uint32,
 			layer as uint32,
 			handle.value,
 		));
@@ -109,8 +119,9 @@ export function checkStoreOp(storeOp: string | null, index: int32, field: string
 	if (name != "store" && name != "discard") { stopOnAttachment(index, field, name); }
 }
 
-function subresourceOf(view: ViewRecord, texture: TextureRecord): uint32 {
-	return (view.baseMip + view.baseLayer * texture.mipLevels) as uint32;
+function subresourceOf(view: ViewRecord): uint32 {
+	const mips = textureRecords.slots[textureRecords.slotIndex(view.texture)].mipLevels;
+	return (view.baseMip + view.baseLayer * mips) as uint32;
 }
 
 function resolveRange(view: ViewRecord): SubresourceRange {
@@ -120,10 +131,8 @@ function resolveRange(view: ViewRecord): SubresourceRange {
 export function resolveInto(
 	source: resources.TextureNative,
 	sourceView: ViewRecord,
-	sourceTexture: TextureRecord,
 	target: resources.TextureNative,
 	targetView: ViewRecord,
-	targetTexture: TextureRecord,
 ): void {
 	transitionRange(
 		natives.tracker,
@@ -136,9 +145,9 @@ export function resolveInto(
 	commanded(dx12ResolveSubresource(
 		ring.list,
 		target.native,
-		subresourceOf(targetView, targetTexture),
+		subresourceOf(targetView),
 		source.native,
-		subresourceOf(sourceView, sourceTexture),
+		subresourceOf(sourceView),
 		source.info.renderTarget,
 	));
 }
