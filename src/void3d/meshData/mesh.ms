@@ -62,6 +62,7 @@ export enum MeshError {
 	UvBCount,
 	TransformParameters,
 	TorusParameters,
+	SimplifyParameters,
 }
 
 export function empty(this typeof MeshData): MeshData {
