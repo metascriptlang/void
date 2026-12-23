@@ -2,13 +2,14 @@ import {
 	DOOR_BUFFER_VERTEX, DOOR_BUFFER_INDEX, PixelFormat, doorOriginTopLeft, doorMakeTexture,
 	doorMakeTextureView, doorMakeSampler,
 } from "../../gpu/doorGpu.ms";
-import { SAMPLER_COUNT, CMD_SHADER } from "../commandFields";
+import { CMD_BLEND, CMD_RT_MODE, CMD_SHADER, SAMPLER_COUNT } from "../commandFields";
 import { PROGRAMS_2D, BLEND_MODES, shaderPipelineSlot } from "../displayList";
 import { zeroWords } from "../zeros";
 import { Vec2f } from "../../shader/std";
 import { SPRITE_CORNERS } from "../shader2d";
 import { fail, field } from "./command";
 import { makeStaticBuffer } from "./buffers";
+import { ReplayPass } from "./input";
 
 export const RGBA8: int32 = PixelFormat.Rgba8 as int32;
 const SAMPLER_NEAREST: int32 = 0;
@@ -75,9 +76,10 @@ export function pipelineAt(shader: int32, program: int32, target: int32, blend: 
 }
 
 export function commandPipeline(
-	cmd: Readonly<Span<float32>>, program: int32, rt: boolean, blend: int32,
+	cmd: Readonly<Span<float32>>, program: int32, pass: ReplayPass,
 ): uint32 {
-	return pipelineAt(field(cmd, CMD_SHADER), program, rt ? 1 : 0, blend);
+	const target: boolean = pass.target || cmd[CMD_RT_MODE] != 0.0;
+	return pipelineAt(field(cmd, CMD_SHADER), program, target ? 1 : 0, field(cmd, CMD_BLEND));
 }
 
 export function makeDeviceResources(): void {

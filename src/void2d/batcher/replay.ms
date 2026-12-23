@@ -13,6 +13,17 @@ import {
 } from "./lists";
 import { runCommands } from "./runs";
 
+function dropFrame(): boolean {
+	frame.dropped++;
+	return false;
+}
+
+// A list that dropped a write uploads everything the next time it is replayed.
+function dropList(l: DisplayList): boolean {
+	l.stale = true;
+	return dropFrame();
+}
+
 export function void2dReplayTargets(
 	screenCommands: Readonly<Span<float32>>, screenCommandCount: int32,
 	targetCommands: Readonly<Span<float32>>, targetCommandCount: int32,
@@ -32,17 +43,13 @@ export function void2dReplayTargets(
 	const frameBytes: int64 = (frame.vertexBytes as int64) + vertexBytes + spriteBytes + uiBytes +
 		slotBytes;
 	if (frameBytes > (MAX_BUFFER_BYTES as int64)) {
-		frame.dropped++;
 		console.error(
 			`void2d: frame needs ${frameBytes} bytes of geometry, cap is ${MAX_BUFFER_BYTES} — ` +
 			"frame dropped",
 		);
-		return false;
+		return dropFrame();
 	}
-	if (!ensureVertexBuffer(frameBytes as int32)) {
-		frame.dropped++;
-		return false;
-	}
+	if (!ensureVertexBuffer(frameBytes as int32)) { return dropFrame(); }
 	uploadGlyphPages();
 
 	const vertexBase = appendFrame(vertices[0..vertexCount * VERTEX_FLOATS]);
@@ -60,13 +67,18 @@ export function void2dReplayTargets(
 	frame.vertexBytes = frameBytes as int32;
 	const buffer: uint32 = frameBuffer();
 	replay.sources = {
-		...replay.sources, vertex: buffer, vertexBase, sprite: buffer, spriteBase, ui: buffer, uiBase,
+		...replay.sources, vertex: buffer, vertexBase, sprite: buffer, spriteBase,
+		ui: buffer, uiBase,
 	};
 	replay.uploaded = true;
 	if (targetCommandCount > 0) {
 		runCommands(
-			targetCommands, targetCommandCount, replay.targetPlan, 0, effects, effectCount, blocks, scopes,
-			scopeCount, vertices, spriteInstances, uiInstances, 0.0, 0.0,
+			targetCommands, targetCommandCount, replay.targetPlan, 0,
+			{
+				effects, effectCount, blocks, scopes, scopeCount, vertices,
+				sprites: spriteInstances, ui: uiInstances,
+			},
+			0.0, 0.0,
 		);
 	}
 	return true;
@@ -105,22 +117,14 @@ export function void2dReplayList(
 	const slotBytes: int64 = planFrame(
 		screenCommands, screenCommandCount, targetCommands, targetCommandCount, spriteCount,
 	);
-	if (slotBytes > 0 && !writeListSlots(l, spriteCount, l.stale)) {
-		l.stale = true;
-		frame.dropped++;
-		return false;
-	}
+	if (slotBytes > 0 && !writeListSlots(l, spriteCount, l.stale)) { return dropList(l); }
 	uploadGlyphPages();
 	if (vertexDirty && !writeListBuffer(l, LIST_VERTEX, vertices[0..vertexCount * VERTEX_FLOATS])) {
-		l.stale = true;
-		frame.dropped++;
-		return false;
+		return dropList(l);
 	}
 	if (spriteDirty &&
 		!writeListBuffer(l, LIST_SPRITE, spriteInstances[0..spriteCount * REC_SPRITE_FLOATS])) {
-		l.stale = true;
-		frame.dropped++;
-		return false;
+		return dropList(l);
 	}
 	if (uiRangeCount != 0 && uiCount > 0) {
 		const before: uint32 = l.buf[LIST_UI];
@@ -129,9 +133,7 @@ export function void2dReplayList(
 		if (!fits || !(whole
 			? writeListBuffer(l, LIST_UI, uiInstances[0..uiCount * UI_WORDS])
 			: writeUiRanges(l, uiInstances, uiRanges, uiRangeCount, uiCount))) {
-			l.stale = true;
-			frame.dropped++;
-			return false;
+			return dropList(l);
 		}
 	}
 	if (dirty) { l.updatedFrame = frame.serial; }
@@ -143,8 +145,12 @@ export function void2dReplayList(
 	replay.uploaded = true;
 	if (targetCommandCount > 0) {
 		runCommands(
-			targetCommands, targetCommandCount, replay.targetPlan, 0, effects, effectCount, blocks, scopes,
-			scopeCount, vertices, spriteInstances, uiInstances, 0.0, 0.0,
+			targetCommands, targetCommandCount, replay.targetPlan, 0,
+			{
+				effects, effectCount, blocks, scopes, scopeCount, vertices,
+				sprites: spriteInstances, ui: uiInstances,
+			},
+			0.0, 0.0,
 		);
 	}
 	return true;
@@ -161,7 +167,11 @@ export function void2dReplay(
 ): void {
 	if (commandCount <= 0 || !replay.uploaded) { return; }
 	runCommands(
-		commands, commandCount, replay.screenPlan, first, effects, effectCount, blocks, scopes, scopeCount,
-		vertices, spriteInstances, uiInstances, fbW, fbH,
+		commands, commandCount, replay.screenPlan, first,
+		{
+			effects, effectCount, blocks, scopes, scopeCount, vertices,
+			sprites: spriteInstances, ui: uiInstances,
+		},
+		fbW, fbH,
 	);
 }

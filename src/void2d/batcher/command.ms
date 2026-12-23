@@ -1,10 +1,6 @@
 import { doorViewIsColorAttachment } from "../../gpu/doorGpu.ms";
 import { CMD_SAMPLER, SAMPLER_COUNT } from "../commandFields";
-import { CommandKind, Pipeline } from "../displayList";
 import { truncated } from "../coverage";
-
-export const KIND_DRAW: int32 = CommandKind.Draw as int32;
-export const PIPELINE_SPRITE: int32 = Pipeline.Sprite as int32;
 
 export function fail(message: string): never {
 	console.error(message);
@@ -23,10 +19,14 @@ function sourceOf(cmd: Readonly<Span<float32>>): int32 {
 	return source;
 }
 
-export function samplerOf(cmd: Readonly<Span<float32>>): int32 { return sourceOf(cmd) % SAMPLER_COUNT; }
+export function samplerOf(cmd: Readonly<Span<float32>>): int32 {
+	return sourceOf(cmd) % SAMPLER_COUNT;
+}
 
 export function premultipliedSource(cmd: Readonly<Span<float32>>): boolean {
 	return sourceOf(cmd) >= SAMPLER_COUNT;
 }
 
-export function sampledTarget(view: uint32): boolean { return doorViewIsColorAttachment(view) != 0; }
+export function sampledTarget(view: uint32): boolean {
+	return doorViewIsColorAttachment(view) != 0;
+}

@@ -16,14 +16,14 @@ import {
 	NO_BLOCK_SLOT, shaderBlockFloats, shaderBlockSlot, shaderTextureCount, shaderViewSlot,
 	shaderSamplerSlot,
 } from "../programs.ms";
-import { ScissorRect, scopeAt, scissorRectOf } from "../coverage";
+import { ScissorRect } from "../coverage";
 import { floatBits } from "../floatBits";
 import { copyFloats, floatsMatch } from "../wordCopy";
 import { zeroFloats, zeroWords } from "../zeros";
 import { SPRITE_MULTI_SLOTS } from "../shader2d";
-import { frame } from "./frame";
 import { fail, field, samplerOf } from "./command";
 import { device } from "./deviceResources";
+import { RecordedFrame, ReplayPass, runScissor } from "./input";
 
 let lastPipeline: uint32 = 0;
 let paramsValid: boolean = false;
@@ -81,21 +81,17 @@ export function applyShaderBlock(
 }
 
 export function applyScissor(
-	cmd: Readonly<Span<float32>>, scopes: Readonly<Span<float32>>, scopeCount: int32,
-	fbW: float32, fbH: float32,
+	cmd: Readonly<Span<float32>>, pass: ReplayPass, data: RecordedFrame,
 ): void {
-	const rect: ScissorRect = scissorRectOf(
-		cmd, scopes, scopeAt(cmd, scopeCount, scopes.length > 0), frame.dpiScale, fbW, fbH,
-	);
+	const rect: ScissorRect = runScissor(cmd, pass, data);
 	doorApplyScissor(rect.x0, rect.y0, rect.x1 - rect.x0, rect.y1 - rect.y0);
 	scissorApplied = true;
 }
 
 export function ensureScissor(
-	cmd: Readonly<Span<float32>>, scopes: Readonly<Span<float32>>, scopeCount: int32,
-	fbW: float32, fbH: float32,
+	cmd: Readonly<Span<float32>>, pass: ReplayPass, data: RecordedFrame,
 ): void {
-	if (!scissorApplied) { applyScissor(cmd, scopes, scopeCount, fbW, fbH); }
+	if (!scissorApplied) { applyScissor(cmd, pass, data); }
 }
 
 export function startBindings(

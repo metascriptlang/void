@@ -1,46 +1,38 @@
 import {
-	PassState, doorApplyPipeline, doorApplyUniformsOf, doorDraw, doorBeginColorPass, doorEndPass,
+	PassState, doorApplyPipeline, doorApplyUniformsOf, doorBeginColorPass, doorDraw, doorEndPass,
 	doorPassState,
 } from "../../gpu/doorGpu.ms";
 import {
-	CMD_KIND, CMD_BLEND, commandViewOf, CMD_ARG0, CMD_ARG1, CMD_RT_MODE, CMD_CLEAR_R, CMD_PIPELINE,
-	CMD_SCOPE, COMMAND_FLOATS, NO_SCOPE, NO_SHADER,
+	CMD_ARG0, CMD_ARG1, CMD_BLEND, CMD_CLEAR_R, CMD_KIND, CMD_PIPELINE, CMD_SCOPE, COMMAND_FLOATS,
+	NO_SCOPE, NO_SHADER, commandViewOf,
 } from "../commandFields";
 import { CommandKind, Pipeline, Program2D, samplerIndex } from "../displayList";
 import { zeroFloats } from "../zeros";
 import { vec4f } from "../../shader/std";
 import { uniformSize, writeUniform } from "../../shader/uniform";
 import { BlurParams } from "../shader2d";
-import { frame } from "./frame";
-import { PIPELINE_SPRITE, KIND_DRAW, fail, field } from "./command";
+import { fail, field } from "./command";
 import { device, pipelineAt } from "./deviceResources";
-import { JoinPlan } from "./input";
+import { JoinPlan, RecordedFrame, ReplayPass } from "./input";
+import { replayView } from "./joins";
 import {
-	PARAMS_SLOT, applyScissor, startBindings, bindSource, applyBindings, forgetScissor, resetBound,
+	PARAMS_SLOT, applyBindings, applyScissor, bindSource, forgetScissor, resetBound, startBindings,
 } from "./bound";
-import { drawSpriteRun, drawSpriteGroup } from "./spriteRun";
+import { drawSpriteGroup, drawSpriteRun } from "./spriteRun";
 import { drawUiRun } from "./uiRun";
 import { drawVertexRun } from "./vertexRun";
 
 when (voidProfiler) {
-	import { scissorMax } from "../coverage";
-	import { covered } from "./covered";
+	import { coverPass, covered } from "./covered";
 }
 
-const TARGET_PASS: int32 = PassState.Target as int32;
-const KIND_SCISSOR: int32 = CommandKind.Scissor as int32;
-const KIND_BLUR: int32 = CommandKind.Blur as int32;
-const KIND_TARGET_BEGIN: int32 = CommandKind.TargetBegin as int32;
-const KIND_TARGET_END: int32 = CommandKind.TargetEnd as int32;
-const PIPELINE_UI: int32 = Pipeline.Ui as int32;
-const PROGRAM_BLUR: int32 = Program2D.Blur as int32;
 const BLUR_SAMPLER: int32 = samplerIndex(true, false);
 const MAX_TARGET_DEPTH: int32 = 8;
 const BLUR_PARAMS_FLOATS: int32 = uniformSize<BlurParams>() / 4;
 const blurParams: float32[] = zeroFloats(BLUR_PARAMS_FLOATS);
 
 function void2dBlur(srcView: uint32, dirX: float32, dirY: float32, blend: int32): void {
-	doorApplyPipeline(pipelineAt(NO_SHADER, PROGRAM_BLUR, 1, blend));
+	doorApplyPipeline(pipelineAt(NO_SHADER, Program2D.Blur as int32, 1, blend));
 	startBindings(device.fsQuad, 0, 0, 0, 0);
 	bindSource(srcView, device.samplers[BLUR_SAMPLER]);
 	applyBindings();
@@ -50,112 +42,97 @@ function void2dBlur(srcView: uint32, dirX: float32, dirY: float32, blend: int32)
 	doorDraw(0, 6, 1);
 }
 
+function beginTarget(cmd: Readonly<Span<float32>>): void {
+	doorBeginColorPass(
+		commandViewOf(cmd), cmd[CMD_CLEAR_R], cmd[CMD_CLEAR_R + 1], cmd[CMD_CLEAR_R + 2],
+		cmd[CMD_CLEAR_R + 3],
+	);
+	resetBound();
+}
+
+// Draws command `i` with the sprite runs joined to it, and returns the last command it drew.
+function drawCommand(
+	commands: Readonly<Span<float32>>, i: int32, commandCount: int32, plan: JoinPlan, first: int32,
+	pass: ReplayPass, data: RecordedFrame,
+): int32 {
+	const cmd: Readonly<Span<float32>> = commands[i * COMMAND_FLOATS..(i + 1) * COMMAND_FLOATS];
+	match (field(cmd, CMD_PIPELINE) as Pipeline) {
+		Pipeline.Ui => { drawUiRun(cmd, pass, replayView(cmd), data); },
+		Pipeline.Vertex => { drawVertexRun(cmd, pass, replayView(cmd), data); },
+		Pipeline.Sprite => {
+			const at: int32 = first + i;
+			const planned: int32 = plan.tableCount.length as int32;
+			if (at >= planned) {
+				fail(`void2d: replay reached command ${at}, past the ${planned} the frame planned`);
+			}
+			if (plan.tableCount[at] > 0) {
+				const last: int32 = Math.min(plan.end[at] - first, commandCount - 1);
+				const table: int32 = plan.tableAt[at];
+				drawSpriteGroup(
+					commands, i, last, plan.views[table..table + plan.tableCount[at]], pass, data,
+				);
+				return last;
+			}
+			drawSpriteRun(cmd, pass, replayView(cmd), data);
+		},
+	}
+	return i;
+}
+
 export function runCommands(
 	commands: Readonly<Span<float32>>, commandCount: int32, plan: JoinPlan, first: int32,
-	effects: Readonly<Span<float32>>, effectCount: int32, blocks: Readonly<Span<float32>>,
-	scopes: Readonly<Span<float32>>, scopeCount: int32,
-	cpuVertices: Readonly<Span<float32>>,
-	cpuSprites: Readonly<Span<float32>>,
-	cpuUi: Readonly<Span<uint32>>,
-	startW: float32, startH: float32,
+	data: RecordedFrame, width: float32, height: float32,
 ): void {
-	let fbW: float32 = startW;
-	let fbH: float32 = startH;
+	const target: boolean = doorPassState() == (PassState.Target as int32);
+	let pass: ReplayPass = { width, height, target };
 	let sizeStack: float32[16] = [
 		0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
 	];
 	let sizeDepth: int32 = 0;
-	const baseTarget: boolean = doorPassState() == TARGET_PASS;
-	when (voidProfiler) {
-		covered.swapchainPass = !baseTarget;
-		if (covered.swapchainPass && fbW > 0.0 && fbH > 0.0) {
-			const scale: float32 = frame.dpiScale;
-			covered.swapchainPixels = scissorMax(fbW, scale) * scissorMax(fbH, scale);
-		}
-	}
+	when (voidProfiler) { coverPass(pass); }
 	resetBound();
 	let lastScope: int32 = NO_SCOPE;
 	for (let i: int32 = 0; i < commandCount; i++) {
 		const cmd: Readonly<Span<float32>> = commands[i * COMMAND_FLOATS..(i + 1) * COMMAND_FLOATS];
-		const kind: int32 = field(cmd, CMD_KIND);
 		const scope: int32 = field(cmd, CMD_SCOPE);
 		if (scope != lastScope) {
 			lastScope = scope;
 			forgetScissor();
 		}
-		if (kind == KIND_SCISSOR) {
-			applyScissor(cmd, scopes, scopeCount, fbW, fbH);
-			continue;
+		match (field(cmd, CMD_KIND) as CommandKind) {
+			CommandKind.Draw => {
+				i = drawCommand(commands, i, commandCount, plan, first, pass, data);
+			},
+			CommandKind.Scissor => { applyScissor(cmd, pass, data); },
+			CommandKind.Blur => {
+				void2dBlur(commandViewOf(cmd), cmd[CMD_ARG0], cmd[CMD_ARG1], field(cmd, CMD_BLEND));
+				resetBound();
+			},
+			CommandKind.TargetBegin => {
+				if (sizeDepth >= MAX_TARGET_DEPTH) {
+					fail(
+						`void2d: a target list nested ${sizeDepth + 1} deep at replay, where its ` +
+						"blocks are flat",
+					);
+				}
+				sizeStack[sizeDepth * 2] = pass.width;
+				sizeStack[sizeDepth * 2 + 1] = pass.height;
+				sizeDepth++;
+				pass.width = cmd[CMD_ARG0];
+				pass.height = cmd[CMD_ARG1];
+				when (voidProfiler) { covered.swapchainPass = false; }
+				beginTarget(cmd);
+			},
+			CommandKind.TargetEnd => {
+				doorEndPass();
+				if (sizeDepth > 0) {
+					sizeDepth--;
+					pass.width = sizeStack[sizeDepth * 2];
+					pass.height = sizeStack[sizeDepth * 2 + 1];
+				}
+				when (voidProfiler) { covered.swapchainPass = sizeDepth == 0 && !pass.target; }
+				resetBound();
+			},
 		}
-		if (kind == KIND_BLUR) {
-			void2dBlur(commandViewOf(cmd), cmd[CMD_ARG0], cmd[CMD_ARG1], field(cmd, CMD_BLEND));
-			resetBound();
-			continue;
-		}
-		if (kind == KIND_TARGET_BEGIN) {
-			if (sizeDepth >= MAX_TARGET_DEPTH) {
-				fail(
-					`void2d: a target list nested ${sizeDepth + 1} deep at replay, where its blocks ` +
-					"are flat",
-				);
-			}
-			sizeStack[sizeDepth * 2] = fbW;
-			sizeStack[sizeDepth * 2 + 1] = fbH;
-			sizeDepth++;
-			fbW = cmd[CMD_ARG0];
-			fbH = cmd[CMD_ARG1];
-			when (voidProfiler) { covered.swapchainPass = false; }
-			doorBeginColorPass(
-				commandViewOf(cmd), cmd[CMD_CLEAR_R], cmd[CMD_CLEAR_R + 1], cmd[CMD_CLEAR_R + 2],
-				cmd[CMD_CLEAR_R + 3],
-			);
-			resetBound();
-			continue;
-		}
-		if (kind == KIND_TARGET_END) {
-			doorEndPass();
-			if (sizeDepth > 0) {
-				sizeDepth--;
-				fbW = sizeStack[sizeDepth * 2];
-				fbH = sizeStack[sizeDepth * 2 + 1];
-			}
-			when (voidProfiler) { covered.swapchainPass = sizeDepth == 0 && !baseTarget; }
-			resetBound();
-			continue;
-		}
-		if (kind != KIND_DRAW) { continue; }
-
-		const blend: int32 = field(cmd, CMD_BLEND);
-		let view: uint32 = commandViewOf(cmd);
-		if (view == 0) { view = device.whiteView; }
-		const rt: boolean = baseTarget || cmd[CMD_RT_MODE] != 0.0;
-		const pipeline: int32 = field(cmd, CMD_PIPELINE);
-		if (pipeline == PIPELINE_SPRITE) {
-			const at: int32 = first + i;
-			if (at >= (plan.tableCount.length as int32)) {
-				fail(`void2d: replay reached command ${at}, past the ${plan.tableCount.length} the frame planned`);
-			}
-			if (plan.tableCount[at] > 0) {
-				const last: int32 = Math.min(plan.end[at] - first, commandCount - 1);
-				drawSpriteGroup(
-					commands, i, last, plan, at, blend, rt, fbW, fbH, scopes, scopeCount, cpuSprites,
-					blocks,
-				);
-				i = last;
-				continue;
-			}
-			drawSpriteRun(cmd, blend, rt, view, fbW, fbH, scopes, scopeCount, cpuSprites, blocks);
-			continue;
-		}
-		if (pipeline == PIPELINE_UI) {
-			drawUiRun(
-				cmd, blend, rt, view, fbW, fbH, scopes, scopeCount, effects, effectCount, cpuUi, blocks,
-			);
-			continue;
-		}
-		drawVertexRun(
-			cmd, blend, rt, view, fbW, fbH, scopes, scopeCount, effects, effectCount, cpuVertices,
-			blocks,
-		);
 	}
 }

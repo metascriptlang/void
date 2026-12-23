@@ -1,3 +1,6 @@
+import { ScissorRect, scissorRectOf, scopeAt } from "../coverage";
+import { frame } from "./frame";
+
 // spriteMulti joins of one command list (spriteRunsJoin): end[c] is the last command drawn with c,
 // and every command of a joined group holds the group's views at tableAt, tableCount; tableCount
 // is zero for a command drawn alone. A group cuts where a render target's flip changes or a
@@ -38,3 +41,34 @@ class ReplayInput {
 }
 
 export const replay: ReplayInput = new ReplayInput();
+
+// The arrays one replay was handed, borrowed for its call.
+export struct RecordedFrame {
+	effects: Readonly<Span<float32>>;
+	effectCount: int32;
+	blocks: Readonly<Span<float32>>;
+	scopes: Readonly<Span<float32>>;
+	scopeCount: int32;
+	vertices: Readonly<Span<float32>>;
+	sprites: Readonly<Span<float32>>;
+	ui: Readonly<Span<uint32>>;
+}
+
+// The pass a run draws in: its size in device pixels, and whether it renders into a target.
+export struct ReplayPass {
+	width: float32;
+	height: float32;
+	target: boolean;
+}
+
+export function runScope(cmd: Readonly<Span<float32>>, data: RecordedFrame): int32 {
+	return scopeAt(cmd, data.scopeCount, data.scopes.length > 0);
+}
+
+export function runScissor(
+	cmd: Readonly<Span<float32>>, pass: ReplayPass, data: RecordedFrame,
+): ScissorRect {
+	return scissorRectOf(
+		cmd, data.scopes, runScope(cmd, data), frame.dpiScale, pass.width, pass.height,
+	);
+}
