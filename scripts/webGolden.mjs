@@ -1,9 +1,7 @@
-import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
-import { chromePath } from './chromePath.mjs';
+import { openChrome, sleep } from './devtools.mjs';
 
 //   node scripts/webGolden.mjs <runner url> <captured set> [scene prefix ...]
 //   node scripts/webGolden.mjs --self-check
@@ -87,52 +85,12 @@ function selfCheck() {
 if (process.argv[2] === '--self-check') process.exit(selfCheck());
 
 const [runnerUrl, backend, ...prefixes] = process.argv.slice(2);
-const chrome = chromePath();
-const port = Number(process.env.VOID_CDP_PORT || 9337);
 
-const profile = mkdtempSync(join(tmpdir(), 'void-cdp-'));
-const browser = spawn(chrome, [
-	'--headless=new', '--enable-unsafe-webgpu', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
-	'--password-store=basic', '--force-device-scale-factor=1', '--window-size=1024,768', '--no-first-run', 'about:blank',
-], { stdio: 'ignore' });
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function waitForBrowser() {
-	for (let i = 0; i < 100; i++) {
-		try {
-			const r = await fetch(`http://127.0.0.1:${port}/json/version`);
-			if (r.ok) return;
-		} catch {}
-		await sleep(100);
+function lineOf(method, params) {
+	if (method === 'Runtime.consoleAPICalled') return params.args.map((a) => a.value ?? '').join(' ');
+	if (method === 'Runtime.exceptionThrown') {
+		return `EXCEPTION ${params.exceptionDetails.exception?.description ?? params.exceptionDetails.text}`;
 	}
-	throw new Error('Chrome did not open its DevTools port');
-}
-
-function session(url) {
-	const ws = new WebSocket(url);
-	let next = 1;
-	const pending = new Map();
-	const logs = [];
-	ws.onmessage = (event) => {
-		const msg = JSON.parse(event.data);
-		if (msg.id && pending.has(msg.id)) {
-			pending.get(msg.id)(msg);
-			pending.delete(msg.id);
-		} else if (msg.method === 'Runtime.consoleAPICalled') {
-			logs.push(msg.params.args.map((a) => a.value ?? '').join(' '));
-		} else if (msg.method === 'Runtime.exceptionThrown') {
-			const d = msg.params.exceptionDetails;
-			logs.push(`EXCEPTION ${d.exception?.description ?? d.text}`);
-		}
-	};
-	const send = (method, params = {}) => new Promise((resolve) => {
-		const id = next++;
-		pending.set(id, resolve);
-		ws.send(JSON.stringify({ id, method, params }));
-	});
-	const open = new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
-	return { open, send, logs, close: () => ws.close() };
 }
 
 // The PNG capture.c writes (8-bit RGB, alpha dropped) from the RGBA a --target=js runner hands over.
@@ -162,28 +120,18 @@ function encodePng(width, height, rgba) {
 		chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-async function evaluate(s, expression) {
-	const r = await s.send('Runtime.evaluate', { expression, returnByValue: true });
-	return r.result?.result?.value;
-}
-
 async function renderer() {
-	const created = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
-	const s = session(created.webSocketDebuggerUrl);
-	await s.open;
-	const name = await evaluate(s, `(() => { const gl = document.createElement('canvas').getContext('webgl2');
+	const s = await chrome.newPage(lineOf);
+	const name = await s.evaluate(`(() => { const gl = document.createElement('canvas').getContext('webgl2');
 		if (!gl) return 'no WebGL2 context';
 		const info = gl.getExtension('WEBGL_debug_renderer_info');
 		return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER); })()`);
-	s.close();
-	await fetch(`http://127.0.0.1:${port}/json/close/${created.id}`);
+	await s.close();
 	return name;
 }
 
 async function openPage(query) {
-	const created = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
-	const s = session(created.webSocketDebuggerUrl);
-	await s.open;
+	const s = await chrome.newPage(lineOf);
 	await s.send('Runtime.enable');
 	await s.send('Page.navigate', { url: `${runnerUrl}?${query}` });
 	const started = Date.now();
@@ -192,17 +140,13 @@ async function openPage(query) {
 	let exceptionAt = null;
 	while (verdict === 'wait') {
 		await sleep(100);
-		done = await evaluate(s, 'window.voidDone');
+		done = await s.evaluate('window.voidDone');
 		if (done === undefined) done = null;
 		if (exceptionAt === null && s.logs.some((l) => l.startsWith('EXCEPTION'))) exceptionAt = Date.now() - started;
 		verdict = waitVerdict(done, Date.now() - started, exceptionAt);
 	}
 	const exception = (s.logs.find((l) => l.startsWith('EXCEPTION')) ?? '').replace(/^EXCEPTION /, '');
-	const close = async () => {
-		s.close();
-		await fetch(`http://127.0.0.1:${port}/json/close/${created.id}`);
-	};
-	return { s, done, verdict, exception, ms: Date.now() - started, close };
+	return { s, done, verdict, exception, ms: Date.now() - started };
 }
 
 function printTail(logs) {
@@ -218,7 +162,7 @@ async function listScenes() {
 		console.log(`FAIL the runner listed no scenes: it ${why} in the browser; its log ends:`);
 		printTail(page.s.logs);
 	}
-	await page.close();
+	await page.s.close();
 	return scenes;
 }
 
@@ -231,7 +175,7 @@ async function capture(scene) {
 	if (done === 0) {
 		// An emscripten runner wrote the PNG into its file system; a --target=js runner handed its one
 		// capture over as voidCaptures (tests/capture/captureApi.jms), keyed by the path it would write.
-		const read = await evaluate(s, `(() => {
+		const read = await s.evaluate(`(() => {
 			const b64 = (b) => { let t = ''; for (let i = 0; i < b.length; i++) t += String.fromCharCode(b[i]); return btoa(t); };
 			if (typeof FS !== 'undefined') return { png: b64(FS.readFile(${JSON.stringify(path)})) };
 			const c = Object.values(window.voidCaptures ?? {});
@@ -253,13 +197,15 @@ async function capture(scene) {
 	else if (done !== 0) console.log(`FAIL ${scene.name} exited ${done} in the browser`);
 	else if (!wrote) console.log(`FAIL ${scene.name} reported a capture but ${path} could not be read`);
 	if (!ok) printTail(s.logs);
-	await page.close();
+	await page.s.close();
 	return { name: scene.name, verdict: page.verdict, exception: page.exception, ms: page.ms, ok };
 }
 
 let status = 0;
+const chrome = await openChrome('golden', [
+	'--enable-unsafe-webgpu', '--force-device-scale-factor=1', '--window-size=1024,768',
+]);
 try {
-	await waitForBrowser();
 	console.log(`RENDERER ${await renderer()}`);
 	const listed = await listScenes();
 	const scenes = selectScenes(listed, prefixes);
@@ -285,7 +231,10 @@ try {
 			+ `limit ${sceneTimeoutMs} ms`);
 	}
 	console.log(`captured ${outcomes.filter((o) => o.ok).length} of ${scenes.length} scenes`);
+} catch (error) {
+	console.log(`FAIL the capture run ended: ${error.message}`);
+	status = 1;
 } finally {
-	browser.kill();
+	await chrome.close();
 }
 process.exit(status);

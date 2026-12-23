@@ -9,7 +9,7 @@ import { runInNewContext } from 'node:vm';
 const source = readFileSync(new URL('./web3d.mjs', import.meta.url), 'utf8');
 const shell = readFileSync(new URL('./web3d.sh', import.meta.url), 'utf8');
 const start = source.indexOf('async function run(spec) {');
-const end = source.lastIndexOf('\ntry {');
+const end = source.lastIndexOf('\nconst chrome = ');
 assert(start >= 0 && end > start, 'web3d run boundary changed');
 const runSource = source.slice(start, end);
 const countPattern = shell.match(/passed=\$\(grep -c "([^"]+)"/);
@@ -19,12 +19,12 @@ async function accepted(logs, done) {
 	const output = [];
 	let closed = false;
 	const context = {
-		baseUrl: 'http://fixture', port: 1, runTimeoutMs: 200,
-		sleep: async () => {}, evaluate: async () => done,
-		fetch: async () => ({ json: async () => ({ id: 'fixture', webSocketDebuggerUrl: 'ws://fixture' }) }),
-		session: () => ({
-			open: Promise.resolve(), logs, send: async () => {}, close: () => { closed = true; },
-		}),
+		baseUrl: 'http://fixture', runTimeoutMs: 200, sleep: async () => {}, lineOf: () => undefined,
+		chrome: {
+			newPage: async () => ({
+				logs, send: async () => {}, evaluate: async () => done, close: async () => { closed = true; },
+			}),
+		},
 		console: { log: (line) => output.push(line) }, process: { env: {} },
 	};
 	await runInNewContext(runSource + '\nrun("fixture")', context);

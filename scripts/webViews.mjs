@@ -3,61 +3,16 @@
 // must show its clear colour (src/examples/webViews.ms); each stop must leave no animation frame
 // scheduled and release the canvas's GL or WebGPU context. On WebGL2 the first view also loses its
 // context and must draw again once the browser restores it.
-import { spawn } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
-import { chromePath } from './chromePath.mjs';
+import { openChrome, sleep } from './devtools.mjs';
 
 const [baseUrl, ...backends] = process.argv.slice(2);
-const chrome = chromePath();
-const port = Number(process.env.VOID_CDP_PORT || 9339);
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const profile = mkdtempSync(join(tmpdir(), 'void-views-cdp-'));
-const browser = spawn(chrome, [
-	'--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
-	'--password-store=basic', '--force-device-scale-factor=1', '--window-size=640,480', '--no-first-run',
-	// Headless Chrome on macOS hands out neither WebGL2 nor a WebGPU adapter on the GPU; both
-	// come up on SwiftShader.
-	'--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-unsafe-webgpu', 'about:blank',
-], { stdio: 'ignore' });
-
-async function waitForBrowser() {
-	for (let waited = 0; waited < 30000; waited += 100) {
-		try {
-			if ((await fetch(`http://127.0.0.1:${port}/json/version`)).ok) return;
-		} catch {}
-		await sleep(100);
+function lineOf(method, params) {
+	if (method === 'Runtime.consoleAPICalled') return params.args.map((a) => a.value ?? a.description ?? '').join(' ');
+	if (method === 'Runtime.exceptionThrown') {
+		return `EXCEPTION ${params.exceptionDetails.text} ${params.exceptionDetails.exception?.description ?? ''}`;
 	}
-	throw new Error('Chrome did not open its DevTools port');
-}
-
-function session(url) {
-	const ws = new WebSocket(url);
-	let next = 1;
-	const pending = new Map();
-	const logs = [];
-	ws.onmessage = (event) => {
-		const msg = JSON.parse(event.data);
-		if (msg.id && pending.has(msg.id)) {
-			pending.get(msg.id)(msg);
-			pending.delete(msg.id);
-		} else if (msg.method === 'Runtime.consoleAPICalled') {
-			logs.push(msg.params.args.map((a) => a.value ?? a.description ?? '').join(' '));
-		} else if (msg.method === 'Runtime.exceptionThrown') {
-			const details = msg.params.exceptionDetails;
-			logs.push(`EXCEPTION ${details.text} ${details.exception?.description ?? ''}`);
-		}
-	};
-	const send = (method, params = {}) => new Promise((resolve) => {
-		const id = next++;
-		pending.set(id, resolve);
-		ws.send(JSON.stringify({ id, method, params }));
-	});
-	const open = new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
-	return { open, send, logs, close: () => ws.close() };
 }
 
 async function evaluate(s, expression) {
@@ -138,9 +93,7 @@ const released = {
 };
 
 async function run(backend) {
-	const created = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
-	const s = session(created.webSocketDebuggerUrl);
-	await s.open;
+	const s = await chrome.newPage(lineOf);
 	await s.send('Runtime.enable');
 	const fail = (what) => { console.log(`FAIL ${backend} ${what}`); process.exitCode = 1; };
 	try {
@@ -209,17 +162,14 @@ async function run(backend) {
 		for (const line of s.logs) {
 			if (/^(EXCEPTION|Aborted|void)/.test(line) && !/wide20000.*it is drawn from/.test(line)) fail(`page logged: ${line}`);
 		}
-		s.close();
-		await fetch(`http://127.0.0.1:${port}/json/close/${created.id}`);
+		await s.close();
 	}
 }
 
 // Chrome on some Macs rejects requestDevice (docs/EMBED.md "Web"); voidStart must hand that to
 // its caller and start no view.
 async function refused(backend) {
-	const created = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
-	const s = session(created.webSocketDebuggerUrl);
-	await s.open;
+	const s = await chrome.newPage(lineOf);
 	await s.send('Runtime.enable');
 	const fail = (what) => { console.log(`FAIL ${backend} refused device: ${what}`); process.exitCode = 1; };
 	try {
@@ -248,17 +198,14 @@ async function refused(backend) {
 		if (s.logs.some((line) => line.startsWith('void: this browser gave no WebGPU device'))) console.log(`PASS ${backend} refused device without onError is logged`);
 		else fail('nothing logged without onError');
 	} finally {
-		s.close();
-		await fetch(`http://127.0.0.1:${port}/json/close/${created.id}`);
+		await s.close();
 	}
 }
 
 // tests/web/textFocus.ms: a copy from a key event leaves the hidden textarea, the one an IME composes
 // into, focused, and the app hears of no focus change; a blur of the window itself still reaches it.
 async function typing(backend) {
-	const created = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
-	const s = session(created.webSocketDebuggerUrl);
-	await s.open;
+	const s = await chrome.newPage(lineOf);
 	await s.send('Runtime.enable');
 	await s.send('Emulation.setFocusEmulationEnabled', { enabled: true });
 	await s.send('Browser.grantPermissions', { origin: baseUrl, permissions: ['clipboardReadWrite'] });
@@ -292,13 +239,17 @@ async function typing(backend) {
 		await evaluate(s, `window.dispatchEvent(new FocusEvent('blur')); true`);
 		says('a blur of the window releases the held key and is told', heard(blur) === 'typing: key 66 up, typing: unfocused', heard(blur));
 	} finally {
-		s.close();
-		await fetch(`http://127.0.0.1:${port}/json/close/${created.id}`);
+		await s.close();
 	}
 }
 
+// Headless Chrome on macOS hands out neither WebGL2 nor a WebGPU adapter on the GPU; both
+// come up on SwiftShader.
+const chrome = await openChrome('views', [
+	'--force-device-scale-factor=1', '--window-size=640,480',
+	'--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-unsafe-webgpu',
+]);
 try {
-	await waitForBrowser();
 	for (const backend of backends) await run(backend);
 	for (const backend of backends) await typing(backend);
 	for (const backend of backends.filter((b) => api(b) === 'wgpu')) await refused(backend);
@@ -306,5 +257,5 @@ try {
 	console.log(`FAIL webViews: ${error.message}`);
 	process.exitCode = 1;
 } finally {
-	browser.kill();
+	await chrome.close();
 }

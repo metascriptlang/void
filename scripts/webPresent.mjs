@@ -4,17 +4,13 @@
 // whose screenshot is one colour, fails; a Chrome that hands WebGPU no adapter skips.
 //
 //   node scripts/webPresent.mjs <label> <pageUrl> <png>
-import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
-import { chromePath } from './chromePath.mjs';
+import { openChrome, sleep } from './devtools.mjs';
 
 const framesWanted = 3;
 const presentTimeoutMs = 30000;
-const commandTimeoutMs = 20000;
 const minDifferingShare = 0.005;
 
 const countPresents = `(() => {
@@ -133,57 +129,18 @@ export function verdict({ label, backend, presented, adapter, gpu, errors, share
 	return `PASS  ${label}: presented ${presented} frames, ${(share * 100).toFixed(1)}% of pixels differ from the clear colour`;
 }
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+function lineOf(method, params) {
+	if (method !== 'Runtime.exceptionThrown') return;
+	const text = `exception ${params.exceptionDetails.exception?.description ?? params.exceptionDetails.text}`;
+	if (!text.includes('ExitStatus')) return text;
+}
 
 async function look(label, pageUrl, png) {
-	const chrome = chromePath();
-	const profile = mkdtempSync(join(tmpdir(), 'void-present-'));
-	const browser = spawn(chrome, [
-		'--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
-		'--password-store=basic', '--force-device-scale-factor=1', '--window-size=800,600', '--no-first-run', 'about:blank',
-	], { stdio: 'ignore' });
+	const chrome = await openChrome('present', ['--force-device-scale-factor=1', '--window-size=800,600']);
+	let exceptions = [];
 	try {
-		let page = null, port = null;
-		for (let i = 0; i < 100 && page === null; i++) {
-			if (browser.exitCode !== null) throw new Error(`Chrome exited with code ${browser.exitCode} before opening its DevTools port`);
-			try {
-				port ??= Number(readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]);
-				page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page') ?? null;
-			} catch {}
-			if (page === null) await sleep(100);
-		}
-		if (page === null) throw new Error('Chrome did not open its DevTools port');
-		const ws = new WebSocket(page.webSocketDebuggerUrl);
-		let next = 1;
-		const pending = new Map();
-		const exceptions = [];
-		ws.onmessage = (event) => {
-			const msg = JSON.parse(event.data);
-			if (msg.id && pending.has(msg.id)) {
-				pending.get(msg.id)(msg);
-				pending.delete(msg.id);
-			} else if (msg.method === 'Runtime.exceptionThrown') {
-				const details = msg.params.exceptionDetails;
-				const text = `exception ${details.exception?.description ?? details.text}`;
-				if (!text.includes('ExitStatus')) exceptions.push(text);
-			}
-		};
-		const pageNote = () => (exceptions.length ? `; page ${exceptions.join('; ')}` : '');
-		ws.onclose = () => {
-			for (const answer of pending.values()) answer.reject(new Error(`the page's DevTools socket closed${pageNote()}`));
-			pending.clear();
-		};
-		const send = (method, params = {}) => new Promise((resolve, reject) => {
-			const id = next++;
-			const timer = setTimeout(() => {
-				pending.delete(id);
-				reject(new Error(`no answer to ${method} in ${commandTimeoutMs / 1000} s${pageNote()}`));
-			}, commandTimeoutMs);
-			pending.set(id, Object.assign((msg) => { clearTimeout(timer); resolve(msg); }, { reject: (e) => { clearTimeout(timer); reject(e); } }));
-			ws.send(JSON.stringify({ id, method, params }));
-		});
-		const evaluate = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true })).result?.result?.value;
-		await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+		const { logs, send, evaluate } = await chrome.firstPage(lineOf);
+		exceptions = logs;
 		await send('Runtime.enable');
 		await send('Page.enable');
 		await send('Page.addScriptToEvaluateOnNewDocument', { source: countPresents });
@@ -204,13 +161,11 @@ async function look(label, pageUrl, png) {
 		const bytes = Buffer.from(shot.result.data, 'base64');
 		writeFileSync(png, bytes);
 		const backend = new URL(pageUrl).searchParams.has('wgpu') ? 'wgpu' : 'gl';
-		await send('Browser.close').catch(() => {});
-		ws.close();
 		return verdict({ label, backend, ...state, errors: [...state.errors, ...exceptions], share: differingShare(decodePng(bytes)) });
+	} catch (error) {
+		throw new Error([error.message, ...exceptions].join('; page '));
 	} finally {
-		browser.kill();
-		await new Promise((resolve) => (browser.exitCode === null ? browser.once('exit', resolve) : resolve()));
-		rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+		await chrome.close();
 	}
 }
 

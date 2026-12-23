@@ -7,13 +7,11 @@
 //
 // The `.exe` path is only a name: the driver serves <dir> and loads <dir>/bench<Scene>.js, the
 // output of scripts/abBench.sh `build web`. bench-ab.sh reaches it through AB_RUN.
-import { spawn } from 'node:child_process';
-import { createReadStream, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { chromePath } from './chromePath.mjs';
+import { openChrome, sleep } from './devtools.mjs';
 
 const rowPattern = /^[A-Za-z0-9]+\.[A-Za-z0-9.]+ -?[0-9.eE+-]+$/;
 const runTimeoutMs = 180000;
@@ -81,35 +79,11 @@ export function flowTimes(profile) {
 	return ms;
 }
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-function session(url) {
-	const ws = new WebSocket(url);
-	let next = 1;
-	const pending = new Map();
-	const logs = [];
-	ws.onmessage = (event) => {
-		const msg = JSON.parse(event.data);
-		if (msg.id && pending.has(msg.id)) {
-			pending.get(msg.id)(msg);
-			pending.delete(msg.id);
-		} else if (msg.method === 'Runtime.consoleAPICalled') {
-			logs.push(msg.params.args.map((a) => a.value ?? '').join(' '));
-		} else if (msg.method === 'Runtime.exceptionThrown') {
-			logs.push(`EXCEPTION ${msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text}`);
-		}
-	};
-	const send = (method, params = {}) => new Promise((resolve) => {
-		const id = next++;
-		pending.set(id, resolve);
-		ws.send(JSON.stringify({ id, method, params }));
-	});
-	const open = new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
-	return { open, send, logs };
-}
-
-async function evaluate(s, expression) {
-	return (await s.send('Runtime.evaluate', { expression, returnByValue: true })).result?.result?.value;
+function lineOf(method, params) {
+	if (method === 'Runtime.consoleAPICalled') return params.args.map((a) => a.value ?? '').join(' ');
+	if (method === 'Runtime.exceptionThrown') {
+		return `EXCEPTION ${params.exceptionDetails.exception?.description ?? params.exceptionDetails.text}`;
+	}
 }
 
 async function run(backend, dir, scene, js, profilePath) {
@@ -122,22 +96,9 @@ async function run(backend, dir, scene, js, profilePath) {
 		createReadStream(file).pipe(res);
 	});
 	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-	const chrome = chromePath();
-	const port = Number(process.env.VOID_CDP_PORT || 9341);
-	const profile = mkdtempSync(join(tmpdir(), 'void-webbench-'));
-	const browser = spawn(chrome, [
-		'--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
-		'--password-store=basic', '--force-device-scale-factor=1', '--window-size=1280,800', '--no-first-run', 'about:blank',
-	], { stdio: 'ignore' });
+	const chrome = await openChrome('webbench', ['--force-device-scale-factor=1', '--window-size=1280,800']);
 	try {
-		let page = null;
-		for (let i = 0; i < 100 && page === null; i++) {
-			try { page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page') ?? null; } catch {}
-			if (page === null) await sleep(100);
-		}
-		if (page === null) throw new Error('Chrome did not open its DevTools port');
-		const s = session(page.webSocketDebuggerUrl);
-		await s.open;
+		const s = await chrome.firstPage(lineOf);
 		await s.send('Runtime.enable');
 		if (profilePath) {
 			await s.send('Profiler.enable');
@@ -152,7 +113,7 @@ async function run(backend, dir, scene, js, profilePath) {
 			const count = benchRows(s.logs).length;
 			if (count !== rows) { rows = count; lastChange = Date.now(); }
 			const seen = benchRows(s.logs).some((row) => row.includes('.present.ms '));
-			if (seen && (Date.now() - lastChange > quietMs || (await evaluate(s, 'window.voidExit')) !== null)) break;
+			if (seen && (Date.now() - lastChange > quietMs || (await s.evaluate('window.voidExit')) !== null)) break;
 			if (Date.now() - started > runTimeoutMs) { console.log(`FAIL ${backend} ${scene} timed out after ${runTimeoutMs} ms`); break; }
 		}
 		for (const line of s.logs.filter((l) => /^EXCEPTION/.test(l))) console.log(line);
@@ -165,9 +126,8 @@ async function run(backend, dir, scene, js, profilePath) {
 			for (const [flow, ms] of Object.entries(flowTimes(profile))) console.log(`${name}.flow.${flow}.ms ${ms.toFixed(3)}`);
 		}
 	} finally {
-		browser.kill();
+		await chrome.close();
 		server.close();
-		try { rmSync(profile, { recursive: true, force: true }); } catch {}
 	}
 }
 

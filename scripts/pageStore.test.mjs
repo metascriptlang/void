@@ -1,41 +1,34 @@
 // The files useHttpFiles keeps in a browser (fileLoad.c voidFilesStore, pageStore.jms), in headless
 // Chrome: tests/js/fileStore.ms built for both web targets and run anew for each visit.
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
-import { chromePath } from "./chromePath.mjs";
+import { openChrome, sleep } from "./devtools.mjs";
 
 const run = promisify(execFile);
 const msc = process.env.MSC ?? "msc";
-const debugPort = Number(process.env.VOID_CDP_PORT || 9347);
 const builds = { "emcc": "out/test/pageStore/fileStore.js", "--target=js": "out/test/fileStoreJs.js" };
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-let browser = null;
-let profile = "";
+let chrome = null;
+
+function lineOf(method, params) {
+	if (method === "Runtime.consoleAPICalled") return params.args.map((arg) => arg.value).join(" ");
+	if (method === "Runtime.exceptionThrown") return `EXCEPTION ${params.exceptionDetails.exception?.description}`;
+}
 
 before(async () => {
 	await Promise.all([
 		run("bash", ["-c", `. "\${EMSDK_DIR:-$HOME/projects/emsdk}/emsdk_env.sh" >/dev/null 2>&1; mkdir -p out/test/pageStore; ${msc} build tests/js/fileStore.ms --os=emcc --output=${builds.emcc}`], { maxBuffer: 1 << 26 }),
 		run(msc, ["build", "--target=js", "tests/js/fileStore.ms", `--output=${builds["--target=js"]}`], { maxBuffer: 1 << 26 }),
 	]);
-	profile = mkdtempSync(join(tmpdir(), "void-page-store-"));
-	browser = spawn(chromePath(), ["--headless=new", `--remote-debugging-port=${debugPort}`, `--user-data-dir=${profile}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
-	for (let i = 0; i < 100; i++) {
-		try { if ((await fetch(`http://127.0.0.1:${debugPort}/json/version`)).ok) return; } catch {}
-		await sleep(100);
-	}
-	throw new Error("Chrome did not open its DevTools port");
+	chrome = await openChrome("page-store");
 });
 
 after(async () => {
-	if (browser) { const gone = new Promise((exited) => browser.once("exit", exited)); browser.kill(); await gone; }
-	if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+	await chrome?.close();
 });
 
 // A page of its own origin, and a second server for the files, so a file may be asked for by a full
@@ -92,19 +85,7 @@ async function serving(build, use) {
 	const visit = async (words, { maxBytes = 0, beside = false } = {}) => {
 		state.asked = [];
 		state.env = { VOID_FILES_URL: beside ? "" : far, VOID_FILES_KEPT: "store", VOID_FILES_ASK: words, VOID_FILES_MAX: String(maxBytes) };
-		const tab = await (await fetch(`http://127.0.0.1:${debugPort}/json/new?about:blank`, { method: "PUT" })).json();
-		const socket = new WebSocket(tab.webSocketDebuggerUrl);
-		await new Promise((opened) => { socket.onopen = opened; });
-		const lines = [];
-		let id = 0;
-		const answers = new Map();
-		socket.onmessage = ({ data }) => {
-			const message = JSON.parse(data);
-			if (message.id) answers.get(message.id)?.(message);
-			if (message.method === "Runtime.consoleAPICalled") lines.push(message.params.args.map((arg) => arg.value).join(" "));
-			if (message.method === "Runtime.exceptionThrown") lines.push(`EXCEPTION ${message.params.exceptionDetails.exception?.description}`);
-		};
-		const send = (method, params = {}) => new Promise((answer) => { answers.set(++id, answer); socket.send(JSON.stringify({ id, method, params })); });
+		const { logs: lines, send, close } = await chrome.newPage(lineOf);
 		await send("Runtime.enable");
 		if (state.quota) await send("Storage.overrideQuotaForOrigin", { origin, quotaSize: state.quota });
 		await send("Page.navigate", { url: `${origin}/page` });
@@ -112,8 +93,7 @@ async function serving(build, use) {
 		const said = () => lines.filter((line) => !line.startsWith("useHttpFiles"));
 		for (let waited = 0; said().length < wanted && waited < 15000; waited += 20) await sleep(20);
 		await sleep(150);
-		socket.close();
-		await fetch(`http://127.0.0.1:${debugPort}/json/close/${tab.id}`);
+		await close();
 		return { said: said(), warned: lines.filter((line) => line.startsWith("useHttpFiles")) };
 	};
 	try {

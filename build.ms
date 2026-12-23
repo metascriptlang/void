@@ -1052,7 +1052,13 @@ function webChecks(): BuildNode[] {
 		inputs,
 	);
 	store.deps.push(built);
+	const driver = command(
+		["node", "--test", path("scripts/devtools.test.mjs")],
+		"each page check drives a browser of its own and ends when that browser does",
+		inputs,
+	);
 	return [
+		driver,
 		hostOs == "macos"
 			? command(
 					["bash", path("scripts/goldenJudge.sh"), "bound", "webgl2"],
