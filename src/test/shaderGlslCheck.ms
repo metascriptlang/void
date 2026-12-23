@@ -138,6 +138,19 @@ test "blur prints the interface of the committed GLSL 430 and GLSL ES 3.00" {
 	assert !printed(m, 0, [0, 1], GlslTarget.Glsl300es).includes("precision");
 }
 
+test "a pass into a texture turns the picture, and the canvas height puts a pixel's row back" {
+	for (const target of TARGETS) {
+		const vs = printed(blurModule(), 0, [0, 1], target);
+		assert vs.includes("uniform highp vec4 targetRows;\n");
+		assert vs.endsWith("    gl_Position.y *= targetRows.x;\n    return;\n}\n");
+		const fs = printed(fragmentModule(), 0, [0], target);
+		assert fs.includes("uniform highp vec4 targetRows;\n") && fs.includes("\nvec4 pixelPosition;\n");
+		assert fs.includes("void main()\n{\n    pixelPosition = vec4(gl_FragCoord.x, targetRows.y - " +
+			"targetRows.x * gl_FragCoord.y, gl_FragCoord.zw);\n");
+		assert !printed(blurModule(), 1, [0, 1], target).includes("targetRows");
+	}
+}
+
 function perspective(m: ShaderModule): ShaderModule {
 	m.ios[7].interpolation = Interpolation.Perspective;
 	return m;
@@ -184,7 +197,7 @@ test "the fragment probe spells every intrinsic and statement on both targets" {
 			"v3 = faceforward(v3, v3, v3);\n", "v3 = mix(v3, v3, b3);\n", "f = (b ? 1.0 : f);\n",
 			"f = atan(f, f);\n", "v4 = clamp(v4, 0.0, 1.0);\n", "m4 = inverse(m4);\n",
 			"m3 = inverse(m3);\n", "m2 = inverse(m2);\n", "m3 = mat3(m4);\n", "v2 = dFdx(v2);\n",
-			"v2 = fwidth(v2);\n", "f = dFdy(f);\n", "i = sign(i);\n",
+			"v2 = fwidth(v2);\n", "f = (-targetRows.x * dFdy(f));\n", "i = sign(i);\n",
 			"v4 = texelFetch(albedo_albedoSmp, i2, 0);\n", "v4 *= m4;\n",
 			"f = f - 2.0 * trunc(f / 2.0);\n", "u = u % 4u;\n", "v4.zw = v2;\n",
 			"shade_1(v3, f);\n",
@@ -196,7 +209,7 @@ test "the fragment probe spells every intrinsic and statement on both targets" {
 			"        case 0:\n        case 1:\n        {\n            f += 1.0;\n            " +
 			"break;\n",
 			"        default:\n", "b = v3 == v3;\n", "b = v3 != v3;\n", "i = i / 2;\n",
-			"f = s.weight + v3[i];\n", "v2 = s.offset - gl_FragCoord.xy;\n", "v4 = m4[1];\n",
+			"f = s.weight + v3[i];\n", "v2 = s.offset - pixelPosition.xy;\n", "v4 = m4[1];\n",
 			"v4 = mat4(material[1], material[2], material[3], material[4]) * (v4 * material[0]);\n",
 			"f = b ? f : 1.0;\n", "f = f + float(u + 2891336453u);\n", "bool b = gl_FrontFacing;\n",
 			"gl_FragDepth = f;\n", "color = v4;\n", "void main()\n",
@@ -206,7 +219,7 @@ test "the fragment probe spells every intrinsic and statement on both targets" {
 		}
 	}
 	for (const piece of [
-		"#version 430\n\n", "const float weights[3]", "vec3 shade_1(vec3 x, float k)\n{\n" +
+		"#version 430\nuniform highp vec4 targetRows;\n\n", "const float weights[3]", "vec3 shade_1(vec3 x, float k)\n{\n" +
 			"    return x * k;\n}\n",
 		"uniform vec4 material[5];\nlayout(binding = 0) uniform sampler2D albedo_albedoSmp;\n",
 		"layout(location = 0) in vec4 shade;\nlayout(location = 1) flat in uint id;\n" +

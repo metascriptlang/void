@@ -72,6 +72,12 @@ function intrinsicName(op: Intrinsic): string {
 	};
 }
 
+// WebGPU's y runs down the picture and dFdy up the window.
+function namedCall(this p: GlslPrinter, name: string, args: string): string {
+	const call = name + "(" + args + ")";
+	return name == "dFdy" ? "(-" + p.targetRows("x") + " * " + call + ")" : call;
+}
+
 function selectText(this p: GlslPrinter, e: ShaderExpr): string {
 	const [falseValue, trueValue, condition] = [e.operands[0], e.operands[1], e.operands[2]];
 	if (condition.type.kind == ShaderTypeKind.Vector) {
@@ -149,7 +155,7 @@ function intrinsicText(this p: GlslPrinter, e: ShaderExpr): string {
 			p.fail("AtomicCompareExchangeWeak outside a local's initializer: atomicCompSwap " +
 				"returns only the old value"),
 		_ => isAtomic(e.intrinsic) ? p.atomicText(e) :
-			intrinsicName(e.intrinsic) + "(" + p.args(o) + ")",
+			p.namedCall(intrinsicName(e.intrinsic), p.args(o)),
 	};
 }
 

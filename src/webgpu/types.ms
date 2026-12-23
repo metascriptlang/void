@@ -5,6 +5,7 @@ export {
 	DeviceLoss,
 	GL_LEVELS_SUFFIX,
 	GL_SAMPLES_SUFFIX,
+	GL_TARGET_ROWS,
 	GPUBufferUsage,
 	GPUColorWrite,
 	GPUMapMode,

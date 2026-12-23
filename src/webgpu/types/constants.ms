@@ -68,6 +68,13 @@ export const GL_LEVELS_SUFFIX = "_levels";
 // The same for a multisampled pair's sample count: GLSL 4.30 has no textureSamples without
 // GL_ARB_shader_texture_image_samples, and Dawn's GL backend fills it from the same uniform buffer.
 export const GL_SAMPLES_SUFFIX = "_samples";
+// GL counts a target's rows from the bottom, WebGPU from the top. A pass into a texture turns the
+// picture, so a texture's first row is its top one on every backend, and a pass onto the canvas does
+// not; this vec4 uniform, set by the GL backend for each program and pass, tells the program which:
+// x is 1 on the canvas and -1 in a texture, y the canvas's height and 0 in a texture. ANGLE turns by
+// such a uniform (translator DriverUniform.cpp flipXY); Dawn and naga turn every pass and blit the
+// canvas back.
+export const GL_TARGET_ROWS = "targetRows";
 export const UNLIMITED_UNIFORM_BYTES: int64 = 0x7FFFFFFF;
 export const GPU_NO_QUERY_INDEX = -1;
 export const GPU_DRAW_INDEXED_INDIRECT_STRIDE = 20;

@@ -74,6 +74,7 @@ import {
 	DUMMY_SAMPLER_BINDING,
 	GL_LEVELS_SUFFIX,
 	GL_SAMPLES_SUFFIX,
+	GL_TARGET_ROWS,
 	featureBit,
 	stopOnUnportedMultisampledBindings,
 	stopOnUnportedShaderBytecode,
@@ -625,6 +626,9 @@ struct ShaderSlot {
 	computeEntry: string;
 	storageCount: int32;
 	writes: boolean;
+	// GL_TARGET_ROWS's location, -1 when the program reads none, and the canvas height last set there.
+	rows: int32;
+	rowsHeight: int32;
 }
 
 struct VertexAttribute {
@@ -1362,12 +1366,12 @@ export function shutdown(): void {
 export function adapterInfo(): GPUAdapterInfo {
 	when (webgl2 || android || (linux && voidGles3)) {
 		return {
-			backend: "gles3", originTopLeft: false, depthZeroToOne: false, device: deviceName,
+			backend: "gles3", originTopLeft: true, depthZeroToOne: false, device: deviceName,
 			isFallbackAdapter: rendersOnCpu,
 		};
 	} else {
 		return {
-			backend: "glcore", originTopLeft: false, depthZeroToOne: false, device: deviceName,
+			backend: "glcore", originTopLeft: true, depthZeroToOne: false, device: deviceName,
 			isFallbackAdapter: rendersOnCpu,
 		};
 	}
@@ -1903,6 +1907,8 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 	}
 	resolveUniforms(slot, descriptor);
 	resolveTextureUnits(slot, descriptor);
+	slot.rows = oglUniformLocation(slot.program, GL_TARGET_ROWS);
+	slot.rowsHeight = -1;
 	nameObject(GL_PROGRAM, slot.program, descriptor.label);
 	deferGlErrorCheck("createShaderModule", descriptor.label);
 	put(shaders, id, slot);
@@ -2501,7 +2507,7 @@ export function setBindGroup(index: int32, bindGroup: GPUBindGroup, dynamicOffse
 }
 
 export function setScissorRect(x: int32, y: int32, width: int32, height: int32): void {
-	oglScissor(x, pass.height - (y + height), width, height);
+	oglScissor(x, pass.swapchain ? pass.height - (y + height) : y, width, height);
 }
 
 export function setViewport(x: float32, y: float32, width: float32, height: float32, minDepth: float32, maxDepth: float32): void {
@@ -2512,7 +2518,7 @@ export function setViewport(x: float32, y: float32, width: float32, height: floa
 	if ((left as float32) != x || (top as float32) != y || (viewWidth as float32) != width || (viewHeight as float32) != height) {
 		stop(`setViewport ${x},${y} ${width}x${height} is fractional: glViewport takes whole pixels`);
 	}
-	oglViewport(left, pass.height - (top + viewHeight), viewWidth, viewHeight);
+	oglViewport(left, pass.swapchain ? pass.height - (top + viewHeight) : top, viewWidth, viewHeight);
 	oglDepthRange(minDepth, maxDepth);
 	cache.depthRangeSet = true;
 }
@@ -2593,6 +2599,7 @@ function applyPipeline(): void {
 		cache.program = shaders[s].program;
 		oglUseProgram(cache.program);
 	}
+	applyTargetRows(s);
 	applyDepthState(p);
 	applyStencilState(p);
 	if (pipelines[p].colorCount > 0) { applyBlendState(p); }
@@ -2609,9 +2616,10 @@ function applyPipeline(): void {
 			oglCullFace(cache.cullFace);
 		}
 	}
-	if (pipelines[p].frontFace != cache.frontFace) {
-		cache.frontFace = pipelines[p].frontFace;
-		oglFrontFace(cache.frontFace);
+	const face = pass.swapchain == (pipelines[p].frontFace == GL_CCW) ? GL_CCW : GL_CW;
+	if (face != cache.frontFace) {
+		cache.frontFace = face;
+		oglFrontFace(face);
 	}
 	if (pipelines[p].unclippedDepth != cache.depthClamp) {
 		cache.depthClamp = pipelines[p].unclippedDepth;
@@ -2630,6 +2638,14 @@ function applyPipeline(): void {
 	bound.vertexDirty = true;
 	bound.resourcesDirty = true;
 	bound.uniformsDirty = true;
+}
+
+function applyTargetRows(s: int32): void {
+	const height = pass.swapchain ? pass.height : 0;
+	if (shaders[s].rows == -1 || shaders[s].rowsHeight == height) { return; }
+	shaders[s].rowsHeight = height;
+	let rows: float32[4] = [pass.swapchain ? 1.0 : -1.0, height as float32, 0.0, 0.0];
+	oglUniform4fv(shaders[s].rows, 1, rows[0], 0);
 }
 
 // WebGL2 always restarts a strip at the all-ones index and refuses the capability's enum.

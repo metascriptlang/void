@@ -14,6 +14,11 @@ import { ioLocation } from "../irWalk";
 import { glslInterpolation, glslSampling } from "../spelling";
 import { GlslPrinter } from "./glslPrinter";
 
+function pixelPositionName(this p: GlslPrinter): string {
+	if (p.pixelPosition == "") { p.pixelPosition = p.claim(p.globals, "pixelPosition"); }
+	return p.pixelPosition;
+}
+
 function builtinRead(this p: GlslPrinter, io: ShaderIo): [string, string] {
 	const desktop = (name: string, typeText: string): [string, string] =>
 		p.es ? [p.fail(io.builtin.toString() + ": GLSL ES 3.00 has no " + name), ""] :
@@ -21,8 +26,8 @@ function builtinRead(this p: GlslPrinter, io: ShaderIo): [string, string] {
 	return match (io.builtin) {
 		Builtin.VertexIndex => ["gl_VertexID", "int"],
 		Builtin.InstanceIndex => ["gl_InstanceID", "int"],
-		Builtin.Position => p.stage == ShaderStage.Vertex ? ["gl_Position", "vec4"] :
-			["gl_FragCoord", "vec4"],
+		Builtin.Position => [p.stage == ShaderStage.Vertex ? "gl_Position" : p.pixelPositionName(),
+			"vec4"],
 		Builtin.FrontFacing => ["gl_FrontFacing", "bool"],
 		Builtin.FragDepth => ["gl_FragDepth", "float"],
 		Builtin.LocalInvocationId => ["gl_LocalInvocationID", "uvec3"],

@@ -11,6 +11,7 @@ import {
 	texelScalar,
 } from "../ir";
 import { BindingSlot } from "../layout";
+import { GL_TARGET_ROWS } from "../../webgpu/types.ms";
 import { innermost } from "../irWalk";
 import { exchangeSlot, glslFunctions, glslKeywords, scalarName, vectorPrefix } from "../spelling";
 import { AllmanPrinter } from "../print/allmanPrinter";
@@ -31,6 +32,9 @@ export abstract class GlslPrinter extends AllmanPrinter {
 	// The level- and sample-count uniforms (GL_LEVELS_SUFFIX, GL_SAMPLES_SUFFIX) the program reads,
 	// declared once each.
 	levelUniforms: string[] = [];
+	readsTargetRows: boolean = false;
+	// gl_FragCoord with its rows counted from the top, a global that main fills; "" while unread.
+	pixelPosition: string = "";
 	blockNames: string[] = [];
 	blockOffsets: int32[][] = [];
 	exchangeNames: string[] = ["", ""];
@@ -48,6 +52,11 @@ export abstract class GlslPrinter extends AllmanPrinter {
 		this.reserved = glslKeywords().concat(glslFunctions()).concat(glslLegacyFunctions());
 		this.blockNames = m.resources.map((_r) => "");
 		this.blockOffsets = m.resources.map((_r) => []);
+	}
+
+	targetRows(member: string): string {
+		this.readsTargetRows = true;
+		return GL_TARGET_ROWS + "." + member;
 	}
 
 	isReserved(name: string): boolean { return super.isReserved(name) || isTypeName(name); }

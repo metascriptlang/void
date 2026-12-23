@@ -308,11 +308,11 @@ test "GLSL 430 and ES 300 print the casts and hyperbolics alike, bit counts and 
 	const slope430 = printedFor(slopeProgram(), 1, ShaderTarget.Glsl430, "mathSlope");
 	const slopeEs = printedFor(slopeProgram(), 1, ShaderTarget.Glsl300es, "mathSlope");
 	for (const text of [slope430, slopeEs]) {
-		assert text.includes("vec3 across = dFdx(low);") && text.includes("vec3 down = dFdy(low);");
+		assert text.includes("vec3 across = dFdx(low);") && text.includes("vec3 down = (-targetRows.x * dFdy(low));");
 		assert text.includes("float wide = fwidth(low.x);") &&
 			text.includes("vec3 fine = fwidth(low);");
 		assert text.includes("float alongFine = dFdx(low.x);") &&
-			text.includes("float downCoarse = dFdy(low.x);");
+			text.includes("float downCoarse = (-targetRows.x * dFdy(low.x));");
 		assert !text.includes("Coarse(") && !text.includes("Fine(");
 	}
 	const math430 = printedFor(mathProgram(), 1, ShaderTarget.Glsl430, "mathHyper");

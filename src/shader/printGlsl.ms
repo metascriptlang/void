@@ -25,6 +25,7 @@ import { atomicText, exchangeLet } from "./printGlsl/atomics";
 import { expressionText } from "./printGlsl/expressions";
 import { assignmentText, ioDeclarations } from "./printGlsl/stageIo";
 import { pairDeclaration, resourceDeclaration } from "./printGlsl/declarations";
+import { GL_TARGET_ROWS } from "../webgpu/types.ms";
 
 export enum GlslTarget {
 	Glsl430,
@@ -32,11 +33,30 @@ export enum GlslTarget {
 }
 
 class EntryPrinter extends GlslPrinter {
+	inEntry: boolean = false;
+
 	expr(e: ShaderExpr): string { return this.expressionText(e); }
 
 	assignment(s: ShaderStmt): string { return this.assignmentText(s); }
 
+	turnPosition(): string { return "gl_Position.y *= " + this.targetRows("x") + ";"; }
+
+	bodyText(stmts: ShaderStmt[]): string {
+		const text = super.bodyText(stmts);
+		if (!this.inEntry) { return text; }
+		if (this.stage == ShaderStage.Vertex) {
+			const returned = stmts.length > 0 && stmts[stmts.length - 1].kind == StmtKind.Return;
+			return returned ? text : text + "    " + this.turnPosition() + "\n";
+		}
+		return this.pixelPosition == "" ? text : "    " + this.pixelPosition +
+			" = vec4(gl_FragCoord.x, " + this.targetRows("y") + " - " + this.targetRows("x") +
+			" * gl_FragCoord.y, gl_FragCoord.zw);\n" + text;
+	}
+
 	statement(s: ShaderStmt): void {
+		if (s.kind == StmtKind.Return && this.inEntry && this.stage == ShaderStage.Vertex) {
+			this.emit(this.turnPosition());
+		}
 		if (s.kind == StmtKind.Let && isUniformLoad(s.expr)) {
 			this.fencedLoad(s, WORKGROUP_BARRIER);
 			return;
@@ -205,6 +225,7 @@ export function printGlsl(
 	p.es = es;
 	p.slots = slots;
 	p.claimFixed("main", "entry");
+	p.claimFixed(GL_TARGET_ROWS, "uniform");
 	p.claimPairs();
 	for (const r of parts.resources) {
 		if (m.resources[r].kind != ResourceKind.UniformBlock) { continue; }
@@ -218,9 +239,14 @@ export function printGlsl(
 	const results = p.exchangeRecords(parts.functions) + p.splitRecords(parts.functions);
 	const structs = parts.structs.map((s) => p.structText(s)).join("");
 	const declarations = p.declarationsText(parts, reads);
-	const bodies = parts.functions.map((f) => p.functionText(f)).join("\n");
+	const bodies = parts.functions.map((f) => {
+		p.inEntry = f == entry.functionIndex;
+		return p.functionText(f);
+	}).join("\n");
 	if (p.error != "") { return Result.err(p.error); }
 	const levels = p.levelUniforms.map((n) => "uniform highp int " + n + ";\n").join("");
-	return Result.ok((es ? "#version 300 es\n" : "#version 430\n") + levels + p.headText(entry) +
-		structs + results + declarations + bodies);
+	const rows = p.readsTargetRows ? "uniform highp vec4 " + GL_TARGET_ROWS + ";\n" : "";
+	const position = p.pixelPosition == "" ? "" : "vec4 " + p.pixelPosition + ";\n\n";
+	return Result.ok((es ? "#version 300 es\n" : "#version 430\n") + levels + rows +
+		p.headText(entry) + structs + results + position + declarations + bodies);
 }

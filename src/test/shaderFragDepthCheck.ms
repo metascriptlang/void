@@ -63,7 +63,7 @@ test "every target writes the fragment depth" {
 	assert hlsl.includes("float depth : SV_Depth;\n");
 	for (const target of [ShaderTarget.Glsl430, ShaderTarget.Glsl300es]) {
 		assert printedFor(m, 1, target,
-			"deep").includes("    gl_FragDepth = gl_FragCoord.z * 0.5;\n");
+			"deep").includes("    gl_FragDepth = pixelPosition.z * 0.5;\n");
 	}
 	assert printedFor(m, 1, ShaderTarget.Msl, "deep").includes("float depth [[depth(any)]];\n");
 }
