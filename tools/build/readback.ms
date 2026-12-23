@@ -42,6 +42,14 @@ const CARD_TABLE_FEATURES = [
 	"no flames above torch",
 ];
 
+// The control hands a pipeline another's ticket, which only a backend that keeps what a ticket
+// compiled can draw wrong.
+function askedPipelines(): Run[] {
+	const drawn: Run[] = passes("asked pipelines on");
+	if (hostOs != "windows") { return drawn; }
+	return [...drawn, refused(["the frame is ff0000, not green"], ["VOID_ASKED_CONTROL=1"])];
+}
+
 function meshLod(): Run[] {
 	const runs: Run[] = [];
 	const env = (control: string, index32: string, picked: string, outline: string): string[] => [
@@ -533,6 +541,15 @@ const CHECKS: Check[] = [
 			refused(["stage 3: the halves are nothing and blue"], ["VOID_GLTF_LEVELS_CONTROL=2"]),
 		],
 	},
+	{
+		name: "generatedLevels",
+		runs: [
+			...passes("generated levels:"),
+			refused(["stage 2: .* pixels differ from the full ring"], ["VOID_GENERATED_LEVELS_CONTROL=1"]),
+			refused(["stage 1: the level drawn is white, not red"], ["VOID_GENERATED_LEVELS_CONTROL=2"]),
+		],
+	},
+	{ name: "askedPipelines", runs: askedPipelines() },
 	{ name: "storeIdentity", release: true, runs: passes("store identity:") },
 	{ name: "viewTeardown", release: true, runs: passes("view teardown:") },
 	{
