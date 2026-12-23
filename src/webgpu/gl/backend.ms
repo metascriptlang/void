@@ -830,7 +830,7 @@ let querySets: Vec<QuerySetSlot> = [{}];
 	unreachable;
 }
 
-@noinline function stopOnMember(member: string, value: string): int32 {
+@noinline function stopOnMember(member: string, value: string): never {
 	console.log(`webgpu gl: ${member} '${value}' is not supported`);
 	unreachable;
 }
@@ -1734,7 +1734,7 @@ function viewDimensionOf(name: string): ViewDimension {
 		"2d-array" => ViewDimension.TwoDArray,
 		"cube" => ViewDimension.Cube,
 		"3d" => ViewDimension.ThreeD,
-		_ => stopOnMember("GPUTextureViewDescriptor.dimension", name) as ViewDimension,
+		_ => stopOnMember("GPUTextureViewDescriptor.dimension", name),
 	};
 }
 
@@ -1978,13 +1978,13 @@ function bindingWritable(binding: GPUShaderBinding): boolean {
 		const bufferType: string = binding.bufferType ?? "";
 		if (bufferType == "storage") { return true; }
 		if (bufferType == "read-only-storage") { return false; }
-		return stopOnMember("GPUShaderBinding.bufferType", bufferType) == 0;
+		stopOnMember("GPUShaderBinding.bufferType", bufferType);
 	}
 	if (kind == "storage-texture") {
 		const access: string = binding.storageAccess ?? "";
 		if (access == "write-only" || access == "read-write") { return true; }
 		if (access == "read-only") { return false; }
-		return stopOnMember("GPUShaderBinding.storageAccess", access) == 0;
+		stopOnMember("GPUShaderBinding.storageAccess", access);
 	}
 	return false;
 }
@@ -2488,12 +2488,11 @@ function attachmentMember(index: int32, field: string): string {
 
 function isClear(loadOp: string | null, index: int32, field: string): boolean {
 	const name = loadOp ?? "";
-	const value = match (name) {
-		"clear" => 1,
-		"load" => 0,
+	return match (name) {
+		"clear" => true,
+		"load" => false,
 		_ => stopOnMember(attachmentMember(index, field), name),
 	};
-	return value == 1;
 }
 
 function isDiscard(storeOp: string | null, index: int32, field: string): boolean {
