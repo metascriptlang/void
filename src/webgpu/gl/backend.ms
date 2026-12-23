@@ -247,6 +247,9 @@ when (webgl2 && !js) {
 		return buffers[at].names[buffers[at].activeSlot];
 	}
 
+	// An upload past the cache reads its rows one after the other.
+	export function unpackTightly(): void { cacheUnpack(GL_TEXTURE_2D, 0, 0); }
+
 	// The state feedback.ms binds past the cache, put back.
 	export function restoreAfterCapture(): void {
 		oglBindVertexArray(vertexArray);

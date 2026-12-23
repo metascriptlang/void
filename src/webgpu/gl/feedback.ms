@@ -9,7 +9,7 @@ when (webgl2 && !js) {
 		oglEnableVertexAttribArray, oglGetBufferDataUncached, oglLinkFeedbackProgram, oglLog, oglTexParameteri, oglTexStorage, oglTexSubImage,
 		oglUniform1i, oglUniform4fv, oglUniformLocation, oglUseProgram, oglVertexAttribPointer,
 	} from "./gl.h";
-	import { bufferNameOf, restoreAfterCapture } from "./backend.ms";
+	import { bufferNameOf, restoreAfterCapture, unpackTightly } from "./backend.ms";
 	import { GPUBuffer, GPUShaderModuleDescriptor, labelText, stop } from "../types.ms";
 	import { Vec4f } from "../../shader/std";
 
@@ -77,6 +77,7 @@ when (webgl2 && !js) {
 	// `rows` as a texture one texel high.
 	export function rowTexture(rows: Readonly<Span<Vec4f>>): uint32 {
 		const name = oglCreateTexture();
+		unpackTightly();
 		oglActiveTexture(0);
 		oglBindTexture(GL_TEXTURE_2D, name);
 		oglTexStorage(GL_TEXTURE_2D, 1, GL_RGBA32F, rows.length as int32, 1, 1);
