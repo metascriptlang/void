@@ -12,8 +12,7 @@ import {
 	ShaderTypeKind,
 	StmtKind,
 	TextureShape,
-	scalarType,
-	vectorType,
+	predeclaredMemberType,
 } from "../ir";
 import { claimName } from "../names";
 
@@ -144,10 +143,8 @@ export abstract class ShaderPrinter {
 	}
 
 	splitTypes(t: ShaderType): [string, string] {
-		const half = (s: ScalarKind) =>
-			this.typeName(t.rows == 1 ? scalarType(s) : vectorType(s, t.rows));
-		const fract = half(ScalarKind.F32);
-		return [fract, t.kind == ShaderTypeKind.ModfResult ? fract : half(ScalarKind.I32)];
+		return [this.typeName(predeclaredMemberType(t, 0)),
+			this.typeName(predeclaredMemberType(t, 1))];
 	}
 
 	storedValue(e: ShaderExpr): ShaderExpr | null {
