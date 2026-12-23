@@ -6,74 +6,92 @@ import { readDir, readFile } from "std/fs";
 import { argv, exit } from "std/process";
 
 const FRAME_FUNCTIONS: [string, string][] = [
+	["scene/world", "syncWorld"],
+	["scene/drawList", "refresh refreshChecked refreshItemsSynced fillDrawList"],
+	["scene/geometry", "syncSceneSkinGeometry"],
+	["scene/lightRecords", "collectLights"],
+	["scene/placement", "setLocal"],
+	["scene/meshSettings", "setMeshOf"],
+	["scene/state", "liveRow kindRow requireOpen requireOwn nodeIdAt isLive"],
+	["scene/cameras", "cameraOf cameraRow"],
 	[
-		"scene",
-		"syncWorld refresh refreshChecked refreshItemsSynced fillDrawList " +
-			"syncSceneSkinGeometry collectLights setLocal setMeshOf liveRow kindRow " +
-			"requireOpen requireOwn nodeIdAt cameraOf cameraRow isLive connectedRow attach " +
-			"insertBefore placeNode detach parentRow linkChild collectSubtree ownedRows " +
-			"closeScene checkPins releasePayload setRenderOrder",
+		"scene/tree",
+		"connectedRow attach insertBefore placeNode detach parentRow linkChild collectSubtree",
 	],
+	["scene/lifetime", "ownedRows closeScene"],
+	["scene/pins", "checkPins"],
+	["scene/remove", "releasePayload"],
+	["scene/visibility", "setRenderOrder"],
 	["skinPose", "syncSkinPose"],
 	["skinGeometry", "syncBounds"],
 	["skinPalette", "writePalette"],
-	[
-		"draw",
-		"requireOpen writeStream pinMesh unpinMesh letGoOfMesh meshPinned hasMesh " +
-			"issuedMesh slotBit isQuadShaped hasNothingToDraw drawItem bindItem " +
-			"writeUniforms applyBlockHead hasMaterial keepsItsUniforms " +
-			"buryDoomed issuedMaterial keepsItsTexture viewAt textureReady drawItemWith",
-	],
-	["animation", "requirePaired update keys blendTo syncPose syncMeshFrame"],
+	["draw/context", "requireOpen"],
+	["draw/streams", "writeStream"],
+	["draw/meshHolders", "pinMesh unpinMesh letGoOfMesh meshPinned"],
+	["draw/handles", "hasMesh issuedMesh hasMaterial issuedMaterial"],
+	["draw/materialFits", "slotBit"],
+	["draw/gpuMesh", "isQuadShaped hasNothingToDraw"],
+	["draw/drawItem", "drawItem drawItemWith"],
+	["draw/bindings", "bindItem viewAt textureReady"],
+	["draw/blocks", "writeUniforms applyBlockHead"],
+	["draw/materials", "keepsItsUniforms keepsItsTexture"],
+	["draw/doomed", "buryDoomed"],
+	["animation/meshFrames", "requirePaired syncMeshFrame"],
+	["animation/clock", "update keys"],
+	["animation/objectTracks", "blendTo syncPose"],
 	["particleWriter", "writeParticlePoints drawOrder sortOrder scatter finite"],
 	["slots", "isCurrent"],
 	["door", "frameIndex passState beginPassWith beginScreenPassWith endPass passAttachesView"],
 	[
 		"renderer",
-		"beginFrame blockFits texturesFit drawScreen openPrepare " +
-			"closePrepare openScreen drawPhase phaseCount drawShadowPass sceneTextureOf",
+		"beginFrame blockFits texturesFit drawScreen openPrepare closePrepare " +
+			"openScreen drawPhase phaseCount drawShadowPass sceneTextureOf",
 	],
-	["gpu3d", "vertexLayoutOf drawsQuads drawnIn withPreset bits declares doorProgram castIn"],
+	["gpu3d/programs", "vertexLayoutOf declares doorProgram"],
+	["gpu3d", "drawsQuads withPreset bits"],
+	["gpu3d/drawnKeys", "drawnIn castIn"],
 	[
 		"passList",
-		"collectVisible collectVisibleCulled sortBackToFront sortByLayer drawPassList filterFrustumInto depthOf " +
-			"collectCasters reserve",
+		"collectVisible collectVisibleCulled sortBackToFront sortByLayer drawPassList " +
+			"filterFrustumInto depthOf collectCasters reserve",
 	],
 	["pipeline", "pipelineFor pipelineKey"],
+	["pixelArtRenderer/frame", "renderFrame prepareFrame bindScreenTextures viewFor"],
+	["pixelArtRenderer/look", "writePostParams"],
+	["pixelArtRenderer/passes", "drawScene drawPost storeWhen"],
+	["pixelArtRenderer/fits", "rampsHaveLevels levelsAt billboardLevels phasesFitTargets"],
+	["pixelArtRenderer/settings", "postReadsDepth"],
+	["state/renderState", "blends"],
+	["forwardRenderer/frame", "renderFrame prepareFrame resizeTargets"],
+	["forwardRenderer/toScreen", "drawToScreen"],
+	["camera/resolve", "resolve writeCameraBlock"],
 	[
-		"pixelArtRenderer",
-		"renderFrame prepareFrame bindScreenTextures writePostParams viewFor drawScene " +
-			"drawPost drawBlit rampsHaveLevels levelsAt billboardLevels phasesFitTargets " +
-			"postReadsDepth storeWhen",
+		"camera/basis",
+		"basisOf makeCameraMatrix fromWorld boundedAxis preciseCross validOrientation " +
+			"rotationOfBasis",
 	],
-	["state", "blends"],
-	["forwardRenderer", "renderFrame prepareFrame drawToScreen resizeTargets"],
-	[
-		"camera",
-		"resolve writeCameraBlock basisOf sine cosine makeCameraMatrix orthoBounds " +
-			"projectionMatrix snapEye floored project rayFromScreen unproject pointAt ndcOf " +
-			"texelOf finitePoint supportsScreenRays fromWorld finiteWorld boundedAxis " +
-			"preciseCross validOrientation rotationOfBasis",
-	],
+	["camera/projection", "orthoBounds projectionMatrix snapEye floored"],
+	["camera/screen", "project rayFromScreen unproject pointAt ndcOf texelOf supportsScreenRays"],
 	["blit", "writeBlitParams lowResView"],
 	["palette", "upload"],
 	[
 		"target",
-		"beginPass beginScreenPass asTexture requireLive requireCurrent " +
-			"isAttachedToOpenPass",
+		"beginPass beginScreenPass asTexture requireLive requireCurrent isAttachedToOpenPass",
 	],
 	["uniformPool", "holds writeRange admitted"],
 	["frustum", "fromMatrix absolute intersectsPlane intersectsBounds"],
-	["material", "textureOf viewSlotOf samplerSlotOf shadowFace"],
+	["material/textureRoles", "textureOf viewSlotOf samplerSlotOf"],
+	["material", "shadowFace"],
 	["texture", "isTexture"],
 	["pick", "pickNearest pickableOwner meshHit"],
 	["bounds", "rayIntersection"],
-	["meshData", "rayIntersection interpolateUv cornerOf stride"],
+	["meshData/rayHit", "rayIntersection interpolateUv cornerOf"],
+	["meshData/mesh", "stride"],
 	["ray", "transformed"],
 	[
 		"dirShadowMap",
-		"drawShadows castsAll lightBasis rangedShadowBounds casterBounds widened mapMatrix " +
-			"sceneTexture",
+		"drawShadows castsAll lightBasis rangedShadowBounds casterBounds widened " +
+			"mapMatrix sceneTexture",
 	],
 	[
 		"worldLabel",
@@ -82,12 +100,14 @@ const FRAME_FUNCTIONS: [string, string][] = [
 	],
 	[
 		"cardTableScene",
-		"frameCardTable writeOrders writeDissolve flicker stepTorches advance draw " +
-			"tableView overlayView showOverlay cardPoint shadowOf",
+		"frameCardTable writeOrders tableView overlayView showOverlay cardPoint shadowOf",
 	],
+	["cardTable/cards", "writeDissolve"],
+	["cardTable/torches", "flicker stepTorches advance draw"],
+	["screenPass", "copyToScreen finishScreenPass"],
 ];
 // A struct copy duplicates its Vec; these structs hold none.
-const VEC_FREE = ["scene:MeshInstance", "draw:DrawItem", "node:NodeRef"];
+const VEC_FREE = ["scene/tables:MeshInstance", "draw/item:DrawItem", "node:NodeRef"];
 const FOLDERS = ["void3d", "gpu", "examples"];
 const STRING_BUILDERS = ["msStringConcat", "msNumberToString", "toString__"];
 
@@ -123,9 +143,7 @@ function holdsNoVec(struct: string): boolean {
 
 function definesFunction(line: string, name: string): boolean {
 	const at = line.indexOf(`${name}__`);
-	return (
-		at > 0 && !isWord(line[at - 1]) && isWord(line[0]) && line.trimEnd().endsWith("{")
-	);
+	return at > 0 && !isWord(line[at - 1]) && isWord(line[0]) && line.trimEnd().endsWith("{");
 }
 
 function bodyOf(lines: string[], name: string): string[] {
@@ -196,7 +214,9 @@ function check(dir: string): void {
 		for (const name of functions.split(" ")) {
 			const body = bodyOf(lines, name);
 			if (body.length == 0) {
-				fail(`${module}.ms has no body for ${name} in the emitted C: renamed or unreachable`);
+				fail(
+					`${module}.ms has no body for ${name} in the emitted C: renamed or unreachable`,
+				);
 				continue;
 			}
 			read += 1;
