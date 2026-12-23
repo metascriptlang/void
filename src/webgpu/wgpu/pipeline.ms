@@ -1,10 +1,12 @@
 import {
 	GPUBlendComponent,
 	GPUComputePipelineDescriptor,
+	GPUDepthStencilState,
 	GPUPrimitiveState,
 	GPURenderPipeline,
 	GPURenderPipelineDescriptor,
 	GPUStencilFaceState,
+	GPUTextureFormat,
 	GPU_MAX_COLOR_ATTACHMENTS,
 	GPU_MAX_VERTEX_ATTRIBUTES,
 	GPU_MAX_VERTEX_BUFFERS,
@@ -96,19 +98,9 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 	state[PL_BUFFER_COUNT] = describeVertexBuffers(descriptor, state);
 	const depthFormat = descriptor.depthStencil.format;
 	if (depthFormat != null) {
-		const info = formatInfo(depthFormat, "depthStencil.format");
-		if (!info.depth) { stopOnMember("depthStencil.format", depthFormat); }
-		const ds = descriptor.depthStencil;
-		state[PL_DEPTH_FORMAT] = info.native as int32;
-		state[PL_DEPTH_WRITE] = ds.depthWriteEnabled ? 1 : 0;
-		state[PL_DEPTH_COMPARE] = compareFunction(ds.depthCompare, "depthStencil.depthCompare") as int32;
-		state[PL_STENCIL_READ_MASK] = stencil8Mask(ds.stencilReadMask);
-		state[PL_STENCIL_WRITE_MASK] = stencil8Mask(ds.stencilWriteMask);
-		state[PL_DEPTH_BIAS] = ds.depthBias;
-		depthBias[0] = ds.depthBiasSlopeScale;
-		depthBias[1] = ds.depthBiasClamp;
-		packStencilFace(state, PL_STENCIL_FRONT, ds.stencilFront, "depthStencil.stencilFront");
-		packStencilFace(state, PL_STENCIL_BACK, ds.stencilBack, "depthStencil.stencilBack");
+		packDepthStencil(state, descriptor.depthStencil, depthFormat);
+		depthBias[0] = descriptor.depthStencil.depthBiasSlopeScale;
+		depthBias[1] = descriptor.depthStencil.depthBiasClamp;
 	}
 	state[PL_TARGET_COUNT] = describeColorTargets(descriptor, state);
 	state[PL_TOPOLOGY] = topology as int32;
@@ -136,6 +128,19 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 		native: native,
 	};
 	put(pipelines, id, slot);
+}
+
+function packDepthStencil(state: int32[], depthStencil: GPUDepthStencilState, format: GPUTextureFormat): void {
+	const info = formatInfo(format, "depthStencil.format");
+	if (!info.depth) { stopOnMember("depthStencil.format", format); }
+	state[PL_DEPTH_FORMAT] = info.native as int32;
+	state[PL_DEPTH_WRITE] = depthStencil.depthWriteEnabled ? 1 : 0;
+	state[PL_DEPTH_COMPARE] = compareFunction(depthStencil.depthCompare, "depthStencil.depthCompare") as int32;
+	state[PL_STENCIL_READ_MASK] = stencil8Mask(depthStencil.stencilReadMask);
+	state[PL_STENCIL_WRITE_MASK] = stencil8Mask(depthStencil.stencilWriteMask);
+	state[PL_DEPTH_BIAS] = depthStencil.depthBias;
+	packStencilFace(state, PL_STENCIL_FRONT, depthStencil.stencilFront, "depthStencil.stencilFront");
+	packStencilFace(state, PL_STENCIL_BACK, depthStencil.stencilBack, "depthStencil.stencilBack");
 }
 
 function packStencilFace(state: int32[], at: int32, face: GPUStencilFaceState, member: string): void {

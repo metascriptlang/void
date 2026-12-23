@@ -1,9 +1,12 @@
 import {
 	GPUBlendComponent,
 	GPUComputePipelineDescriptor,
+	GPUDepthStencilState,
+	GPUPrimitiveState,
 	GPURenderPipeline,
 	GPURenderPipelineDescriptor,
 	GPUStencilFaceState,
+	GPUTextureFormat,
 	GPU_MAX_COLOR_ATTACHMENTS,
 	GPU_MAX_VERTEX_ATTRIBUTES,
 	GPU_MAX_VERTEX_BUFFERS,
@@ -52,9 +55,7 @@ import { stopOnMember } from "./stop";
 
 struct PipelineSlot {
 	shader: uint32;
-
 	native: Js;
-
 	compute: boolean;
 }
 
@@ -85,6 +86,46 @@ function toJs(this face: GPUStencilFaceState, member: string): Js {
 		stencilOperation(face.depthFailOp ?? "", `${member}.depthFailOp`),
 	);
 	setText(native, "passOp", stencilOperation(face.passOp ?? "", `${member}.passOp`));
+	return native;
+}
+
+function toJs(this state: GPUPrimitiveState): Js {
+	const native = jsNew();
+	setText(
+		native,
+		"topology",
+		topologyNative(TOPOLOGIES, state.topology, "primitive.topology", "js"),
+	);
+	const strip = state.stripIndexFormat;
+	if (strip != null) {
+		setText(native, "stripIndexFormat", indexFormat(strip));
+	}
+	setText(native, "cullMode", cullMode(state.cullMode ?? "none"));
+	setText(native, "frontFace", frontFace(state.frontFace ?? "ccw"));
+	setFlag(native, "unclippedDepth", state.unclippedDepth);
+	return native;
+}
+
+function toJs(this state: GPUDepthStencilState, format: GPUTextureFormat): Js {
+	const info = formatInfo(format, "depthStencil.format");
+	if (!info.depth) {
+		stopOnMember("depthStencil.format", format);
+	}
+	const native = jsNew();
+	setText(native, "format", format);
+	setFlag(native, "depthWriteEnabled", state.depthWriteEnabled);
+	setText(
+		native,
+		"depthCompare",
+		compareFunction(state.depthCompare, "depthStencil.depthCompare"),
+	);
+	setNumber(native, "stencilReadMask", stencil8Mask(state.stencilReadMask));
+	setNumber(native, "stencilWriteMask", stencil8Mask(state.stencilWriteMask));
+	setNumber(native, "depthBias", state.depthBias);
+	setNumber(native, "depthBiasSlopeScale", state.depthBiasSlopeScale);
+	setNumber(native, "depthBiasClamp", state.depthBiasClamp);
+	setObject(native, "stencilFront", state.stencilFront.toJs("depthStencil.stencilFront"));
+	setObject(native, "stencilBack", state.stencilBack.toJs("depthStencil.stencilBack"));
 	return native;
 }
 
@@ -220,72 +261,10 @@ export function createRenderPipeline(
 	setText(vertex, "entryPoint", shaders[shaderIndex].vertexEntry);
 	setObject(vertex, "buffers", descriptor.vertexBuffers());
 	setObject(native, "vertex", vertex);
-	const primitive = jsNew();
-	setText(
-		primitive,
-		"topology",
-		topologyNative(
-			TOPOLOGIES,
-			descriptor.primitive.topology,
-			"primitive.topology",
-			"js",
-		),
-	);
-	const strip = descriptor.primitive.stripIndexFormat;
-	if (strip != null) {
-		setText(primitive, "stripIndexFormat", indexFormat(strip));
-	}
-	setText(
-		primitive,
-		"cullMode",
-		cullMode(descriptor.primitive.cullMode ?? "none"),
-	);
-	setText(
-		primitive,
-		"frontFace",
-		frontFace(descriptor.primitive.frontFace ?? "ccw"),
-	);
-	setFlag(primitive, "unclippedDepth", descriptor.primitive.unclippedDepth);
-	setObject(native, "primitive", primitive);
+	setObject(native, "primitive", descriptor.primitive.toJs());
 	const depthFormat = descriptor.depthStencil.format;
 	if (depthFormat != null) {
-		const info = formatInfo(depthFormat, "depthStencil.format");
-		if (!info.depth) {
-			stopOnMember("depthStencil.format", depthFormat);
-		}
-		const depthStencil = descriptor.depthStencil;
-		const depth = jsNew();
-		setText(depth, "format", depthFormat);
-		setFlag(depth, "depthWriteEnabled", depthStencil.depthWriteEnabled);
-		setText(
-			depth,
-			"depthCompare",
-			compareFunction(depthStencil.depthCompare, "depthStencil.depthCompare"),
-		);
-		setNumber(
-			depth,
-			"stencilReadMask",
-			stencil8Mask(depthStencil.stencilReadMask),
-		);
-		setNumber(
-			depth,
-			"stencilWriteMask",
-			stencil8Mask(depthStencil.stencilWriteMask),
-		);
-		setNumber(depth, "depthBias", depthStencil.depthBias);
-		setNumber(depth, "depthBiasSlopeScale", depthStencil.depthBiasSlopeScale);
-		setNumber(depth, "depthBiasClamp", depthStencil.depthBiasClamp);
-		setObject(
-			depth,
-			"stencilFront",
-			depthStencil.stencilFront.toJs("depthStencil.stencilFront"),
-		);
-		setObject(
-			depth,
-			"stencilBack",
-			depthStencil.stencilBack.toJs("depthStencil.stencilBack"),
-		);
-		setObject(native, "depthStencil", depth);
+		setObject(native, "depthStencil", descriptor.depthStencil.toJs(depthFormat));
 	}
 	const multisample = jsNew();
 	setNumber(multisample, "count", descriptor.multisample.count);

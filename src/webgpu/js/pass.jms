@@ -8,6 +8,8 @@ import {
 	GPUComputePipeline,
 	GPUExtent3D,
 	GPUIndexFormat,
+	GPURenderPassColorAttachment,
+	GPURenderPassDepthStencilAttachment,
 	GPURenderPassDescriptor,
 	GPURenderPassEncoder,
 	GPURenderPipeline,
@@ -55,13 +57,27 @@ let computePass: Js = NONE;
 let passWidth: int32 = 0;
 let passHeight: int32 = 0;
 
-export function beginRenderPass(
-	passEncoder: GPUCommandEncoder,
-	descriptor: GPURenderPassDescriptor,
-	extent: GPUExtent3D,
-): GPURenderPassEncoder {
-	passWidth = extent.width;
-	passHeight = extent.height;
+function toJs(this attachment: GPURenderPassColorAttachment, index: int32): Js {
+	const viewIndex = viewRecords.slotIndex(attachment.view.id);
+	const resolve =
+		attachment.resolveTarget.id != 0
+			? views[viewRecords.slotIndex(attachment.resolveTarget.id)].native
+			: views[viewIndex].swapchainResolve;
+	const native = jsNew();
+	setObject(native, "view", views[viewIndex].native);
+	if (!isNone(resolve)) {
+		setObject(native, "resolveTarget", resolve);
+	}
+	if (views[viewIndex].dimension == "3d") {
+		setNumber(native, "depthSlice", attachment.depthSlice);
+	}
+	setObject(native, "clearValue", attachment.clearValue.toJs());
+	setText(native, "loadOp", loadOp(attachment.loadOp, index, "loadOp"));
+	setText(native, "storeOp", storeOp(attachment.storeOp, index, "storeOp"));
+	return native;
+}
+
+function colorAttachmentList(this descriptor: GPURenderPassDescriptor): Js {
 	const colors = jsList();
 	let count = 0;
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
@@ -71,64 +87,38 @@ export function beginRenderPass(
 	}
 	for (let i = 0; i < count; i++) {
 		const attachment = descriptor.colorAttachments[i];
-		if (attachment.view.id == 0) {
-			colors.push(NONE);
-			continue;
-		}
-		const viewIndex = viewRecords.slotIndex(attachment.view.id);
-		const resolve =
-			attachment.resolveTarget.id != 0
-				? views[viewRecords.slotIndex(attachment.resolveTarget.id)].native
-				: views[viewIndex].swapchainResolve;
-		const native = jsNew();
-		setObject(native, "view", views[viewIndex].native);
-		if (!isNone(resolve)) {
-			setObject(native, "resolveTarget", resolve);
-		}
-		if (views[viewIndex].dimension == "3d") {
-			setNumber(native, "depthSlice", attachment.depthSlice);
-		}
-		setObject(native, "clearValue", attachment.clearValue.toJs());
-		setText(native, "loadOp", loadOp(attachment.loadOp, i, "loadOp"));
-		setText(native, "storeOp", storeOp(attachment.storeOp, i, "storeOp"));
-		colors.push(native);
+		colors.push(attachment.view.id == 0 ? NONE : attachment.toJs(i));
 	}
+	return colors;
+}
+
+function toJs(this depth: GPURenderPassDepthStencilAttachment): Js {
+	const viewIndex = viewRecords.slotIndex(depth.view.id);
+	const native = jsNew();
+	setObject(native, "view", views[viewIndex].native);
+	setText(native, "depthLoadOp", loadOp(depth.depthLoadOp, -1, "depthLoadOp"));
+	setText(native, "depthStoreOp", storeOp(depth.depthStoreOp, -1, "depthStoreOp"));
+	setNumber(native, "depthClearValue", depth.depthClearValue);
+	const texture = textureRecords.slotIndex(viewRecords.slots[viewIndex].texture);
+	if (textures[texture].info.stencil) {
+		setText(native, "stencilLoadOp", loadOp(depth.stencilLoadOp, -1, "stencilLoadOp"));
+		setText(native, "stencilStoreOp", storeOp(depth.stencilStoreOp, -1, "stencilStoreOp"));
+		setNumber(native, "stencilClearValue", depth.stencilClearValue);
+	}
+	return native;
+}
+
+export function beginRenderPass(
+	passEncoder: GPUCommandEncoder,
+	descriptor: GPURenderPassDescriptor,
+	extent: GPUExtent3D,
+): GPURenderPassEncoder {
+	passWidth = extent.width;
+	passHeight = extent.height;
 	const pass = jsNew();
-	setObject(pass, "colorAttachments", colors);
-	const depthId = descriptor.depthStencilAttachment.view.id;
-	if (depthId != 0) {
-		const viewIndex = viewRecords.slotIndex(depthId);
-		const depth = descriptor.depthStencilAttachment;
-		const native = jsNew();
-		setObject(native, "view", views[viewIndex].native);
-		setText(
-			native,
-			"depthLoadOp",
-			loadOp(depth.depthLoadOp, -1, "depthLoadOp"),
-		);
-		setText(
-			native,
-			"depthStoreOp",
-			storeOp(depth.depthStoreOp, -1, "depthStoreOp"),
-		);
-		setNumber(native, "depthClearValue", depth.depthClearValue);
-		const textureIndex = textureRecords.slotIndex(
-			viewRecords.slots[viewIndex].texture,
-		);
-		if (textures[textureIndex].info.stencil) {
-			setText(
-				native,
-				"stencilLoadOp",
-				loadOp(depth.stencilLoadOp, -1, "stencilLoadOp"),
-			);
-			setText(
-				native,
-				"stencilStoreOp",
-				storeOp(depth.stencilStoreOp, -1, "stencilStoreOp"),
-			);
-			setNumber(native, "stencilClearValue", depth.stencilClearValue);
-		}
-		setObject(pass, "depthStencilAttachment", native);
+	setObject(pass, "colorAttachments", descriptor.colorAttachmentList());
+	if (descriptor.depthStencilAttachment.view.id != 0) {
+		setObject(pass, "depthStencilAttachment", descriptor.depthStencilAttachment.toJs());
 	}
 	if (descriptor.occlusionQuerySet.id != 0) {
 		const querySetIndex = querySetRecords.slotIndex(
