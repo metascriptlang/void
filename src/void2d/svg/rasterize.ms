@@ -22,7 +22,7 @@ export function fixedPointRefusal(
 	image: SvgImage,
 	scale: float32,
 	offset: float32,
-): string {
+): string | null {
 	for (const shape of image.shapes) {
 		if (!shape.visible) {
 			continue;
@@ -51,7 +51,7 @@ export function fixedPointRefusal(
 			}
 		}
 	}
-	return "";
+	return null;
 }
 
 function placeEdges(r: Rasterizer, tx: float32, ty: float32): void {
