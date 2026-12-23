@@ -77,7 +77,7 @@ export function void2dReplayTargets(
 				effects, effectCount, blocks, scopes, scopeCount, vertices,
 				sprites: spriteInstances, ui: uiInstances,
 			},
-			0.0, 0.0,
+			0.0, 0.0, 0,
 		);
 	}
 	return true;
@@ -149,7 +149,7 @@ export function void2dReplayList(
 				effects, effectCount, blocks, scopes, scopeCount, vertices,
 				sprites: spriteInstances, ui: uiInstances,
 			},
-			0.0, 0.0,
+			0.0, 0.0, 0,
 		);
 	}
 	return true;
@@ -162,7 +162,7 @@ export function void2dReplay(
 	vertices: Readonly<Span<float32>>,
 	spriteInstances: Readonly<Span<float32>>,
 	uiInstances: Readonly<Span<uint32>>,
-	fbW: float32, fbH: float32,
+	fbW: float32, fbH: float32, opening: int32,
 ): void {
 	if (commandCount <= 0 || !replay.uploaded) { return; }
 	runCommands(
@@ -171,6 +171,6 @@ export function void2dReplay(
 			effects, effectCount, blocks, scopes, scopeCount, vertices,
 			sprites: spriteInstances, ui: uiInstances,
 		},
-		fbW, fbH,
+		fbW, fbH, opening,
 	);
 }

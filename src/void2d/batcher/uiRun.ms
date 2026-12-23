@@ -31,9 +31,9 @@ const lastUiParams: float32[] = zeroFloats(UI_PARAMS_FLOATS);
 const lastUiFx: float32[] = zeroFloats(UI_EFFECT_FLOATS);
 
 export function drawUiRun(
-	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: uint32, data: RecordedFrame,
+	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: uint32, data: RecordedFrame, left: int32,
 ): void {
-	const count: int32 = field(cmd, CMD_INSTANCE_COUNT);
+	const count: int32 = field(cmd, CMD_INSTANCE_COUNT) - left;
 	if (count <= 0) { return; }
 	const program: int32 = commandProgram(PROGRAM_UI, cmd, 0);
 	pipelineChanged(commandPipeline(cmd, program, pass));
@@ -47,9 +47,9 @@ export function drawUiRun(
 		keepDrawn(cmd, view);
 	}
 	applyShaderBlock(cmd, program, data.blocks);
-	doorDraw(0, 6, count, field(cmd, CMD_INSTANCE_OFFSET));
+	doorDraw(0, 6, count, field(cmd, CMD_INSTANCE_OFFSET) + left);
 	frame.draws++;
-	when (voidProfiler) { coverUiRun(cmd, count, pass, data); }
+	when (voidProfiler) { coverUiRun(cmd, left, count, pass, data); }
 }
 
 function applyUiParams(

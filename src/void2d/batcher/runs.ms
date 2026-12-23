@@ -52,11 +52,11 @@ function beginTarget(cmd: Readonly<Span<float32>>): void {
 
 function drawCommand(
 	commands: Readonly<Span<float32>>, i: int32, commandCount: int32, plan: JoinPlan, first: int32,
-	pass: ReplayPass, data: RecordedFrame,
+	pass: ReplayPass, data: RecordedFrame, opening: int32,
 ): int32 {
 	const cmd: Readonly<Span<float32>> = commands[i * COMMAND_FLOATS..(i + 1) * COMMAND_FLOATS];
 	match (field(cmd, CMD_PIPELINE) as Pipeline) {
-		Pipeline.Ui => { drawUiRun(cmd, pass, replayView(cmd), data); },
+		Pipeline.Ui => { drawUiRun(cmd, pass, replayView(cmd), data, first + i == 0 ? opening : 0); },
 		Pipeline.Vertex => { drawVertexRun(cmd, pass, replayView(cmd), data); },
 		Pipeline.Sprite => {
 			const at: int32 = first + i;
@@ -80,7 +80,7 @@ function drawCommand(
 
 export function runCommands(
 	commands: Readonly<Span<float32>>, commandCount: int32, plan: JoinPlan, first: int32,
-	data: RecordedFrame, width: float32, height: float32,
+	data: RecordedFrame, width: float32, height: float32, opening: int32,
 ): void {
 	const target: boolean = doorPassState() == (PassState.Target as int32);
 	let pass: ReplayPass = { width, height, target };
@@ -100,7 +100,7 @@ export function runCommands(
 		}
 		match (field(cmd, CMD_KIND) as CommandKind) {
 			CommandKind.Draw => {
-				i = drawCommand(commands, i, commandCount, plan, first, pass, data);
+				i = drawCommand(commands, i, commandCount, plan, first, pass, data, opening);
 			},
 			CommandKind.Scissor => { applyScissor(cmd, pass, data); },
 			CommandKind.Blur => {

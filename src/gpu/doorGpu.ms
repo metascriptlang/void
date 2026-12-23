@@ -2774,6 +2774,11 @@ export function doorSubmitFrame(): void {
 
 export function doorPassState(): int32 { return openPass as int32; }
 
+// The open screen pass's number in this frame while no pipeline has been applied in it, else 0.
+export function doorBlankScreenPass(): int64 {
+	return openPass == PassState.Screen && current < 0 ? frameStats[DOOR_STAT_PASSES] : 0;
+}
+
 export function doorPassAttachesView(view: uint32): boolean {
 	if (view == 0 || openPass != PassState.Target) { return false; }
 	for (const attached of passViews) { if (attached == view) { return true; } }

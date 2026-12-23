@@ -452,6 +452,8 @@ export interface DrawContext2D {
 	prepared: boolean;
 	preparedFrame: uint32;
 	screenCursor: int32;
+	openingInstances: int32;
+	openingPass: int64;
 	savedView: Vec<uint32>;
 	savedRun: Vec<float32>;
 	savedSize: Vec<float32>;
@@ -586,6 +588,8 @@ export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 		prepared: false,
 		preparedFrame: 0,
 		screenCursor: 0,
+		openingInstances: 0,
+		openingPass: 0,
 		savedView: new Array(TARGET_DEPTH_RESERVED),
 		savedRun: new Array(TARGET_DEPTH_RESERVED * SAVED_RUN_FLOATS),
 		savedSize: new Array(TARGET_DEPTH_RESERVED * 4),

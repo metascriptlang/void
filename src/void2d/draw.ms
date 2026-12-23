@@ -65,9 +65,10 @@ import { sqrtf } from "../math/mat4";
 import { NO_COLOR_MATRIX } from "./effect";
 import {
 	PassState, PixelFormat, passState, frameIndex, contextGeneration, endPass, imageAlive, viewAlive,
-	startAskedPipelines,
+	startAskedPipelines, beginScreenPassWith,
 } from "../gpu/door";
-import { doorBeginColorPass } from "../gpu/doorGpu.ms";
+import { doorBeginColorPass, doorBlankScreenPass } from "../gpu/doorGpu.ms";
+import { OpeningFill, openingFill } from "./openingFill";
 import {
 	layoutBase, shaderBlockFloats, shaderName, shaderProgramBase, shaderTextureCount,
 } from "./programs.ms";
@@ -661,8 +662,25 @@ export function prepare(this ctx: DrawContext2D): void {
 	useContext(ctx);
 	flushTargets();
 	ctx.screenCursor = 0;
+	ctx.openingPass = 0;
 	ctx.prepared = true;
 	ctx.preparedFrame = frameIndex();
+}
+
+// Opens the screen pass over the prepared list, cleared to the colour its opening boxes would
+// cover it with; the first replay leaves them out if nothing else has drawn in the pass by then.
+export function beginScreen(this ctx: DrawContext2D, clear: Color, folds: boolean): void {
+	if (!ctx.prepared) {
+		console.log(`void2d: beginScreen context ${ctx.id} with no prepared frame`);
+		unreachable;
+	}
+	const fill: OpeningFill = openingFill(
+		ctx.commands, folds ? ctx.commandTotal : 0, ctx.scopeValues, ctx.scopeTotal, ctx.uiInstances,
+		{ width: fbWidth(), height: fbHeight(), dpi: ctx.frameDpi }, clear,
+	);
+	beginScreenPassWith(fill.color.r, fill.color.g, fill.color.b, fill.color.a);
+	ctx.openingInstances = fill.instances;
+	ctx.openingPass = doorBlankScreenPass();
 }
 
 function requireScreenDraw(ctx: DrawContext2D, call: string): void {
@@ -774,12 +792,14 @@ function replayScreen(l: DrawContext2D, from: int32, to: int32): void {
 	if (to <= from) { return; }
 	void2dSetDpiScale(l.frameDpi);
 	if (!void2dActivateContext(l.id)) { return; }
+	const covered: boolean = from == 0 && l.openingPass != 0 &&
+		l.openingPass == doorBlankScreenPass();
 	void2dReplay(
 		l.commands[from * COMMAND_FLOATS..to * COMMAND_FLOATS], to - from, from,
 		l.effects, effectCount(), l.blocks,
 		l.scopeValues, l.scopeTotal,
 		l.vertices, l.spriteInstances, l.uiInstances,
-		l.fbW, l.fbH,
+		l.fbW, l.fbH, covered ? l.openingInstances : 0,
 	);
 }
 

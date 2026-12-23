@@ -103,7 +103,7 @@ function instanceRect(run: CoveredRun, ui: Readonly<Span<uint32>>, at: int32): S
 }
 
 export function coverUiRun(
-	cmd: Readonly<Span<float32>>, count: int32, pass: ReplayPass, data: RecordedFrame,
+	cmd: Readonly<Span<float32>>, left: int32, count: int32, pass: ReplayPass, data: RecordedFrame,
 ): void {
 	covered.uiInstances += count;
 	const ui: Readonly<Span<uint32>> = data.ui;
@@ -111,7 +111,7 @@ export function coverUiRun(
 	const run: CoveredRun = coveredRun(cmd, pass, data);
 	const effected: boolean = field(cmd, CMD_EFFECT) >= 0;
 	for (let i: int32 = 0; i < count; i++) {
-		const at: int32 = (field(cmd, CMD_INSTANCE_OFFSET) + i) * UI_WORDS;
+		const at: int32 = (field(cmd, CMD_INSTANCE_OFFSET) + left + i) * UI_WORDS;
 		const a: int32 = at + WORD_UI_AFFINE;
 		const affine: float32[4] = [
 			floatOfBits(ui[a]), floatOfBits(ui[a + 1]),

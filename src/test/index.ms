@@ -135,6 +135,7 @@ import "./materialStencilApplyCheck";
 import "./precompileFrameCheck";
 import "./preparePipelinesCheck";
 import "./screenDropCheck";
+import "./openingFillCheck";
 import "./keptFileCheck";
 import "./cascadesCheck";
 import "./cascadeShadowCheck";

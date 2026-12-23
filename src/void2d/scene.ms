@@ -39,7 +39,7 @@ import {
 } from "./types";
 import { fbWidth, fbHeight, dpiScale } from "../host/gpu";
 import {
-	PassState, passState, beginScreenPassWith, endPass, commit, contextGeneration,
+	PassState, passState, endPass, commit, contextGeneration,
 } from "../gpu/door";
 import { RenderTarget } from "../gpu/target";
 import { textureRevision } from "../gpu/texture";
@@ -639,6 +639,14 @@ export function prepare(this s: Scene2D, wf: float32, hf: float32, dpi: float32)
 	s.retryRefused();
 }
 
+// The screen pass of a prepared scene, in place of beginScreenPassWith(s.clear.r, ...): opaque
+// boxes over the whole frame that the scene opens with become its clear colour, so draw the scene
+// in the pass this opens.
+export function beginScreen(this s: Scene2D): void {
+	s.requireOpen("beginScreen");
+	s.view.context.beginScreen(s.clear, (s.views.length as int32) == 0);
+}
+
 export function drawScreen(this s: Scene2D): void {
 	s.requireOpen("drawScreen");
 	s.view.context.drawScreen();
@@ -706,7 +714,7 @@ export function presentAt(this s: Scene2D, dpi: float32): void {
 	const h: float32 = (fbHeight() as float32) / dpi;
 	s.prepare(w, h, dpi);
 	when (voidProfiler) { profilerPrepare(w, h, dpi); }
-	beginScreenPassWith(s.clear.r, s.clear.g, s.clear.b, s.clear.a);
+	s.beginScreen();
 	s.drawScreen();
 	when (voidProfiler) { profilerDraw(); }
 	endPass();
