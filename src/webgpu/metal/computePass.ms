@@ -96,17 +96,25 @@ function applyComputeUniforms(s: int32, g: int32): void {
 function applyComputeResources(s: int32, g: int32): void {
 	let lengths = false;
 	for (let r = 0; r < shaders[s].resourceCount; r++) {
-		const binding: NativeBinding = shaders[s].resources[r];
-		const entry: GPUBindGroupEntry = bindGroups[g].entries[entryOf(bindGroups[g], binding.binding)];
-		if (binding.kind == BindingKind.Sampler) {
-			bindSampler(Stage.Compute, samplers[samplerRecords.slotIndex(entry.sampler.id)].native, binding.nativeSlot);
-		} else if (binding.kind == BindingKind.StorageBuffer) {
-			const b = bufferRecords.slotIndex(entry.buffer.id);
-			bindBuffer(Stage.Compute, liveBuffer(b), entry.offset, binding.nativeSlot);
-			noteLength(Stage.Compute, binding.nativeSlot, entryBytes(entry, bufferRecords.slots[b].size));
-			lengths = true;
-		} else {
-			bindTexture(Stage.Compute, viewNative(viewRecords.slotIndex(entry.textureView.id)), binding.nativeSlot);
+		const binding = shaders[s].resources[r];
+		const entry = bindGroups[g].entries[entryOf(bindGroups[g], binding.binding)];
+		match (binding.kind) {
+			BindingKind.Texture | BindingKind.StorageTexture => {
+				const texture = viewNative(viewRecords.slotIndex(entry.textureView.id));
+				bindTexture(Stage.Compute, texture, binding.nativeSlot);
+			},
+			BindingKind.StorageBuffer => {
+				const b = bufferRecords.slotIndex(entry.buffer.id);
+				const bytes = entryBytes(entry, bufferRecords.slots[b].size);
+				bindBuffer(Stage.Compute, liveBuffer(b), entry.offset, binding.nativeSlot);
+				noteLength(Stage.Compute, binding.nativeSlot, bytes);
+				lengths = true;
+			},
+			BindingKind.Sampler => {
+				const sampler = samplers[samplerRecords.slotIndex(entry.sampler.id)].native;
+				bindSampler(Stage.Compute, sampler, binding.nativeSlot);
+			},
+			BindingKind.Uniform => { unreachable; },
 		}
 	}
 	if (lengths) { pushLengths(Stage.Compute); }
@@ -114,16 +122,16 @@ function applyComputeResources(s: int32, g: int32): void {
 
 // A pass's dispatches run side by side, but for one that reads what an earlier one wrote, or writes what
 // it read or wrote: that one waits for all before it, as WebGPU orders a dispatch's usage scope.
-function waitForEarlier(s: int32, indirect: int32): void {
-	let waits = indirect >= 0 && buffers[indirect].turns.meets(false);
-	const g = shaders[s].resourceCount > 0 ? bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_RESOURCE_GROUP]) : 0;
+function waitForEarlier(s: int32, indirect: int32 | null): void {
+	let waits = indirect !== null && buffers[indirect].turns.meets(false);
+	const g = shaders[s].resourceCount > 0
+		? bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_RESOURCE_GROUP])
+		: 0;
 	for (let r = 0; r < shaders[s].resourceCount; r++) {
 		const binding = shaders[s].resources[r];
 		if (binding.kind == BindingKind.Sampler) { continue; }
-		const entry = bindGroups[g].entries[entryOf(bindGroups[g], binding.binding)];
-		const met = binding.kind == BindingKind.StorageBuffer ?
-			buffers[bufferRecords.slotIndex(entry.buffer.id)].turns.meets(binding.writable) :
-			textures[textureRecords.slotIndex(viewRecords.slots[viewRecords.slotIndex(entry.textureView.id)].texture)].turns.meets(binding.writable);
+		const e = entryOf(bindGroups[g], binding.binding);
+		const met = meetsEarlier(binding, bindGroups[g].entries[e]);
 		waits = waits || met;
 	}
 	if (waits) {
@@ -133,10 +141,20 @@ function waitForEarlier(s: int32, indirect: int32): void {
 	nextTurn();
 }
 
+function meetsEarlier(binding: NativeBinding, entry: GPUBindGroupEntry): boolean {
+	if (binding.kind == BindingKind.StorageBuffer) {
+		const b = bufferRecords.slotIndex(entry.buffer.id);
+		return buffers[b].turns.meets(binding.writable);
+	}
+	const view = viewRecords.slotIndex(entry.textureView.id);
+	const texture = textureRecords.slotIndex(viewRecords.slots[view].texture);
+	return textures[texture].turns.meets(binding.writable);
+}
+
 export function dispatchWorkgroups(x: int32, y: int32, z: int32): void {
 	const s = applyCompute();
 	if (x == 0 || y == 0 || z == 0) { return; }
-	waitForEarlier(s, -1);
+	waitForEarlier(s, null);
 	const size: int32[3] = shaders[s].workgroup;
 	mtlDispatch(computeEncoder, x, y, z, size[0], size[1], size[2]);
 }
