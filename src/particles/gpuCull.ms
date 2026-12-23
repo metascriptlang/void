@@ -132,26 +132,25 @@ export function culled(ref list: CullList, sim: GpuSimState, toWorld: AxisRows, 
 			capacity: sim.capacity,
 		};
 	}
-	bindKernel(simCullBeginProgram, [list.seen][0..1]);
+	const counted: uint32[1] = [list.seen];
+	bindKernel(simCullBeginProgram, counted[0..1]);
 	computeDispatch(1, 1, 1);
-	let planes: Vec4f[PLANES] = [
-		vec4f(0.0, 0.0, 0.0, 0.0), vec4f(0.0, 0.0, 0.0, 0.0), vec4f(0.0, 0.0, 0.0, 0.0),
-		vec4f(0.0, 0.0, 0.0, 0.0), vec4f(0.0, 0.0, 0.0, 0.0), vec4f(0.0, 0.0, 0.0, 0.0),
-	];
+	let planes: Vec4f[PLANES] = [];
 	for (let i = 0; i < PLANES; i++) {
 		const p: Vec4 = seen.planes[i];
 		const far = Math.sqrt((p.x * p.x + p.y * p.y + p.z * p.z) as float64) as float32;
 		// A projection with no far plane gives one with no normal, which hides nothing.
 		if (far > 0.0) { planes[i] = vec4f(p.x / far, p.y / far, p.z / far, p.w / far); }
 	}
-	const params: CullParams = {
+	const params: CullParams[1] = [{
 		shape: vec4f(sim.stride as float32, alive.counter as float32, 0.0, 0.0),
 		toX: toWorld.x, toY: toWorld.y, toZ: toWorld.z, reach: seen.reach, planes,
-	};
-	bindKernel(simCullProgram, [
+	}];
+	const storage: uint32[5] = [
 		sim.columnsBuffer(), alive.slots, alive.counters, list.slots, list.seen,
-	][0..5]);
-	applyComputeUniformsOf(0, [params][0..1]);
+	];
+	bindKernel(simCullProgram, storage[0..5]);
+	applyComputeUniformsOf(0, params[0..1]);
 	computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
 	return { slots: list.slots, counters: list.seen, counter: 0 };
 }

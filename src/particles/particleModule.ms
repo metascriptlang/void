@@ -114,15 +114,16 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 
 	// One module over the particles the step just run left alive, in a compute pass of its own.
 	export function runModuleGpu(sim: GpuSimState, module: int32, values: Vec4f[4], dt: float32, time: float32): void {
-		const params: ModuleParams = {
+		const params: ModuleParams[1] = [{
 			shape: vec4f(sim.stride as float32, COUNT_ALIVE as float32, dt, time),
 			a: values[0], b: values[1], c: values[2], d: values[3],
-		};
-		beginComputePass();
-		bindKernel(particleModuleProgram(module), [
+		}];
+		const storage: uint32[4] = [
 			sim.columnsBuffer(), sim.aliveList(), sim.countersBuffer(), sim.seedsBuffer(),
-		][0..4]);
-		applyComputeUniformsOf(0, [params][0..1]);
+		];
+		beginComputePass();
+		bindKernel(particleModuleProgram(module), storage[0..4]);
+		applyComputeUniformsOf(0, params[0..1]);
 		computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
 		endComputePass();
 	}

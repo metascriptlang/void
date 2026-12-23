@@ -16,7 +16,7 @@ import {
 import { bindKernel } from "./gpuKernel";
 import { LINK_BURSTS, LinkParams, StepBindings } from "./stepBindings";
 import { asked } from "./moduleValues";
-import { ASK_CONSTANTS, ASK_HEADER, SimTables, V_RATE, rateTables } from "./simTables";
+import { ASK_CONSTANTS, ASK_HEADER, SIM_TABLE_ROWS, SimTables, V_RATE, rateTables } from "./simTables";
 import { shaderCompute } from "../shader/program";
 import { Vec4f, atomicAdd, atomicLoad, floor, length, vec2i, vec2u, vec3f, vec4f } from "../shader/std";
 import {
@@ -150,15 +150,16 @@ export function gpuLink(
 
 // Asks `child` for the children the events of `parent`'s last step give it, before the child steps.
 export function emitGpu(parent: GpuSimState, child: GpuSimState, link: GpuLink, stepIndex: uint32): void {
-	let params = link.params;
-	params.entry.z = (stepIndex % 16777216) as float32;
+	let params: LinkParams[1] = [link.params];
+	params[0].entry.z = (stepIndex % 16777216) as float32;
+	const storage: uint32[11] = [
+		parent.columnsBuffer(), 0, 0, parent.countersBuffer(), 0, 0, 0, parent.eventsBuffer(),
+		child.birthsBuffer(), child.birthSeedsBuffer(), child.countersBuffer(),
+	];
 	beginComputePass();
-	bindKernel(simEmitProgram, [
-		parent.columnsBuffer(), 0, 0, parent.countersBuffer(), 0, 0, 0, parent.eventsBuffer(), child.birthsBuffer(),
-		child.birthSeedsBuffer(), child.countersBuffer(),
-	][0..11]);
-	applyComputeUniformsOf(2, [link.rates][0..1]);
-	applyComputeUniformsOf(3, [params][0..1]);
+	bindKernel(simEmitProgram, storage[0..11]);
+	applyComputeUniformsOf(2, link.rates.rows[0..SIM_TABLE_ROWS]);
+	applyComputeUniformsOf(3, params[0..1]);
 	computeDispatchIndirect(parent.aliveArgs(), EVENT_ARGS_OFFSET);
 	endComputePass();
 }

@@ -7,9 +7,9 @@ when (webgl2 && !js) {
 		dropRowTexture, endCaptures, pointBuffer, readPoints, rowTexture,
 	} from "../webgpu/gl/feedback.ms";
 	import { POINT_VARYINGS, SLOT_VARYINGS, VISUAL_VARYINGS, bornStage, pointStage, stepStage, visualStage } from "./gpuFeedback";
-	import { SPAWN_TABLE_RUNS, spawnTable } from "./spawnRun";
+	import { SPAWN_TABLE_RUNS, SpawnTable, spawnTable } from "./spawnRun";
 	import { SimCurves } from "./simTables";
-	import { SimStep, simParams } from "./simBlocks";
+	import { SimParams, SimStep, simParams } from "./simBlocks";
 	import { VisualRows } from "./visual";
 	import { contextGeneration } from "../gpu/door";
 
@@ -84,16 +84,20 @@ when (webgl2 && !js) {
 		let before: uint32 = 0;
 		if (runs > 0) { beginCaptures(stages[0].born, stages[0].none, sim.startRows); }
 		for (let first = 0; first < runs; first += SPAWN_TABLE_RUNS) {
-			const table = spawnTable(step.spawns, first, before as float32);
-			const count: uint32 = table.batch.y as uint32;
-			captureBlock(stages[0].born, 0, [simParams(step, slots, slots, sim.spawned + before, count)][0..1]);
-			captureBlock(stages[0].born, 1, [table][0..1]);
+			const table: SpawnTable[1] = [spawnTable(step.spawns, first, before as float32)];
+			const count: uint32 = table[0].batch.y as uint32;
+			const born: SimParams[1] = [
+				simParams(step, slots, slots, sim.spawned + before, count),
+			];
+			captureBlock(stages[0].born, 0, born[0..1]);
+			captureBlock(stages[0].born, 1, table[0..1]);
 			bear(sim, sim.spawned + before, count as int32);
 			before = before + count;
 		}
 		sim.spawned = sim.spawned + before;
 		beginCaptures(stages[0].step, sim.now, sim.lifeRows);
-		captureBlock(stages[0].step, 0, [simParams(step, slots, slots, sim.spawned, 0)][0..1]);
+		const params: SimParams[1] = [simParams(step, slots, slots, sim.spawned, 0)];
+		captureBlock(stages[0].step, 0, params[0..1]);
 		capture(sim.next.name, 0, SLOT_BYTES, 0, sim.capacity);
 		endCaptures();
 		const stale = sim.now;
@@ -111,7 +115,8 @@ when (webgl2 && !js) {
 		ready();
 		const stage = visual ? stages[0].visual : stages[0].point;
 		beginCaptures(stage, sim.now, 0);
-		captureBlock(stage, 0, [rows][0..1]);
+		const block: VisualRows[1] = [rows];
+		captureBlock(stage, 0, block[0..1]);
 		capture(capturedName({ id: instances }), 0, visual ? VISUAL_BYTES : POINT_BYTES, 0, sim.capacity);
 		endCaptures();
 	}

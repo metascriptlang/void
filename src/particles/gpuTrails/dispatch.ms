@@ -7,6 +7,7 @@ import {
 } from "../../gpu/doorCompute.ms";
 import { ALIVE_ARGS_OFFSET, COUNT_ALIVE, GpuSimState } from "../gpuExecutor";
 import { bindKernel } from "../gpuKernel";
+import { SIM_TABLE_ROWS } from "../simTables";
 import { axisRows } from "../spawnRun";
 import { TrailParams } from "./bindings";
 import { trailRecordCs } from "./record";
@@ -26,8 +27,9 @@ shaderCompute(ribbonWalkProgram, ribbonWalkCs, [1, 1, 1]);
 shaderCompute(ribbonWriteProgram, ribbonWriteCs, [64, 1, 1]);
 
 function apply(program: int32, params: TrailParams, resources: Readonly<Span<uint32>>): void {
+	const block: TrailParams[1] = [params];
 	bindKernel(program, resources);
-	applyComputeUniformsOf(0, [params][0..1]);
+	applyComputeUniformsOf(0, block[0..1]);
 }
 
 // The buffers every trail kernel may read of `sim`, beside the trails' own.
@@ -104,11 +106,11 @@ export function writeTrailsGpu(
 		apply(ribbonWalkProgram, params, resources[0..SLOTS]);
 		computeDispatch(trails.shape.ribbons, 1, 1);
 		apply(ribbonWriteProgram, params, resources[0..SLOTS]);
-		applyComputeUniformsOf(1, [trails.tables][0..1]);
+		applyComputeUniformsOf(1, trails.tables.rows[0..SIM_TABLE_ROWS]);
 		computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
 	} else {
 		apply(trailWriteProgram, params, resources[0..SLOTS]);
-		applyComputeUniformsOf(1, [trails.tables][0..1]);
+		applyComputeUniformsOf(1, trails.tables.rows[0..SIM_TABLE_ROWS]);
 		computeDispatch((trails.capacity * trails.shape.ringsEach + TRAIL_WORKGROUP - 1) / TRAIL_WORKGROUP, 1, 1);
 	}
 	endComputePass();

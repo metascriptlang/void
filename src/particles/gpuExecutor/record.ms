@@ -1,5 +1,5 @@
 import { SimParams, SimStep } from "../simBlocks";
-import { SimCurves } from "../simTables";
+import { SIM_TABLE_ROWS, SimCurves } from "../simTables";
 import { ColliderTable, DepthRows } from "../collisionBlock";
 import { FieldTable } from "../fieldBlock";
 import { bindKernel } from "../gpuKernel";
@@ -28,8 +28,9 @@ shaderCompute(simUpdateProgram, simUpdateCs, [64, 1, 1]);
 shaderCompute(simFinishProgram, simFinishCs, [1, 1, 1]);
 
 function run(program: int32, params: SimParams, resources: Readonly<Span<uint32>>): void {
+	const block: SimParams[1] = [params];
 	bindKernel(program, resources);
-	applyComputeUniformsOf(0, [params][0..1]);
+	applyComputeUniformsOf(0, block[0..1]);
 }
 
 // The update another module gives a system in place of simUpdateProgram, and what it binds beside a
@@ -57,11 +58,15 @@ function bindPlaced(program: int32, params: SimParams, buffers: uint32[SLOTS], p
 	bound[SLOT_VECTOR_FIELD + 1] = placed.distanceField;
 	bound[SLOT_VECTOR_FIELD + 2] = placed.sceneDepth;
 	bound[SLOT_PATCHES] = placed.patches;
+	const samplers: uint32[2] = [placed.repeats, placed.held];
+	const block: SimParams[1] = [params];
+	const fields: FieldTable[1] = [placed.fields];
+	const view: DepthRows[1] = [placed.view];
 	applyComputePipeline(computePipelineFor(program) as uint32);
-	applyComputeResources(bound[0..BOUND_SLOTS], [], [], [placed.repeats, placed.held][0..2]);
-	applyComputeUniformsOf(0, [params][0..1]);
-	applyComputeUniformsOf(5, [placed.fields][0..1]);
-	applyComputeUniformsOf(6, [placed.view][0..1]);
+	applyComputeResources(bound[0..BOUND_SLOTS], [], [], samplers[0..2]);
+	applyComputeUniformsOf(0, block[0..1]);
+	applyComputeUniformsOf(5, fields[0..1]);
+	applyComputeUniformsOf(6, view[0..1]);
 }
 
 // Records dispatch `part` of `plan`; init reads the start values' curves from `curves.startTables`, the
@@ -73,8 +78,8 @@ export function recordPart(plan: GpuStepPlan, part: int32, curves: SimCurves, up
 	if (init < 0) {
 		run(part == PART_BIRTH ? simBirthProgram : simBirthArgsProgram, plan.params, plan.resources[0..SLOTS]);
 		if (part != PART_BIRTH) { computeDispatch(1, 1, 1); return; }
-		applyComputeUniformsOf(1, [plan.births[0]][0..1]);
-		applyComputeUniformsOf(2, [curves.startTables][0..1]);
+		applyComputeUniformsOf(1, plan.births[0..1]);
+		applyComputeUniformsOf(2, curves.startTables.rows[0..SIM_TABLE_ROWS]);
 		computeDispatchIndirect(args, BIRTH_ARGS_OFFSET);
 		return;
 	}
@@ -84,8 +89,8 @@ export function recordPart(plan: GpuStepPlan, part: int32, curves: SimCurves, up
 		} else {
 			run(simInitProgram, plan.inits[init], plan.resources[0..SLOTS]);
 		}
-		applyComputeUniformsOf(1, [plan.tables[init]][0..1]);
-		applyComputeUniformsOf(2, [curves.startTables][0..1]);
+		applyComputeUniformsOf(1, plan.tables[init..init + 1]);
+		applyComputeUniformsOf(2, curves.startTables.rows[0..SIM_TABLE_ROWS]);
 		computeDispatch(((plan.tables[init].batch.y as int32) + SIM_WORKGROUP - 1) / SIM_WORKGROUP, 1, 1);
 		return;
 	}
@@ -101,11 +106,12 @@ export function recordPart(plan: GpuStepPlan, part: int32, curves: SimCurves, up
 	}
 	if (update !== null && update.program >= 0) {
 		bindPlaced(update.program, plan.params, plan.resources, update);
-		applyComputeUniformsOf(4, [update.colliders][0..1]);
+		const colliders: ColliderTable[1] = [update.colliders];
+		applyComputeUniformsOf(4, colliders[0..1]);
 	} else {
 		run(simUpdateProgram, plan.params, plan.resources[0..SLOTS]);
 	}
-	applyComputeUniformsOf(2, [curves.tables][0..1]);
+	applyComputeUniformsOf(2, curves.tables.rows[0..SIM_TABLE_ROWS]);
 	computeDispatchIndirect(args, 0);
 }
 
