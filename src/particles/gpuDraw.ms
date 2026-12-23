@@ -8,7 +8,7 @@
 // as long each pass, every output found by a binary search along the merge path. Equal keys keep the
 // lower slot first, so one input has one order.
 
-import { Column, DRAW_FLIP_U, DRAW_FLIP_V, Word, wrapped } from "./simBlocks";
+import { Column, Word } from "./simBlocks";
 import {
 	AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, FRAME, MOVE_X, MOVE_Y, MOVE_Z, POS_X, POS_Y, POS_Z, ROT_X, ROT_Y, ROT_Z, SIZE_X,
 	SIZE_Y, SIZE_Z,
@@ -16,9 +16,8 @@ import {
 import { Vec3 } from "../math/math3d";
 import { ParticleSortMode } from "./asset";
 import { AxisRows } from "./spawnRun";
-import { VisualRows } from "./visual";
+import { VisualRows, visualUv } from "./visual";
 import { MeshPlace, MeshRows, meshOf, meshPlace } from "./meshBlock";
-import { unitDraw } from "./curve";
 import {
 	ALIVE_ARGS_OFFSET, GpuSimState, QUAD_INDICES, SORT_ARGS_OFFSET, SORT_BLOCK, SimInput, aliveArgs, aliveCounter,
 	aliveList, cell, columnsBuffer, countersBuffer, seedsBuffer,
@@ -288,20 +287,9 @@ export function simVisualsCs(input: SimInput, b: VisualBindings): void {
 			b.columns[cell(MOVE_Z, stride, slot)].v,
 		);
 	}
-	const sheet = b.params.sheet;
 	let frame: float32 = 0.0;
-	if (sheet.z == 1.0) { frame = min(b.columns[cell(FRAME, stride, slot)].v, sheet.x * sheet.y - 1.0); }
-	const column = wrapped(frame, sheet.x);
-	const row = (frame - column) / sheet.x;
-	const tile = b.params.tile;
-	const du: float32 = (tile.z - tile.x) / sheet.x;
-	const dv: float32 = (tile.w - tile.y) / sheet.y;
-	let uv = vec4f(
-		tile.x + du * column, tile.y + dv * row, tile.x + du * (column + 1.0), tile.y + dv * (row + 1.0),
-	);
-	const seed = b.seeds[slot].v;
-	if (unitDraw(seed, DRAW_FLIP_U) < b.params.shape.z) { uv = vec4f(uv.z, uv.y, uv.x, uv.w); }
-	if (unitDraw(seed, DRAW_FLIP_V) < b.params.shape.w) { uv = vec4f(uv.x, uv.w, uv.z, uv.y); }
+	if (b.params.sheet.z == 1.0) { frame = b.columns[cell(FRAME, stride, slot)].v; }
+	const uv = visualUv(b.params.shape, b.params.tile, b.params.sheet, b.seeds[slot].v, frame);
 	const look = b.params.look;
 	const scale = b.params.scale;
 	const pull = b.params.pull;

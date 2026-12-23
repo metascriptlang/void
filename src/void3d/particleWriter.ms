@@ -524,6 +524,27 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 		if (!drawn.ok) { return Result.err(ParticleWriteError.StreamRefused); }
 		return Result.ok(drawn.value);
 	}
+} else when (webgl2 && !js) {
+	import { writeCaptured } from "../particles/system";
+
+	function writeGpuTrails(
+		context: DrawContext, mesh: MeshId, sys: ParticleSystem, right: Vec3, up: Vec3, tile: AtlasTile,
+	): Result<int32, ParticleWriteError> {
+		return Result.err(ParticleWriteError.GpuTarget);
+	}
+
+	function writeGpuStream(
+		context: DrawContext, mesh: MeshId, sys: ParticleSystem, visual: boolean, visible: boolean, eye: Vec3, forward: Vec3,
+		tile: AtlasTile, cameraVelocity: Vec3,
+	): Result<int32, ParticleWriteError> {
+		const buffers = gpuStreamBuffers(context, mesh);
+		if (!buffers.ok) { return Result.err(ParticleWriteError.StreamRefused); }
+		if (visible) {
+			writeCaptured(sys, visual, vec4f(tile.u, tile.v, tile.u2, tile.v2), cameraVelocity, buffers.value.instances);
+		}
+		const drawn = drawGpuStream(context, mesh, visible);
+		return drawn.ok ? Result.ok(drawn.value) : Result.err(ParticleWriteError.StreamRefused);
+	}
 } else {
 	function writeGpuTrails(
 		context: DrawContext, mesh: MeshId, sys: ParticleSystem, right: Vec3, up: Vec3, tile: AtlasTile,

@@ -9,7 +9,7 @@ import {
 	RingBufferMode, InheritVelocityMode, TextureSheetTimeMode, CustomDataMode,
 	CustomDataStream, EmitterVelocityMode, Range, Burst, SubEmitterType, SubEmitterProperty,
 	ParticleCollider, ParticleVolume, ForceField, ModuleUse, TriggerAction, CollisionType, TrailMode, ParticleSortMode, ShapeType, MainModule, NoiseModule, TextureSheetAnimationModule, TrailModule, SimTarget, noVolume} from "./asset";
-import { SimTargetError, autoGpu, chooseSimTarget, deviceCompute, gpuSimGap } from "./simTarget";
+import { SimTargetError, autoGpu, chooseSimTarget, deviceSimulates, gpuSimGap } from "./simTarget";
 import {
 	DRAW_COLOR, DRAW_COLOR_LIFE, DRAW_COLOR_SPEED, DRAW_FORCE, DRAW_LIFETIME, DRAW_LIMIT, DRAW_SIZE, DRAW_SIZE_LIFE,
 	DRAW_SIZE_SPEED, DRAW_SIZE_Y, DRAW_SIZE_Z, DRAW_SPEED, DRAW_TURBULENCE, DRAW_VELOCITY, DRAW_FRAME, DRAW_NOISE,
@@ -361,7 +361,7 @@ export function create(
 		asked: asset.simTarget,
 		gap: asset.simTarget == SimTarget.Cpu ? "" : gpuSimGap(asset, compiled.value),
 		cpuGap: cpuSimGap(asset),
-		compute: asset.simTarget != SimTarget.Cpu && deviceCompute(),
+		compute: asset.simTarget != SimTarget.Cpu && deviceSimulates(),
 		autoGpu: autoGpu(),
 		capacity,
 	});
@@ -1950,6 +1950,70 @@ function writeCustom(ref sys: ParticleSystem, i: int32, second: boolean, tN: flo
 	put(sys, first + 3, i, v.w);
 }
 
+// ---- what a GPU step reads, on compute and on WebGL2's capture alike ----
+
+when (!((android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser || (webgl2 && js))) {
+	import { SimStep } from "./simBlocks";
+	import { SimCurves, simCurves } from "./simTables";
+	import { vec3f } from "../shader/std";
+
+	function simStepOf(ref sys: ParticleSystem, h: float32, looks: SimCurves, events: int32, ribbons: int32): SimStep {
+		const local: boolean = sys.asset.main.simulationSpace == SimulationSpace.Local;
+		const toLocal: Mat4 = sys.world.inverseAffine();
+		const g: Vec3 = (local ? sys.gravity.transformDirection(toLocal) : sys.gravity)
+			.scaled(sys.asset.main.gravityModifier.mode == CurveMode.Constant ? sys.asset.main.gravityModifier.scalar : 1.0);
+		const timers = vec4f(
+			sys.arcPhase as float32, sys.asset.shape.arcSpeed.scalar, sys.radiusPhase as float32, sys.asset.shape.radiusSpeed.scalar,
+		);
+		return {
+			gravity: vec3f(g.x, g.y, g.z),
+			dt: h,
+			turbulence: sys.asset.turbulence.enabled ?
+				vec4f(sys.asset.turbulence.noiseStrength, shaderNoiseScale(sys.asset.turbulence.noiseScale), sys.asset.turbulence.influence.scalar, normalizedTime(sys)) :
+				vec4f(0.0, 1.0, 0.0, normalizedTime(sys)),
+			turbulenceTime: sys.turbulenceTime,
+			turbulenceSpeed: vec4f(sys.asset.turbulence.noiseSpeed.x, sys.asset.turbulence.noiseSpeed.y, sys.asset.turbulence.noiseSpeed.z, sys.asset.turbulence.noiseSpeedRandom),
+			noiseOffset: sys.noiseOffset as float64,
+			noiseScroll: sys.noiseScroll,
+			spawns: {
+				shape: shapeOf(sys),
+				emitter: local ? emitterRows(identity(), vec3(0.0, 0.0, 0.0), timers) :
+					emitterRows(emitterAt(sys, 0.0), sys.emitterVelocity, timers),
+				runs: stepRuns,
+			},
+			systemSeed: sys.systemSeed,
+			events: events,
+			ribbons: ribbons,
+			start: looks.start,
+			looks: looks.looks,
+			motion: looks.motion,
+			speedLooks: looks.speedLooks,
+			modules: looks.modules,
+			origin: local ? vec3f(0.0, 0.0, 0.0) : forBlock(sys.world.position()),
+			stepIndex: sys.stepIndex,
+			emitter: vec4f(
+				local ? 0.0 : sys.emitterVelocity.x, local ? 0.0 : sys.emitterVelocity.y, local ? 0.0 : sys.emitterVelocity.z,
+				sys.asset.lifetimeByEmitterSpeed.enabled ? within(sys.asset.lifetimeByEmitterSpeed.range, sys.emitterVelocity.length()) : 0.0,
+			),
+			across: axisRows(local ? toLocal : sys.world),
+			back: axisRows(local ? sys.world : toLocal),
+		};
+	}
+
+	// Counts the step's spawns, and ends a system whose last particle, `quiet` seconds after it, has died.
+	function endOfStep(ref sys: ParticleSystem, h: float32, quiet: float32): float32 {
+		let births: float32 = 0.0;
+		for (const run of stepRuns) { births = births + run.cycle.x; }
+		sys.spawned = sys.spawned + (births as uint32);
+		const still: float32 = stepRuns.length > 0 ? 0.0 : quiet + h;
+		if (!sys.emitting && sys.playing && still > sys.curves.startLifetime.maxValue()) {
+			sys.playing = false;
+			sys.finished = true;
+		}
+		return still;
+	}
+}
+
 // ---- the GPU target (simTarget.ms chose it; gpuExecutor.ms runs it) ----
 
 // A build whose deviceCompute is constantly false (simTarget.ms, the same condition) carries none of
@@ -1972,9 +2036,6 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 	import { trailGap } from "./trailTables";
 	import { meshRows } from "./meshBlock";
 	import { visualRows } from "./visual";
-	import { SimStep } from "./simBlocks";
-	import { SimCurves, simCurves } from "./simTables";
-	import { vec3f } from "../shader/std";
 	import { contextGeneration } from "../gpu/door";
 	import { beginComputePass, endComputePass } from "../gpu/doorCompute";
 	import { doorBeforeSubmit } from "../gpu/doorGpu";
@@ -2103,53 +2164,9 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 
 	function gpuStepOf(ref sys: ParticleSystem, h: float32): GpuStep {
 		const local: boolean = sys.asset.main.simulationSpace == SimulationSpace.Local;
-		const toLocal: Mat4 = sys.world.inverseAffine();
-		const g: Vec3 = (local ? sys.gravity.transformDirection(toLocal) : sys.gravity)
-			.scaled(sys.asset.main.gravityModifier.mode == CurveMode.Constant ? sys.asset.main.gravityModifier.scalar : 1.0);
-		const timers = vec4f(
-			sys.arcPhase as float32, sys.asset.shape.arcSpeed.scalar, sys.radiusPhase as float32, sys.asset.shape.radiusSpeed.scalar,
-		);
-		const step: SimStep = {
-			gravity: vec3f(g.x, g.y, g.z),
-			dt: h,
-			turbulence: sys.asset.turbulence.enabled ?
-				vec4f(sys.asset.turbulence.noiseStrength, shaderNoiseScale(sys.asset.turbulence.noiseScale), sys.asset.turbulence.influence.scalar, normalizedTime(sys)) :
-				vec4f(0.0, 1.0, 0.0, normalizedTime(sys)),
-			turbulenceTime: sys.turbulenceTime,
-			turbulenceSpeed: vec4f(sys.asset.turbulence.noiseSpeed.x, sys.asset.turbulence.noiseSpeed.y, sys.asset.turbulence.noiseSpeed.z, sys.asset.turbulence.noiseSpeedRandom),
-			noiseOffset: sys.noiseOffset as float64,
-			noiseScroll: sys.noiseScroll,
-			spawns: {
-				shape: shapeOf(sys),
-				emitter: local ? emitterRows(identity(), vec3(0.0, 0.0, 0.0), timers) :
-					emitterRows(emitterAt(sys, 0.0), sys.emitterVelocity, timers),
-				runs: stepRuns,
-			},
-			systemSeed: sys.systemSeed,
-			events: eventsOf(sys),
-			ribbons: ribbonsOf(sys),
-			start: gpuSimCurves[sys.gpuSim].start,
-			looks: gpuSimCurves[sys.gpuSim].looks,
-			motion: gpuSimCurves[sys.gpuSim].motion,
-			speedLooks: gpuSimCurves[sys.gpuSim].speedLooks,
-			modules: gpuSimCurves[sys.gpuSim].modules,
-			origin: local ? vec3f(0.0, 0.0, 0.0) : forBlock(sys.world.position()),
-			stepIndex: sys.stepIndex,
-			emitter: vec4f(
-				local ? 0.0 : sys.emitterVelocity.x, local ? 0.0 : sys.emitterVelocity.y, local ? 0.0 : sys.emitterVelocity.z,
-				sys.asset.lifetimeByEmitterSpeed.enabled ? within(sys.asset.lifetimeByEmitterSpeed.range, sys.emitterVelocity.length()) : 0.0,
-			),
-			across: axisRows(local ? toLocal : sys.world),
-			back: axisRows(local ? sys.world : toLocal),
-		};
-		let births: float32 = 0.0;
-		for (const run of stepRuns) { births = births + run.cycle.x; }
-		sys.spawned = sys.spawned + (births as uint32);
-		gpuSimQuiet[sys.gpuSim] = stepRuns.length > 0 ? 0.0 : gpuSimQuiet[sys.gpuSim] + h;
-		if (!sys.emitting && sys.playing && gpuSimQuiet[sys.gpuSim] > sys.curves.startLifetime.maxValue()) {
-			sys.playing = false;
-			sys.finished = true;
-		}
+		const at: int32 = sys.gpuSim;
+		const step = simStepOf(sys, h, gpuSimCurves[at], eventsOf(sys), ribbonsOf(sys));
+		gpuSimQuiet[at] = endOfStep(sys, h, gpuSimQuiet[at]);
 		if (gpuSimInteractions[sys.gpuSim].needed) { meetSurroundings(sys, local); }
 		const trailPlace: Mat4 = trailsMoved(sys) ? emitterAt(sys, 0.0) : identity();
 		return { sim: sys.gpuSim, step, modules: sys.asset.modules, time: moduleTime(sys), trailPlace };
@@ -2369,6 +2386,83 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 		let order = gpuSimOrders[sys.gpuSim];
 		writeMeshesGpu(order, gpuSims[sys.gpuSim], drawViewOf(sys, eye, forward), rows, streams);
 		gpuSimOrders[sys.gpuSim] = order;
+	}
+} else when (webgl2 && !js) {
+	import { FeedbackSim, destroy, stepped, writeInstances } from "./feedbackSim";
+	import { visualRows } from "./visual";
+	import { contextGeneration } from "../gpu/door";
+
+	struct Held {
+		sim: FeedbackSim;
+		curves: SimCurves;
+		madeIn: int32;
+		// Seconds since the system's last spawn.
+		quiet: float32;
+	}
+
+	let held: Vec<Held> = [];
+	let heldFree: Vec<int32> = [];
+
+	export function openGpuTarget(ref sys: ParticleSystem): void { sys.gpuSim = gpuTargetFor(sys); }
+
+	export function gpuTargetFor(sys: ParticleSystem): int32 {
+		const curves = simCurves(sys.asset, sys.curves);
+		if (!curves.ok) {
+			console.log(`particles: the GPU target opened for an asset whose looks do not fit: ${curves.error}`);
+			unreachable;
+		}
+		const one: Held = {
+			sim: FeedbackSim.create(sys.capacity, curves.value, sys.spawned), curves: curves.value, madeIn: contextGeneration(),
+			quiet: 0.0,
+		};
+		if (heldFree.length > 0) {
+			const at: int32 = heldFree.pop() as int32;
+			held[at] = one;
+			return at;
+		}
+		held.push(one);
+		return (held.length as int32) - 1;
+	}
+
+	export function closeGpuTarget(ref sys: ParticleSystem): void { freeGpuTarget(leaveGpuTarget(sys)); }
+
+	export function leaveGpuTarget(ref sys: ParticleSystem): int32 {
+		const at: int32 = sys.gpuSim;
+		sys.gpuSim = -1;
+		return at;
+	}
+
+	export function freeGpuTarget(at: int32): void {
+		if (at < 0) { return; }
+		if (held[at].madeIn == contextGeneration()) { held[at].sim.destroy(); }
+		heldFree.push(at);
+	}
+
+	// A context loss takes the particles: the system goes on from none, as on compute.
+	function stepGpuTarget(ref sys: ParticleSystem, h: float32): void {
+		if (sys.gpuSim < 0) { return; }
+		let one = held[sys.gpuSim];
+		if (one.madeIn != contextGeneration()) {
+			one.sim = FeedbackSim.create(sys.capacity, one.curves, sys.spawned);
+			one.madeIn = contextGeneration();
+		}
+		const step = simStepOf(sys, h, one.curves, 0, 0);
+		one.quiet = endOfStep(sys, h, one.quiet);
+		let sim = one.sim;
+		sim.stepped(step);
+		one.sim = sim;
+		held[sys.gpuSim] = one;
+	}
+
+	// Fills the instances of a stream of ParticleVisual, the sheet's frames laid over `tile`, or of Particle.
+	export function writeCaptured(
+		sys: ParticleSystem, visual: boolean, tile: Vec4f, cameraVelocity: Vec3, instances: uint32,
+	): void {
+		if (sys.gpuSim < 0) { return; }
+		const one = held[sys.gpuSim];
+		if (one.madeIn != contextGeneration()) { return; }
+		const rows = visualRows(sys.asset, sys.world, one.curves.speedLooks.z == 1.0, tile, cameraVelocity);
+		one.sim.writeInstances(rows, visual, instances);
 	}
 } else {
 	export function openGpuTarget(ref sys: ParticleSystem): void { sys.gpuSim = gpuTargetFor(sys); }

@@ -3,6 +3,7 @@
 // updateParticles, in its order), over the tables of collision.ms and the textures the app placed. A
 // system that has none of it keeps the smaller kernel.
 
+import { interacts } from "./simTarget";
 import { ParticleSystemAsset, noVolume } from "./asset";
 import { colliderTable, fieldTable, sdfRows, vectorFieldRows, volumeWords } from "./collision";
 import {
@@ -190,11 +191,6 @@ export function simInteractCs(input: SimInput, b: StepBindings): void {
 shaderCompute(simInteractProgram, simInteractCs, [64, 1, 1]);
 
 // ---- what a system binds ----
-
-export function interacts(a: Borrow<ParticleSystemAsset>): boolean {
-	return a.externalForces.enabled || a.accelerations.enabled || a.vectorField.enabled || a.conformToSphere.enabled
-		|| a.conformToSdf.enabled || a.collision.enabled || a.trigger.enabled;
-}
 
 // A volume's texture, or its texels until the step that uploads them.
 export struct GpuVolume {

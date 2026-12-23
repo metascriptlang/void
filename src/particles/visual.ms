@@ -6,7 +6,9 @@ import { Mat4, Vec3, identity, transformDirection, vec3 } from "../math/math3d";
 import { ParticleSystemAsset, SimulationSpace } from "./asset";
 import { flag } from "./simTables";
 import { axisRows } from "./spawnRun";
-import { Vec4f, vec4f } from "../shader/std";
+import { DRAW_FLIP_U, DRAW_FLIP_V, wrapped } from "./simBlocks";
+import { unitDraw } from "./curve";
+import { Vec3f, Vec4f, min, vec3f, vec4f } from "../shader/std";
 
 export struct VisualRows {
 	// x the columns' stride and y the capacity, set by the GPU target; zw the proportions of
@@ -30,6 +32,28 @@ export struct VisualRows {
 	pull: Vec4f;
 	right: Vec4f;
 	up: Vec4f;
+}
+
+// The texture region of `frame` of the sheet, mirrored by the particle's own draws. `shape`, `tile` and `sheet`
+// are VisualRows'.
+export function visualUv(shape: Vec4f, tile: Vec4f, sheet: Vec4f, seed: uint32, shown: float32): Vec4f {
+	const frame: float32 = sheet.z == 1.0 ? min(shown, sheet.x * sheet.y - 1.0) : 0.0;
+	const column = wrapped(frame, sheet.x);
+	const row = (frame - column) / sheet.x;
+	const du: float32 = (tile.z - tile.x) / sheet.x;
+	const dv: float32 = (tile.w - tile.y) / sheet.y;
+	let uv = vec4f(tile.x + du * column, tile.y + dv * row, tile.x + du * (column + 1.0), tile.y + dv * (row + 1.0));
+	if (unitDraw(seed, DRAW_FLIP_U) < shape.z) { uv = vec4f(uv.z, uv.y, uv.x, uv.w); }
+	if (unitDraw(seed, DRAW_FLIP_V) < shape.w) { uv = vec4f(uv.x, uv.w, uv.z, uv.y); }
+	return uv;
+}
+
+// `v` through a matrix's rows by output axis; a point takes their w, `at` 1.
+export function throughRows(v: Vec3f, at: float32, x: Vec4f, y: Vec4f, z: Vec4f): Vec3f {
+	return vec3f(
+		v.x * x.x + v.y * x.y + v.z * x.z + x.w * at, v.x * y.x + v.y * y.y + v.z * y.z + y.w * at,
+		v.x * z.x + v.y * z.y + v.z * z.z + z.w * at,
+	);
 }
 
 function both(a: float32, b: float32): float32 {

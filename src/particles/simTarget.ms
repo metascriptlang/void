@@ -7,12 +7,13 @@
 // (particle-emitter.js:358,562 @e8346e7), and below GPU_SIM_MIN_CAPACITY, a count threshold as
 // Niagara's GPUSorting.CPUToGPUThreshold moves a stage between targets.
 
-import { ParticleSystemAsset, RingBufferMode, SimTarget, SubEmitterType, TriggerAction, TriggerModule } from "./asset";
+import { ParticleSortMode, ParticleSystemAsset, RenderMode, RingBufferMode, SimTarget, SubEmitterType, TriggerAction, TriggerModule } from "./asset";
 import { EVENT_ROWS, PARTICLE_COLUMNS, columnStride } from "./columns";
 import { colliderTable } from "./collision";
 import { CurveMode } from "./curve";
 import { CompiledCurves } from "./compiled";
 import { simCurves } from "./simTables";
+import { onPlaced } from "./shape";
 import { trailGap } from "./trailTables";
 
 // The capacity from which Auto takes the GPU: below it a system's GPU passes cost more than its
@@ -69,9 +70,14 @@ export const GPU_TARGET_DRAWN: boolean = true;
 export function gpuSimGap(a: ParticleSystemAsset, c: CompiledCurves): string {
 	const blocks = gpuBlocksGap(a, c);
 	if (blocks != "") { return blocks; }
-	const held = deviceBufferGap(a);
+	const held = deviceGap(a);
 	if (held != "") { return held; }
 	return GPU_TARGET_DRAWN ? "" : "void3d drawing a GPU-target system";
+}
+
+export function interacts(a: Borrow<ParticleSystemAsset>): boolean {
+	return a.externalForces.enabled || a.accelerations.enabled || a.vectorField.enabled || a.conformToSphere.enabled
+		|| a.conformToSdf.enabled || a.collision.enabled || a.trigger.enabled;
 }
 
 // Why no shader could bind the largest buffer of `a`, its columns or its events, where a binding holds
@@ -127,16 +133,34 @@ when (((macos && !voidGlCore) || ios || windows) && !js && !voidDummy && !voidVu
 // Vulkan, Linux under voidGles3) prints every program in it, which has no storage; the dummy backend
 // runs no kernels and a Raiser guest has no device. The answer is a constant there and the GPU target
 // is never chosen; system.ms and particleWriter.ms leave it out under the same condition.
-when (webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser) {
+when (webgl2 && !js) {
+	import { hasDevice } from "../gpu/feature";
 	export function deviceCompute(): boolean { return false; }
+	// The WebGL2 build steps a system by transform feedback (gpuFeedback.ms).
+	export function deviceSimulates(): boolean { return hasDevice(); }
 	export function autoGpu(): boolean { return false; }
-	function deviceBufferGap(_a: ParticleSystemAsset): string { return ""; }
+	function deviceGap(a: ParticleSystemAsset): string {
+		if (interacts(a)) { return "collisions, triggers and fields, which WebGL2's stages do not read"; }
+		if (onPlaced(a.shape)) { return "a spawn on a mesh, a distance field or depth, which WebGL2's stages do not read"; }
+		if (a.trails.enabled) { return "trails, which need compute"; }
+		if (a.subEmitters.enabled) { return "sub-emitters, which need compute"; }
+		if (a.modules.length > 0) { return "a module of the app's, which needs compute"; }
+		if (a.renderer.renderMode == RenderMode.Mesh) { return "mesh particles, which need compute"; }
+		if (a.renderer.sortMode != ParticleSortMode.None) { return "renderer.sortMode, which needs compute"; }
+		return "";
+	}
+} else when (webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser) {
+	export function deviceCompute(): boolean { return false; }
+	export function deviceSimulates(): boolean { return false; }
+	export function autoGpu(): boolean { return false; }
+	function deviceGap(_a: ParticleSystemAsset): string { return ""; }
 } else {
 	import { Feature, hasDevice, hasFeature, largestStorageBinding, onFallbackAdapter } from "../gpu/feature";
-	function deviceBufferGap(a: ParticleSystemAsset): string {
+	function deviceGap(a: ParticleSystemAsset): string {
 		return deviceCompute() ? bufferGap(a, largestStorageBinding() as float64) : "";
 	}
 	export function deviceCompute(): boolean { return hasDevice() && hasFeature(Feature.Compute); }
+	export function deviceSimulates(): boolean { return deviceCompute(); }
 	// Whether Auto may take the GPU on the running device: the build's backend is proven, and the
 	// device is a GPU. On D3D12's WARP 65536 turbulent particles took 106 ms a frame, on the CPU
 	// target 57 (d87, 2026-12-22).
