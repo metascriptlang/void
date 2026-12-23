@@ -1,0 +1,250 @@
+import {
+	GlyphPage,
+	MAX_GLYPH_PAGES,
+	PAGE_COVERAGE,
+	PAGE_MASK,
+	PAGE_RGBA,
+	PAGE_SDF,
+	state,
+} from "../state";
+
+function releasedPage(page: int32): boolean {
+	console.error(`void2d: glyph page ${page} was released`);
+	return false;
+}
+
+export function markDirtyBox(
+	p: GlyphPage,
+	x: int32,
+	y: int32,
+	w: int32,
+	h: int32,
+): void {
+	if (!p.dirty) {
+		p.dirtyBox[0] = x;
+		p.dirtyBox[1] = y;
+		p.dirtyBox[2] = x + w;
+		p.dirtyBox[3] = y + h;
+		p.dirty = true;
+		return;
+	}
+	if (x < p.dirtyBox[0]) {
+		p.dirtyBox[0] = x;
+	}
+	if (y < p.dirtyBox[1]) {
+		p.dirtyBox[1] = y;
+	}
+	if (x + w > p.dirtyBox[2]) {
+		p.dirtyBox[2] = x + w;
+	}
+	if (y + h > p.dirtyBox[3]) {
+		p.dirtyBox[3] = y + h;
+	}
+}
+
+function markDirtyWhole(p: GlyphPage): void {
+	p.dirty = false;
+	markDirtyBox(p, 0, 0, p.size, p.size);
+}
+
+export function validPage(page: int32): boolean {
+	if (page < 0 || page >= (state.pages.length as int32)) {
+		return false;
+	}
+	if (!state.pages[page].live) {
+		return releasedPage(page);
+	}
+	return true;
+}
+
+export function pageKindName(kind: int32): string {
+	return match (kind) {
+		0 => "Coverage",1 => "Sdf",2 => "Rgba",3 => "Mask",_ => "unknown",
+	};
+}
+
+function pageKindBuilt(kind: int32): boolean {
+	when (voidSdfText) {
+		if (kind == PAGE_SDF) {
+			return true;
+		}
+	}
+	when (voidColourEmoji) {
+		if (kind == PAGE_RGBA) {
+			return true;
+		}
+	}
+	when (voidSvg) {
+		if (kind == PAGE_MASK) {
+			return true;
+		}
+	}
+	return kind == PAGE_COVERAGE;
+}
+
+export function void2dGlyphPageKindBuilt(kind: int32): int32 {
+	return pageKindBuilt(kind) ? 1 : 0;
+}
+
+function texelBytes(kind: int32): int32 {
+	return kind == PAGE_RGBA ? 4 : 1;
+}
+
+function pageByteCount(p: GlyphPage): int32 {
+	return p.size * p.size * texelBytes(p.kind);
+}
+
+export function void2dGlyphPageCreate(size: int32, kind: int32): int32 {
+	if (size <= 0) {
+		return -1;
+	}
+	if (!pageKindBuilt(kind)) {
+		console.error(
+			`void2d: glyph page kind ${pageKindName(kind)} (${kind}) is not built`,
+		);
+		return -1;
+	}
+	let slot: int32 = 0;
+	while (slot < (state.pages.length as int32) && state.pages[slot].live) {
+		slot++;
+	}
+	if (slot >= MAX_GLYPH_PAGES) {
+		console.error(
+			`void2d: glyph page ${slot} refused, the renderer binds at most ${MAX_GLYPH_PAGES}`,
+		);
+		return -1;
+	}
+	if (slot == (state.pages.length as int32)) {
+		state.pages.push(new GlyphPage());
+	}
+	const p = state.pages[slot];
+	p.size = size;
+	p.kind = kind;
+	p.texels = new Array<uint8>(pageByteCount(p));
+	markDirtyWhole(p);
+	p.live = true;
+	p.image = 0;
+	state.pageGenerations++;
+	p.generation = state.pageGenerations;
+	return slot;
+}
+
+export function void2dGlyphPageImage(page: int32): uint32 {
+	return validPage(page) ? state.pages[page].image : 0;
+}
+
+export function void2dGlyphPageRelease(page: int32): int32 {
+	if (!validPage(page)) {
+		console.error(
+			`void2d: glyph page ${page} cannot be released, it is not live`,
+		);
+		return -1;
+	}
+	const p = state.pages[page];
+	p.texels = [];
+	p.live = false;
+	return 0;
+}
+
+export function void2dGlyphPageGeneration(page: int32): uint32 {
+	if (
+		page < 0 || page >= (state.pages.length as int32) || !state.pages[page].live
+	) {
+		return 0;
+	}
+	return state.pages[page].generation;
+}
+
+export function void2dGlyphPageLiveCount(): int32 {
+	let live: int32 = 0;
+	for (const p of state.pages) {
+		if (p.live) {
+			live++;
+		}
+	}
+	return live;
+}
+
+export function void2dGlyphPageCount(): int32 {
+	return state.pages.length as int32;
+}
+
+export function void2dGlyphPageKind(page: int32): int32 {
+	return validPage(page) ? state.pages[page].kind : -1;
+}
+
+export function void2dGlyphPageSize(page: int32): int32 {
+	return validPage(page) ? state.pages[page].size : 0;
+}
+
+export function void2dGlyphPageBytes(page: int32): int32 {
+	return validPage(page) ? pageByteCount(state.pages[page]) : 0;
+}
+
+export function void2dGlyphPageClear(page: int32): void {
+	if (!validPage(page)) {
+		return;
+	}
+	const p = state.pages[page];
+	for (let i: int32 = 0; i < (p.texels.length as int32); i++) {
+		p.texels[i] = 0;
+	}
+	markDirtyWhole(p);
+}
+
+export function void2dGlyphPageClearBox(page: int32, x: int32, y: int32, w: int32, h: int32): void {
+	if (!validPage(page)) {
+		return;
+	}
+	const p = state.pages[page];
+	if (w <= 0 || h <= 0 || tileOutside(p, x, y, w, h)) {
+		console.error(`void2d: a ${w}x${h} clear at ${x},${y} is outside glyph page ${page}`);
+		unreachable;
+	}
+	const bytes: int32 = texelBytes(p.kind);
+	for (let row: int32 = y; row < y + h; row++) {
+		const start: int32 = (row * p.size + x) * bytes;
+		for (let i: int32 = start; i < start + w * bytes; i++) {
+			p.texels[i] = 0;
+		}
+	}
+	markDirtyBox(p, x, y, w, h);
+}
+
+export function tileOutside(
+	p: GlyphPage,
+	x: int32,
+	y: int32,
+	w: int32,
+	h: int32,
+): boolean {
+	return x < 0 || y < 0 || x + w > p.size || y + h > p.size;
+}
+
+export function void2dGlyphPageTakeUpload(page: int32): int32 {
+	if (!validPage(page)) {
+		return 0;
+	}
+	const p = state.pages[page];
+	if (!p.dirty) {
+		return 0;
+	}
+	for (let k: int32 = 0; k < 4; k++) {
+		p.takenBox[k] = p.dirtyBox[k];
+	}
+	p.dirty = false;
+	return 1;
+}
+
+export function void2dGlyphPageUploadBox(page: int32): Vec<int32> {
+	const taken = state.pages[page].takenBox;
+	return [taken[0], taken[1], taken[2], taken[3]];
+}
+
+export function void2dGlyphPagesMarkDirty(): void {
+	for (const p of state.pages) {
+		if (p.live) {
+			markDirtyWhole(p);
+		}
+	}
+}
