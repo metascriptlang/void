@@ -583,7 +583,6 @@ struct TextureSlot {
 }
 
 struct ViewSlot {
-	sampled: boolean;
 	resolveFramebuffer: uint32;
 	dimension: ViewDimension;
 }
@@ -650,7 +649,6 @@ struct VertexAttribute {
 struct PipelineSlot {
 	shader: uint32;
 	attributes: VertexAttribute[16];
-	strides: int32[2];
 	instanced: boolean;
 	depthCompare: int32;
 	depthWrite: boolean;
@@ -671,11 +669,9 @@ struct PipelineSlot {
 	cullFace: int32;
 	frontFace: int32;
 	sampleCount: int32;
-	compute: boolean;
 }
 
 struct BindGroupSlot {
-	group: int32;
 	entries: GPUBindGroupEntry[GPU_MAX_BIND_GROUP_ENTRIES];
 	entryCount: int32;
 }
@@ -811,8 +807,6 @@ let completeTargets: Vec<FramebufferTargets> = [];
 let readFramebuffer: uint32 = 0;
 let maxVertexAttributes: int32 = 0;
 let maxTextureUnits: int32 = 0;
-let swapchainColor: uint32 = 0;
-let swapchainDepth: uint32 = 0;
 
 export const BACKEND = "gl";
 
@@ -1336,8 +1330,6 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 }
 
 export function adoptSwapchain(color: uint32, depth: uint32): void {
-	swapchainColor = color;
-	swapchainDepth = depth;
 	adoptSwapchainTexture(color, "NativeEnvironment.colorFormat");
 	if (depth != 0) { adoptSwapchainTexture(depth, "NativeEnvironment.depthFormat"); }
 }
@@ -1745,7 +1737,6 @@ export function createView(view: ViewRecord, descriptor: GPUTextureViewDescripto
 		stop(`a cube view needs GPUTexture ${textureRecords.slots[t].id} created square with exactly 6 layers and TEXTURE_BINDING: gl makes it a cube map`);
 	}
 	put(views, view.id, {
-		sampled: has(textureRecords.slots[t].usage, GPUTextureUsage.TEXTURE_BINDING as int32),
 		resolveFramebuffer: 0,
 		dimension: dimension,
 	});
@@ -2151,7 +2142,6 @@ function describeAttributes(shader: int32, descriptor: GPURenderPipelineDescript
 				normalized: vertex.normalized,
 				integer: vertex.integer,
 			};
-			slot.strides[b] = stride;
 			if (divisor != 0) { slot.instanced = true; }
 		}
 	}
@@ -2204,7 +2194,7 @@ export function createBindGroup(id: uint32, descriptor: GPUBindGroupDescriptor):
 	const l = layoutRecords.slotIndex(descriptor.layout.id);
 	const group = layoutRecords.slots[l].group;
 	const shader = shaderRecords.slotIndex(pipelines[pipelineRecords.slotIndex(layoutRecords.slots[l].pipeline)].shader);
-	let slot: BindGroupSlot = { group: group };
+	let slot: BindGroupSlot = {};
 	for (let i = 0; i < GPU_MAX_BIND_GROUP_ENTRIES; i++) {
 		const entry: GPUBindGroupEntry = descriptor.entries[i];
 		if (entry.buffer.id == 0 && entry.textureView.id == 0 && entry.sampler.id == 0) { continue; }
@@ -3369,7 +3359,7 @@ export function createComputePipeline(id: uint32, descriptor: GPUComputePipeline
 	const s = shaderRecords.slotIndex(descriptor.compute.module.id);
 	const entry = descriptor.compute.entryPoint == "" ? "main" : descriptor.compute.entryPoint;
 	checkedComputeModule(shaders[s].compute, entry, shaders[s].computeEntry);
-	const slot: PipelineSlot = { shader: descriptor.compute.module.id, compute: true };
+	const slot: PipelineSlot = { shader: descriptor.compute.module.id };
 	put(pipelines, id, slot);
 }
 
