@@ -466,6 +466,7 @@ const CHECKS: Check[] = [
 		runs: passes("exposure: ", bothPresets("VOID_EXPOSURE_PIXEL_ART")),
 	},
 	{ name: "environmentLight", runs: passes("environmentLight: ") },
+	{ name: "gltfLoad", runs: passes("gltf load: ") },
 	{
 		name: "hdr",
 		runs: passes("hdr: ", bothPresets("VOID_HDR_PIXEL_ART")),
