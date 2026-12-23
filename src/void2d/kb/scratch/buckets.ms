@@ -132,64 +132,60 @@ function nonBinaryFeatureValue(
 	return 1;
 }
 
+function nextSequentialLookup(
+	s: KbScratch,
+	config: KbGlyphConfig | null,
+	id: int64,
+	minimumSequentialLookupIndex: int64,
+): int32 | null {
+	const lookupCount = s.sequentialLookupCount as int64;
+	const row = id * ((lookupCount + 31) & ~(31 as int64));
+	const onePastLastWord = (row + lookupCount - 1) / 32 + 1;
+	const wordsBeforeRow = row / 32;
+
+	const first = row + minimumSequentialLookupIndex;
+	let word = first / 32;
+	let bits: uint32 =
+		lookupWordBits(s, config, word, word - wordsBeforeRow) &
+		~maskBelowBit((first % 32) as int32);
+	while (bits == 0) {
+		word += 1;
+		if (word >= onePastLastWord) {
+			return null;
+		}
+		bits = lookupWordBits(s, config, word, word - wordsBeforeRow);
+	}
+	return ((word * 32 - row) as int32) + lsbPositionOrBitWidth32(bits);
+}
+
 export function kbBucketGlyph(
 	s: KbScratch,
 	glyph: int32,
 	minimumSequentialLookupIndex: int32,
 ): boolean {
-	let result = false;
-	const sequentialLookupCount = s.sequentialLookupCount as int64;
-
-	if ((minimumSequentialLookupIndex as int64) < sequentialLookupCount) {
-		const id = s.storage.glyphs[glyph].id as int64;
-		const bitsPerRow = (sequentialLookupCount + 31) & ~(31 as int64);
-		const onePastLastWordIndex =
-			(id * bitsPerRow + sequentialLookupCount - 1) / 32 + 1;
-
-		if (id < (s.configGlyphCount as int64)) {
-			const configPlusOne = s.storage.glyphs[glyph].configPlusOne;
-			const flatIndex =
-				id * bitsPerRow + (minimumSequentialLookupIndex as int64);
-			const matrixWord = flatIndex / 32;
-			const matrixBit = (flatIndex % 32) as int32;
-
-			const beforeFirstMask = maskBelowBit(matrixBit);
-			const config =
-				configPlusOne != 0 ? s.storage.configs[configPlusOne - 1] : null;
-			let at = matrixWord;
-			let atRow = (minimumSequentialLookupIndex as int64) / 32;
-
-			let bits: uint32 =
-				lookupWordBits(s, config, at, atRow) & ~beforeFirstMask;
-			at++;
-			atRow++;
-			let offset: int64 = 0;
-
-			let wordIndex = matrixWord + 1;
-			while (wordIndex < onePastLastWordIndex && bits == 0) {
-				bits = lookupWordBits(s, config, at, atRow);
-				at++;
-				atRow++;
-				wordIndex++;
-				offset += 32;
-			}
-
-			if (bits != 0) {
-				offset += (lsbPositionOrBitWidth32(bits) - matrixBit) as int64;
-				const sequentialLookupIndex = (minimumSequentialLookupIndex as int64 +
-					offset) as int32;
-				const featureValue: uint16 =
-					config !== null
-						? nonBinaryFeatureValue(config, sequentialLookupIndex)
-						: 1;
-				insertGlyphIntoBucket(s, sequentialLookupIndex, glyph, featureValue);
-				result = true;
-			}
-		} else {
-			insertGlyphIntoBucket(s, minimumSequentialLookupIndex, glyph, 1);
-		}
+	if (minimumSequentialLookupIndex >= s.sequentialLookupCount) {
+		return false;
 	}
-	return result;
+	const id = s.storage.glyphs[glyph].id as int64;
+	if (id >= (s.configGlyphCount as int64)) {
+		insertGlyphIntoBucket(s, minimumSequentialLookupIndex, glyph, 1);
+		return false;
+	}
+
+	const configPlusOne = s.storage.glyphs[glyph].configPlusOne;
+	const config = configPlusOne != 0 ? s.storage.configs[configPlusOne - 1] : null;
+	const lookupIndex = nextSequentialLookup(
+		s,
+		config,
+		id,
+		minimumSequentialLookupIndex as int64,
+	);
+	if (lookupIndex == null) {
+		return false;
+	}
+	const featureValue: uint16 = config !== null ? nonBinaryFeatureValue(config, lookupIndex) : 1;
+	insertGlyphIntoBucket(s, lookupIndex, glyph, featureValue);
+	return true;
 }
 
 export function kbSortGlyphBucket(
