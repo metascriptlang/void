@@ -420,6 +420,17 @@ function has(flags: int32, flag: int32): boolean {
 	return (flags & flag) != 0;
 }
 
+function holdDevice(opened: Js): void {
+	device = opened;
+	queue = queueOf(opened);
+	isFallbackAdapter = onFallbackAdapter(opened);
+	deviceLive = true;
+}
+
+function loseDevice(): void {
+	deviceLive = false;
+}
+
 function hasFeature(name: string): boolean {
 	return featuresOf(device).has(name);
 }
@@ -474,10 +485,7 @@ async function openDevice(): Promise<void> {
 			stop("navigator.gpu.requestAdapter gave no adapter");
 		}
 		const opened = await adapter.requestDevice(deviceDescriptor(adapter));
-		device = opened;
-		queue = queueOf(opened);
-		isFallbackAdapter = onFallbackAdapter(opened);
-		deviceLive = true;
+		holdDevice(opened);
 		watchDevice(opened, (reason: int32, message: string): void => {
 			const action = lostAction(reason);
 			if (action == (DeviceLoss.None as int32) || !same(opened, device)) {
@@ -485,7 +493,7 @@ async function openDevice(): Promise<void> {
 			}
 			console.log(`webgpu js: the WebGPU device was lost: ${message}`);
 			if (action == (DeviceLoss.Recover as int32)) {
-				deviceLive = false;
+				loseDevice();
 				onDeviceLost();
 			} else {
 				stop(
@@ -494,10 +502,7 @@ async function openDevice(): Promise<void> {
 				);
 			}
 		});
-		for (const surface of surfaces) {
-			dropAttachments(surface);
-			configure(surface);
-		}
+		reconfigureSurfaces();
 	} finally {
 		pendingDevice = null;
 	}
@@ -515,6 +520,13 @@ function configure(surface: Surface): void {
 	);
 	setText(configuration, "alphaMode", "premultiplied");
 	surface.context.configure(configuration);
+}
+
+function reconfigureSurfaces(): void {
+	for (const surface of surfaces) {
+		dropAttachments(surface);
+		configure(surface);
+	}
 }
 
 function dropAttachments(surface: Surface): void {
@@ -601,10 +613,8 @@ export function formatRenderable(format: GPUTextureFormat): boolean {
 }
 
 export function shutdown(): void {
-	encoder = NONE;
-	commands = NONE;
-	renderPass = NONE;
-	computePass = NONE;
+	dropCommands();
+	dropPasses();
 }
 
 export function adapterInfo(): GPUAdapterInfo {
@@ -1765,6 +1775,11 @@ export function destroyBindGroup(bindGroup: GPUBindGroup): void {
 	vacate(bindGroups, bindGroup.id);
 }
 
+function dropCommands(): void {
+	encoder = NONE;
+	commands = NONE;
+}
+
 export function createCommandEncoder(): GPUCommandEncoder {
 	if (!isNone(encoder)) {
 		stop("wgpuDeviceCreateCommandEncoder: an encoder is already open");
@@ -1890,6 +1905,11 @@ export function beginRenderPass(
 	}
 	renderPass = encoder.beginRenderPass(labelled(pass, descriptor.label));
 	return { id: 1 };
+}
+
+function dropPasses(): void {
+	renderPass = NONE;
+	computePass = NONE;
 }
 
 export function endPass(): void {

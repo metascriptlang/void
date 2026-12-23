@@ -260,9 +260,8 @@ function storeOp(value: string | null, member: string): int32 {
 }
 
 export function setup(environment: NativeEnvironment): GPUDevice {
-	ticks = 0;
-	pass = { timestampSet: 0 };
-	computeBound = { timestampSet: 0 };
+	resetTicks();
+	resetPasses();
 	const sampleCount = cachedCanvas().sampleCount;
 	if (sampleCount != 1 && sampleCount != 4) { stopOnMember("NativeEnvironment.sampleCount", `${sampleCount}`); }
 	return { id: 1, queue: { id: 1 } };
@@ -641,6 +640,11 @@ export function beginRenderPass(passEncoder: GPUCommandEncoder, descriptor: GPUR
 	return { id: 1 };
 }
 
+function resetPasses(): void {
+	pass = { timestampSet: 0 };
+	computeBound = { timestampSet: 0 };
+}
+
 export function endPass(): void {
 	if (pass.timestampSet != 0 && pass.timestampEnd >= 0) { writeTimestamp(pass.timestampSet, pass.timestampEnd); }
 }
@@ -890,6 +894,8 @@ export function createQuerySet(id: uint32, descriptor: GPUQuerySetDescriptor): v
 export function destroyQuerySet(querySet: GPUQuerySet): void {
 	vacate(querySets, querySet.id);
 }
+
+function resetTicks(): void { ticks = 0; }
 
 function writeTimestamp(querySet: uint32, queryIndex: int32): void {
 	const q = querySetRecords.slotIndex(querySet);
