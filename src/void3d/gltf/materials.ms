@@ -236,6 +236,13 @@ function loadMaterial(
 	if (lit && !unlit) {
 		read.material.pbr = try loadPbr(pbr, textureCount, read, cause);
 	}
+	const _colour = try loadBaseColour(pbr, textureCount, read);
+	return Result.ok(read);
+}
+
+function loadBaseColour(
+	pbr: JsonValue, textureCount: int32, ref read: MaterialRead,
+): Result<void, GltfError> {
 	const factor: JsonValue = fieldOf(pbr, "baseColorFactor");
 	if (hasField(pbr, "baseColorFactor")) {
 		if (factor.kind != JsonKind.Array || countOf(factor) != 4) {
@@ -248,11 +255,11 @@ function loadMaterial(
 			alpha: try unitNumberAt(factor, 3),
 		};
 	}
+	if (!hasField(pbr, "baseColorTexture")) { return Result.ok(null); }
 	const info: JsonValue = fieldOf(pbr, "baseColorTexture");
-	if (!hasField(pbr, "baseColorTexture")) { return Result.ok(read); }
-	read.material.texture = try textureInfoIndex(info, textureCount, read.stillUvs, unlit ? 2 : 1);
+	const uvSets: int32 = read.material.unlit ? 2 : 1;
+	read.material.texture = try textureInfoIndex(info, textureCount, read.stillUvs, uvSets);
 	read.realUvs = true;
 	read.uvSet = readSetOf(info, read.stillUvs);
-	const _shared = try shareTransform(info, read);
-	return Result.ok(read);
+	return shareTransform(info, read);
 }
