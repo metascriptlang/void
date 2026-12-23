@@ -158,7 +158,7 @@ function planeCodeToDistance(width: int32, code: int32): int32 {
 class LosslessDecoder {
 	br: BitReader;
 	transforms: Transform[] = [];
-	seen: int32 = 0;
+	seen: BitSet<TransformKind> = 0 as BitSet<TransformKind>;
 	tables: int32[] = [];
 	tablesEnd: int32 = 0;
 	codeLengths: int32[] = zeros32(CACHE_CODES + (1 << MAX_CACHE_BITS));
@@ -507,10 +507,9 @@ function addPixels(a: uint32, b: uint32): uint32 {
 // Answers the width the next stage decodes at, which a palette of 16 colours or fewer narrows.
 function readTransform(this d: LosslessDecoder, width: int32, height: int32): Result<int32, string> {
 	const br = d.br;
-	const type = br.readBits(2);
-	if ((d.seen & (1 << type)) != 0) { return Result.err("repeated VP8L transform"); }
-	d.seen = d.seen | (1 << type);
-	const kind = TRANSFORM_KINDS[type];
+	const kind = TRANSFORM_KINDS[br.readBits(2)];
+	if (d.seen.has(kind)) { return Result.err("repeated VP8L transform"); }
+	d.seen |= kind;
 	if (kind == TransformKind.SubtractGreen) {
 		d.transforms.push(new Transform(kind, 0, width, []));
 		return Result.ok(width);
@@ -694,26 +693,30 @@ export function decodeVp8l(bytes: uint8[], start: int32, size: int32): Result<Pi
 	return Result.ok({ pixels: move pixels, width: width, height: height });
 }
 
-const FILTER_NONE: int32 = 0;
-const FILTER_HORIZONTAL: int32 = 1;
-const FILTER_VERTICAL: int32 = 2;
+// By their number in the chunk.
+enum AlphaFilter {
+	None,
+	Horizontal,
+	Vertical,
+	Gradient,
+}
 
-function undoAlphaFilter(plane: uint8[], width: int32, filter: int32): void {
-	if (filter == FILTER_NONE) { return; }
-	for (let at: int32 = 0; at < plane.length; at++) {
+const ALPHA_FILTERS: readonly AlphaFilter[] = [
+	AlphaFilter.None, AlphaFilter.Horizontal, AlphaFilter.Vertical, AlphaFilter.Gradient,
+];
+
+function undoAlphaFilter(plane: uint8[], width: int32, filter: AlphaFilter): void {
+	if (filter == AlphaFilter.None) { return; }
+	for (let at: int32 = 1; at < plane.length; at++) {
 		const firstRow = at < width;
 		const firstColumn = at % width == 0;
-		let prediction: int32 = 0;
-		if (firstRow) {
-			if (!firstColumn) { prediction = plane[at - 1] as int32; }
-		} else if (firstColumn || filter == FILTER_VERTICAL) {
-			prediction = plane[at - width] as int32;
-		} else if (filter == FILTER_HORIZONTAL) {
-			prediction = plane[at - 1] as int32;
-		} else {
-			const gradient = (plane[at - 1] as int32) + (plane[at - width] as int32)
-				- (plane[at - width - 1] as int32);
-			prediction = clip8(gradient) as int32;
+		const left = firstColumn ? 0 : plane[at - 1] as int32;
+		const top = firstRow ? 0 : plane[at - width] as int32;
+		let prediction = left;
+		if (!firstRow && (firstColumn || filter == AlphaFilter.Vertical)) {
+			prediction = top;
+		} else if (!firstRow && filter == AlphaFilter.Gradient) {
+			prediction = clip8(left + top - (plane[at - width - 1] as int32)) as int32;
 		}
 		plane[at] = (((plane[at] as int32) + prediction) & 0xFF) as uint8;
 	}
@@ -740,6 +743,6 @@ export function decodeAlphaPlane(
 		const argb = try d.decodeArgb(width, height);
 		for (let i: int32 = 0; i < count; i++) { plane[i] = ((argb[i] >> 8) & 0xFF) as uint8; }
 	}
-	undoAlphaFilter(plane, width, (header >> 2) & 3);
+	undoAlphaFilter(plane, width, ALPHA_FILTERS[(header >> 2) & 3]);
 	return Result.ok(plane);
 }
