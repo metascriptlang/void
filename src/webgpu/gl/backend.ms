@@ -551,7 +551,6 @@ struct StencilFace {
 
 struct BufferSlot {
 	uniform: boolean;
-	storage: boolean;
 	mapRead: boolean;
 	target: int32;
 	names: uint32[2];
@@ -1419,40 +1418,52 @@ export function adapterInfo(): GPUAdapterInfo {
 	};
 }
 
-export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void {
+const VERTEX_OR_INDEX = (GPUBufferUsage.VERTEX as int32) | (GPUBufferUsage.INDEX as int32);
+
+function checkBufferUsage(descriptor: GPUBufferDescriptor): void {
 	const usage = descriptor.usage;
 	const storage = hasFlag(usage, GPUBufferUsage.STORAGE as int32);
 	const indirect = hasFlag(usage, GPUBufferUsage.INDIRECT as int32);
-	const resolve = hasFlag(usage, GPUBufferUsage.QUERY_RESOLVE as int32);
+	const uniform = hasFlag(usage, GPUBufferUsage.UNIFORM as int32);
+	const fetched = hasFlag(usage, VERTEX_OR_INDEX);
 	if (storage) { stopOnNoCompute("GPUBufferUsage.STORAGE"); }
 	if (indirect) { stopOnNoCompute("GPUBufferUsage.INDIRECT"); }
-	const mapRead = hasFlag(usage, GPUBufferUsage.MAP_READ as int32);
-	const mapWrite = hasFlag(usage, GPUBufferUsage.MAP_WRITE as int32);
-	const vertexOrIndex = (GPUBufferUsage.VERTEX as int32) | (GPUBufferUsage.INDEX as int32);
-	const uniform = hasFlag(usage, GPUBufferUsage.UNIFORM as int32);
-	if (uniform && hasFlag(usage, vertexOrIndex)) {
+	if (uniform && fetched) {
 		stop("a UNIFORM buffer is a CPU shadow on GL and cannot also be VERTEX or INDEX");
 	}
 	if (uniform && (storage || indirect)) {
 		stop("a UNIFORM buffer is a CPU shadow on GL and cannot also be STORAGE or INDIRECT");
 	}
-	if (resolve && (uniform || hasFlag(usage, vertexOrIndex))) {
+	if (hasFlag(usage, GPUBufferUsage.QUERY_RESOLVE as int32) && (uniform || fetched)) {
 		stop("a QUERY_RESOLVE buffer cannot also be UNIFORM, VERTEX or INDEX on GL");
 	}
 	if (storage && descriptor.size > cachedLimits().maxStorageBufferBindingSize) {
-		stop(`a STORAGE buffer of ${descriptor.size} bytes is over the limit of ${cachedLimits().maxStorageBufferBindingSize}`);
+		stop(
+			`a STORAGE buffer of ${descriptor.size} bytes is over ` +
+				`the limit of ${cachedLimits().maxStorageBufferBindingSize}`,
+		);
 	}
 	when (webgl2) {
-		if ((usage & vertexOrIndex) == vertexOrIndex) { stop("WebGL2 binds a buffer as VERTEX or as INDEX, not both"); }
+		if ((usage & VERTEX_OR_INDEX) == VERTEX_OR_INDEX) {
+			stop("WebGL2 binds a buffer as VERTEX or as INDEX, not both");
+		}
 	}
+}
+
+export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void {
+	checkBufferUsage(descriptor);
+	const usage = descriptor.usage;
+	const uniform = hasFlag(usage, GPUBufferUsage.UNIFORM as int32);
+	const mapRead = hasFlag(usage, GPUBufferUsage.MAP_READ as int32);
+	const storage = hasFlag(usage, GPUBufferUsage.STORAGE as int32);
+	const indirect = hasFlag(usage, GPUBufferUsage.INDIRECT as int32);
+	const resolve = hasFlag(usage, GPUBufferUsage.QUERY_RESOLVE as int32);
 	const writable = hasFlag(usage, GPUBufferUsage.COPY_DST as int32);
 	let slot: BufferSlot = {
 		uniform: uniform,
-		storage: storage,
 		mapRead: mapRead,
 		target: hasFlag(usage, GPUBufferUsage.INDEX as int32) ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER,
 		slotCount: writable && !mapRead && !storage && !indirect && !resolve ? INFLIGHT_SLOTS : 1,
-		activeSlot: 0,
 	};
 	if (!uniform) {
 		if (mapRead) { slot.shadow = new Array(descriptor.size); }
@@ -1526,77 +1537,76 @@ function claimBufferCopy(index: int32, offset: int64, bytes: int64, member: stri
 	markBufferWritten(index, offset, bytes);
 }
 
-export function createTexture(texture: TextureRecord, descriptor: GPUTextureDescriptor): void {
-	const id = texture.id;
-	const info = formatInfo(descriptor.format, "GPUTextureDescriptor.format");
-	const width = texture.width;
-	const height = texture.height;
+function checkTextureDescriptor(texture: TextureRecord, descriptor: GPUTextureDescriptor, info: FormatInfo): void {
 	const dimension: string | null = descriptor.dimension;
 	if (dimension != null && dimension != "2d" && dimension != "3d") { stopOnMember("GPUTextureDescriptor.dimension", dimension); }
-	const volume = texture.volume;
-	const layers = texture.layers;
-	const mipLevels = texture.mipLevels;
-	const sampleCount = texture.sampleCount;
-	if (sampleCount != 1 && sampleCount != 4) {
-		stopOnMember("GPUTextureDescriptor.sampleCount", `${sampleCount}`);
+	if (texture.sampleCount != 1 && texture.sampleCount != 4) {
+		stopOnMember("GPUTextureDescriptor.sampleCount", `${texture.sampleCount}`);
 	}
-	const usage = texture.usage;
-	const attachment = hasFlag(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32);
-	const copyDestination = hasFlag(usage, GPUTextureUsage.COPY_DST as int32);
-	const storage = hasFlag(usage, GPUTextureUsage.STORAGE_BINDING as int32);
-	if (storage) {
+	if (hasFlag(texture.usage, GPUTextureUsage.STORAGE_BINDING as int32)) {
 		stopOnNoCompute("GPUTextureUsage.STORAGE_BINDING");
-		if (info.depth || info.internalFormat == GL_SRGB8_ALPHA8 || sampleCount > 1) {
+		if (info.depth || info.internalFormat == GL_SRGB8_ALPHA8 || texture.sampleCount > 1) {
 			stop("STORAGE_BINDING needs a single-sample color format that is not sRGB on gl");
 		}
 	}
-	if (attachment && info.integer) {
+	if (!hasFlag(texture.usage, GPUTextureUsage.RENDER_ATTACHMENT as int32)) { return; }
+	if (info.integer) {
 		stop(`${descriptor.format} as RENDER_ATTACHMENT is not ported to gl: clearing an integer target needs glClearBufferuiv or glClearBufferiv`);
 	}
-	if (attachment && lacksColorBufferFloat(info)) {
+	if (lacksColorBufferFloat(info)) {
 		stop(`${descriptor.format} as RENDER_ATTACHMENT needs EXT_color_buffer_float, which the GLES backend does not query yet`);
 	}
-	const cubeMap = texture.cube && layers == 6 && !texture.arrayBinding;
-	let target = GL_TEXTURE_2D;
-	if (volume) {
-		target = GL_TEXTURE_3D;
-	} else if (cubeMap) {
-		target = GL_TEXTURE_CUBE_MAP;
-	} else if (layers > 1 || texture.arrayBinding) {
-		target = GL_TEXTURE_2D_ARRAY;
-	} else if (sampleCount > 1) {
-		target = multisampleTarget();
+}
+
+function targetOf(texture: TextureRecord, cubeMap: boolean): int32 {
+	if (texture.volume) { return GL_TEXTURE_3D; }
+	if (cubeMap) { return GL_TEXTURE_CUBE_MAP; }
+	if (texture.layers > 1 || texture.arrayBinding) { return GL_TEXTURE_2D_ARRAY; }
+	return texture.sampleCount > 1 ? multisampleTarget() : GL_TEXTURE_2D;
+}
+
+function rotates(this texture: TextureRecord): boolean {
+	return hasFlag(texture.usage, GPUTextureUsage.COPY_DST as int32) &&
+		!hasFlag(texture.usage, GPUTextureUsage.RENDER_ATTACHMENT as int32) &&
+		!hasFlag(texture.usage, GPUTextureUsage.STORAGE_BINDING as int32) &&
+		texture.mipLevels == 1 &&
+		texture.layers == 1 &&
+		!texture.volume;
+}
+
+function newStorage(texture: TextureRecord, target: int32, internalFormat: int32): uint32 {
+	if (target == GL_RENDERBUFFER) {
+		return oglCreateRenderbufferUncached(texture.sampleCount, internalFormat, texture.width, texture.height);
 	}
-	const rotates = copyDestination && !attachment && mipLevels == 1 && layers == 1 && !volume && !storage;
+	const name = oglCreateTexture();
+	cacheStoreUnit0();
+	cacheBindTextureSampler(0, target, name, 0);
+	if (texture.sampleCount > 1) {
+		storeMultisampleTexture(target, texture.sampleCount, internalFormat, texture.width, texture.height);
+	} else {
+		oglTexStorage(target, texture.mipLevels, internalFormat, texture.width, texture.height, texture.layers);
+	}
+	cacheRestoreUnit0();
+	return name;
+}
+
+export function createTexture(texture: TextureRecord, descriptor: GPUTextureDescriptor): void {
+	const info = formatInfo(descriptor.format, "GPUTextureDescriptor.format");
+	checkTextureDescriptor(texture, descriptor, info);
+	const cubeMap = texture.cube && texture.layers == 6 && !texture.arrayBinding;
 	let slot: TextureSlot = {
 		info: info,
 		cubeMap: cubeMap,
-		baseLevel: 0,
-		maxLevel: mipLevels - 1,
-		target: target,
-		slotCount: rotates ? INFLIGHT_SLOTS : 1,
-		activeSlot: 0,
+		maxLevel: texture.mipLevels - 1,
+		target: targetOf(texture, cubeMap),
+		slotCount: texture.rotates() ? INFLIGHT_SLOTS : 1,
 	};
-	if (slot.target == GL_RENDERBUFFER) {
-		slot.names[0] = oglCreateRenderbufferUncached(sampleCount, info.internalFormat, width, height);
-	}
-	for (let s = 0; s < slot.slotCount && slot.target != GL_RENDERBUFFER; s++) {
-		const name = oglCreateTexture();
-		slot.names[s] = name;
-		cacheStoreUnit0();
-		cacheBindTextureSampler(0, slot.target, name, 0);
-		if (sampleCount > 1) {
-			storeMultisampleTexture(slot.target, sampleCount, info.internalFormat, width, height);
-		} else {
-			oglTexStorage(slot.target, mipLevels, info.internalFormat, width, height, layers);
-		}
-		cacheRestoreUnit0();
-	}
 	for (let s = 0; s < slot.slotCount; s++) {
+		slot.names[s] = newStorage(texture, slot.target, info.internalFormat);
 		nameObject(slot.target == GL_RENDERBUFFER ? GL_RENDERBUFFER : GL_TEXTURE, slot.names[s], descriptor.label);
 	}
 	deferGlErrorCheck("createTexture", descriptor.label);
-	put(textures, id, slot);
+	put(textures, texture.id, slot);
 }
 
 export function destroyTexture(texture: GPUTexture): void {
