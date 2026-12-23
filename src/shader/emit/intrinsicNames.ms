@@ -1,6 +1,5 @@
 import { Intrinsic } from "../ir";
 
-// Null for a ./std function that no shader language spells.
 export function intrinsicNamed(name: string): Intrinsic | null {
 	return match (name) {
 		"abs" => Intrinsic.Abs,

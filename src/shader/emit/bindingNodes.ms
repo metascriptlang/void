@@ -15,7 +15,6 @@ export function textureNode(
 	return { node: node!, shape: shape, texel: texel };
 }
 
-// The ./std types a bindings field holds besides a uniform struct and a storage buffer.
 export class BindingNodes {
 	texture2d: Node;
 	sampler: Node;
@@ -34,7 +33,6 @@ export function rowOf(rows: TextureNode[], t: Node): TextureNode | null {
 	return rows.find((row) => sameType(t, row.node));
 }
 
-// What a texture binding samples as when its field names no @sampleType.
 export function defaultSample(row: TextureNode): SampleType {
 	if (row.texel == ScalarKind.U32) { return SampleType.Uint; }
 	if (row.texel == ScalarKind.I32) { return SampleType.Sint; }
@@ -47,8 +45,7 @@ export struct StorageFormat {
 	format: TexelFormat;
 }
 
-// WGSL's core storage texel formats, in the order the refusal of another one lists them.
-export function storageFormats(): StorageFormat[] {
+export function coreStorageFormats(): StorageFormat[] {
 	return [
 		{ name: "rgba8unorm", format: TexelFormat.Rgba8unorm },
 		{ name: "rgba8snorm", format: TexelFormat.Rgba8snorm },
