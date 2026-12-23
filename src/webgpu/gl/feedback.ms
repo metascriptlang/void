@@ -22,7 +22,8 @@ when (webgl2 && !js) {
 		GL_TEXTURE_MIN_FILTER,
 		GL_VERTEX_SHADER,
 	} from "./constants";
-	import { bufferNameOf, restoreAfterCapture, unpackTightly } from "./backend.ms";
+	import { bufferNameOf } from "./buffer";
+	import { restoreAfterCapture, unpackTightly } from "./cache";
 	import { GPUBuffer, GPUShaderModuleDescriptor, labelText, stop } from "../types.ms";
 	import { Vec4f } from "../../shader/std";
 
