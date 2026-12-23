@@ -264,7 +264,8 @@ export function pipelineAhead(
 	const found: int32 = cache.indexOf(key);
 	if (found >= 0 && cache.entries[found].pipeline != 0) { return PipelineStanding.Made; }
 	if (found >= 0 && cache.entries[found].ticket != 0) {
-		return pipelineWaits(cache.entries[found].ticket) ? PipelineStanding.Waits : PipelineStanding.Missing;
+		const waits = pipelineWaits(cache.entries[found].ticket);
+		return waits ? PipelineStanding.Waits : PipelineStanding.Missing;
 	}
 	const ticket: int32 = askPipeline(describe(cache, program, layout, state, concrete, key));
 	if (ticket == 0) { return PipelineStanding.Missing; }

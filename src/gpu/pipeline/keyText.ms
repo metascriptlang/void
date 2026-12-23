@@ -5,19 +5,28 @@ import { stop } from "../stop";
 import { PipelineKey } from "./key";
 
 const KEYS_MAGIC: string = "pipelines-4";
-const KEY_FIELDS: Vec<string> = [
-	"program", "layout", "indexType", "state", "targets", "stencilOps", "stencilMasks",
-	"depthBias", "depthSlope", "depthClamp", "wireframe",
-];
 const INT32_MAX: int64 = 2147483647;
 const UINT32_MAX: int64 = 4294967295;
 export const INDEX_TYPE_MAX: int64 = 2;
 
-function fieldLimit(field: int32): int64 {
-	if (field < 2) { return INT32_MAX; }
-	if (field == 9 || field == 10) { return 1; }
-	return field == 2 ? INDEX_TYPE_MAX : UINT32_MAX;
+struct KeyField {
+	name: string;
+	limit: int64;
 }
+
+const KEY_FIELDS: Vec<KeyField> = [
+	{ name: "program", limit: INT32_MAX },
+	{ name: "layout", limit: INT32_MAX },
+	{ name: "indexType", limit: INDEX_TYPE_MAX },
+	{ name: "state", limit: UINT32_MAX },
+	{ name: "targets", limit: UINT32_MAX },
+	{ name: "stencilOps", limit: UINT32_MAX },
+	{ name: "stencilMasks", limit: UINT32_MAX },
+	{ name: "depthBias", limit: UINT32_MAX },
+	{ name: "depthSlope", limit: UINT32_MAX },
+	{ name: "depthClamp", limit: 1 },
+	{ name: "wireframe", limit: 1 },
+];
 
 // The text keeps the depth bias and slope as their 32 bits, as Heaps' signature keeps them
 // (h3d/impl/PipelineCache.hx setDepthBias), so a key read back is the key written.
@@ -34,8 +43,8 @@ function slopeOfBits(bits: uint32): float32 {
 }
 
 // `program=3 layout=1 indexType=2 state=… targets=… stencilOps=… stencilMasks=… depthBias=…
-// depthSlope=… depthClamp=0|1 wireframe=0|1`, every field a decimal number: the program and layout are door registry ids, so
-// the text belongs to the build whose registrations made it.
+// depthSlope=… depthClamp=0|1 wireframe=0|1`, every field a decimal number: the program and layout
+// are door registry ids, so the text belongs to the build whose registrations made it.
 export function keyText(key: PipelineKey): string {
 	return `program=${key.program} layout=${key.layout} indexType=${key.indexType as int32} ` +
 		`state=${key.state} targets=${key.targets} stencilOps=${key.stencilOps} ` +
@@ -44,16 +53,16 @@ export function keyText(key: PipelineKey): string {
 		`wireframe=${key.wireframe ? 1 : 0}`;
 }
 
-// A decimal number of at most `limit`, -1 for anything else: empty, a sign, a prefix, a trailing
+// A decimal number of at most `limit`, null for anything else: empty, a sign, a prefix, a trailing
 // letter or too large.
-function readNumber(text: string, limit: int64): int64 {
-	if (text.length == 0) { return -1; }
+function readNumber(text: string, limit: int64): int64 | null {
+	if (text.length == 0) { return null; }
 	let value: int64 = 0;
 	for (let i = 0; i < text.length; i++) {
 		const digit: int32 = (text.charCodeAt(i) as int32) - 48;
-		if (digit < 0 || digit > 9) { return -1; }
+		if (digit < 0 || digit > 9) { return null; }
 		value = value * 10 + digit;
-		if (value > limit) { return -1; }
+		if (value > limit) { return null; }
 	}
 	return value;
 }
@@ -66,22 +75,24 @@ export function parseKey(text: string): Result<PipelineKey, string> {
 	}
 	const values: int64[] = [];
 	for (let i = 0; i < (KEY_FIELDS.length as int32); i++) {
-		const prefix: string = KEY_FIELDS[i] + "=";
+		const field = KEY_FIELDS[i];
+		const prefix = `${field.name}=`;
 		if (!parts[i].startsWith(prefix)) {
 			return Result.err(`pipeline key text "${text}": field ${i + 1} is "${parts[i]}", ` +
 				`expected ${prefix}<number>`);
 		}
-		const digits: string = parts[i].slice(prefix.length, parts[i].length);
-		const value: int64 = readNumber(digits, fieldLimit(i));
-		if (value < 0) {
-			return Result.err(`pipeline key text "${text}": ${KEY_FIELDS[i]} holds "${digits}", ` +
-				`not a number from 0 to ${fieldLimit(i)}`);
+		const digits = parts[i].slice(prefix.length, parts[i].length);
+		const value = readNumber(digits, field.limit);
+		if (value === null) {
+			return Result.err(`pipeline key text "${text}": ${field.name} holds "${digits}", ` +
+				`not a number from 0 to ${field.limit}`);
 		}
 		values.push(value);
 	}
 	const slope: float32 = slopeOfBits(values[8] as uint32);
 	if (!Number.isFinite(slope)) {
-		return Result.err(`pipeline key text "${text}": depthSlope ${values[8]} is not a finite number`);
+		return Result.err(`pipeline key text "${text}": depthSlope ${values[8]} is not a ` +
+			"finite number");
 	}
 	return Result.ok({
 		program: values[0] as int32,
