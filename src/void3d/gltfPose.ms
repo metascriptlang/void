@@ -1,9 +1,12 @@
 import { Vec4, vec3 } from "../math/math3d";
-import { GltfCurvePath, GltfPoseTrack, KeySpan, sample, sampleIn, spanAt } from "./gltfCurve";
+import {
+	GltfCurveMode, GltfCurvePath, GltfPoseTrack, KeySpan, sample, sampleIn, spanAt, valueIn,
+} from "./gltfCurve";
 export { GltfPoseTrack } from "./gltfCurve";
 import {
 	Scene3D, NodeId3D, Transform3D, SceneError, isLive, findByName, setAnimatedLocal,
 } from "./scene";
+import { poseRow } from "./scene/placement";
 import {
 	AnimationRestTarget, AnimationChildSample, AnimationCompose, AnimationTrsSample,
 	AnimationComponent, stageSmoothCompose, stageExclusiveCompose, checkedTargets, checkedRests,
@@ -63,7 +66,21 @@ function firstWithTimes(
 	unreachable;
 }
 
-function applySample(ref local: Transform3D, path: GltfCurvePath, value: Vec4): void {
+const NO_VALUE: Vec4 = { x: NaN, y: NaN, z: NaN, w: NaN };
+
+// A track's value: bind sampled its curve, so the shape holds. The caller refuses one that is not
+// finite, for a whole pose at once.
+@inline function trackValue(track: Readonly<GltfPoseTrack>, span: KeySpan): Vec4 {
+	if (track.curve.mode != GltfCurveMode.CubicSpline) { return track.curve.valueIn(span); }
+	const sampled = track.curve.sampleIn(span);
+	return sampled.ok ? sampled.value : NO_VALUE;
+}
+
+@inline function sum(value: Vec4): float64 {
+	return (value.x as float64) + (value.y as float64) + (value.z as float64) + (value.w as float64);
+}
+
+@inline function applySample(ref local: Transform3D, path: GltfCurvePath, value: Vec4): void {
 	match (path) {
 		GltfCurvePath.Translation => { local.position = vec3(value.x, value.y, value.z); },
 		GltfCurvePath.Rotation => {
@@ -161,6 +178,7 @@ export function stageTrsChildInto(
 	while (pose.seeded.length > targets.length) { pose.seeded.pop(); }
 	let times: int32 = -1;
 	let span: KeySpan = { left: 0, onKey: true, u: 0.0, duration: 0.0 };
+	let total: float64 = 0.0;
 	for (let i = 0; i < pose.tracks.length; i++) {
 		if (pose.trackTimes[i] != times) {
 			times = pose.trackTimes[i];
@@ -168,13 +186,14 @@ export function stageTrsChildInto(
 			if (!found.ok) { return Result.err(GltfPoseError.Curve); }
 			span = found.value;
 		}
-		const sampled = pose.tracks[i].curve.sampleIn(span);
-		if (!sampled.ok) { return Result.err(GltfPoseError.Curve); }
+		const value: Vec4 = trackValue(pose.tracks[i], span);
+		total += sum(value);
 		const path = pose.tracks[i].curve.path;
 		const index: int32 = pose.trackTarget[i];
-		applySample(pose.seeded[index].value, path, sampled.value);
+		applySample(pose.seeded[index].value, path, value);
 		pose.seeded[index].present = pose.seeded[index].present.incl(animatedComponent(path));
 	}
+	if (!Number.isFinite(total)) { return Result.err(GltfPoseError.Curve); }
 	child.seconds = seconds;
 	child.samples.length = 0;
 	for (let i = 0; i < pose.seeded.length; i++) {
@@ -319,6 +338,7 @@ export function samplePose(this pose: GltfPose, seconds: float64): Result<int32,
 	}
 	let times: int32 = -1;
 	let span: KeySpan = { left: 0, onKey: true, u: 0.0, duration: 0.0 };
+	let total: float64 = 0.0;
 	for (let i = 0; i < pose.tracks.length; i++) {
 		if (pose.trackTimes[i] != times) {
 			times = pose.trackTimes[i];
@@ -326,12 +346,13 @@ export function samplePose(this pose: GltfPose, seconds: float64): Result<int32,
 			if (!found.ok) { return Result.err(GltfPoseError.Curve); }
 			span = found.value;
 		}
-		const sampled = pose.tracks[i].curve.sampleIn(span);
-		if (!sampled.ok) { return Result.err(GltfPoseError.Curve); }
-		applySample(scene.posedLocals[pose.trackSlot[i]], pose.tracks[i].curve.path, sampled.value);
+		const value: Vec4 = trackValue(pose.tracks[i], span);
+		total += sum(value);
+		applySample(scene.posedLocals[pose.trackSlot[i]], pose.tracks[i].curve.path, value);
 	}
+	if (!Number.isFinite(total)) { return Result.err(GltfPoseError.Curve); }
 	for (let slot = 0; slot < pose.animated.length; slot++) {
-		setAnimatedLocal(scene, pose.nodes[pose.animated[slot]], scene.posedLocals[slot]);
+		poseRow(scene, pose.nodes[pose.animated[slot]].index, scene.posedLocals[slot]);
 	}
 	return Result.ok(pose.animated.length as int32);
 }

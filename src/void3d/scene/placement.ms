@@ -26,12 +26,17 @@ export function setRetargetAnim(scene: Scene3D, id: NodeId3D, retarget: boolean)
 // setLocal for an animation's pose, which a retargeted node takes without its translation. A clip
 // that writes a node the value it has moves nothing, so a held pose costs no walk, skin or upload.
 export function setAnimatedLocal(scene: Scene3D, id: NodeId3D, pose: Transform3D): void {
-	const row: int32 = scene.liveRow(id, "setAnimatedLocal");
+	poseRow(scene, scene.liveRow(id, "setAnimatedLocal"), pose);
+}
+
+// setAnimatedLocal of a row the caller knows is live.
+export function poseRow(scene: Scene3D, row: int32, pose: Readonly<Transform3D>): void {
 	const rest: Vec3 | null =
 		scene.retargetRests.size == 0 ? null : scene.retargetRests.get(row);
 	const local: Transform3D = rest === null ? pose : { ...pose, position: rest };
 	if (scene.locals[row] == local) { return; }
-	setLocal(scene, id, local);
+	scene.locals[row] = local;
+	scene.markMoved(row);
 }
 
 export function followAt(scene: Scene3D, node: int32): int32 {

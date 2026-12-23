@@ -90,7 +90,7 @@ function bracketStart(times: Readonly<Span<float32>>, seconds: float64): int32 {
 	return left;
 }
 
-function linear(first: float32, second: float32, u: float64): float32 {
+@inline function linear(first: float32, second: float32, u: float64): float32 {
 	return ((1.0 - u) * (first as float64) + u * (second as float64)) as float32;
 }
 
@@ -99,6 +99,10 @@ function readValue(this curve: Readonly<GltfCurve>, at: int32): Vec4 {
 		x: curve.values[at], y: curve.values[at + 1], z: curve.values[at + 2],
 		w: curve.path == GltfCurvePath.Rotation ? curve.values[at + 3] : 0.0,
 	};
+}
+
+@inline function quatAt(values: Readonly<Span<float32>>, at: int32): Quat {
+	return { x: values[at], y: values[at + 1], z: values[at + 2], w: values[at + 3] };
 }
 
 function lengthSquared(this value: Vec4): float64 {
@@ -217,6 +221,29 @@ export function sample(
 	return curve.sampleIn(span);
 }
 
+// The value of a Step or Linear curve that `sample` has taken once: its shape is not checked again,
+// nor whether the value is finite.
+@inline export function valueIn(this curve: Readonly<GltfCurve>, span: KeySpan): Vec4 {
+	const held: boolean = span.onKey || curve.mode == GltfCurveMode.Step;
+	if (curve.path == GltfCurvePath.Rotation) {
+		const at: int32 = span.left * 4;
+		const from: Quat = quatAt(curve.values, at);
+		if (held) { return { x: from.x, y: from.y, z: from.z, w: from.w }; }
+		const value: Quat = from.slerp(quatAt(curve.values, at + 4), span.u as float32);
+		return { x: value.x, y: value.y, z: value.z, w: value.w };
+	}
+	const at: int32 = span.left * 3;
+	if (held) {
+		return { x: curve.values[at], y: curve.values[at + 1], z: curve.values[at + 2], w: 0.0 };
+	}
+	return {
+		x: linear(curve.values[at], curve.values[at + 3], span.u),
+		y: linear(curve.values[at + 1], curve.values[at + 4], span.u),
+		z: linear(curve.values[at + 2], curve.values[at + 5], span.u),
+		w: 0.0,
+	};
+}
+
 export function sampleIn(
 	this curve: Readonly<GltfCurve>,
 	span: KeySpan,
@@ -227,35 +254,21 @@ export function sampleIn(
 		return Result.err(GltfCurveError.Shape);
 	}
 	if (!curve.mode.isKnown()) { return Result.err(GltfCurveError.Mode); }
-	const offset: int32 = curve.mode == GltfCurveMode.CubicSpline ? curve.path.width() : 0;
-	const firstAt: int32 = span.left * stride + offset;
+	if (curve.mode != GltfCurveMode.CubicSpline) { return curve.checked(curve.valueIn(span)); }
+	const firstAt: int32 = span.left * stride + curve.path.width();
 	const secondAt: int32 = firstAt + stride;
 	const first: Vec4 = curve.readValue(firstAt);
-	if (span.onKey || curve.mode == GltfCurveMode.Step) { return curve.checked(first); }
+	if (span.onKey) { return curve.checked(first); }
 	const u: float64 = span.u;
 	const duration: float64 = span.duration;
 	const second: Vec4 = curve.readValue(secondAt);
-	if (curve.mode == GltfCurveMode.CubicSpline) {
-		const outgoing: Vec4 = curve.readValue(firstAt + curve.path.width());
-		const incoming: Vec4 = curve.readValue(secondAt - curve.path.width());
-		return curve.checked({
-			x: hermite(first.x, outgoing.x, incoming.x, second.x, u, duration),
-			y: hermite(first.y, outgoing.y, incoming.y, second.y, u, duration),
-			z: hermite(first.z, outgoing.z, incoming.z, second.z, u, duration),
-			w: hermite(first.w, outgoing.w, incoming.w, second.w, u, duration),
-		});
-	}
-	if (curve.path == GltfCurvePath.Rotation) {
-		const from: Quat = { x: first.x, y: first.y, z: first.z, w: first.w };
-		const to: Quat = { x: second.x, y: second.y, z: second.z, w: second.w };
-		const value: Quat = from.slerp(to, u as float32);
-		return curve.checked({ x: value.x, y: value.y, z: value.z, w: value.w });
-	}
+	const outgoing: Vec4 = curve.readValue(firstAt + curve.path.width());
+	const incoming: Vec4 = curve.readValue(secondAt - curve.path.width());
 	return curve.checked({
-		x: linear(first.x, second.x, u),
-		y: linear(first.y, second.y, u),
-		z: linear(first.z, second.z, u),
-		w: 0.0,
+		x: hermite(first.x, outgoing.x, incoming.x, second.x, u, duration),
+		y: hermite(first.y, outgoing.y, incoming.y, second.y, u, duration),
+		z: hermite(first.z, outgoing.z, incoming.z, second.z, u, duration),
+		w: hermite(first.w, outgoing.w, incoming.w, second.w, u, duration),
 	});
 }
 

@@ -163,6 +163,29 @@ test "a late invalid quaternion leaves the whole scene pose unchanged" {
 	assert pose.value.samplePose(0.0).ok;
 }
 
+test "a late value that is not finite leaves the whole scene pose unchanged" {
+	for (const mode of [GltfCurveMode.Step, GltfCurveMode.Linear]) {
+		for (const bad of [Infinity, -Infinity, NaN]) {
+			const scene = Scene3D.create(DrawContext.withUniformCapacity(0));
+			const node = group(scene, scene.rootId());
+			const good: GltfCurve = {
+				path: GltfCurvePath.Scale, mode: mode, times: [0.0, 1.0], values: [1, 1, 1, 2, 2, 2],
+			};
+			const late: GltfCurve = {
+				path: GltfCurvePath.Translation, mode: mode, times: [0.0, 1.0], values: [3, 0, 0, 3, bad as float32, 0],
+			};
+			const pose = GltfPose.bind(
+				scene, [node], [{ sourceNode: 0, curve: good }, { sourceNode: 0, curve: late }]);
+			assert pose.ok;
+			if (!pose.ok) { return; }
+			const sampled = pose.value.samplePose(1.0);
+			assert !sampled.ok && sampled.error == GltfPoseError.Curve;
+			assert scene.locals[node.index] == Transform3D.identity();
+			assert pose.value.samplePose(0.0).ok && scene.locals[node.index].position.x == 3.0;
+		}
+	}
+}
+
 test "duplicate node-property tracks fail at binding" {
 	const scene = Scene3D.create(DrawContext.withUniformCapacity(0));
 	const node = group(scene, scene.rootId());
