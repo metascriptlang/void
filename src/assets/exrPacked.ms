@@ -4,7 +4,7 @@
 
 import { BROKEN_CHUNK, ExrChunk, ExrPlane, ExrSample, planeRow, uint16At, wordsEach } from "./exrChunk";
 import { floatOf, halfOf } from "./hdrHalf";
-import { zlibDecode } from "./png";
+import { zlibDecode } from "./inflate";
 
 const B44_FLAT_SHIFT: int32 = 13;
 const B44_BLOCK_BYTES: int32 = 14;

@@ -8,7 +8,7 @@ when (emcc) {
 	// The page inflated the levels already (imageLoad.c), so what is still packed is broken.
 	function inflated(file: Readonly<Span<uint8>>, from: int32, stored: int32, expected: int32): uint8[] | null { return null; }
 } else {
-	import { zlibDecode } from "./png";
+	import { zlibDecode } from "./inflate";
 
 	function inflated(file: Readonly<Span<uint8>>, from: int32, stored: int32, expected: int32): uint8[] | null {
 		const out = zlibDecode(file.slice(from, from + stored), stored, expected, true);
