@@ -7994,7 +7994,7 @@ samplers. The door now has 16 and 16; Metal's stage samplers went from sokol's 1
 `ProgramKey.withCubeMap(reflection)` on Lit and LitTextured multiplies the tinted surface colour,
 before the colour transform and lighting, by the material's cube (`Material.texture15` view,
 `sampler8`) along `n` or `reflect(-normalize(camera - position), n)`, with plain and shadowed rows;
-it stops by name on pbr and on the colour transform. Pinned by `cubeReflectionCheck` and
+it stops by name on the colour transform. Pinned by `cubeReflectionCheck` and
 `doorLastSlotCheck` (red with the limit back at 15), and read back by
 `tests/integration/cubeReflection.ms` on Metal (m1m), D3D12 (d87) and WebGL2 (headless Chrome, in
 the web3d matrix): normal and reflected colours equal their references, and the control fails on
@@ -8003,11 +8003,12 @@ each. Heaps' `SpecularTexture` takes the same slots (below).
 **Cube maps on every surface program (2026-12-23).** `withCubeMap` also takes UnlitTextured and the pbr Lit and
 LitTextured keys, and the pixel-art preset and a frame with a normal target draw all of them but pbr: 54 rows more in
 `programKeys.txt`, plain, shadowed and Pcf5. An unlit program multiplies its texel before the colour is decoded, where the lit
-ones multiply the tinted surface, so each equals the same program over a colour multiplied beforehand; pbr multiplies
-its base colour, as Heaps' shader multiplies `pixelColor`. `UnlitBindings` reads the cube at the slots `LitBindings` does.
-`cubeReflectionCheck` runs both presets' fragment stages on the CPU; `cubeReflection.ms` draws a lit, a pbr (a plain textured
-one in pixel-art) and an unlit surface beside their references in both presets, and is a row of `msc build readback`. Not
-built: skinned, cutout, moving, emissive and normal-mapped keys with a cube.
+ones multiply the tinted surface, so a textured surface equals the same program over a texture multiplied beforehand; pbr
+multiplies its base colour, as Heaps' shader multiplies `pixelColor`. `UnlitBindings` reads the cube at the slots `LitBindings` does.
+A reflection starts at the eye, so a frame drawing one before `setCameraPosition` is refused, as a pbr one is
+(`programKeyCheck`). `cubeReflectionCheck` runs both presets' fragment stages on the CPU; `cubeReflection.ms` draws a lit, a pbr (a plain textured
+one in pixel-art) and an unlit surface beside their references in both presets, and is a row of `msc build readback`: Metal (m1m) and
+WebGL2 (headless Chrome) pass and their controls fail on every surface. Not built: skinned, cutout, moving, emissive and normal-mapped keys with a cube.
 
 **Specular texture (2026-12-05).** `ProgramKey.withSpecularTexture()` (bit 25) scales a textured pbr
 key's specular tint by a texel of the material's 2d texture at view slot 15 and sampler 8, the
@@ -8015,8 +8016,8 @@ cube-map slots (`material.texture15`, `sampler8`): Heaps' `SpecularTexture` is
 `specColor *= texture.get(calculatedUV).rgb` (`SpecularTexture.hx:11`), and void has no legacy
 specular, so the texel scales the tint that feeds the dielectric F0, as Bevy's
 `reflectance *= specular_tint` (`pbr_fragment.wgsl:300-325`). `pbrShade` carries that one tint and
-reflectance; the plain pbr programs pass the material's. `withCubeMap` refuses pbr, so no key reads
-both uses of the slot, and each option refuses the other by name. Declared on LitTextured pbr,
+reflectance; the plain pbr programs pass the material's. No key reads both uses of the slot: each
+option refuses the other by name. Declared on LitTextured pbr,
 plain, shadowed, cutout and cutout-shadowed; Heaps' PbrMaterial reuses `specularTexture` as the
 metal/rough map, which is `withPbrMaps`. Pinned by `specularTextureCheck` and
 `tests/aborts3d/cases/specularTextureCases.ms`; `tests/integration/specularTexture.ms` reads back a
