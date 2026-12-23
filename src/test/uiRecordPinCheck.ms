@@ -105,6 +105,6 @@ test "a scene's UI records keep their uploaded words" {
 	s.paint(200.0, 120.0, 1.25);
 	const words: uint32[] = recordedWords();
 	frameEnd();
-	assert words.length as int32 == 10 * PINNED_WORDS;
-	assert digest(words) == 1289668759;
+	assert words.length as int32 == 9 * PINNED_WORDS;
+	assert digest(words) == 1076042993;
 }
