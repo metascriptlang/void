@@ -69,8 +69,9 @@ export function bind(
 export function attachSkin(this pose: SkinPose): void {
 	if (pose.users == 0 && pose.jointBases[0] < 0) {
 		for (let part = 0; part < pose.palettes.length; part++) {
-			pose.jointBases[part] =
-				allocateJoints(pose.scene.context.joints, pose.palettes[part].joints.length as int32);
+			pose.jointBases[part] = allocateJoints(
+				pose.scene.context.joints, pose.palettes[part].joints.length as int32,
+			);
 			writeJoints(pose.scene.context.joints, pose.jointBases[part], pose.palettes[part],
 				pose.jointMatrices);
 		}
@@ -134,16 +135,18 @@ export function syncSkinPose(this pose: SkinPose): Result<int32, SkinPoseError> 
 		);
 	}
 	for (let part = 0; part < pose.palettes.length; part++) {
-		if (!pose.palettes[part].checkPalette(pose.inverseBindMatrices, scene.posedJoints[0..count]).ok) {
-			return Result.err(SkinPoseError.Palette);
-		}
+		const checked = pose.palettes[part].checkPalette(
+			pose.inverseBindMatrices, scene.posedJoints[0..count],
+		);
+		if (!checked.ok) { return Result.err(SkinPoseError.Palette); }
 	}
 	for (let joint = 0; joint < count; joint++) {
 		pose.jointMatrices[joint] = scene.posedJoints[joint];
 	}
 	for (let part = 0; part < pose.palettes.length; part++) {
 		if (pose.jointBases[part] < 0) { continue; }
-		writeJoints(scene.context.joints, pose.jointBases[part], pose.palettes[part], pose.jointMatrices);
+		writeJoints(scene.context.joints, pose.jointBases[part], pose.palettes[part],
+			pose.jointMatrices);
 	}
 	pose.revision += 1;
 	pose.posedPass = scene.worldPass;

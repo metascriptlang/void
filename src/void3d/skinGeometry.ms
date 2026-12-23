@@ -2,6 +2,7 @@ import { vec3, Vec3, Mat4 } from "../math/math3d";
 import {
 	MeshData,
 	MeshRayHit,
+	copy,
 	stride,
 	vertexCount,
 	rayIntersection as intersectMesh,
@@ -9,7 +10,6 @@ import {
 } from "./meshData";
 import { Ray } from "./ray";
 import { Face } from "../gpu/state";
-import { isLive } from "./scene";
 import { SkinInfluences } from "./skinInfluences";
 import { SkinPose, jointsLive, syncSkinPose } from "./skinPose";
 import { Bounds3D, addPoint } from "./bounds";
@@ -55,23 +55,6 @@ export interface SkinGeometry {
 	boundsRevision: uint64;
 }
 
-function copied(source: Readonly<MeshData>): MeshData {
-	let mesh = MeshData.empty();
-	mesh.hasUvs = source.hasUvs;
-	mesh.hasTangents = source.hasTangents;
-	mesh.hasUvB = source.hasUvB;
-	mesh.hasSkin = source.hasSkin;
-	mesh.bounds = source.bounds;
-	for (const value of source.vertices) { mesh.vertices.push(value); }
-	for (const index of source.indices) { mesh.indices.push(index); }
-	if (source.wideIndices !== null) {
-		let wide: Vec<uint32> = [];
-		for (const index of source.wideIndices) { wide.push(index); }
-		mesh.wideIndices = move wide;
-	}
-	return move mesh;
-}
-
 export function of(
 	this typeof SkinShape,
 	source: Readonly<MeshData>,
@@ -102,7 +85,7 @@ export function of(
 		if (Math.abs(sum - 1.0) > 0.00001) { return Result.err(SkinGeometryError.Influence); }
 	}
 	const made: SkinShape = {
-		source: copied(source), influences: move canonical, joints: joints, jointBoxes: [],
+		source: source.copy(), influences: move canonical, joints: joints, jointBoxes: [],
 	};
 	made.fitJointBoxes();
 	return Result.ok(made);
@@ -198,13 +181,14 @@ function fitJointBoxes(this shape: SkinShape): void {
 	return ((minX as float64) + maxX) + ((minY as float64) + maxY) + ((minZ as float64) + maxZ);
 }
 
+// Whether the pose holds a matrix for each of its joints, all of them still in the scene.
+function posed(this pose: Readonly<SkinPose>): boolean {
+	return pose.ready && pose.jointMatrices.length == pose.joints.length && pose.jointsLive();
+}
+
 export function syncBounds(this geometry: SkinGeometry): Result<int32, SkinGeometryError> {
 	geometry.boundsReady = false;
-	const joints: int32 = geometry.pose.joints.length as int32;
-	if (!geometry.pose.ready || geometry.pose.jointMatrices.length != joints) {
-		return Result.err(SkinGeometryError.Pose);
-	}
-	if (!geometry.pose.jointsLive()) { return Result.err(SkinGeometryError.Pose); }
+	if (!geometry.pose.posed()) { return Result.err(SkinGeometryError.Pose); }
 	let bounds = Bounds3D.empty();
 	let spread: float64 = 0.0;
 	for (const box of geometry.shape.jointBoxes) {
@@ -215,7 +199,7 @@ export function syncBounds(this geometry: SkinGeometry): Result<int32, SkinGeome
 	geometry.bounds = bounds;
 	geometry.boundsRevision = geometry.pose.revision;
 	geometry.boundsReady = true;
-	return Result.ok(joints);
+	return Result.ok(geometry.pose.joints.length as int32);
 }
 
 export function boundsCurrent(this geometry: Readonly<SkinGeometry>): boolean {
@@ -258,15 +242,10 @@ export function syncGeometry(this geometry: SkinGeometry): Result<int32, SkinGeo
 
 export function deformPublished(this geometry: SkinGeometry): Result<int32, SkinGeometryError> {
 	geometry.ready = false;
-	if (!geometry.pose.ready || geometry.pose.jointMatrices.length != geometry.pose.joints.length) {
-		return Result.err(SkinGeometryError.Pose);
-	}
-	for (const joint of geometry.pose.joints) {
-		if (!isLive(geometry.pose.scene, joint)) { return Result.err(SkinGeometryError.Pose); }
-	}
+	if (!geometry.pose.posed()) { return Result.err(SkinGeometryError.Pose); }
 	const count: int32 = geometry.shape.source.vertexCount();
 	const stride: int32 = geometry.shape.source.stride();
-	if (geometry.pending.vertices.length == 0) { geometry.pending = copied(geometry.shape.source); }
+	if (geometry.pending.vertices.length == 0) { geometry.pending = geometry.shape.source.copy(); }
 	if (geometry.pending.vertices.length != geometry.shape.source.vertices.length ||
 		geometry.shape.influences.joints.length != count * 4 ||
 		geometry.shape.influences.weights.length != count * 4) {
@@ -310,13 +289,8 @@ export function deformPublished(this geometry: SkinGeometry): Result<int32, Skin
 }
 
 export function spatialReady(this geometry: Readonly<SkinGeometry>): boolean {
-	if (!geometry.ready || !geometry.pose.ready || geometry.revision != geometry.pose.revision) {
-		return false;
-	}
-	for (const joint of geometry.pose.joints) {
-		if (!isLive(geometry.pose.scene, joint)) { return false; }
-	}
-	return true;
+	return geometry.ready && geometry.pose.ready &&
+		geometry.revision == geometry.pose.revision && geometry.pose.jointsLive();
 }
 
 export function rayIntersectionElements(
