@@ -503,8 +503,9 @@ const CHECKS: Check[] = [
 		name: "particleScene",
 		runs: [
 			...passes("particle scene:"),
-			refused(["the puffs differ between the targets"], ["VOID_PARTICLE_SCENE_CONTROL=1"]),
+			refused(["the puffs between the targets differ"], ["VOID_PARTICLE_SCENE_CONTROL=1"]),
 			refused(["fell through the floor"], ["VOID_PARTICLE_SCENE_CONTROL=2"]),
+			refused(["the GPU's torch and its picture differ"], ["VOID_PARTICLE_SCENE_CONTROL=3"]),
 		],
 	},
 	{
