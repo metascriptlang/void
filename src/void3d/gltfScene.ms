@@ -666,8 +666,9 @@ export function addGltfAssets(
 			assets.meshes.push(uploaded.value);
 			skinMesh = uploaded.value;
 		}
-		const skinned = data.skinMeshes[i];
-		if (skinMesh !== null && skinned !== null) {
+		if (skinMesh !== null) {
+			const skinned = data.skinMeshes[i];
+			if (skinned === null) { return undone(context, assets, GltfSceneError.InvalidData); }
 			const shape = SkinShape.of(skinned.mesh, skinned.influences);
 			if (!shape.ok) { return undone(context, assets, GltfSceneError.InvalidData); }
 			skinShape = shape.value;

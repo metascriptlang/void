@@ -1,15 +1,17 @@
-import { loadGltf, GltfError, validateGltfGraph } from "../void3d/gltf";
+import {
+	DEFAULT_MATERIAL, GltfData, GltfError, GltfTransform, loadGltf, validateGltfGraph,
+} from "../void3d/gltf";
 import { approx } from "./helpers";
 import { contextOf, meshAt, materialAt, storedJoint } from "./drawHelpers";
-import { vec3 } from "../math/math3d";
+import { identityQuat, vec3 } from "../math/math3d";
 import { Face, RenderState } from "../gpu/state";
 import {
 	DrawContext, DrawItem, EXTERNAL_GENERATION, meshFor, closeContext, releaseMesh, releaseMaterial,
 } from "../void3d/draw";
 import { Program, ProgramKey, withSkin } from "../void3d/gpu3d";
-import { indexAt, indexCount, vertexCount } from "../void3d/meshData";
+import { MeshData, addQuad, indexAt, indexCount, vertexCount } from "../void3d/meshData";
 import {
-	GltfMeshBinding, GltfSceneError, addGltfAssets, addGltfBoundNodes, closeGltfAssets,
+	GltfMeshBinding, GltfSceneError, addGltfAssets, addGltfBoundNodes, addGltfNodes, closeGltfAssets,
 } from "../void3d/gltfScene";
 import {
 	Scene3D, Transform3D, fromTranslation, rootId, nodeIdAt, closeScene, refreshChecked,
@@ -428,6 +430,47 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		assert refreshChecked(scene, items).ok && items.length == 2;
 		assert geometryA.deformIfStale().ok && geometryB.deformIfStale().ok;
 		assert approx(geometryA.mesh.vertices[0], 4.0) && approx(geometryB.mesh.vertices[0], 3.0);
+		closeScene(scene);
+		closeGltfAssets(assets.value);
+		closeContext(context);
+	}
+
+	function quadModel(): GltfData {
+		let quad: MeshData = MeshData.empty();
+		if (!addQuad(quad, vec3(0, 0, 0), vec3(1, 0, 0), vec3(1, 1, 0), vec3(0, 1, 0), vec3(0, 0, 1),
+			{ red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 }).ok) { unreachable; }
+		const local: GltfTransform = {
+			position: vec3(0, 0, 0), rotation: identityQuat(), scale: vec3(1, 1, 1),
+		};
+		return {
+			meshes: [quad, quad], meshMaterials: [DEFAULT_MATERIAL, DEFAULT_MATERIAL],
+			materials: [], textures: [], sceneRoots: [0],
+			nodes: [
+				{ name: "parent", mesh: 0, local: local, children: [1] },
+				{ name: "child", mesh: 1, local: local, children: [] },
+			],
+		};
+	}
+
+	test "a model made by hand with no skin mesh list uploads and draws its meshes" {
+		openTestDevice();
+		defer closeTestDevice();
+		const data = quadModel();
+		assert data.skinMeshes.length == 0;
+		const context = DrawContext.withUniformCapacity(256);
+		const assets = addGltfAssets(context, data, {
+			pass: RenderState.defaults(), block: [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+		});
+		assert assets.ok;
+		if (!assets.ok) { return; }
+		assert assets.value.bindings.length == 2;
+		for (const binding of assets.value.bindings) {
+			assert binding.skinMesh === null && binding.skinShape === null;
+		}
+		const scene = Scene3D.create(context);
+		assert addGltfNodes(scene, scene.rootId(), data, assets.value.bindings).ok;
+		let items: Vec<DrawItem> = [];
+		assert refreshChecked(scene, items).ok && items.length == 2;
 		closeScene(scene);
 		closeGltfAssets(assets.value);
 		closeContext(context);
