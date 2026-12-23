@@ -8,12 +8,11 @@ import {
 
 function sizeA(): MeshLodProjectedSize {
 	return {
-		localOriginRadius: 2.5,
+		boundsRadius: 2.5,
 		worldScaleX: 1.0,
 		worldScaleY: 2.0,
 		worldScaleZ: 3.0,
-		worldMirrored: false,
-		cameraDistanceFromWorldOrigin: 30.0,
+		cameraDistance: 30.0,
 		projectionDiagonalX: 1.0,
 		projectionDiagonalY: 2.0,
 		nearPlane: 0.25,
@@ -23,12 +22,11 @@ function sizeA(): MeshLodProjectedSize {
 
 function sizeB(): MeshLodProjectedSize {
 	return {
-		localOriginRadius: 1.25,
+		boundsRadius: 1.25,
 		worldScaleX: 4.0,
 		worldScaleY: 0.5,
 		worldScaleZ: 2.0,
-		worldMirrored: false,
-		cameraDistanceFromWorldOrigin: 10.0,
+		cameraDistance: 10.0,
 		projectionDiagonalX: 3.0,
 		projectionDiagonalY: 1.5,
 		nearPlane: 2.0,
@@ -156,8 +154,8 @@ test "meshLod zero threshold stops selection and missing thresholds retain LOD0"
 }
 
 test "meshLod both camera variants clamp distance to near before projection" {
-	const a: MeshLodProjectedSize = { ...sizeA(), cameraDistanceFromWorldOrigin: 0.0 };
-	const b: MeshLodProjectedSize = { ...sizeB(), cameraDistanceFromWorldOrigin: 1.0 };
+	const a: MeshLodProjectedSize = { ...sizeA(), cameraDistance: 0.0 };
+	const b: MeshLodProjectedSize = { ...sizeB(), cameraDistance: 1.0 };
 	const ratioA = a.referenceScreenRatioHeuristic();
 	const ratioB = b.referenceScreenRatioHeuristic();
 	assert ratioA.ok && ratioB.ok;
@@ -171,24 +169,21 @@ test "meshLod both camera variants clamp distance to near before projection" {
 	if (heuristic.ok) { assert Math.abs(heuristic.value - 0.1) < 1e-12; }
 }
 
-test "meshLod refuses invalid size and holds mirrored world integration" {
+test "meshLod refuses an invalid size" {
 	const nan: float64 = 0.0 / 0.0;
 	const infinite: float64 = 1.0 / 0.0;
 	const badScale: MeshLodProjectedSize = { ...sizeA(), worldScaleY: -1.0 };
-	const badRadius: MeshLodProjectedSize = { ...sizeA(), localOriginRadius: -1.0 };
-	const badDistance: MeshLodProjectedSize = { ...sizeA(), cameraDistanceFromWorldOrigin: -1.0 };
+	const badRadius: MeshLodProjectedSize = { ...sizeA(), boundsRadius: -1.0 };
+	const badDistance: MeshLodProjectedSize = { ...sizeA(), cameraDistance: -1.0 };
 	const badProjection: MeshLodProjectedSize = { ...sizeA(), projectionDiagonalX: 0.0 };
 	const badNear: MeshLodProjectedSize = { ...sizeA(), nearPlane: nan };
 	const zeroDenominator: MeshLodProjectedSize = {
-		...sizeA(), nearPlane: -1.0, cameraDistanceFromWorldOrigin: 0.0,
+		...sizeA(), nearPlane: -1.0, cameraDistance: 0.0,
 	};
 	const overflow: MeshLodProjectedSize = {
-		...sizeA(), localOriginRadius: 1e308, worldScaleZ: 1e308,
+		...sizeA(), boundsRadius: 1e308, worldScaleZ: 1e308,
 	};
 	const nonfinite: MeshLodProjectedSize = { ...sizeA(), meshLodScale: infinite };
-	const mirrored: MeshLodProjectedSize = {
-		...sizeA(), worldMirrored: true, worldScaleX: 10.0, worldScaleY: 1.0, worldScaleZ: 1.0,
-	};
 	assert !badScale.referenceScreenRatioHeuristic().ok;
 	assert !badRadius.referenceScreenRatioHeuristic().ok;
 	assert !badDistance.referenceScreenRatioHeuristic().ok;
@@ -197,9 +192,6 @@ test "meshLod refuses invalid size and holds mirrored world integration" {
 	assert !zeroDenominator.referenceScreenRatioHeuristic().ok;
 	assert !overflow.referenceScreenRatioHeuristic().ok;
 	assert !nonfinite.referenceScreenRatioHeuristic().ok;
-	const refused = mirrored.referenceScreenRatioHeuristic();
-	assert !refused.ok;
-	if (!refused.ok) { assert refused.error == MeshLodError.MirroredWorld; }
 }
 
 test "meshLod validates finite nonnegative ordered thresholds and owned copies" {
@@ -293,10 +285,10 @@ test "meshLod wide source range overflow is refused before any narrowing or sum"
 test "meshLod camera distances cross ordered levels then cull in both variants" {
 	const configA = MeshLod.create(3, [0.6, 0.2], 0.05);
 	const configB = MeshLod.create(4, [1.2, 0.8, 0.3], 0.1);
-	const farA: MeshLodProjectedSize = { ...sizeA(), cameraDistanceFromWorldOrigin: 90.0 };
-	const cullA: MeshLodProjectedSize = { ...sizeA(), cameraDistanceFromWorldOrigin: 300.0 };
-	const farB: MeshLodProjectedSize = { ...sizeB(), cameraDistanceFromWorldOrigin: 50.0 };
-	const cullB: MeshLodProjectedSize = { ...sizeB(), cameraDistanceFromWorldOrigin: 100.0 };
+	const farA: MeshLodProjectedSize = { ...sizeA(), cameraDistance: 90.0 };
+	const cullA: MeshLodProjectedSize = { ...sizeA(), cameraDistance: 300.0 };
+	const farB: MeshLodProjectedSize = { ...sizeB(), cameraDistance: 50.0 };
+	const cullB: MeshLodProjectedSize = { ...sizeB(), cameraDistance: 100.0 };
 	const ratioFarA = farA.referenceScreenRatioHeuristic();
 	const ratioCullA = cullA.referenceScreenRatioHeuristic();
 	const ratioFarB = farB.referenceScreenRatioHeuristic();

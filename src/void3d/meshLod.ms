@@ -1,9 +1,8 @@
-import { Mat4, Vec3, determinant3x3 } from "../math/math3d";
+import { Mat4, Vec3 } from "../math/math3d";
 
 export enum MeshLodError {
 	NonFiniteSize,
 	InvalidSize,
-	MirroredWorld,
 	InvalidConfig,
 	InvalidScreenRatio,
 	InvalidForcedLod,
@@ -14,15 +13,14 @@ export enum MeshLodError {
 	InvalidLod,
 }
 
-// Use Bounds.getBoundingRadius (sphere radius + center offset), matrix translation distance,
-// and projection-only _11/_22, as Heaps Mesh.hx:154-166; never substitute viewProj diagonals.
+// The sphere around the bounds, its world centre's distance from the eye, and projection-only
+// _11/_22, as Heaps Mesh.hx:154-166; never substitute viewProj diagonals.
 export struct MeshLodProjectedSize {
-	localOriginRadius: float64;
+	boundsRadius: float64;
 	worldScaleX: float64;
 	worldScaleY: float64;
 	worldScaleZ: float64;
-	worldMirrored: boolean;
-	cameraDistanceFromWorldOrigin: float64;
+	cameraDistance: float64;
 	projectionDiagonalX: float64;
 	projectionDiagonalY: float64;
 	nearPlane: float64;
@@ -64,26 +62,25 @@ const DRAW_ELEMENT_LIMIT: int64 = 2147483647;
 export function referenceScreenRatioHeuristic(
 	this size: MeshLodProjectedSize,
 ): Result<float64, MeshLodError> {
-	if (!Number.isFinite(size.localOriginRadius) ||
+	if (!Number.isFinite(size.boundsRadius) ||
 		!Number.isFinite(size.worldScaleX) || !Number.isFinite(size.worldScaleY) ||
 		!Number.isFinite(size.worldScaleZ) ||
-		!Number.isFinite(size.cameraDistanceFromWorldOrigin) ||
+		!Number.isFinite(size.cameraDistance) ||
 		!Number.isFinite(size.projectionDiagonalX) ||
 		!Number.isFinite(size.projectionDiagonalY) ||
 		!Number.isFinite(size.nearPlane) || !Number.isFinite(size.meshLodScale)) {
 		return Result.err(MeshLodError.NonFiniteSize);
 	}
-	if (size.worldMirrored) { return Result.err(MeshLodError.MirroredWorld); }
-	if (size.localOriginRadius < 0.0 || size.worldScaleX < 0.0 ||
+	if (size.boundsRadius < 0.0 || size.worldScaleX < 0.0 ||
 		size.worldScaleY < 0.0 || size.worldScaleZ < 0.0 ||
-		size.cameraDistanceFromWorldOrigin < 0.0 || size.meshLodScale < 0.0 ||
+		size.cameraDistance < 0.0 || size.meshLodScale < 0.0 ||
 		size.projectionDiagonalX <= 0.0 || size.projectionDiagonalY <= 0.0) {
 		return Result.err(MeshLodError.InvalidSize);
 	}
-	const denominator: float64 = Math.max(size.nearPlane, size.cameraDistanceFromWorldOrigin);
+	const denominator: float64 = Math.max(size.nearPlane, size.cameraDistance);
 	if (denominator <= 0.0) { return Result.err(MeshLodError.InvalidSize); }
 	const scale: float64 = Math.max(size.worldScaleX, Math.max(size.worldScaleY, size.worldScaleZ));
-	const worldRadius: float64 = Math.abs(size.localOriginRadius * scale);
+	const worldRadius: float64 = size.boundsRadius * scale;
 	const screenMultiple: float64 =
 		Math.max(0.5 * size.projectionDiagonalX, 0.5 * size.projectionDiagonalY);
 	const screenRadius: float64 = screenMultiple * worldRadius / denominator;
@@ -215,7 +212,8 @@ export interface MeshLodPick {
 	config: MeshLod;
 	ranges: MeshLodRanges;
 	material: int32;
-	localOriginRadius: float64;
+	boundsCenter: Vec3;
+	boundsRadius: float64;
 	forcedLod: int32;
 	inheritLod: boolean;
 }
@@ -252,16 +250,13 @@ export function screenRatioFor(
 	nearPlane: float32,
 	meshLodScale: float64,
 ): Result<float64, MeshLodError> {
-	const dx: float64 = (world.m41 - eye.x) as float64;
-	const dy: float64 = (world.m42 - eye.y) as float64;
-	const dz: float64 = (world.m43 - eye.z) as float64;
+	const fromEye: Vec3 = pick.boundsCenter * world - eye;
 	const size: MeshLodProjectedSize = {
-		localOriginRadius: pick.localOriginRadius,
+		boundsRadius: pick.boundsRadius,
 		worldScaleX: rowLength(world.m11, world.m12, world.m13),
 		worldScaleY: rowLength(world.m21, world.m22, world.m23),
 		worldScaleZ: rowLength(world.m31, world.m32, world.m33),
-		worldMirrored: world.determinant3x3() < 0.0,
-		cameraDistanceFromWorldOrigin: Math.sqrt(dx * dx + dy * dy + dz * dz),
+		cameraDistance: rowLength(fromEye.x, fromEye.y, fromEye.z),
 		projectionDiagonalX: projectionX as float64,
 		projectionDiagonalY: projectionY as float64,
 		nearPlane: nearPlane as float64,

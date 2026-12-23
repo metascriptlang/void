@@ -1,7 +1,7 @@
 import { SkinGeometry } from "../skinGeometry";
 import { DrawContext, DrawRange, MeshId, MaterialId } from "../draw";
 import { MeshLod, MeshLodRanges, MeshLodPick } from "../meshLod";
-import { boundingRadius } from "../bounds";
+import { boundingSphereRadius, center } from "../bounds";
 import { NodeKind, Transform3D, NodeId3D } from "./node";
 import { SceneError, Scene3D, meshError, payloadRow, requireOpen } from "./state";
 import { validateSkinNode } from "./skinCheck";
@@ -62,7 +62,8 @@ function lodPickOf(
 		config: { ...config, thresholds: [...config.thresholds] },
 		ranges: { ...ranges, ranges: [...ranges.ranges] },
 		material: slot,
-		localOriginRadius: context.meshData[mesh.index].bounds.boundingRadius(),
+		boundsCenter: context.meshData[mesh.index].bounds.center(),
+		boundsRadius: context.meshData[mesh.index].bounds.boundingSphereRadius() as float64,
 		forcedLod: -1,
 		inheritLod: false,
 	});

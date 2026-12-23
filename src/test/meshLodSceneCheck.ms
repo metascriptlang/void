@@ -42,8 +42,8 @@ function nineElements(lodCount: int32, elementCount: int64): MeshLodRanges {
 
 function pickOf(forcedLod: int32): MeshLodPick {
 	return {
-		config: twoLevels(), ranges: nineElements(2, 9), material: 0, localOriginRadius: 1.0,
-		forcedLod: forcedLod,
+		config: twoLevels(), ranges: nineElements(2, 9), material: 0,
+		boundsCenter: vec3(0.0, 0.0, 0.0), boundsRadius: 1.0, forcedLod: forcedLod,
 	};
 }
 
@@ -73,10 +73,23 @@ test "a forced level overrides the distance and a level past the count hides the
 	assert rangeAt(2, translation(0.0, 0.0, -1.0)) === null;
 }
 
-test "a mirrored world is refused by the pick" {
-	const pick = pickOf(-1);
-	const picked = pickedAt(pick, scaling(-1.0, 1.0, 1.0));
-	assert !picked.ok && picked.error == MeshLodError.MirroredWorld;
+test "a mirrored world picks the level its size picks unmirrored" {
+	for (const depth of [-1.0, -3.0, -20.0]) {
+		const plain = rangeAt(-1, { ...scaling(1.0, 2.0, 1.0), m43: depth as float32 });
+		const mirrored = rangeAt(-1, { ...scaling(1.0, -2.0, 1.0), m43: depth as float32 });
+		assert (plain === null) == (mirrored === null);
+		if (plain !== null && mirrored !== null) { assert plain.base == mirrored.base; }
+	}
+}
+
+test "a pick measures from the centre of the bounds, not from the mesh's pivot" {
+	const pick: MeshLodPick = { ...pickOf(-1), boundsCenter: vec3(10.0, 0.0, 0.0) };
+	const beside = pickedAt(pick, translation(-10.0, 0.0, -1.0));
+	assert beside.ok && beside.value !== null && beside.value.base == 0;
+	const behind = pickedAt(pick, translation(-10.0, 0.0, -3.0));
+	assert behind.ok && behind.value !== null && behind.value.base == 6;
+	const turned = pickedAt(pick, { ...scaling(-1.0, 1.0, 1.0), m41: 10.0, m43: -3.0 });
+	assert turned.ok && turned.value !== null && turned.value.base == 6;
 }
 
 function perspective(): Camera3D {
@@ -148,7 +161,22 @@ test "a LOD node's item draws level zero until a frame picks its level" {
 	const after = items[0].range;
 	assert after !== null && after.base == 6 && after.count == 3 && !items[0].lodCulled;
 	const pick = items[0].lod;
-	assert pick !== null && approx(pick.localOriginRadius as float32, 1.0);
+	assert pick !== null && approx(pick.boundsRadius as float32, 1.0);
+}
+
+test "a LOD node given another mesh measures that mesh's bounds" {
+	const context: DrawContext = shadowedContext();
+	const aside: MeshId = added(context, GpuMesh.fullscreen(0, 9));
+	context.meshData[aside.index] = {
+		...context.meshData[aside.index],
+		bounds: Bounds3D.fromPoints(vec3(9.0, 0.0, 0.0), vec3(11.0, 0.0, 0.0)),
+	};
+	const scene = Scene3D.create(context);
+	const node = lodNode(scene, -3.0);
+	assert setMeshOf(scene, node, aside).ok;
+	let items: Vec<DrawItem> = [];
+	const _count = refresh(scene, items);
+	assert pickedFrom(pickerOf(context), items).ok && items[0].lodCulled;
 }
 
 test "a LOD node refuses a table that does not fit its mesh" {
@@ -293,8 +321,8 @@ function litFrame(world: Mat4): LitFrame {
 		[{ base: 0, count: 0 }, { base: 0, count: 0 }]);
 	if (!ranges.ok) { unreachable; }
 	const pick: MeshLodPick = {
-		config: twoLevels(), ranges: ranges.value, material: 0, localOriginRadius: 1.0,
-		forcedLod: -1,
+		config: twoLevels(), ranges: ranges.value, material: 0,
+		boundsCenter: vec3(0.0, 0.0, 0.0), boundsRadius: 1.0, forcedLod: -1,
 	};
 	const item: DrawItem = { mesh: mesh.value, material: material.value, world: world, lod: pick };
 	let camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
@@ -305,10 +333,12 @@ function litFrame(world: Mat4): LitFrame {
 	return { began: began, published: renderer.generation != before };
 }
 
-test "a frame with a mirrored LOD item is refused before it is published" {
-	const mirrored = litFrame(scaling(-1.0, 1.0, 1.0));
-	assert !mirrored.began.ok && mirrored.began.error == RendererError.MeshLod;
-	assert !mirrored.published;
+test "a frame picks a mirrored LOD item, and is refused before it is published over a NaN world" {
+	assert litFrame(scaling(-1.0, 1.0, 1.0)).began.ok;
+	const nan: float32 = (0.0 / 0.0) as float32;
+	const broken = litFrame({ ...identity(), m11: nan });
+	assert !broken.began.ok && broken.began.error == RendererError.MeshLod;
+	assert !broken.published;
 }
 
 function placed(material: int32, x: float32, order: int32, lod: MeshLodPick | null): DrawItem {
