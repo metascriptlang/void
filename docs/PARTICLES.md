@@ -447,11 +447,24 @@ milliseconds, 1080p offscreen, opaque and unsorted, a GPU frame ending in a read
 | GPU frame, turbulence | 0.56-0.60 | | 2.71-2.77 | 10.3-10.4 |
 | GPU frame, turbulence, velocity, limits, noise, rotation, looks by speed and a sheet | 0.62 | | 3.67 | 14.9 |
 | CPU step, size and colour over life | 0.20-0.24 (0.83) | 1.23-1.25 (5.1) | | |
+| CPU step, the same with the Noise module | 0.50-0.52 | 2.93-2.96 | | |
 | CPU write of `ParticleVisual` rows | 0.17 (0.66) | 1.04-1.06 (4.1) | | |
 | CPU sort by distance | 0.19 (0.23) | 1.5-2.0 (3.1) | | |
 | CPU step and write, turbulence | 1.94-2.00 (7.7) | | | |
 
-Neither engine has been timed beside it: the head-to-head with Unity is not run.
+Beside Unity's own CPU system (`ParticleSystem.Simulate`, 6000.6.0f1, batch mode; `tests/unity/SpeedProbe.cs`
+and the same system in Void, in turns on one M3 Max with 14 threads and other work running, 2026-12-23; the
+best step of each run in milliseconds):
+
+| | Void | Unity |
+|---|---|---|
+| 16k, size and colour over life | 0.26-0.44 | 0.35 |
+| 100k, size and colour over life | 1.77-2.56 | 2.31-2.73 |
+| 16k, with the Noise module, high quality, one octave | 0.84-1.29 | 0.87-0.97 |
+| 100k, with the same Noise module | 4.38-5.92 | 4.91-5.16 |
+
+So the CPU step is level with Unity's: the two ranges overlap in every row, and the other work on the machine moved each
+by more than they differ. VFX Graph and Niagara have not been timed beside the GPU target.
 
 What holds the "both" rows: `particleParityCheck`, `particleExecutorCheck` and `gpuTrailsCheck` play one asset on
 the two targets and compare every particle, instance and trail; `particleUnityCheck` holds the CPU target to
