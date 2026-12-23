@@ -6,7 +6,7 @@
 // target. An image inside
 // a larger file is an entry of its own, named by the file's URL and a label (Bevy's AssetPath).
 
-import { LoadEntry, LoadState, LoadTable, whenSettled } from "../loader/load";
+import { LoadEntry, LoadState, LoadTable, whenSettledWithoutFrame } from "../loader/load";
 import { FileEntry, evictFile, loadFile, prefetchFile, releaseFile } from "../loader/file";
 import { FLOAT_TEXEL_BYTES, FloatPixels, ImageError, MAX_IMAGE_SIDE, isExr, isHdr, isKtx2 } from "./imageTypes";
 import { BlockImage, ktx2Codecs } from "./ktx2";
@@ -249,7 +249,7 @@ export class ImageEntry extends LoadEntry {
 		const fresh = this.again();
 		fresh.holders = 1;
 		fresh.decodeFrom(loadFile(this.sourceUrl), this.offset, this.length, this.mime);
-		fresh.whenSettled((): void => {
+		fresh.whenSettledWithoutFrame((): void => {
 			this.returning = false;
 			if (this.holders > 0) {
 				if (fresh.state == LoadState.Ready) {

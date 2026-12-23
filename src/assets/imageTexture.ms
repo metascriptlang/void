@@ -17,7 +17,7 @@ import { BlockFormat, BlockImage } from "./ktx2";
 import { FloatPixels } from "./imageTypes";
 import { encodedHalves } from "./hdrHalf";
 import { shrunkHalves } from "./shrink";
-import { LoadState, whenSettled } from "../loader/load";
+import { LoadState, whenSettledWithoutFrame } from "../loader/load";
 import { ImageEntry, dropDrawnWith, holdImage, releaseImage } from "./imageLoad";
 
 when (hcr || voidLiveAssets) { import { whenReloaded } from "../loader/live"; }
@@ -192,7 +192,7 @@ function drawnImage(entry: ImageEntry, asked: ImageLevels): DrawnImage {
 		});
 	}
 	if (entry.state == LoadState.Pending) {
-		entry.whenSettled((): void => {
+		entry.whenSettledWithoutFrame((): void => {
 			if (entry.loadState() == LoadState.Failed) { console.error(`void2d: ${entry.url} did not load (${entry.error}); it stays clear`); }
 			if (entry.loadState() == LoadState.Ready) { takeImage(entry); }
 		});
@@ -244,7 +244,7 @@ export function textureOf(entry: ImageEntry, levels: ImageLevels): Result<Textur
 }
 
 // Holds `entry` once more for the texture; a Failed entry is refused by name. The size of a Pending
-// one is 1 by 1 until settleLoads sees the image arrive, so cut tiles from it only then. One that
+// one is 1 by 1 until the image arrives, so cut tiles from it only then. One that
 // fails stays clear. Before there is a device the image waits for the first draw, as in three.js
 // (WebGLTextures.js:661 @61de141).
 export function imageTexture(entry: ImageEntry): Result<ImageTexture, ImageTextureError> {

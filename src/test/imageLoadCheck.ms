@@ -325,10 +325,21 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	}
 
 	async function returned(entry: ImageEntry): Promise<void> {
-		while (entry.returning) {
-			await sleepAsync(1);
-			const _left = settleLoads();
-		}
+		for (let i = 0; i < 2000 && entry.returning; i++) { await sleepAsync(1); }
+	}
+
+	test "a picture mounted while it loads is drawn once it arrives, though the app never settles loads" {
+		openTestDevice();
+		defer closeTestDevice();
+		imageCache().clearIdle();
+		const entry = loadImage(FIXTURE);
+		const flat = imageTexture(entry);
+		assert flat.ok && entry.state == LoadState.Pending;
+		if (!flat.ok) { return; }
+		for (let i = 0; i < 2000 && flat.value.texture.width == 1; i++) { await sleepAsync(1); }
+		assert flat.value.texture.width == 2 && flat.value.texture.asView() != 0 && !entry.hasContents();
+		flat.value.release();
+		entry.releaseImage();
 	}
 
 	test "a picture asked for with mips after its pixels went loads again, and the one without stays drawn" {

@@ -55,8 +55,7 @@ export class LoadEntry {
 		if (known !== null) { return known.promise; }
 		const loaded = new Loaded();
 		loadedPromises.set(this, loaded);
-		this.whenSettled((): void => { answerLoaded(this); });
-		keepSettling();
+		this.whenSettledWithoutFrame((): void => { answerLoaded(this); });
 		return loaded.promise;
 	}
 
@@ -260,8 +259,8 @@ function answerLoaded(entry: LoadEntry): void {
 	}
 }
 
-// How often loads settle while a promise of `loaded` waits and no frame calls settleLoads: one
-// frame at 60 Hz.
+// How often loads settle while Void itself waits on one and no frame calls settleLoads: one frame
+// at 60 Hz.
 const SETTLE_EVERY_MS: int32 = 16;
 let settling = false;
 
@@ -282,6 +281,11 @@ export function whenSettled(this entry: LoadEntry, listener: () => void): void {
 		return;
 	}
 	awaited.push({ entry: entry, listener: listener });
+}
+
+export function whenSettledWithoutFrame(this entry: LoadEntry, listener: () => void): void {
+	entry.whenSettled(listener);
+	keepSettling();
 }
 
 // Settles every entry a listener waits on and runs the listeners of those that settled, in the
