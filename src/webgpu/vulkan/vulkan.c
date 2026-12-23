@@ -2405,7 +2405,8 @@ uint64_t vulkanPipelineCacheSize(void) {
 
 uint64_t vulkanPipelineCacheRead(uint8_t *data, uint64_t bytes) {
 	size_t size = (size_t)bytes;
-	return vkd.vkGetPipelineCacheData(s_vk.device, s_vk.pipelineCache, &size, data) == VK_SUCCESS ? size : 0;
+	const VkResult result = vkd.vkGetPipelineCacheData(s_vk.device, s_vk.pipelineCache, &size, data);
+	return result == VK_SUCCESS || result == VK_INCOMPLETE ? size : 0;
 }
 
 int32_t vulkanComputePipelineCreate(uint64_t layout, uint64_t module, const char *entry, uint64_t *pipeline) {

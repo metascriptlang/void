@@ -1,6 +1,9 @@
 import { exists, mkdir, writeFileBytes } from "std/fs";
 import {
+	KeptPipelines,
 	QUIET_FRAMES,
+	keepRead,
+	noKeptPipelines,
 	openKeptPipelines,
 	pipelineMade,
 	quietEnough,
@@ -1344,6 +1347,13 @@ test "pipelines made on this driver are kept once 120 frames made no other, and 
 	const cut = openKeptPipelines(path);
 	assert cut.ok && cut.value.keptBytes == 0;
 	assert validationErrorsAfterClose(device) == 0;
+}
+
+test "a driver that writes fewer bytes than it announced has those kept" {
+	let kept: KeptPipelines = { ...noKeptPipelines(), path: "out/short.cache", grew: true };
+	const announced: uint8[] = [1, 2, 3, 4, 5, 6];
+	assert keepRead(kept, announced, 4).length == 4 && kept.keptBytes == 6;
+	assert keepRead(kept, announced, 0).length == 0;
 }
 
 test "asked pipelines are all compiled while the drawing thread never turns its loop" {
