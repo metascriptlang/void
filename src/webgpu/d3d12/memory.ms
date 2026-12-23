@@ -78,7 +78,7 @@ function listOf(this m: Memory, kind: HeapKind): int32 {
 	for (let i: int32 = 0; i < m.lists.length; i++) {
 		if (m.lists[i].kind == kind) { return i; }
 	}
-	return NOT_PLACED;
+	stop(`heap kind ${kind.toString()} asked of a memory that no device opened`);
 }
 
 function bufferKind(heapType: HeapType): HeapKind | null {
