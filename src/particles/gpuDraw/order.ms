@@ -58,30 +58,35 @@ export struct DrawView {
 	seen: Seen;
 }
 
-// Records the cull and the sort of `sim`'s alive list; answers the slots to draw, in draw order.
-export function ordered(ref order: GpuOrder, sim: GpuSimState, view: DrawView): Listed {
-	let list = order.seen;
-	const shown = culled(list, sim, view.toWorld, view.seen);
-	order.seen = list;
-	if (view.sort == ParticleSortMode.None) { return shown; }
-	if (order.capacity != sim.capacity) {
-		freeSort(order);
-		for (let i = 0; i < 2; i++) {
-			order.keys[i] = doorMakeBuffer(DOOR_BUFFER_STORAGE, [], (sim.capacity as int64) * 4);
-			order.slots[i] = doorMakeBuffer(DOOR_BUFFER_STORAGE, [], (sim.capacity as int64) * 4);
-		}
-		order.capacity = sim.capacity;
+function reserveSort(ref order: GpuOrder, capacity: int32): void {
+	if (order.capacity == capacity) { return; }
+	freeSort(order);
+	for (let i = 0; i < 2; i++) {
+		order.keys[i] = doorMakeBuffer(DOOR_BUFFER_STORAGE, [], (capacity as int64) * 4);
+		order.slots[i] = doorMakeBuffer(DOOR_BUFFER_STORAGE, [], (capacity as int64) * 4);
 	}
-	const counter = shown.counter as float32;
-	const keyParams: KeyParams = {
-		shape: vec4f(sim.stride as float32, counter, (view.sort as int32) as float32, 0.0),
+	order.capacity = capacity;
+}
+
+function recordKeys(order: GpuOrder, sim: GpuSimState, view: DrawView, shown: Listed): void {
+	const params: KeyParams = {
+		shape: vec4f(
+			sim.stride as float32, shown.counter as float32, (view.sort as int32) as float32, 0.0,
+		),
 		toX: view.toWorld.x, toY: view.toWorld.y, toZ: view.toWorld.z,
 		eye: vec4f(view.eye.x, view.eye.y, view.eye.z, 0.0),
 		forward: vec4f(view.forward.x, view.forward.y, view.forward.z, 0.0),
 	};
-	bindKernel(simKeysProgram, [sim.columnsBuffer(), shown.slots, shown.counters, order.keys[0], order.slots[0]][0..5]);
-	applyComputeUniformsOf(0, [keyParams][0..1]);
+	bindKernel(simKeysProgram, [
+		sim.columnsBuffer(), shown.slots, shown.counters, order.keys[0], order.slots[0],
+	][0..5]);
+	applyComputeUniformsOf(0, [params][0..1]);
 	computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
+}
+
+// Answers which half of the scratch holds the slots in order.
+function recordSort(order: GpuOrder, sim: GpuSimState, shown: Listed): int32 {
+	const counter = shown.counter as float32;
 	const blocks: SortParams = { shape: vec4f(counter, SORT_BLOCK as float32, 0.0, 0.0) };
 	bindKernel(simSortBlocksProgram, [shown.counters, order.keys[0], order.slots[0]][0..3]);
 	applyComputeUniformsOf(0, [blocks][0..1]);
@@ -97,7 +102,19 @@ export function ordered(ref order: GpuOrder, sim: GpuSimState, view: DrawView): 
 		computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
 		from = to;
 	}
-	return { ...shown, slots: order.slots[from] };
+	return from;
+}
+
+// Records the cull and the sort of `sim`'s alive list; answers the slots to draw, in draw order.
+export function ordered(ref order: GpuOrder, sim: GpuSimState, view: DrawView): Listed {
+	let list = order.seen;
+	const shown = culled(list, sim, view.toWorld, view.seen);
+	order.seen = list;
+	if (view.sort == ParticleSortMode.None) { return shown; }
+	reserveSort(order, sim.capacity);
+	recordKeys(order, sim, view, shown);
+	const half = recordSort(order, sim, shown);
+	return { ...shown, slots: order.slots[half] };
 }
 
 // The slots of `sim`'s alive list in `view`'s order, in a pass of its own.
