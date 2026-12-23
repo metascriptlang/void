@@ -6,7 +6,7 @@
 // 36-float rows (particles_copy.glsl @f62fdbde) against the draw from the columns. Metal, and D3D12 where `target.adapter` names the device.
 
 import {
-	COUNTERS, COUNT_LIST_A, DRAW_RECORD_OFFSET, GpuSimState, GpuStepPlan, endPart, firstPart, planStep, recordPart,
+	COUNTERS, COUNT_LIST_A, DRAW_RECORD_OFFSET, GpuSimState, aliveCounter, GpuStepPlan, endPart, firstPart, planStep, recordPart,
 } from "../../src/particles/gpuExecutor";
 import { GpuTurns, add, taken } from "../../src/particles/gpuTurns";
 import { ParticleSystemAsset, ParticleSortMode, ShapeType, SimTarget, SimulationSpace } from "../../src/particles/asset";
@@ -341,10 +341,18 @@ function drawGpu(arms: Vec<GpuArm>): void {
 	endPass();
 }
 
-function finish(buffer: uint32): void {
+function finish(buffer: uint32): Vec<uint8> {
 	let counterBytes: Vec<uint8> = new Array(COUNTERS * 4);
 	doorSubmitFrame();
 	if (doorReadBuffer(buffer, counterBytes) != 1) { console.log("readBuffer refused"); unreachable; }
+	return counterBytes;
+}
+
+// What the kernels say is alive, without which a fast step proves nothing.
+function livingOnGpu(sim: GpuSimState): int32 {
+	const bytes = finish(sim.countersBuffer());
+	const at = sim.aliveCounter() * 4;
+	return (bytes[at] as int32) + (bytes[at + 1] as int32) * 256 + (bytes[at + 2] as int32) * 65536 + (bytes[at + 3] as int32) * 16777216;
 }
 
 // One workload of `systems` systems of `live` particles; prints its rows under `name`.
@@ -356,11 +364,11 @@ function sweep(name: string, systems: int32, live: int32): void {
 		gpus.push(makeGpu(live));
 	}
 	const sync = gpus[0].sim.countersBuffer();
-	finish(sync);
+	const _done = finish(sync);
 	for (let n = 0; n < WARM; n++) {
 		cpuWorkAll(cpus);
 		stepAll(gpus);
-		finish(sync);
+		const _done = finish(sync);
 	}
 	let cpuMs: Vec<float64> = [];
 	let cpuFrame: Vec<float64> = [];
@@ -373,7 +381,7 @@ function sweep(name: string, systems: int32, live: int32): void {
 			cpuWorkAll(cpus);
 			const worked = performance.now();
 			drawCpu(cpus);
-			finish(sync);
+			const _done = finish(sync);
 			cpuMs.push(worked - started);
 			cpuFrame.push(performance.now() - started);
 		}
@@ -382,19 +390,22 @@ function sweep(name: string, systems: int32, live: int32): void {
 			stepAll(gpus);
 			if (DRAWS) { drawGpu(gpus); }
 			const encoded = performance.now();
-			finish(sync);
+			const _done = finish(sync);
 			gpuEncode.push(encoded - started);
 			gpuFrame.push(performance.now() - started);
 		}
 		for (let n = 0; n < FRAMES; n++) {
 			const started = performance.now();
-			finish(sync);
+			const _done = finish(sync);
 			empty.push(performance.now() - started);
 		}
 	}
 	let alive: int32 = 0;
 	for (const arm of cpus) { alive += arm.sys.count; }
-	console.log(`target.${name}.live ${alive}`);
+	let onGpu: int32 = 0;
+	for (const arm of gpus) { onGpu += livingOnGpu(arm.sim); }
+	console.log(`target.${name}.live ${alive} on the CPU, ${onGpu} of ${systems * live} on the GPU`);
+	if (onGpu < systems * live * 9 / 10) { throw new Error("benchParticlesTarget: the GPU's particles are not alive, its times say nothing"); }
 	console.log(`target.${name}.cpu.work.ms ${median(cpuMs)}`);
 	console.log(`target.${name}.cpu.frame.ms ${median(cpuFrame)}`);
 	console.log(`target.${name}.gpu.encode.ms ${median(gpuEncode)}`);
