@@ -6363,6 +6363,11 @@ is a new mechanism.
   reads only the item, so every layer draws in the order a per-layer sort gave. The spot's map is a one-layer array, so both maps bind as arrays and a frame that has
   only one of them substitutes it into the other's slot unchanged.
 - One cascade with an unbounded far bound is today's sun map, so no program key bit is added.
+- A sun with one cascade reads its matrix by a constant index, on a branch of its own (`dirShadowAt`), as
+  Godot compiles a sun without splits apart (`scene.glsl:3041-3044` @e7cfa294): a matrix picked by a value
+  costs Mali more than the products. UnderRealm's duel on a Seeker (Mali-G615), three rounds by turns,
+  2026-12-23: the 3D pass 10.21 ms before, 9.55 after. The pictures of `dirShadow.ms` and `cascadeClamp.ms`
+  are the same to the byte on Metal. A sun with more cascades keeps its cost.
 
 Pinned by `cascadesCheck.ms` (the bounds, the refusals, the slice corners, each cascade holding
 its slice, the texel size kept as the view turns and the centre on whole texels, the caster
