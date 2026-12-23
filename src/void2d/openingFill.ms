@@ -3,7 +3,7 @@ import {
 	CMD_INSTANCE_COUNT, CMD_INSTANCE_OFFSET, CMD_KIND, CMD_PIPELINE, CMD_RT_MODE, CMD_SHADER,
 	NO_SHADER,
 } from "./commandFields";
-import { CommandKind, NO_EFFECT, NO_INSTANCE_CLIP, Pipeline } from "./displayList";
+import { CommandKind, NO_EFFECT, Pipeline } from "./displayList";
 import { ScissorRect, scissorRectOf, scopeAt } from "./coverage";
 import { BlendMode } from "../gpu/state";
 import { floatOfBits } from "./floatBits";
@@ -54,6 +54,15 @@ function covers(origin: float32, extent: float32, dpi: float32, pixels: int32): 
 		(origin + extent) * dpi >= (pixels as float32) - EDGE_SLACK;
 }
 
+function clipKeepsFrame(
+	ui: Readonly<Span<uint32>>, clip: int32, shiftX: float32, shiftY: float32, size: FrameSize,
+): boolean {
+	const left: float32 = lane(ui, clip);
+	const top: float32 = lane(ui, clip + 1);
+	return covers(left + shiftX, lane(ui, clip + 2) - left, size.dpi, size.width) &&
+		covers(top + shiftY, lane(ui, clip + 3) - top, size.dpi, size.height);
+}
+
 function hidesFrame(
 	ui: Readonly<Span<uint32>>, at: int32, shiftX: float32, shiftY: float32, size: FrameSize,
 ): boolean {
@@ -62,7 +71,7 @@ function hidesFrame(
 	return lane(ui, at + WORD_UI_PARAMS0) == ((InstanceMode.Box as int32) as float32) &&
 		zeroLanes(ui, at + WORD_UI_PARAMS0 + 1, 3) && zeroLanes(ui, at + WORD_UI_PARAMS1, 4) &&
 		zeroLanes(ui, at + WORD_UI_UV_RADII, 4) && zeroLanes(ui, at + WORD_UI_BORDERS, 4) &&
-		lane(ui, at + WORD_UI_CLIP_RECT + 2) >= NO_INSTANCE_CLIP &&
+		clipKeepsFrame(ui, at + WORD_UI_CLIP_RECT, shiftX, shiftY, size) &&
 		(ui[at + WORD_UI_COLOR_FILL] >> 24) == 0xFF && (ui[at + WORD_UI_COLOR_EXTRA] >> 24) == 0 &&
 		lane(ui, affine + 1) == 0.0 && lane(ui, affine + 2) == 0.0 &&
 		covers(lane(ui, box) + shiftX, lane(ui, box + 2) * lane(ui, affine), size.dpi, size.width) &&
