@@ -32,14 +32,15 @@ function drawViewOf(
 
 // How far a particle's quad reaches: the pivot moves it by its sizes, a stretch draws it out behind the
 // particle. A least size on screen reaches as far as the camera is away, so nothing is left out then.
-function seenBy(sys: ParticleSystem, planes: Vec<Vec4>, cameraVelocity: Vec3): Seen {
+function seenBy(sys: ParticleSystem, sink planes: Vec<Vec4>, cameraVelocity: Vec3): Seen {
 	const renderer: Borrow<RendererModule> = sys.asset.renderer;
 	if (planes.length == 0 || renderer.minParticleSize > 0.0) { return everything(); }
 	const stretch: boolean = renderer.renderMode == RenderMode.Stretch;
 	return {
 		planes,
 		reach: vec4f(
-			1.0 + 2.0 * renderer.pivot.length(), stretch ? Math.abs(renderer.lengthScale) as float32 : 0.0,
+			1.0 + 2.0 * renderer.pivot.length(),
+			stretch ? Math.abs(renderer.lengthScale) as float32 : 0.0,
 			stretch ? Math.abs(renderer.velocityScale) as float32 : 0.0,
 			stretch ? cameraVelocity.scaled(renderer.cameraVelocityScale).length() : 0.0,
 		),
@@ -62,15 +63,16 @@ export function writeGpuTargetPoints(
 
 // The same as Program.ParticleVisual instances, the sheet's frames laid over `tile`.
 export function writeGpuTargetVisuals(
-	sys: ParticleSystem, eye: Vec3, forward: Vec3, tile: Vec4f, cameraVelocity: Vec3, stream: GpuStream,
-	planes: Vec<Vec4> = [],
+	sys: ParticleSystem, eye: Vec3, forward: Vec3, tile: Vec4f, cameraVelocity: Vec3,
+	stream: GpuStream, sink planes: Vec<Vec4> = [],
 ): void {
 	if (sys.gpuSim < 0) { return; }
 	recordWaiting();
 	const readsMove: boolean = targets[sys.gpuSim].curves.speedLooks.z == 1.0;
 	const rows = visualRows(sys.asset, sys.world, readsMove, tile, cameraVelocity);
 	let order = targets[sys.gpuSim].order;
-	writeVisualsGpu(order, targets[sys.gpuSim].sim, drawViewOf(sys, eye, forward, seenBy(sys, planes, cameraVelocity)), rows, stream);
+	const view = drawViewOf(sys, eye, forward, seenBy(sys, planes, cameraVelocity));
+	writeVisualsGpu(order, targets[sys.gpuSim].sim, view, rows, stream);
 	targets[sys.gpuSim].order = order;
 }
 
