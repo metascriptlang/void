@@ -1014,17 +1014,16 @@ when (voidSdfText && voidTextOutline) {
 	}
 }
 
-const NO_COLOUR_BOX: ColourTileBox = {
-	left: 0, top: 0, right: 0, bottom: 0, glyph: ColourGlyph.Absent, ppem: 0,
-};
-
 when (voidColourEmoji) {
+	function mayDrawColour(face: int32): boolean {
+		return hasColourTables(face);
+	}
+
 	function colourTileSize(sizePx: float32, bucketed: boolean): float32 {
 		return bucketed ? colourBucket(sizePx) : sizePx;
 	}
 
 	function colourBoxOf(g: LaidGlyph, tileSize: float32): ColourTileBox {
-		if (!hasColourTables(g.face)) { return NO_COLOUR_BOX; }
 		return colourTileBox(g.face, g.glyph, tileSize);
 	}
 
@@ -1063,12 +1062,16 @@ when (voidColourEmoji) {
 		});
 	}
 } else {
+	function mayDrawColour(face: int32): boolean {
+		return false;
+	}
+
 	function colourTileSize(sizePx: float32, bucketed: boolean): float32 {
 		return sizePx;
 	}
 
 	function colourBoxOf(g: LaidGlyph, tileSize: float32): ColourTileBox {
-		return NO_COLOUR_BOX;
+		return { left: 0, top: 0, right: 0, bottom: 0, glyph: ColourGlyph.Absent, ppem: 0 };
 	}
 
 	function colourPlacedGlyph(
@@ -1229,7 +1232,7 @@ export function placeLabel(index: int32, world: Transform2D, scale: float32): La
 				const g: LaidGlyph = entry.layout.glyphs[gi];
 				if (g.glyph == NO_GLYPH) { continue; }
 				const baseline: float32 = entry.layout.lines[g.line].baseline;
-				if (devicePerLocal > 0.0) {
+				if (devicePerLocal > 0.0 && mayDrawColour(g.face)) {
 					const sizePx: float32 = g.size * devicePerLocal;
 					let tileSize: float32 = colourTileSize(sizePx, bucketed);
 					let colourBox: ColourTileBox = colourBoxOf(g, tileSize);
