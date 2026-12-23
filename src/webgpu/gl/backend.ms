@@ -923,16 +923,17 @@ function clearEarlierErrors(): void {
 	while (oglGetError() != 0) {}
 }
 
+struct UncheckedCall {
+	what: string;
+	label: string | null;
+}
+
 const UNCHECKED_NAMED: int32 = 8;
 let uncheckedCount: int32 = 0;
-const uncheckedWhat: string[] = [];
-const uncheckedLabels: (string | null)[] = [];
+let unchecked: Vec<UncheckedCall> = [];
 
 function deferGlErrorCheck(what: string, label: string | null): void {
-	if (uncheckedCount < UNCHECKED_NAMED) {
-		uncheckedWhat.push(what);
-		uncheckedLabels.push(label);
-	}
+	if (uncheckedCount < UNCHECKED_NAMED) { unchecked.push({ what: what, label: label }); }
 	uncheckedCount += 1;
 }
 
@@ -941,15 +942,18 @@ function readDeferredGlError(): void {
 	const error = oglGetError();
 	if (error != 0) {
 		let named = "";
-		for (let i = 0; i < uncheckedWhat.length; i++) {
-			named += `${i == 0 ? "" : ", "}${uncheckedWhat[i]} of ${labelOf(uncheckedLabels[i])}`;
+		for (const call of unchecked) {
+			named += `${named == "" ? "" : ", "}${call.what} of ${labelOf(call.label)}`;
 		}
-		const more = uncheckedCount - (uncheckedWhat.length as int32);
-		stop(`GL error 0x${error.toString(16)} raised by one of the ${uncheckedCount} creates and copies since the last read: ${named}${more > 0 ? ` and ${more} more` : ""}`);
+		const more = uncheckedCount - (unchecked.length as int32);
+		if (more > 0) { named += ` and ${more} more`; }
+		stop(
+			`GL error 0x${error.toString(16)} raised by one of the ${uncheckedCount} ` +
+				`creates and copies since the last read: ${named}`,
+		);
 	}
 	uncheckedCount = 0;
-	uncheckedWhat.length = 0;
-	uncheckedLabels.length = 0;
+	unchecked.length = 0;
 }
 
 @inline function roundUp16(bytes: int64): int64 { return (bytes + 15) & ~(15 as int64); }
