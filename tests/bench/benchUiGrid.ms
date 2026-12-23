@@ -24,7 +24,7 @@ import { Color, rgba, tile } from "../../src/void2d/types";
 import { TextRun } from "../../src/void2d/textLayout";
 import { DEFAULT_FONT } from "../../src/void2d/font";
 import { PresentMode, setPresentMode } from "../../src/host/window";
-import { positiveEnv } from "./frameTimeLog";
+import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick as logFrameTime } from "./frameTimeLog";
 
 @include("../../src/host/bridge.h");
 
@@ -50,8 +50,7 @@ let labels: Vec<NodeRef> = [];
 let lengths: Vec<int32> = [];
 let touch: boolean = false;
 let frames: int32 = 0;
-let seconds: float64 = 30.0;
-let started: float64 = 0.0;
+let frameLog: FrameTimeLog = startFrameTimeLog(1);
 
 function channel(p: float32, q: float32, t0: float32): float32 {
 	let t: float32 = t0;
@@ -104,7 +103,6 @@ function init(): void {
 		const image: uint32 = makeImage(sheet.pixels as Readonly<Span<uint32>>, sheet.width, sheet.height);
 		icon = Texture.adopt(image, makeView(image), sheet.width, sheet.height);
 	}
-	seconds = (positiveEnv("BENCH_SECONDS", 30) as float64) * 1000.0;
 	const w: float32 = (WIDTH as float32) * 0.9 / (BUTTONS as float32);
 	const h: float32 = (HEIGHT as float32) * 0.9 / (BUTTONS as float32);
 	const cellW: float32 = w * 1.1;
@@ -147,11 +145,12 @@ function init(): void {
 	}
 	console.log(`bench: ${BUTTONS * BUTTONS} buttons, touch ${touch ? 1 : 0}, decorated ${decorated ? 1 : 0}`);
 	scene = s;
-	started = performance.now();
+	frameLog = startFrameTimeLog(positiveEnv("BENCH_SECONDS", 30));
 }
 
 function frame(): void {
 	if (scene === null) { return; }
+	const done: boolean = logFrameTime(frameLog, performance.now());
 	frames = frames + 1;
 	if (touch) {
 		const flip: boolean = frames % 2 == 0;
@@ -164,7 +163,7 @@ function frame(): void {
 	}
 	scene.tick(DT);
 	scene.present();
-	if (performance.now() - started >= seconds) { exit(0); }
+	if (done) { exit(0); }
 }
 
 setPresentMode(PresentMode.AutoNoVsync);

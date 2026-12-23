@@ -13,6 +13,10 @@
 // --ordered-z: its z and velocity generators share seed 42, so sorting by z sorts by speed and neighbours in the
 // draw order overlap on screen. Unset, the speeds are random over the draw order, as bevymark --ordered-z gives.
 //
+// Built with -d:benchMaterial each bird is a rectangle under the app's own shader, which samples the bird's
+// texture: Bevy's `--mode mesh2d`, a quad with a ColorMaterial per texture (docs/VOID2D.md row M1). BENCH_MATERIAL=tile
+// keeps the bird a sprite and gives the shader only its colour, the way that needs no texture of the shader's own.
+//
 // BENCH_COUNT (default 10000), BENCH_BIRD_TENTHS (the sprite's side in tenths of a pixel, 384), BENCH_SECONDS (30), BENCH_SKIP_STEPS (none: steps the birds take before the first frame, so the
 // first frames need not draw them all in one corner), BENCH_SAMPLES (1: the macOS window driver refuses more),
 // BENCH_IMAGE (the texture file, Bevy's assets/branding/icon.png). bevyBase/probe.m prints the
@@ -25,10 +29,13 @@ import { Texture } from "../../src/gpu/texture";
 import { setup2d, preparePipelines } from "../../src/void2d/draw";
 import { NodeRef, Scene2D } from "../../src/void2d/node";
 import { add, create, present, tick } from "../../src/void2d/scene";
-import { rgba, tile } from "../../src/void2d/types";
+import { rgba, tile, TextureSource } from "../../src/void2d/types";
+import { PixelColor } from "../../src/void2d/shader2d";
+import { shader2d } from "../../src/void2d/appShader";
+import { Sampler, Texture2d, Vec4f, vec4f, textureSample } from "../../src/shader/std";
 import { loadImageFile } from "../../src/assets/imageFile";
 import { PresentMode, setPresentMode } from "../../src/host/window";
-import { positiveEnv } from "./frameTimeLog";
+import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick as logFrameTime } from "./frameTimeLog";
 
 @include("../../src/host/bridge.h");
 
@@ -58,8 +65,7 @@ let ys: Vec<float32> = [];
 let vxs: Vec<float32> = [];
 let vys: Vec<float32> = [];
 let count: int32 = 0;
-let seconds: float64 = 30.0;
-let started: float64 = 0.0;
+let frameLog: FrameTimeLog = startFrameTimeLog(1);
 let seed: uint32 = 42;
 let pickSeed: uint32 = 42;
 
@@ -88,6 +94,35 @@ function solidTexture(side: int32): Texture {
 	return Texture.adopt(image, makeView(image), side, side);
 }
 
+when (benchMaterial) {
+	struct BirdBindings {
+		birdTex: Texture2d;
+		birdSmp: Sampler;
+	}
+
+	function textured(pixel: PixelColor, b: BirdBindings): PixelColor {
+		const texel: Vec4f = textureSample(b.birdTex, b.birdSmp, pixel.uv);
+		return { color: vec4f(texel.xyz * texel.w, texel.w) * pixel.color.w, uv: pixel.uv };
+	}
+
+	function tinted(pixel: PixelColor): PixelColor {
+		return { color: pixel.color * vec4f(1.0, 0.9, 1.0, 1.0), uv: pixel.uv };
+	}
+
+	shader2d(birdMaterial, textured);
+	shader2d(birdTint, tinted);
+
+	function birdOf(s: Scene2D, texture: Texture): NodeRef {
+		if (env.get("BENCH_MATERIAL") == "tile") { return s.sprite(tile(texture, BIRD, BIRD)).setShader(birdTint, []); }
+		const source: TextureSource = { texture: texture, target: null, madeView: 0 };
+		return s.rect(BIRD, BIRD, rgba(1.0, 1.0, 1.0, 1.0)).setShader(birdMaterial, [], [source]);
+	}
+} else {
+	function birdOf(s: Scene2D, texture: Texture): NodeRef {
+		return s.sprite(tile(texture, BIRD, BIRD));
+	}
+}
+
 function init(): void {
 	gfxSetup();
 	setup2d();
@@ -105,10 +140,9 @@ function init(): void {
 	count = positiveEnv("BENCH_COUNT", 10000);
 	BIRD = (positiveEnv("BENCH_BIRD_TENTHS", 384) as float32) / 10.0;
 	HALF = BIRD / 2.0;
-	seconds = (positiveEnv("BENCH_SECONDS", 30) as float64) * 1000.0;
 	const byVelocity: boolean = env.get("BENCH_ORDER") == "velocity";
 	for (let k: int32 = 0; k < count; k++) {
-		const bird = s.add(s.sprite(tile(textures[textureCount == 1 ? 0 : pick(textureCount)], BIRD, BIRD)).at(0.0, 0.0));
+		const bird = s.add(birdOf(s, textures[textureCount == 1 ? 0 : pick(textureCount)]).at(0.0, 0.0));
 		birds.push(bird);
 		xs.push(HALF);
 		ys.push(HALF);
@@ -123,7 +157,7 @@ function init(): void {
 		const steps: int32 = positiveEnv("BENCH_SKIP_STEPS", 1);
 		for (let k: int32 = 0; k < steps; k++) { stepBirds(); }
 	}
-	started = performance.now();
+	frameLog = startFrameTimeLog(positiveEnv("BENCH_SECONDS", 30));
 }
 
 function stepBirds(): void {
@@ -151,10 +185,11 @@ function stepBirds(): void {
 
 function frame(): void {
 	if (scene === null) { return; }
+	const done: boolean = logFrameTime(frameLog, performance.now());
 	stepBirds();
 	scene.tick(DT);
 	scene.present();
-	if (performance.now() - started >= seconds) { exit(0); }
+	if (done) { exit(0); }
 }
 
 setPresentMode(PresentMode.AutoNoVsync);
