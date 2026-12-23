@@ -217,7 +217,9 @@ function disposeFrame(this g: GifDecoder, hasTwoBack: boolean): Result<void, str
 			if (g.history[pi] != 0) { putTexel(g.out, pi, g.background, pi); }
 		}
 	}
-	for (let i: int32 = 0; i < g.out.length; i++) { g.background[i] = g.out[i]; }
+	const kept: Span<uint8> = g.background[0..g.background.length];
+	const shown: Readonly<Span<uint8>> = g.out[0..kept.length];
+	for (let i: int32 = 0; i < kept.length; i++) { kept[i] = shown[i]; }
 	return Result.ok(null);
 }
 
@@ -302,7 +304,7 @@ function gifLoadNext(this g: GifDecoder, hasTwoBack: boolean): Result<Frame, str
 	} else {
 		try g.disposeFrame(hasTwoBack);
 	}
-	for (let i: int32 = 0; i < g.history.length; i++) { g.history[i] = 0; }
+	g.history.fill(0);
 
 	while (true) {
 		const tag = g.get8();
