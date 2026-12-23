@@ -43,7 +43,8 @@ test "a Radiance picture loads as any image does, and is made smaller where it i
 	await settled(small);
 	assert small.width == 3 && small.height == 2 && small.byteSize() == 3 * 2 * 8;
 	small.releaseImage();
-	assert imageCache().evict(SKY);
+	const _evicted: boolean = imageCache().evict(SKY);
+	assert imageCache().peek(SKY) === null;
 	const over = loadImage(SKY, { maxWidth: 10, maxHeight: 10, fit: "cover" });
 	await settled(over);
 	assert over.width == 20 && over.height == 10;
