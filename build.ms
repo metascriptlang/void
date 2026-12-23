@@ -347,9 +347,17 @@ function jsTarget(modules: string[], what: string): BuildNode {
 	return command(argv, `test JS target, ${what}`);
 }
 
+// msc test --target=js names its output folder by the file, not the flags: two runs at once mix.
+function jsTargets(): BuildNode[] {
+	const off = jsTarget([], "modules-off");
+	const on = jsTarget(MODULES, "modules-on");
+	on.deps.push(off);
+	return [off, on];
+}
+
 export const js = step({
 	description: "the JavaScript target: refusals, lost devices, views and one WebGL2 frame",
-	inputs: [jsTarget([], "modules-off"), jsTarget(MODULES, "modules-on"), ...jsHarnesses()],
+	inputs: [...jsTargets(), ...jsHarnesses()],
 });
 
 function guest(name: string): BuildNode {
