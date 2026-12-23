@@ -926,36 +926,39 @@ export const budgets = step({
 	],
 });
 
-// The suites share out/golden, so each waits for the one before it.
-function goldenSuites(rules: string[]): BuildNode[] {
-	let before: BuildNode[] = display;
-	return rules.map((rule: string): BuildNode => {
-		const argv: Arg[] = xvfb === "" ? [] : [xvfb, "-a", "-s", XVFB_SCREEN];
-		argv.push("bash");
-		argv.push(path("scripts/goldenJudge.sh"));
-		for (const word of rule.split(" ")) {
-			argv.push(word);
-		}
-		const run = command(argv, `golden scenes: ${rule}`, [
-			path("scripts"),
-			path("docs"),
-			...evidence,
-		]);
-		for (const node of before) {
-			run.deps.push(node);
-		}
-		before = [run];
-		return run;
-	});
+// The suites share out/golden, so one command runs them in turn, and the last one's pictures stay.
+const JUDGE_EACH =
+	'judge=$1 bad=0; shift; for rule in "$@"; do bash "$judge" $rule || bad=1; done; exit $bad';
+
+function goldenSuites(rules: string[]): BuildNode {
+	const argv: Arg[] = xvfb === "" ? [] : [xvfb, "-a", "-s", XVFB_SCREEN];
+	for (const word of ["bash", "-c", JUDGE_EACH, "goldens"]) {
+		argv.push(word);
+	}
+	argv.push(path("scripts/goldenJudge.sh"));
+	for (const rule of rules) {
+		argv.push(rule);
+	}
+	const run = command(argv, `golden scenes: ${rules.join(", ")}`, [
+		path("scripts"),
+		path("docs"),
+		...evidence,
+	]);
+	for (const node of display) {
+		run.deps.push(node);
+	}
+	return run;
 }
 
 const NATIVE = hostOs == "windows" ? "d3d12" : hostOs == "macos" ? "metal" : "gl";
 export const goldens = step({
 	description: "every golden scene on this system's backend, with every module and with none",
-	inputs: goldenSuites([
-		hostOs == "windows" ? "exact d3d12" : `bound ${NATIVE}`,
-		`bare ${NATIVE}`,
-	]),
+	inputs: [
+		goldenSuites([
+			`bare ${NATIVE}`,
+			hostOs == "windows" ? "exact d3d12" : `bound ${NATIVE}`,
+		]),
+	],
 });
 
 const IOS_SAMPLES =
