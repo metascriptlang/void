@@ -14,6 +14,7 @@ import {
 	Preset,
 } from "../gpu3d";
 import { PixelFormat } from "../../gpu/door";
+import { declaresBlock } from "../../gpu/pipeline";
 import { applyStencilReference } from "../../gpu/draw";
 import { RenderState } from "../../gpu/state";
 import { Texture } from "../../gpu/texture";

@@ -1,4 +1,5 @@
 import { TextureId } from "../texture";
+import { isCurrent, liveCount } from "../slots";
 import { DrawContext } from "./context";
 
 // A mesh or a material of a DrawContext, named as M6 names a node (slots.ms). It names nothing
