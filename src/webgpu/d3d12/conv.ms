@@ -1,5 +1,9 @@
 import * as dxgi from "./dxgiFormat.ms";
-import { FORMAT_COUNT, GPUTextureFormat, nativeAt, textureFormatFacts } from "../types.ms";
+import { FORMAT_COUNT, GPUTextureFormat, compareNative, nativeAt, textureFormatFacts } from "../types.ms";
+
+export const COMPARISON_NEVER: int32 = 1;
+export const COMPARISON_ALWAYS: int32 = 8;
+const COMPARE_FUNCTIONS: int32[] = [1, 2, 3, 4, 5, 6, 7, 8];
 
 export struct FormatInfo {
 	texture: int32;
@@ -87,4 +91,8 @@ export function formatInfo(format: GPUTextureFormat, member: string): FormatInfo
 
 export function copyableFormat(info: FormatInfo): int32 {
 	return info.depth ? info.depthStencil : info.shaderResource;
+}
+
+export function compareFunction(compare: string | null, member: string): int32 {
+	return compareNative(COMPARE_FUNCTIONS, compare, member, "d3d12");
 }

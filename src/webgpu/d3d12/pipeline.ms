@@ -1,5 +1,5 @@
 import { dx12CompileLog, dx12ComputePipelineCreate, dx12MemoryRead, dx12Release, dx12RenderPipelineCreate, dx12ShaderCompile } from "./d3d12.h";
-import { formatInfo } from "./conv.ms";
+import { COMPARISON_ALWAYS, compareFunction, formatInfo } from "./conv.ms";
 import * as dxgi from "./dxgiFormat.ms";
 import { DX12_OK, NativeError, checked, checkedFor, stop } from "./frame.ms";
 import {
@@ -15,7 +15,6 @@ import {
 	GPUStencilFaceState,
 	blendFactorNative,
 	blendOperationNative,
-	compareNative,
 	labelOf,
 	stencilOperationNative,
 	stopOnUnportedShaderBindings,
@@ -54,7 +53,6 @@ const ALPHA_BLEND_FACTORS: int32[] = [
 	BLEND_DEST_ALPHA, BLEND_INV_DEST_ALPHA, BLEND_SRC_ALPHA_SAT, BLEND_BLEND_FACTOR, BLEND_INV_BLEND_FACTOR,
 ];
 const BLEND_OPERATIONS: int32[] = [1, 2, 3, 4, 5];
-const COMPARE_FUNCTIONS: int32[] = [1, 2, 3, 4, 5, 6, 7, 8];
 const STENCIL_OPERATIONS: int32[] = [1, 2, 3, 6, 4, 5, 7, 8];
 const TOPOLOGY_TYPES: int32[] = [1, 2, 2, 3, 3];
 const TOPOLOGIES: int32[] = [1, 2, 3, 4, 5];
@@ -85,7 +83,6 @@ const PIPELINE_STRIP_CUT: int32 = 20;
 const PIPELINE_DEPTH_CLAMP: int32 = 21;
 const PIPELINE_WIREFRAME: int32 = 22;
 const PIPELINE_WORDS: int32 = 23;
-const COMPARE_ALWAYS = 8;
 
 export struct ShaderNative {
 	label: string | null;
@@ -201,7 +198,7 @@ function stencilFace(ref words: int32[PIPELINE_WORDS], at: int32, face: GPUStenc
 	words[at] = stencilOperationNative(STENCIL_OPERATIONS, face.failOp ?? "", `depthStencil.${side}.failOp`, "d3d12");
 	words[at + 1] = stencilOperationNative(STENCIL_OPERATIONS, face.depthFailOp ?? "", `depthStencil.${side}.depthFailOp`, "d3d12");
 	words[at + 2] = stencilOperationNative(STENCIL_OPERATIONS, face.passOp ?? "", `depthStencil.${side}.passOp`, "d3d12");
-	words[at + 3] = compareNative(COMPARE_FUNCTIONS, face.compare, `depthStencil.${side}.compare`, "d3d12");
+	words[at + 3] = compareFunction(face.compare, `depthStencil.${side}.compare`);
 }
 
 function pipelineWords(descriptor: GPURenderPipelineDescriptor, topology: int32): int32[PIPELINE_WORDS] {
@@ -219,14 +216,14 @@ function pipelineWords(descriptor: GPURenderPipelineDescriptor, topology: int32)
 	stencilFace(words, PIPELINE_FRONT_FACE, descriptor.depthStencil.stencilFront, "stencilFront");
 	stencilFace(words, PIPELINE_BACK_FACE, descriptor.depthStencil.stencilBack, "stencilBack");
 	words[PIPELINE_DSV_FORMAT] = dxgi.UNKNOWN;
-	words[PIPELINE_DEPTH_FUNC] = COMPARE_ALWAYS;
+	words[PIPELINE_DEPTH_FUNC] = COMPARISON_ALWAYS;
 	const depthFormat = descriptor.depthStencil.format;
 	if (depthFormat == null) { return words; }
 	const info = formatInfo(depthFormat, "depthStencil.format");
 	words[PIPELINE_DSV_FORMAT] = info.depthStencil;
 	words[PIPELINE_DEPTH_ENABLE] = 1;
 	words[PIPELINE_DEPTH_WRITE] = descriptor.depthStencil.depthWriteEnabled ? 1 : 0;
-	words[PIPELINE_DEPTH_FUNC] = compareNative(COMPARE_FUNCTIONS, descriptor.depthStencil.depthCompare, "depthStencil.depthCompare", "d3d12");
+	words[PIPELINE_DEPTH_FUNC] = compareFunction(descriptor.depthStencil.depthCompare, "depthStencil.depthCompare");
 	words[PIPELINE_STENCIL_ENABLE] = info.stencil ? 1 : 0;
 	return words;
 }

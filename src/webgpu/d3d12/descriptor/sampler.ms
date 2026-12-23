@@ -1,12 +1,7 @@
+import { COMPARISON_NEVER, compareFunction } from "../conv.ms";
 import { dx12SamplerCreate } from "../d3d12.h";
 import { NativeError, checked, stop } from "../frame.ms";
-import {
-	GPUSamplerDescriptor,
-	addressModeNative,
-	compareNative,
-	linearFilter,
-	samplerMaxLod,
-} from "../../types.ms";
+import { GPUSamplerDescriptor, addressModeNative, linearFilter, samplerMaxLod } from "../../types.ms";
 import { clampedAnisotropy } from "../../validate.ms";
 import { put, vacate } from "../../pool.ms";
 import { grownCopy, handleAt } from "./heap.ms";
@@ -18,12 +13,10 @@ const FILTER_MAG_LINEAR: int32 = 0x04;
 const FILTER_MIN_LINEAR: int32 = 0x10;
 const FILTER_COMPARISON: int32 = 0x80;
 const FILTER_ANISOTROPIC: int32 = 0x55;
-const COMPARISON_NEVER: int32 = 1;
 const ADDRESS_WRAP: int32 = 1;
 const ADDRESS_MIRROR: int32 = 2;
 const ADDRESS_CLAMP: int32 = 3;
 const ADDRESS_MODES: int32[] = [ADDRESS_CLAMP, ADDRESS_WRAP, ADDRESS_MIRROR];
-const COMPARE_FUNCTIONS: int32[] = [1, 2, 3, 4, 5, 6, 7, 8];
 
 export function samplerKeyOf(descriptor: GPUSamplerDescriptor): SamplerKey {
 	const magLinear = linearFilter(descriptor.magFilter ?? "", "GPUSamplerDescriptor.magFilter", "d3d12");
@@ -46,7 +39,7 @@ export function samplerKeyOf(descriptor: GPUSamplerDescriptor): SamplerKey {
 		addressV: addressModeNative(ADDRESS_MODES, descriptor.addressModeV ?? "", "GPUSamplerDescriptor.addressModeV", "d3d12"),
 		addressW: addressModeNative(ADDRESS_MODES, descriptor.addressModeW ?? "", "GPUSamplerDescriptor.addressModeW", "d3d12"),
 		maxAnisotropy: maxAnisotropy,
-		compare: compare == null ? COMPARISON_NEVER : compareNative(COMPARE_FUNCTIONS, compare, "GPUSamplerDescriptor.compare", "d3d12"),
+		compare: compare == null ? COMPARISON_NEVER : compareFunction(compare, "GPUSamplerDescriptor.compare"),
 		minLod: descriptor.lodMinClamp,
 		maxLod: samplerMaxLod(descriptor.lodMaxClamp),
 	};
