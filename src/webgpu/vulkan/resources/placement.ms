@@ -40,7 +40,12 @@ export struct PlacedBuffer {
 
 const NO_BLOCK: OpenedBlock = { memory: 0, mapped: 0 };
 
-function openBlock(typeIndex: int32, size: uint64, owner: DedicatedOwner, map: boolean): OpenedBlock {
+function openBlock(
+	typeIndex: int32,
+	size: uint64,
+	owner: DedicatedOwner,
+	map: boolean,
+): OpenedBlock {
 	let memory: uint64 = 0;
 	const allocated = vulkanMemoryAllocate(typeIndex, size, owner.buffer, owner.image, memory);
 	if (allocated == VULKAN_OUT_OF_MEMORY) { return NO_BLOCK; }

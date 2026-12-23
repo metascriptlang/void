@@ -47,7 +47,8 @@ import {
 } from "./renderPassCache";
 
 const COLOR_ACCESS: uint32 = ACCESS_COLOR_ATTACHMENT_READ | ACCESS_COLOR_ATTACHMENT_WRITE;
-const DEPTH_ACCESS: uint32 = ACCESS_DEPTH_STENCIL_ATTACHMENT_READ | ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE;
+const DEPTH_ACCESS: uint32 = ACCESS_DEPTH_STENCIL_ATTACHMENT_READ |
+	ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE;
 const DEPTH_STAGES: uint32 = STAGE_EARLY_FRAGMENT_TESTS | STAGE_LATE_FRAGMENT_TESTS;
 
 struct PassAttachments {
@@ -172,8 +173,9 @@ function attachDepth(
 	);
 }
 
-// A Qualcomm driver skips the resolve of a pass without work, so one that draws nothing runs an occlusion query
-// (Dawn, PhysicalDeviceVk.cpp:1071-1074, CommandBufferVk.cpp:2022-2030, DeviceVk.cpp:1423-1453 @da6952f30).
+// A Qualcomm driver skips the resolve of a pass without work, so one that draws nothing runs an
+// occlusion query (Dawn, PhysicalDeviceVk.cpp:1071-1074, CommandBufferVk.cpp:2022-2030,
+// DeviceVk.cpp:1423-1453 @da6952f30).
 function readyWork(ref cache: RenderPassCache): Result<void, ResourceError> {
 	if (cache.work == 0) {
 		try checked(vulkanQueryPoolCreate(QUERY_OCCLUSION, 1, cache.work));

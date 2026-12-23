@@ -11,7 +11,9 @@ export function filter(mode: string, member: string): int32 {
 
 const ADDRESS_MODES: int32[] = [2, 0, 1];
 
-export function addressMode(mode: string, member: string): int32 { return addressModeNative(ADDRESS_MODES, mode, member, "vulkan"); }
+export function addressMode(mode: string, member: string): int32 {
+	return addressModeNative(ADDRESS_MODES, mode, member, "vulkan");
+}
 
 export const COMPARE_OPS: int32[] = [0, 1, 2, 3, 4, 5, 6, 7];
 

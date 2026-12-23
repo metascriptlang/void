@@ -14,8 +14,18 @@ import { ResourceError } from "../status";
 import { freeMemory } from "./placement";
 import { Retired, RetiredKind, VulkanResources } from "./state";
 
-export function retire(ref r: VulkanResources, kind: RetiredKind, native: uint64, memory: MemoryAllocation): void {
-	r.retired.push({ serial: recordingSerial(r.commandQueue), kind: kind, native: native, memory: memory });
+export function retire(
+	ref r: VulkanResources,
+	kind: RetiredKind,
+	native: uint64,
+	memory: MemoryAllocation,
+): void {
+	r.retired.push({
+		serial: recordingSerial(r.commandQueue),
+		kind: kind,
+		native: native,
+		memory: memory,
+	});
 }
 
 export function freeRetired(ref r: VulkanResources, retired: Retired): void {

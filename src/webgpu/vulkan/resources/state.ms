@@ -97,7 +97,13 @@ export const NO_ALLOCATION: MemoryAllocation = {
 };
 
 export const NO_PAGE: UploadPage = { native: 0, memory: NO_ALLOCATION, next: 0 };
-export const NO_BUFFER: BufferNative = { native: 0, rest: { stages: 0, access: 0 }, memory: NO_ALLOCATION, lastUse: 0, slice: 0 };
+export const NO_BUFFER: BufferNative = {
+	native: 0,
+	rest: { stages: 0, access: 0 },
+	memory: NO_ALLOCATION,
+	lastUse: 0,
+	slice: 0,
+};
 
 export const NO_TEXTURE: TextureNative = {
 	native: 0,

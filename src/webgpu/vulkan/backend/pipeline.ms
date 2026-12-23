@@ -25,8 +25,9 @@ import { natives, programs, ran, renderPasses, stopOnResource } from "./device";
 
 let kept: KeptPipelines = noKeptPipelines();
 
-// Mali's driver keeps nothing between runs (34 pipelines: 2.0 s, 17 ms from the file); desktop drivers have a cache of their own.
-// The app's working folder is its files folder (bridgeAndroidApp.c enterFilesDir).
+// Mali's driver keeps nothing between runs (34 pipelines: 2.0 s, 17 ms from the file); desktop
+// drivers have a cache of their own. The app's working folder is its files folder
+// (bridgeAndroidApp.c enterFilesDir).
 function keptPipelinesPath(): string {
 	when (android) {
 		return "vulkanPipelines.cache";
@@ -42,13 +43,17 @@ export function openPipelineCache(): void {
 }
 
 export function closePipelineCache(): void {
-	if (kept.grew && kept.path != "") { writeKept(kept.path, takePipelines(kept), vulkanAdapterDriverVersion()); }
+	if (kept.grew && kept.path != "") {
+		writeKept(kept.path, takePipelines(kept), vulkanAdapterDriverVersion());
+	}
 	kept = noKeptPipelines();
 }
 
 // Once per frame the host offers, drawn or not, so a still screen counts as quiet too.
 export function keepQuietPipelines(): void {
-	if (quietEnough(kept)) { writeKeptOnPool(kept.path, takePipelines(kept), vulkanAdapterDriverVersion()); }
+	if (quietEnough(kept)) {
+		writeKeptOnPool(kept.path, takePipelines(kept), vulkanAdapterDriverVersion());
+	}
 }
 
 export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescriptor): void {
@@ -60,7 +65,10 @@ export function destroyShaderModule(module: GPUShaderModule): void {
 }
 
 export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDescriptor): void {
-	ran("createRenderPipeline", pipelines.createRenderPipeline(programs, natives, renderPasses, id, descriptor));
+	ran(
+		"createRenderPipeline",
+		pipelines.createRenderPipeline(programs, natives, renderPasses, id, descriptor),
+	);
 	pipelineMade(kept);
 }
 

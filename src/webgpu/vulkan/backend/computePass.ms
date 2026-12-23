@@ -12,7 +12,10 @@ import {
 import { natives, programs, ran } from "./device";
 import { beginTimestamps, endTimestamps } from "./query";
 
-export function beginComputePass(encoder: GPUCommandEncoder, descriptor: GPUComputePassDescriptor): GPUComputePassEncoder {
+export function beginComputePass(
+	encoder: GPUCommandEncoder,
+	descriptor: GPUComputePassDescriptor,
+): GPUComputePassEncoder {
 	resources.settle(natives);
 	if (!computeBuffer(natives.commandQueue).ok) { stopOnVulkan(); }
 	beginTimestamps(descriptor.timestampWrites);
@@ -29,7 +32,10 @@ export function dispatchWorkgroups(x: int32, y: int32, z: int32): void {
 }
 
 export function dispatchWorkgroupsIndirect(buffer: GPUBuffer, offset: int64): void {
-	ran("dispatchWorkgroupsIndirect", pipelines.dispatchWorkgroupsIndirect(programs, natives, buffer, offset));
+	ran(
+		"dispatchWorkgroupsIndirect",
+		pipelines.dispatchWorkgroupsIndirect(programs, natives, buffer, offset),
+	);
 }
 
 export function endComputePass(): void {

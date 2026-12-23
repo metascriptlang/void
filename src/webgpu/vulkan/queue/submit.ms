@@ -132,8 +132,8 @@ export function queueSubmit(ref q: CommandQueue): Result<uint64, ResourceError> 
 	return Result.ok(q.submitted);
 }
 
-// Impeller's split (context_vk.cc:726-748, khr_swapchain_impl_vk.cc:486-494 @6c7c938): work recorded
-// before the screen pass is submitted without waiting on the swapchain image's acquire.
+// Impeller's split (context_vk.cc:726-748, khr_swapchain_impl_vk.cc:486-494 @6c7c938): work
+// recorded before the screen pass is submitted without waiting on the swapchain image's acquire.
 export function queueScreen(ref q: CommandQueue): Result<void, ResourceError> {
 	if (q.open < 0 || q.screen) { return Result.ok(null); }
 	if (vulkanPassOpen() == 0 && pending(q)) {
@@ -144,9 +144,10 @@ export function queueScreen(ref q: CommandQueue): Result<void, ResourceError> {
 	return Result.ok(null);
 }
 
-// ANGLE's submit at a framebuffer boundary (ContextVk.cpp:6195-6227 @dd43f14), as the Mali GLES driver
-// kicks at an FBO switch: one batched submit measured 1.3 ms later ready latency on the Seeker's Mali,
-// and ANGLE's own gate (1024 writes or an idle queue) never fired there (void-vulkan ready-latency R8).
+// ANGLE's submit at a framebuffer boundary (ContextVk.cpp:6195-6227 @dd43f14), as the Mali GLES
+// driver kicks at an FBO switch: one batched submit measured 1.3 ms later ready latency on the
+// Seeker's Mali, and ANGLE's own gate (1024 writes or an idle queue) never fired there (void-vulkan
+// ready-latency R8).
 export function queuePassEnded(ref q: CommandQueue): Result<void, ResourceError> {
 	if (q.open < 0 || q.screen || vulkanPassOpen() != 0 || !pending(q)) { return Result.ok(null); }
 	try checked(vulkanSubmitReady());

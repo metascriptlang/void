@@ -26,17 +26,26 @@ export function screenPassBegins(): void {
 
 export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	if (swapchain.resolveView !== null) {
-		stop("vulkan: the backend owns the multisampled canvas and resolves it into renderView; NativeSwapchain.resolveView stays null");
+		stop(
+			"vulkan: the backend owns the multisampled canvas and resolves it into renderView; " +
+				"NativeSwapchain.resolveView stays null",
+		);
 	}
 	if (swapchain.depthStencilView !== null) {
-		stop("vulkan: the backend owns the swapchain depth; NativeSwapchain.depthStencilView stays null");
+		stop(
+			"vulkan: the backend owns the swapchain depth; " +
+				"NativeSwapchain.depthStencilView stays null",
+		);
 	}
 	if (swapchain.renderView === null) { stop("vulkan: NativeSwapchain.renderView is null"); }
 	let image: uint64 = 0;
 	let view: uint64 = 0;
 	screenPassBegins();
 	commanded(vulkanSwapchainTarget(swapchain.renderView, image, view));
-	ran("getCurrentTexture", resources.acquireSwapchain(natives, swapchain.width, swapchain.height, image, view));
+	ran(
+		"getCurrentTexture",
+		resources.acquireSwapchain(natives, swapchain.width, swapchain.height, image, view),
+	);
 }
 
 export function beginWindowFrame(): void {
@@ -57,7 +66,8 @@ export function imageAcquired(): void {
 	frameAcquired(natives.commandQueue);
 }
 
-// The quarter turn (VkSwapchainCreateInfoKHR.preTransform) of the canvas getCurrentTexture hands out next.
+// The quarter turn (VkSwapchainCreateInfoKHR.preTransform) of the canvas getCurrentTexture hands
+// out next.
 export function turnCanvas(degrees: int32): void { natives.canvasTurn = degrees; }
 
 export function endWindowFrame(image: uint64, present: uint64): void {

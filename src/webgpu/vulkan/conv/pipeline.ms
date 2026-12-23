@@ -76,7 +76,13 @@ export function samplingStages(shaderStage: uint32): uint32 {
 	return stages;
 }
 
-const TOPOLOGIES: int32[] = [0, 1, TOPOLOGY_LINE_STRIP as int32, 3, TOPOLOGY_TRIANGLE_STRIP as int32];
+const TOPOLOGIES: int32[] = [
+	0,
+	1,
+	TOPOLOGY_LINE_STRIP as int32,
+	3,
+	TOPOLOGY_TRIANGLE_STRIP as int32,
+];
 
 export function topology(value: GPUPrimitiveTopology | null): uint32 {
 	return topologyNative(TOPOLOGIES, value, "primitive.topology", "vulkan") as uint32;

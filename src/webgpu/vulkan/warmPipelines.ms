@@ -1,7 +1,8 @@
 import { Atomic } from "std/atomic";
 import { vulkanRenderPipelineWarm, vulkanWarmGeneration, vulkanWarmStop } from "./vulkan.h";
 
-// What vkCreateGraphicsPipelines reads: handles and plain words, so a thread needs no table of the backend.
+// What vkCreateGraphicsPipelines reads: handles and plain words, so a thread needs no table of the
+// backend.
 export struct PipelineWords {
 	layout: uint64;
 	renderPass: uint64;
@@ -25,7 +26,8 @@ struct TicketSlot { newest: Atomic<int32>; }
 
 struct CompileJobs { running: Atomic<int32>; }
 
-// The newest ticket compiled in each slot. One that a later ticket's slot covers reads as compiled, so its draw makes it in place.
+// The newest ticket compiled in each slot. One that a later ticket's slot covers reads as compiled,
+// so its draw makes it in place.
 let compiled: TicketSlot[256];
 let givenUp: int32 = 0;
 let issued: int32 = 0;
@@ -59,8 +61,8 @@ struct Asked {
 let waiting: Asked[] = [];
 
 // One job for the batch, first asked first compiled, as Filament's one compiler thread
-// (VulkanPipelineCache.cpp:219-232 @0c00399): more jobs bring the first picture later (docs/GPU.md, void2d asks).
-// Not an actor: one the drawing thread makes runs only when that thread yields.
+// (VulkanPipelineCache.cpp:219-232 @0c00399): more jobs bring the first picture later (docs/GPU.md,
+// void2d asks). Not an actor: one the drawing thread makes runs only when that thread yields.
 async function compileWaiting(): Promise<void> {
 	const generation = vulkanWarmGeneration();
 	const batch = [...waiting];

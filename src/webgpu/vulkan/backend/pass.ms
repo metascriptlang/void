@@ -14,7 +14,11 @@ import {
 import { natives, programs, ran, renderPasses } from "./device";
 import { beginTimestamps, endTimestamps } from "./query";
 
-export function beginRenderPass(encoder: GPUCommandEncoder, descriptor: GPURenderPassDescriptor, extent: GPUExtent3D): GPURenderPassEncoder {
+export function beginRenderPass(
+	encoder: GPUCommandEncoder,
+	descriptor: GPURenderPassDescriptor,
+	extent: GPUExtent3D,
+): GPURenderPassEncoder {
 	beginTimestamps(descriptor.timestampWrites);
 	ran("beginRenderPass", pass.beginRenderPass(natives, renderPasses, descriptor, extent));
 	pipelines.beginBindings(programs, false);
@@ -47,7 +51,14 @@ export function setScissorRect(x: int32, y: int32, width: int32, height: int32):
 	pipelines.setScissorRect(natives.passTurn, x, y, width, height);
 }
 
-export function setViewport(x: float32, y: float32, width: float32, height: float32, minDepth: float32, maxDepth: float32): void {
+export function setViewport(
+	x: float32,
+	y: float32,
+	width: float32,
+	height: float32,
+	minDepth: float32,
+	maxDepth: float32,
+): void {
 	pipelines.setViewport(natives.passTurn, x, y, width, height, minDepth, maxDepth);
 }
 

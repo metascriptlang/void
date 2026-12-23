@@ -113,7 +113,8 @@ export function forDevice(this typeof MemoryAllocator, device: MemoryDevice): Me
 	}
 	return {
 		device: device,
-		// "picked by looking at memory usage of Android apps" (ANGLE, vk_renderer.cpp:2965-2973 @dd43f14).
+		// "picked by looking at memory usage of Android apps"
+		// (ANGLE, vk_renderer.cpp:2965-2973 @dd43f14).
 		sizes: AllocationSizes.clamped(8 * MEGABYTE, 8 * MEGABYTE),
 		groups: groups,
 		blockCount: 0,
@@ -129,7 +130,14 @@ function blockSizeOf(this m: MemoryAllocator, typeIndex: int32): uint64 {
 }
 
 function emptyBlock(): MemoryBlock {
-	return { memory: 0, mapped: 0, size: 0, dedicated: false, dedicatedAllocated: 0, offsets: emptyOffsets() };
+	return {
+		memory: 0,
+		mapped: 0,
+		size: 0,
+		dedicated: false,
+		dedicatedAllocated: 0,
+		offsets: emptyOffsets(),
+	};
 }
 
 function addBlock(
@@ -258,7 +266,14 @@ export function memoryAllocate(
 		if (inBlock.ok) { return Result.ok(m.placed(group, i, inBlock.value, request, alignment)); }
 	}
 	const closed = m.groups[group].closedSlot();
-	const slot = try addBlock(m, group, opened ? blockSize : blockSize / 2, NO_OWNER, false, closed);
+	const slot = try addBlock(
+		m,
+		group,
+		opened ? blockSize : blockSize / 2,
+		NO_OWNER,
+		false,
+		closed,
+	);
 	const inBlock = try blockAllocate(m.groups[group].blocks[slot], padded);
 	return Result.ok(m.placed(group, slot, inBlock, request, alignment));
 }
@@ -298,8 +313,15 @@ export function memoryFree(
 	return Result.ok(null);
 }
 
-export function mappedRange(this m: MemoryAllocator, allocation: MemoryAllocation, offset: uint64, bytes: uint64): MappedRange {
-	if (m.device.types[allocation.typeIndex].properties.has(MemoryProperty.HostCoherent)) { return { offset: 0, size: 0 }; }
+export function mappedRange(
+	this m: MemoryAllocator,
+	allocation: MemoryAllocation,
+	offset: uint64,
+	bytes: uint64,
+): MappedRange {
+	if (m.device.types[allocation.typeIndex].properties.has(MemoryProperty.HostCoherent)) {
+		return { offset: 0, size: 0 };
+	}
 	const atom = m.device.nonCoherentAtomSize;
 	const start = (allocation.offset + offset) / atom * atom;
 	const end = alignUp(allocation.offset + offset + bytes, atom);

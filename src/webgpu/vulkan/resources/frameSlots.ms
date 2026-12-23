@@ -6,13 +6,17 @@ import { hasFlag } from "../../types/flags.ms";
 import { BufferNative, FRAME_SLOTS, VulkanResources } from "./state";
 import { submit } from "./submission";
 
-// A transient buffer read in place by draws gets one host-visible copy per frame slot, so writeBuffer is a
-// memcpy with no copy and no barrier (sokol _sg_vk_shared_buffer_t; the d3d12 backend's upload-heap ring).
+// A transient buffer read in place by draws gets one host-visible copy per frame slot, so
+// writeBuffer is a memcpy with no copy and no barrier (sokol _sg_vk_shared_buffer_t; the d3d12
+// backend's upload-heap ring).
 export function rotates(descriptor: GPUBufferDescriptor): boolean {
-	const usage = descriptor.usage;
-	return descriptor.transient && hasFlag(usage, GPUBufferUsage.COPY_DST as int32)
-		&& !hasFlag(usage, GPUBufferUsage.STORAGE as int32) && !hasFlag(usage, GPUBufferUsage.QUERY_RESOLVE as int32)
-		&& !hasFlag(usage, GPUBufferUsage.MAP_READ as int32) && !hasFlag(usage, GPUBufferUsage.MAP_WRITE as int32);
+	const readElsewhere = (GPUBufferUsage.STORAGE as int32) |
+		(GPUBufferUsage.QUERY_RESOLVE as int32) |
+		(GPUBufferUsage.MAP_READ as int32) |
+		(GPUBufferUsage.MAP_WRITE as int32);
+	return descriptor.transient &&
+		hasFlag(descriptor.usage, GPUBufferUsage.COPY_DST as int32) &&
+		!hasFlag(descriptor.usage, readElsewhere);
 }
 
 export function frameBase(this buffer: BufferNative, r: VulkanResources): uint64 {

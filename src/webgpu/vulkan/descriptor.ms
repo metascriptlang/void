@@ -185,7 +185,10 @@ export function allocateSet(
 	layout: int32,
 ): Result<SetAllocation, ResourceError> {
 	if (cache.setLayoutEmpty(layout)) {
-		console.log("webgpu vulkan: a set of an empty layout is never allocated: an empty group is not bound");
+		console.log(
+			"webgpu vulkan: a set of an empty layout is never allocated: an empty group is not " +
+				"bound",
+		);
 		unreachable;
 	}
 	if (cache.layouts[layout].available.length == 0) { try growPool(cache.layouts[layout]); }
@@ -194,8 +197,16 @@ export function allocateSet(
 
 // A command buffer can read a bound set until its submission completes, so the set returns to
 // its pool only once `finishDeallocations` sees `serial` completed.
-export function deallocateSet(ref cache: DescriptorCache, allocation: SetAllocation, serial: uint64): void {
-	cache.layouts[allocation.layout].pending.push({ serial: serial, pool: allocation.pool, set: allocation.index });
+export function deallocateSet(
+	ref cache: DescriptorCache,
+	allocation: SetAllocation,
+	serial: uint64,
+): void {
+	cache.layouts[allocation.layout].pending.push({
+		serial: serial,
+		pool: allocation.pool,
+		set: allocation.index,
+	});
 }
 
 function finishLayout(ref layout: SetLayout, completed: uint64): void {

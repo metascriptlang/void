@@ -13,8 +13,8 @@ export function mapAsync(ref r: VulkanResources, buffer: GPUBuffer): Result<void
 	if (lastUse > r.commandQueue.submitted) {
 		if (recordingPending(r.commandQueue)) {
 			stop(
-				`mapAsync: GPUBuffer ${buffer.id} has work that was not submitted while a command ` +
-					"encoder records; submit the encoder first",
+				`mapAsync: GPUBuffer ${buffer.id} has work that was not submitted while a ` +
+					"command encoder records; submit the encoder first",
 			);
 		}
 		try submit(r);

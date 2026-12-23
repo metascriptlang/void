@@ -18,7 +18,10 @@ let deviceName: string = "";
 
 export function setup(environment: NativeEnvironment): GPUDevice {
 	if (environment.device !== null || environment.context !== null) {
-		stop("vulkan: requestDevice adopts the device vulkanDeviceCreate opened; NativeEnvironment.device and .context stay null");
+		stop(
+			"vulkan: requestDevice adopts the device vulkanDeviceCreate opened; " +
+				"NativeEnvironment.device and .context stay null",
+		);
 	}
 	commanded(vulkanDeviceReady());
 	deviceName = vulkanAdapterName() as string;

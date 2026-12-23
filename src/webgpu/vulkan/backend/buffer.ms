@@ -24,6 +24,10 @@ export function getMappedRange(buffer: GPUBuffer, offset: int64, length: int64):
 	return read.value;
 }
 
-export function writeMappedRange<T>(buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): void {
+export function writeMappedRange<T>(
+	buffer: GPUBuffer,
+	offset: int64,
+	data: Readonly<Span<T>>,
+): void {
 	ran("writeMappedRange", resources.writeMapped(natives, buffer, offset, data));
 }

@@ -7,7 +7,11 @@ import { put, slotOf, vacate } from "../../pool.ms";
 import { retire } from "./retire";
 import { NO_ALLOCATION, RetiredKind, VulkanResources } from "./state";
 
-export function createSampler(ref r: VulkanResources, id: uint32, descriptor: GPUSamplerDescriptor): Result<void, ResourceError> {
+export function createSampler(
+	ref r: VulkanResources,
+	id: uint32,
+	descriptor: GPUSamplerDescriptor,
+): Result<void, ResourceError> {
 	let native: uint64 = 0;
 	try checked(vulkanSamplerCreate(
 		filter(descriptor.magFilter ?? "", "GPUSamplerDescriptor.magFilter"),

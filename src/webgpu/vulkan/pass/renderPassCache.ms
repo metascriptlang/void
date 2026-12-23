@@ -27,7 +27,14 @@ export function newPassKey(): Vec<uint32> {
 	return [0];
 }
 
-export function colorKeyWords(ref key: Vec<uint32>, format: int32, samples: int32, load: uint32, store: uint32, resolveFormat: int32): void {
+export function colorKeyWords(
+	ref key: Vec<uint32>,
+	format: int32,
+	samples: int32,
+	load: uint32,
+	store: uint32,
+	resolveFormat: int32,
+): void {
 	key[0] += 1;
 	key.push(format as uint32);
 	key.push(samples as uint32);
@@ -68,13 +75,19 @@ export function cachedPass(this cache: RenderPassCache, key: Readonly<Span<uint3
 	for (const pass of cache.passes) {
 		if (pass.words != key.length) { continue; }
 		let same = true;
-		for (let i: int32 = 0; i < pass.words && same; i++) { same = cache.keys[pass.start + i] == key[i]; }
+		for (let i: int32 = 0; i < pass.words && same; i++) {
+			same = cache.keys[pass.start + i] == key[i];
+		}
 		if (same) { return pass.native; }
 	}
 	return 0;
 }
 
-export function rememberPass(ref cache: RenderPassCache, key: Readonly<Span<uint32>>, native: uint64): void {
+export function rememberPass(
+	ref cache: RenderPassCache,
+	key: Readonly<Span<uint32>>,
+	native: uint64,
+): void {
 	cache.passes.push({ start: cache.keys.length, words: key.length, native: native });
 	for (const word of key) { cache.keys.push(word); }
 }

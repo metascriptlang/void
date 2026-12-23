@@ -76,16 +76,18 @@ function nextBuffer(ref q: CommandQueue): Result<void, ResourceError> {
 	return Result.ok(null);
 }
 
-// wgpu-core's close_and_swap (command/mod.rs:576-655 @4fb3cca) and ANGLE's outside-render-pass commands: a
-// pass's barriers are known once its draws are recorded, so they go into the buffer submitted ahead of it.
+// wgpu-core's close_and_swap (command/mod.rs:576-655 @4fb3cca) and ANGLE's outside-render-pass
+// commands: a pass's barriers are known once its draws are recorded, so they go into the buffer
+// submitted ahead of it.
 export function passBuffer(ref q: CommandQueue): Result<void, ResourceError> {
 	try nextBuffer(q);
 	q.drawn = true;
 	return Result.ok(null);
 }
 
-// A compute pass recorded behind a render pass in one buffer "frequently causes a crash on Qualcomm GPUs"
-// (Dawn, PhysicalDeviceVk.cpp:1059-1064, CommandBufferVk.cpp:1390-1400 @da6952f30); no driver minds the split.
+// A compute pass recorded behind a render pass in one buffer "frequently causes a crash on Qualcomm
+// GPUs" (Dawn, PhysicalDeviceVk.cpp:1059-1064, CommandBufferVk.cpp:1390-1400 @da6952f30); no driver
+// minds the split.
 export function computeBuffer(ref q: CommandQueue): Result<void, ResourceError> {
 	if (!q.drawn) { return Result.ok(null); }
 	try nextBuffer(q);

@@ -76,7 +76,8 @@ export function imageUsageBits(usage: int32, depth: boolean): uint32 {
 
 export function imageUsageFlags(usage: int32, depth: boolean): uint32 {
 	const flags = imageUsageBits(usage, depth);
-	return hasFlag(usage, GPUTextureUsage.TRANSIENT_ATTACHMENT as int32) ? flags : flags | TRANSFER_DST;
+	if (hasFlag(usage, GPUTextureUsage.TRANSIENT_ATTACHMENT as int32)) { return flags; }
+	return flags | TRANSFER_DST;
 }
 
 export function bufferMemoryKind(usage: int32): MemoryKind {
@@ -86,14 +87,18 @@ export function bufferMemoryKind(usage: int32): MemoryKind {
 }
 
 export function bufferRest(usage: int32): BufferRest {
-	const shader = hasFlag(usage, GPUBufferUsage.UNIFORM as int32) || hasFlag(usage, GPUBufferUsage.STORAGE as int32);
+	const shader = hasFlag(usage, GPUBufferUsage.UNIFORM as int32) ||
+		hasFlag(usage, GPUBufferUsage.STORAGE as int32);
 	let stages: uint32 = 0;
 	let access: uint32 = 0;
 	if (hasFlag(usage, GPUBufferUsage.INDIRECT as int32)) {
 		stages |= STAGE_DRAW_INDIRECT;
 		access |= ACCESS_INDIRECT_COMMAND_READ;
 	}
-	if (hasFlag(usage, GPUBufferUsage.INDEX as int32) || hasFlag(usage, GPUBufferUsage.VERTEX as int32)) {
+	if (
+		hasFlag(usage, GPUBufferUsage.INDEX as int32) ||
+		hasFlag(usage, GPUBufferUsage.VERTEX as int32)
+	) {
 		stages |= STAGE_VERTEX_INPUT;
 	}
 	if (hasFlag(usage, GPUBufferUsage.INDEX as int32)) { access |= ACCESS_INDEX_READ; }
@@ -105,7 +110,10 @@ export function bufferRest(usage: int32): BufferRest {
 		stages |= STAGE_HOST;
 		access |= ACCESS_HOST_READ;
 	}
-	if (hasFlag(usage, GPUBufferUsage.COPY_SRC as int32) || hasFlag(usage, GPUBufferUsage.COPY_DST as int32)) {
+	if (
+		hasFlag(usage, GPUBufferUsage.COPY_SRC as int32) ||
+		hasFlag(usage, GPUBufferUsage.COPY_DST as int32)
+	) {
 		stages |= STAGE_TRANSFER;
 	}
 	if (hasFlag(usage, GPUBufferUsage.COPY_SRC as int32)) { access |= ACCESS_TRANSFER_READ; }
@@ -114,7 +122,8 @@ export function bufferRest(usage: int32): BufferRest {
 
 export function textureRest(usage: int32, aspect: uint32): TextureRest {
 	const depth = aspect != ASPECT_COLOR;
-	const shader = hasFlag(usage, GPUTextureUsage.TEXTURE_BINDING as int32) || hasFlag(usage, GPUTextureUsage.STORAGE_BINDING as int32);
+	const shader = hasFlag(usage, GPUTextureUsage.TEXTURE_BINDING as int32) ||
+		hasFlag(usage, GPUTextureUsage.STORAGE_BINDING as int32);
 	const attachment = hasFlag(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32);
 	let stages: uint32 = 0;
 	let access: uint32 = 0;
@@ -130,7 +139,10 @@ export function textureRest(usage: int32, aspect: uint32): TextureRest {
 		stages |= STAGE_COLOR_ATTACHMENT_OUTPUT;
 		access |= ACCESS_COLOR_ATTACHMENT_READ;
 	}
-	if (hasFlag(usage, GPUTextureUsage.COPY_SRC as int32) || hasFlag(usage, GPUTextureUsage.COPY_DST as int32)) {
+	if (
+		hasFlag(usage, GPUTextureUsage.COPY_SRC as int32) ||
+		hasFlag(usage, GPUTextureUsage.COPY_DST as int32)
+	) {
 		stages |= STAGE_TRANSFER;
 	}
 	if (hasFlag(usage, GPUTextureUsage.COPY_SRC as int32)) { access |= ACCESS_TRANSFER_READ; }
@@ -144,5 +156,10 @@ export function textureRest(usage: int32, aspect: uint32): TextureRest {
 }
 
 export function swapchainRest(): TextureRest {
-	return { stages: STAGE_COLOR_ATTACHMENT_OUTPUT, access: 0, layout: LAYOUT_PRESENT, aspect: ASPECT_COLOR };
+	return {
+		stages: STAGE_COLOR_ATTACHMENT_OUTPUT,
+		access: 0,
+		layout: LAYOUT_PRESENT,
+		aspect: ASPECT_COLOR,
+	};
 }

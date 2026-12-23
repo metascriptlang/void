@@ -37,7 +37,10 @@ export function flushAhead(ref r: VulkanResources): Result<void, ResourceError> 
 	return flushed.ok ? closed : flushed;
 }
 
-export function queued(ref r: VulkanResources, recorded: Result<void, ResourceError>): Result<void, ResourceError> {
+export function queued(
+	ref r: VulkanResources,
+	recorded: Result<void, ResourceError>,
+): Result<void, ResourceError> {
 	let flushed = recorded;
 	if (recorded.ok) {
 		endPass(r.queue);

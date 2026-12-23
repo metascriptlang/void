@@ -96,7 +96,9 @@ function swappedOrder(format: GPUTextureFormat): GPUTextureFormat {
 
 function listed(formats: Readonly<Span<SurfaceFormat>>, native: int32): boolean {
 	for (const entry of formats) {
-		if (entry.native == native && entry.colorSpace == COLOR_SPACE_SRGB_NONLINEAR) { return true; }
+		if (entry.native == native && entry.colorSpace == COLOR_SPACE_SRGB_NONLINEAR) {
+			return true;
+		}
 	}
 	return false;
 }

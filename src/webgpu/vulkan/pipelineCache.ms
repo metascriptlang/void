@@ -12,7 +12,8 @@ const HEADER_BYTES: int32 = 32;
 export const QUIET_FRAMES: int32 = 120;
 
 // The driver's compiled pipelines, kept in one file between runs as Filament keeps them
-// (VulkanPipelineCache.cpp:50-77, 185-215, 801-822 @0c00399). An empty path keeps them for this run only.
+// (VulkanPipelineCache.cpp:50-77, 185-215, 801-822 @0c00399). An empty path keeps them for this run
+// only.
 export struct KeptPipelines {
 	path: string;
 	keptBytes: int32;
@@ -69,8 +70,8 @@ export function takePipelines(ref kept: KeptPipelines): uint8[] {
 	return keepRead(kept, data, vulkanPipelineCacheRead(data[0], size as uint64) as int32);
 }
 
-// A driver may write fewer bytes than the size it announced: those are the cache (Dawn, PipelineCacheVk.cpp:108-112
-// @da6952f30; Impeller, pipeline_cache_data_vk.cc:36-50 @b98afb5).
+// A driver may write fewer bytes than the size it announced: those are the cache (Dawn,
+// PipelineCacheVk.cpp:108-112 @da6952f30; Impeller, pipeline_cache_data_vk.cc:36-50 @b98afb5).
 export function keepRead(ref kept: KeptPipelines, data: uint8[], read: int32): uint8[] {
 	if (read == 0) { return []; }
 	kept.keptBytes = data.length as int32;

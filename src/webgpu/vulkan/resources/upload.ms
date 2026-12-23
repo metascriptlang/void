@@ -22,8 +22,9 @@ function uploadPage(ref r: VulkanResources, bytes: uint64): Result<UploadPage, R
 	return Result.ok({ native: buffer.native, memory: buffer.memory, next: 0 });
 }
 
-// The recording opens first, so what is retired here lives until the copy the caller records ends. A page takes
-// the uploads of many submits, and one empty page is kept, as Dawn's rings (DynamicUploader.cpp:43-143, 170-190 @da6952f30).
+// The recording opens first, so what is retired here lives until the copy the caller records ends.
+// A page takes the uploads of many submits, and one empty page is kept, as Dawn's rings
+// (DynamicUploader.cpp:43-143, 170-190 @da6952f30).
 export function upload(ref r: VulkanResources, bytes: uint64): Result<Staged, ResourceError> {
 	try streamOpen(r.commandQueue);
 	if (bytes > UPLOAD_PAGE_SIZE) {

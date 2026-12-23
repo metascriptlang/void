@@ -22,7 +22,10 @@ export function closedResources(): VulkanResources {
 }
 
 export function openResources(): VulkanResources {
-	let r = resourcesOn(memoryDevice(), depthStencilNative(vulkanFormatOptimalFeatures(d24s8Format())));
+	let r = resourcesOn(
+		memoryDevice(),
+		depthStencilNative(vulkanFormatOptimalFeatures(d24s8Format())),
+	);
 	if (!openQueue(r.commandQueue).ok) { stopOnVulkan(); }
 	return r;
 }
@@ -30,7 +33,9 @@ export function openResources(): VulkanResources {
 export function closeResources(ref r: VulkanResources): Result<void, ResourceError> {
 	retireCanvas(r);
 	const submitted = submit(r);
-	const drained: Result<uint64, ResourceError> = submitted.ok ? wait(r, submitted.value) : Result.err(submitted.error);
+	const drained: Result<uint64, ResourceError> = submitted.ok
+		? wait(r, submitted.value)
+		: Result.err(submitted.error);
 	if (r.page.native != 0) { retire(r, RetiredKind.Page, r.page.native, r.page.memory); }
 	r.page = NO_PAGE;
 	for (const page of r.freePages) { retire(r, RetiredKind.Page, page.native, page.memory); }

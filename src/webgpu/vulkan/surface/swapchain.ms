@@ -147,7 +147,10 @@ export function configureSurface(ref chain: Swapchain): Result<void, SurfaceErro
 	));
 	chain.plan = plan;
 	for (let i: uint32 = 0; i < vulkanSwapchainImageCount(chain.surface); i++) {
-		chain.images.push({ image: vulkanSwapchainImage(chain.surface, i), view: vulkanSwapchainView(chain.surface, i) });
+		chain.images.push({
+			image: vulkanSwapchainImage(chain.surface, i),
+			view: vulkanSwapchainView(chain.surface, i),
+		});
 	}
 	return Result.ok(null);
 }
@@ -166,13 +169,18 @@ function acquireOnce(ref chain: Swapchain, semaphore: uint64): int32 {
 	return code;
 }
 
-export function acquireImage(ref chain: Swapchain, semaphore: uint64): Result<SwapchainImage, SurfaceError> {
+export function acquireImage(
+	ref chain: Swapchain,
+	semaphore: uint64,
+): Result<SwapchainImage, SurfaceError> {
 	let code = acquireOnce(chain, semaphore);
 	if (code == VULKAN_OUT_OF_DATE) {
 		try configureSurface(chain);
 		code = acquireOnce(chain, semaphore);
 	}
-	if (code == VULKAN_OK || code == VULKAN_SUBOPTIMAL) { return Result.ok(chain.images[chain.current]); }
+	if (code == VULKAN_OK || code == VULKAN_SUBOPTIMAL) {
+		return Result.ok(chain.images[chain.current]);
+	}
 	return Result.err(surfaceFailure(code));
 }
 

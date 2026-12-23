@@ -40,7 +40,11 @@ export function beginFrame(ref r: VulkanResources, ring: FrameRing): Result<uint
 	return Result.ok(ring.slot());
 }
 
-export function endFrame(ref r: VulkanResources, ref ring: FrameRing, present: uint64): Result<uint64, ResourceError> {
+export function endFrame(
+	ref r: VulkanResources,
+	ref ring: FrameRing,
+	present: uint64,
+): Result<uint64, ResourceError> {
 	const serial = try closeFrame(r, present);
 	frameSubmitted(ring, serial);
 	return Result.ok(serial);
