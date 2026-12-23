@@ -94,7 +94,10 @@ export function drawOrder(
 	const mode: ParticleSortMode = sys.asset.renderer.sortMode;
 	if (mode == ParticleSortMode.None || count == 0) { return Result.ok(count); }
 	// Keys sort ascending, so whatever is drawn first gets the smallest key.
-	const sign: float32 = mode == ParticleSortMode.Distance || mode == ParticleSortMode.Depth || mode == ParticleSortMode.YoungestInFront ? -1.0 : 1.0;
+	const sign: float32 = match (mode) {
+		ParticleSortMode.Distance | ParticleSortMode.Depth | ParticleSortMode.YoungestInFront => -1.0,
+		_ => 1.0,
+	};
 	const bits = w.bits[0..count];
 	if (mode == ParticleSortMode.OldestInFront || mode == ParticleSortMode.YoungestInFront) {
 		const ages = sys.data[AGE * cap..AGE * cap + count];
