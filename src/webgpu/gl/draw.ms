@@ -167,38 +167,7 @@ function applyVertexBuffers(pipeline: PipelineSlot): void {
 			offset != cached.offset ||
 			attribute.divisor != cached.divisor
 		) {
-			cacheBindBuffer(GL_ARRAY_BUFFER, name);
-			if (attribute.integer) {
-				oglVertexAttribIPointer(
-					i,
-					attribute.size,
-					attribute.attributeType,
-					attribute.stride,
-					offset,
-				);
-			} else {
-				oglVertexAttribPointer(
-					i,
-					attribute.size,
-					attribute.attributeType,
-					attribute.normalized,
-					attribute.stride,
-					offset,
-				);
-			}
-			stats.vertexBuffers += 1;
-			oglVertexAttribDivisor(i, attribute.divisor);
-			cachedAttributes[i] = {
-				enabled: cached.enabled,
-				buffer: name,
-				size: attribute.size,
-				attributeType: attribute.attributeType,
-				normalized: attribute.normalized,
-				integer: attribute.integer,
-				stride: attribute.stride,
-				offset: offset,
-				divisor: attribute.divisor,
-			};
+			pointAttribute(i, attribute, name, offset, cached.enabled);
 		}
 		if (!cached.enabled) {
 			oglEnableVertexAttribArray(i);
@@ -206,6 +175,47 @@ function applyVertexBuffers(pipeline: PipelineSlot): void {
 		}
 	}
 	bound.vertexDirty = false;
+}
+
+function pointAttribute(
+	i: int32,
+	attribute: VertexAttribute,
+	name: uint32,
+	offset: int64,
+	enabled: boolean,
+): void {
+	cacheBindBuffer(GL_ARRAY_BUFFER, name);
+	if (attribute.integer) {
+		oglVertexAttribIPointer(
+			i,
+			attribute.size,
+			attribute.attributeType,
+			attribute.stride,
+			offset,
+		);
+	} else {
+		oglVertexAttribPointer(
+			i,
+			attribute.size,
+			attribute.attributeType,
+			attribute.normalized,
+			attribute.stride,
+			offset,
+		);
+	}
+	stats.vertexBuffers += 1;
+	oglVertexAttribDivisor(i, attribute.divisor);
+	cachedAttributes[i] = {
+		enabled: enabled,
+		buffer: name,
+		size: attribute.size,
+		attributeType: attribute.attributeType,
+		normalized: attribute.normalized,
+		integer: attribute.integer,
+		stride: attribute.stride,
+		offset: offset,
+		divisor: attribute.divisor,
+	};
 }
 
 function applyIndexBuffer(): void {
