@@ -91,6 +91,7 @@ import { attachmentMember } from "../types/stop.ms";
 import {
 	currentFrame,
 	replacesWrittenBytes,
+	entryBytes,
 	entryOf,
 	clampedAnisotropy,
 	cachedCanvas,
@@ -1262,6 +1263,12 @@ function cacheInvalidateTextureSampler(texture: uint32, sampler: uint32): void {
 	if ((texture != 0 && stored.texture == texture) || (sampler != 0 && stored.sampler == sampler)) {
 		cache.storedUnit = { target: 0, texture: 0, sampler: 0 };
 	}
+}
+
+function cacheUseProgram(program: uint32): void {
+	if (program == cache.program) { return; }
+	cache.program = program;
+	oglUseProgram(program);
 }
 
 function cacheInvalidateProgram(program: uint32): void {
@@ -2653,9 +2660,9 @@ export function setBlendConstant(color: GPUColor): void {
 
 export function setStencilReference(reference: uint32): void {
 	bound.stencilReference = reference as int32;
-	if (bound.appliedPipeline != 0 && pipelines[pipelineRecords.slotIndex(bound.appliedPipeline)].stencil) {
-		applyStencilFaces(pipelineRecords.slotIndex(bound.appliedPipeline));
-	}
+	if (bound.appliedPipeline == 0) { return; }
+	const p = pipelineRecords.slotIndex(bound.appliedPipeline);
+	if (pipelines[p].stencil) { applyStencilFaces(pipelines[p]); }
 }
 
 export function draw(vertexCount: int32, instanceCount: int32, firstVertex: int32, firstInstance: int32): void {
@@ -2706,69 +2713,71 @@ export function multiDrawIndexedIndirect(buffer: GPUBuffer, offset: int64, drawC
 	multiDrawElementsIndirect(pipelines[slotOf(boundFacts.pipeline)].primitive, bound.indexType, bufferName(slotOf(buffer.id)), offset, drawCount);
 }
 
-
 function flush(indexed: boolean): void {
-	if (bound.appliedPipeline != boundFacts.pipeline) { applyPipeline(); }
-	if (bound.vertexDirty) { applyVertexBuffers(); }
+	if (bound.appliedPipeline != boundFacts.pipeline) { applyPipeline(pipelines[slotOf(boundFacts.pipeline)]); }
+	if (bound.vertexDirty) { applyVertexBuffers(pipelines[slotOf(boundFacts.pipeline)]); }
 	if (indexed && bound.indexDirty) { applyIndexBuffer(); }
-	if (bound.resourcesDirty) { applyResources(); }
-	if (bound.uniformsDirty) { applyUniforms(); }
+	if (bound.resourcesDirty) {
+		bound.resourcesDirty = false;
+		applyResources(shaders[boundShader()]);
+	}
+	if (bound.uniformsDirty) { applyUniforms(shaders[boundShader()]); }
 }
 
-function applyPipeline(): void {
-	const p = slotOf(boundFacts.pipeline);
-	const s = shaderRecords.slotIndex(pipelines[p].shader);
-	if (shaders[s].program != cache.program) {
-		cache.program = shaders[s].program;
-		oglUseProgram(cache.program);
-	}
-	applyTargetRows(s);
-	applyDepthState(p);
-	applyStencilState(p);
-	if (pipelines[p].colorCount > 0) { applyBlendState(p); }
-	if (pipelines[p].stripRestart != cache.primitiveRestart) {
-		cache.primitiveRestart = pipelines[p].stripRestart;
-		setPrimitiveRestart(cache.primitiveRestart);
-	}
-	if (pipelines[p].cullFace != cache.cullFace) {
-		cache.cullFace = pipelines[p].cullFace;
-		if (cache.cullFace == 0) {
-			oglDisable(GL_CULL_FACE);
-		} else {
-			oglEnable(GL_CULL_FACE);
-			oglCullFace(cache.cullFace);
-		}
-	}
-	const face = pass.swapchain == (pipelines[p].frontFace == GL_CCW) ? GL_CCW : GL_CW;
-	if (face != cache.frontFace) {
-		cache.frontFace = face;
-		oglFrontFace(face);
-	}
-	if (pipelines[p].unclippedDepth != cache.depthClamp) {
-		cache.depthClamp = pipelines[p].unclippedDepth;
-		setDepthClamp(cache.depthClamp);
-	}
-	if (pipelines[p].wireframe != cache.wireframe) {
-		cache.wireframe = pipelines[p].wireframe;
-		setPolygonLine(cache.wireframe);
-	}
-	if (pipelines[p].sampleCount != cache.sampleCount) {
-		cache.sampleCount = pipelines[p].sampleCount;
-		setMultisample(cache.sampleCount);
-	}
-	bound.instanced = pipelines[p].instanced;
+function boundShader(): int32 {
+	return shaderRecords.slotIndex(pipelines[slotOf(boundFacts.pipeline)].shader);
+}
+
+function applyPipeline(pipeline: PipelineSlot): void {
+	const s = shaderRecords.slotIndex(pipeline.shader);
+	cacheUseProgram(shaders[s].program);
+	applyTargetRows(shaders[s]);
+	applyDepthState(pipeline);
+	applyStencilState(pipeline);
+	if (pipeline.colorCount > 0) { applyBlendState(pipeline); }
+	applyRasterState(pipeline);
+	bound.instanced = pipeline.instanced;
 	bound.appliedPipeline = boundFacts.pipeline;
 	bound.vertexDirty = true;
 	bound.resourcesDirty = true;
 	bound.uniformsDirty = true;
 }
 
-function applyTargetRows(s: int32): void {
+function applyTargetRows(ref shader: ShaderSlot): void {
 	const height = pass.swapchain ? pass.height : 0;
-	if (shaders[s].rows == -1 || shaders[s].rowsHeight == height) { return; }
-	shaders[s].rowsHeight = height;
+	if (shader.rows == -1 || shader.rowsHeight == height) { return; }
+	shader.rowsHeight = height;
 	let rows: float32[4] = [pass.swapchain ? 1.0 : -1.0, height as float32, 0.0, 0.0];
-	oglUniform4fv(shaders[s].rows, 1, rows[0], 0);
+	oglUniform4fv(shader.rows, 1, rows[0], 0);
+}
+
+function applyRasterState(pipeline: PipelineSlot): void {
+	if (pipeline.stripRestart != cache.primitiveRestart) {
+		cache.primitiveRestart = pipeline.stripRestart;
+		setPrimitiveRestart(cache.primitiveRestart);
+	}
+	if (pipeline.cullFace != cache.cullFace) {
+		cache.cullFace = pipeline.cullFace;
+		setCapability(GL_CULL_FACE, cache.cullFace != 0);
+		if (cache.cullFace != 0) { oglCullFace(cache.cullFace); }
+	}
+	const face = pass.swapchain == (pipeline.frontFace == GL_CCW) ? GL_CCW : GL_CW;
+	if (face != cache.frontFace) {
+		cache.frontFace = face;
+		oglFrontFace(face);
+	}
+	if (pipeline.unclippedDepth != cache.depthClamp) {
+		cache.depthClamp = pipeline.unclippedDepth;
+		setDepthClamp(cache.depthClamp);
+	}
+	if (pipeline.wireframe != cache.wireframe) {
+		cache.wireframe = pipeline.wireframe;
+		setPolygonLine(cache.wireframe);
+	}
+	if (pipeline.sampleCount != cache.sampleCount) {
+		cache.sampleCount = pipeline.sampleCount;
+		setMultisample(cache.sampleCount);
+	}
 }
 
 // WebGL2 always restarts a strip at the all-ones index and refuses the capability's enum.
@@ -2776,17 +2785,17 @@ function setPrimitiveRestart(on: boolean): void {
 	when (!webgl2) { setCapability(GL_PRIMITIVE_RESTART_FIXED_INDEX, on); }
 }
 
-function applyDepthState(p: int32): void {
-	if (pipelines[p].depthCompare != cache.depthCompare) {
-		cache.depthCompare = pipelines[p].depthCompare;
+function applyDepthState(pipeline: PipelineSlot): void {
+	if (pipeline.depthCompare != cache.depthCompare) {
+		cache.depthCompare = pipeline.depthCompare;
 		oglDepthFunc(cache.depthCompare);
 	}
-	if (pipelines[p].depthWrite != cache.depthWrite) {
-		cache.depthWrite = pipelines[p].depthWrite;
+	if (pipeline.depthWrite != cache.depthWrite) {
+		cache.depthWrite = pipeline.depthWrite;
 		oglDepthMask(cache.depthWrite ? 1 : 0);
 	}
-	const slope = pipelines[p].depthSlope;
-	const units = pipelines[p].depthBias as float64;
+	const slope = pipeline.depthSlope;
+	const units = pipeline.depthBias as float64;
 	if (slope != cache.offsetFactor || units != cache.offsetUnits) {
 		cache.offsetFactor = slope;
 		cache.offsetUnits = units;
@@ -2799,36 +2808,37 @@ function applyDepthState(p: int32): void {
 	}
 }
 
-function applyStencilState(p: int32): void {
-	if (pipelines[p].stencil != cache.stencilEnabled) {
-		cache.stencilEnabled = pipelines[p].stencil;
+function applyStencilState(pipeline: PipelineSlot): void {
+	if (pipeline.stencil != cache.stencilEnabled) {
+		cache.stencilEnabled = pipeline.stencil;
 		setCapability(GL_STENCIL_TEST, cache.stencilEnabled);
 	}
-	if (!pipelines[p].stencil) { return; }
-	if (pipelines[p].stencilWriteMask != cache.stencilMask) {
-		cache.stencilMask = pipelines[p].stencilWriteMask;
+	if (!pipeline.stencil) { return; }
+	if (pipeline.stencilWriteMask != cache.stencilMask) {
+		cache.stencilMask = pipeline.stencilWriteMask;
 		oglStencilMask(cache.stencilMask);
 	}
-	applyStencilFaces(p);
-	oglStencilOpSeparate(GL_FRONT, pipelines[p].stencilFront.failOp, pipelines[p].stencilFront.depthFailOp, pipelines[p].stencilFront.passOp);
-	oglStencilOpSeparate(GL_BACK, pipelines[p].stencilBack.failOp, pipelines[p].stencilBack.depthFailOp, pipelines[p].stencilBack.passOp);
+	applyStencilFaces(pipeline);
+	const front: Borrow<StencilFace> = pipeline.stencilFront;
+	const back: Borrow<StencilFace> = pipeline.stencilBack;
+	oglStencilOpSeparate(GL_FRONT, front.failOp, front.depthFailOp, front.passOp);
+	oglStencilOpSeparate(GL_BACK, back.failOp, back.depthFailOp, back.passOp);
 }
 
-function applyStencilFaces(p: int32): void {
-	oglStencilFuncSeparate(GL_FRONT, pipelines[p].stencilFront.compare, bound.stencilReference, pipelines[p].stencilReadMask);
-	oglStencilFuncSeparate(GL_BACK, pipelines[p].stencilBack.compare, bound.stencilReference, pipelines[p].stencilReadMask);
+function applyStencilFaces(pipeline: PipelineSlot): void {
+	const reference = bound.stencilReference;
+	oglStencilFuncSeparate(GL_FRONT, pipeline.stencilFront.compare, reference, pipeline.stencilReadMask);
+	oglStencilFuncSeparate(GL_BACK, pipeline.stencilBack.compare, reference, pipeline.stencilReadMask);
 }
 
-function applyBlendState(p: int32): void {
-	for (let i = 0; i < pipelines[p].colorCount; i++) {
-		const next: BlendState = pipelines[p].blends[i];
-		const current: BlendState = cache.blends[i];
-		applyBlend(i, next, current);
-		if (pipelines[p].writeMasks[i] != cache.writeMasks[i]) {
-			cache.writeMasks[i] = pipelines[p].writeMasks[i];
+function applyBlendState(pipeline: PipelineSlot): void {
+	for (let i = 0; i < pipeline.colorCount; i++) {
+		applyBlend(i, pipeline.blends[i], cache.blends[i]);
+		if (pipeline.writeMasks[i] != cache.writeMasks[i]) {
+			cache.writeMasks[i] = pipeline.writeMasks[i];
 			applyWriteMask(i, cache.writeMasks[i]);
 		}
-		cache.blends[i] = next;
+		cache.blends[i] = pipeline.blends[i];
 	}
 }
 
@@ -3060,10 +3070,9 @@ when (webgl2 || android || (linux && voidGles3)) {
 	function applyWriteMask(i: int32, mask: int32): void { oglColorMaski(i, mask); }
 }
 
-function applyVertexBuffers(): void {
-	const p = slotOf(boundFacts.pipeline);
+function applyVertexBuffers(pipeline: PipelineSlot): void {
 	for (let i = 0; i < maxVertexAttributes; i++) {
-		const attribute: VertexAttribute = pipelines[p].attributes[i];
+		const attribute: Borrow<VertexAttribute> = pipeline.attributes[i];
 		const cached = cachedAttributes[i];
 		if (!attribute.enabled) {
 			if (cached.enabled) {
@@ -3121,54 +3130,55 @@ function applyIndexBuffer(): void {
 	bound.indexDirty = false;
 }
 
-
-function applyResources(): void {
-	const s = shaderRecords.slotIndex(pipelines[slotOf(boundFacts.pipeline)].shader);
-	bound.resourcesDirty = false;
-	if (shaders[s].pairCount == 0 && shaders[s].storageCount == 0) { return; }
-	bindResources(s, bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_RESOURCE_GROUP]));
+function applyResources(shader: ShaderSlot): void {
+	if (shader.pairCount == 0 && shader.storageCount == 0) { return; }
+	bindResources(shader, bindGroups[bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_RESOURCE_GROUP])]);
 }
 
-function bindResources(s: int32, g: int32): void {
-	for (let i = 0; i < shaders[s].pairCount; i++) {
-		const pair: TexturePair = shaders[s].pairs[i];
+function bindResources(shader: ShaderSlot, group: BindGroupSlot): void {
+	for (let i = 0; i < shader.pairCount; i++) {
+		const pair: Borrow<TexturePair> = shader.pairs[i];
 		if (pair.unit < 0) { continue; }
-		const view = viewRecords.slotIndex(bindGroups[g].entries[entryOf(bindGroups[g], pair.textureBinding)].textureView.id);
-		const t = textureRecords.slotIndex(viewRecords.slots[view].texture);
-		const sampler = pair.samplerBinding == DUMMY_SAMPLER_BINDING
-			? dummySampler
-			: samplers[samplerRecords.slotIndex(bindGroups[g].entries[entryOf(bindGroups[g], pair.samplerBinding)].sampler.id)].native;
-		cacheBindTextureSampler(pair.unit, textures[t].target, textureName(t), sampler);
-		if (pair.levels != -1) { oglUniform1i(pair.levels, viewRecords.slots[view].mipCount); }
-		if (pair.samples != -1) { oglUniform1i(pair.samples, textureRecords.slots[t].sampleCount); }
-		const lastMip = viewRecords.slots[view].baseMip + viewRecords.slots[view].mipCount - 1;
-		if (textures[t].baseLevel != viewRecords.slots[view].baseMip || textures[t].maxLevel != lastMip) {
-			cacheActiveTexture(pair.unit);
-			oglTexParameteri(textures[t].target, GL_TEXTURE_BASE_LEVEL, viewRecords.slots[view].baseMip);
-			oglTexParameteri(textures[t].target, GL_TEXTURE_MAX_LEVEL, lastMip);
-			textures[t].baseLevel = viewRecords.slots[view].baseMip;
-			textures[t].maxLevel = lastMip;
-		}
+		const view = group.entries[entryOf(group, pair.textureBinding)].textureView.id;
+		bindSampledView(pair, viewRecords.slots[viewRecords.slotIndex(view)], group);
 	}
-	for (let r = 0; r < shaders[s].resourceCount; r++) {
-		const resource: ResourceBinding = shaders[s].resources[r];
-		if (resource.kind == BindingKind.StorageBuffer) {
-			bindStorageBuffer(resource, g);
-		} else if (resource.kind == BindingKind.StorageTexture) {
-			bindStorageTexture(resource, g);
+	if (shader.storageCount == 0) { return; }
+	for (let r = 0; r < shader.resourceCount; r++) {
+		match (shader.resources[r].kind) {
+			BindingKind.StorageBuffer => bindStorageBuffer(shader.resources[r], group),
+			BindingKind.StorageTexture => bindStorageTexture(shader.resources[r], group),
+			BindingKind.Uniform | BindingKind.Texture | BindingKind.Sampler => {},
 		}
 	}
 }
 
-function bindStorageBuffer(resource: ResourceBinding, g: int32): void {
-	const entry: GPUBindGroupEntry = bindGroups[g].entries[entryOf(bindGroups[g], resource.binding)];
+function bindSampledView(pair: TexturePair, view: ViewRecord, group: BindGroupSlot): void {
+	const t = textureRecords.slotIndex(view.texture);
+	const sampler = pair.samplerBinding == DUMMY_SAMPLER_BINDING
+		? dummySampler
+		: samplers[samplerRecords.slotIndex(group.entries[entryOf(group, pair.samplerBinding)].sampler.id)].native;
+	cacheBindTextureSampler(pair.unit, textures[t].target, textureName(t), sampler);
+	if (pair.levels != -1) { oglUniform1i(pair.levels, view.mipCount); }
+	if (pair.samples != -1) { oglUniform1i(pair.samples, textureRecords.slots[t].sampleCount); }
+	const lastMip = view.baseMip + view.mipCount - 1;
+	if (textures[t].baseLevel != view.baseMip || textures[t].maxLevel != lastMip) {
+		cacheActiveTexture(pair.unit);
+		oglTexParameteri(textures[t].target, GL_TEXTURE_BASE_LEVEL, view.baseMip);
+		oglTexParameteri(textures[t].target, GL_TEXTURE_MAX_LEVEL, lastMip);
+		textures[t].baseLevel = view.baseMip;
+		textures[t].maxLevel = lastMip;
+	}
+}
+
+function bindStorageBuffer(resource: ResourceBinding, group: BindGroupSlot): void {
+	const entry: Borrow<GPUBindGroupEntry> = group.entries[entryOf(group, resource.binding)];
 	const b = bufferRecords.slotIndex(entry.buffer.id);
-	const bytes = entry.size == 0 ? bufferRecords.slots[b].size - entry.offset : entry.size;
+	const bytes = entryBytes(entry, bufferRecords.slots[b].size);
 	oglBindBufferRange(GL_SHADER_STORAGE_BUFFER, resource.nativeSlot as uint32, bufferName(b), entry.offset, bytes);
 }
 
-function bindStorageTexture(resource: ResourceBinding, g: int32): void {
-	const entry: GPUBindGroupEntry = bindGroups[g].entries[entryOf(bindGroups[g], resource.binding)];
+function bindStorageTexture(resource: ResourceBinding, group: BindGroupSlot): void {
+	const entry: Borrow<GPUBindGroupEntry> = group.entries[entryOf(group, resource.binding)];
 	const v = viewRecords.slotIndex(entry.textureView.id);
 	const t = textureRecords.slotIndex(viewRecords.slots[v].texture);
 	const layered = views[v].dimension != ViewDimension.TwoD;
@@ -3183,13 +3193,12 @@ function bindStorageTexture(resource: ResourceBinding, g: int32): void {
 	);
 }
 
-function applyUniforms(): void {
-	const s = shaderRecords.slotIndex(pipelines[slotOf(boundFacts.pipeline)].shader);
+function applyUniforms(shader: ShaderSlot): void {
 	bound.uniformsDirty = false;
-	if (shaders[s].uniformCount == 0) { return; }
+	if (shader.uniformCount == 0) { return; }
 	const g = bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_UNIFORM_GROUP]);
-	for (let u = 0; u < shaders[s].uniformCount; u++) {
-		const uniform: UniformBinding = shaders[s].uniforms[u];
+	for (let u = 0; u < shader.uniformCount; u++) {
+		const uniform: Borrow<UniformBinding> = shader.uniforms[u];
 		const e = entryOf(bindGroups[g], uniform.binding);
 		const offset = (boundFacts.dynamicOffsets[bindGroupRecords.slots[g].dynamicIndex[e]] as int64) + bindGroups[g].entries[e].offset;
 		const b = bufferRecords.slotIndex(bindGroups[g].entries[e].buffer.id);
@@ -3413,22 +3422,17 @@ export function setComputeBindGroup(index: int32, bindGroup: GPUBindGroup, dynam
 }
 
 function applyCompute(): int32 {
-	const s = shaderRecords.slotIndex(pipelines[slotOf(boundFacts.pipeline)].shader);
+	const s = boundShader();
 	if (computeBound.pendingBarrier) {
 		oglMemoryBarrier(BARRIER_BETWEEN_DISPATCHES);
 		computeBound.pendingBarrier = false;
 	}
 	if (computeBound.dirty) {
 		computeBound.dirty = false;
-		if (shaders[s].program != cache.program) {
-			cache.program = shaders[s].program;
-			oglUseProgram(cache.program);
-		}
-		if (shaders[s].pairCount > 0 || shaders[s].storageCount > 0) {
-			bindResources(s, bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_RESOURCE_GROUP]));
-		}
+		cacheUseProgram(shaders[s].program);
+		applyResources(shaders[s]);
 	}
-	if (bound.uniformsDirty) { applyUniforms(); }
+	if (bound.uniformsDirty) { applyUniforms(shaders[s]); }
 	return s;
 }
 
