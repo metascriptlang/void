@@ -137,10 +137,6 @@ export function isBitsOnIntegers(op: Intrinsic): boolean {
 	return (op as int32) <= (Intrinsic.InsertBits as int32);
 }
 
-export function isMixedMath(op: Intrinsic): boolean {
-	return op == Intrinsic.Bitcast || op == Intrinsic.Ldexp;
-}
-
 export function isAtomic(op: Intrinsic): boolean {
 	return match (op) {
 		Intrinsic.AtomicLoad | Intrinsic.AtomicStore | Intrinsic.AtomicAdd | Intrinsic.AtomicSub |

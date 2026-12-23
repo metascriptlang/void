@@ -1,4 +1,4 @@
-import { Access, ShaderType, samplerType } from "./shaderType";
+import { Access, ShaderType } from "./shaderType";
 import { FeatureCondition } from "./condition";
 import { ExprKind, ShaderExpr } from "./expression";
 import { ShaderStmt } from "./statement";

@@ -18,14 +18,10 @@ import {
 	scalarType,
 	vectorType,
 } from "./ir";
+export { hasCallOrEffect } from "./ir/expression";
 
 export function withoutSamplers(args: ShaderExpr[]): ShaderExpr[] {
 	return args.filter((a) => a.type.kind != ShaderTypeKind.Sampler);
-}
-
-export function hasCallOrEffect(e: ShaderExpr): boolean {
-	return e.kind == ExprKind.Call || e.kind == ExprKind.Intrinsic && isEffect(e.intrinsic) ||
-		e.operands.some((o) => hasCallOrEffect(o));
 }
 
 export function innermost(t: ShaderType): ShaderType {

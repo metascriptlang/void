@@ -13,13 +13,19 @@ import {
 	texelScalar,
 	vectorType,
 } from "./shaderType";
-import { Intrinsic, isBitsOnIntegers, isExplicitSample } from "./intrinsic";
-import { ExprKind, ShaderExpr, callsOrWrites, rootOf } from "./expression";
+import {
+	Intrinsic,
+	isAtomic,
+	isBitsOnIntegers,
+	isBitsOp,
+	isExplicitSample,
+	isSampling,
+} from "./intrinsic";
+import { ExprKind, ShaderExpr, hasCallOrEffect, rootOf } from "./expression";
 import { ResourceKind, ShaderModule, isComparisonSampler } from "./module";
 import { OFFSET_MAX, OFFSET_MIN, offsetParts, offsetRows, sampleBase } from "./sampleOffset";
-import { inRange } from "./checker";
 
-export function offsetError(e: ShaderExpr): string {
+function offsetError(e: ShaderExpr): string {
 	const name = e.intrinsic.toString();
 	const o = e.operands;
 	if (o.length == 0 || o[0].type.kind != ShaderTypeKind.Texture) { return ""; }
@@ -44,7 +50,7 @@ export function offsetError(e: ShaderExpr): string {
 	return inRange ? "" : name + " takes a constant offset in [-8, 7], as WGSL's";
 }
 
-export function multisampleError(e: ShaderExpr): string {
+function multisampleError(e: ShaderExpr): string {
 	const name = e.intrinsic.toString();
 	const o = e.operands;
 	const multisampled = o.length > 0 && o[0].type.kind == ShaderTypeKind.Texture &&
@@ -66,19 +72,19 @@ export function multisampleError(e: ShaderExpr): string {
 	return "";
 }
 
-export function loadLevelError(e: ShaderExpr): string {
+function loadLevelError(e: ShaderExpr): string {
 	const o = e.operands.filter((x) => x.type.kind != ShaderTypeKind.Sampler);
 	const t = o.length > 0 ? o[0].type : new ShaderType();
 	const at = isArrayTexture(t) ? 3 : 2;
 	if (t.kind != ShaderTypeKind.Texture || t.shape == TextureShape.Multisampled2d ||
-		o.length <= at || !callsOrWrites(o[at])) {
+		o.length <= at || !hasCallOrEffect(o[at])) {
 		return "";
 	}
 	return "TextureLoad's level calls a function or writes, and the bounds check reads it " +
 		"twice; bind the level to a const first";
 }
 
-export function storageTexelError(e: ShaderExpr): string {
+function storageTexelError(e: ShaderExpr): string {
 	const o = e.operands;
 	if (o.length == 0 || o[0].type.kind != ShaderTypeKind.StorageTexture) { return ""; }
 	const texel = e.intrinsic == Intrinsic.TextureStore ? o[o.length - 1].type : e.type;
@@ -90,7 +96,7 @@ export function storageTexelError(e: ShaderExpr): string {
 		" storage texture takes a vec4 of " + wanted.toString() + ", as WGSL's";
 }
 
-export function arrayLengthError(m: ShaderModule, e: ShaderExpr): string {
+function arrayLengthError(m: ShaderModule, e: ShaderExpr): string {
 	const o = e.operands;
 	const buffer = o.length == 1 && o[0].kind == ExprKind.Resource && o[0].index >= 0 &&
 		o[0].index < m.resources.length &&
@@ -103,7 +109,7 @@ export function arrayLengthError(m: ShaderModule, e: ShaderExpr): string {
 	return count ? "" : "ArrayLength gives a u32 or an i32 count";
 }
 
-export function uniformLoadError(e: ShaderExpr): string {
+function uniformLoadError(e: ShaderExpr): string {
 	const o = e.operands;
 	if (o.length != 1 || rootOf(o[0]).kind != ExprKind.Workgroup) {
 		return "WorkgroupUniformLoad takes a workgroup variable, as WGSL's takes a " +
@@ -115,7 +121,7 @@ export function uniformLoadError(e: ShaderExpr): string {
 		"WorkgroupUniformLoad loads a scalar or a vector";
 }
 
-export function explicitSampleError(e: ShaderExpr): string {
+function explicitSampleError(e: ShaderExpr): string {
 	const name = e.intrinsic.toString();
 	const o = e.operands;
 	if (o.length < 3 || o[0].type.kind != ShaderTypeKind.Texture ||
@@ -127,21 +133,17 @@ export function explicitSampleError(e: ShaderExpr): string {
 		return name + " of a D1 texture: WGSL samples it with textureSample and " +
 			"textureSampleLevel only";
 	}
-	const color = t.shape == TextureShape.D2 || t.shape == TextureShape.D2Array ||
-		t.shape == TextureShape.D1 || t.shape == TextureShape.D3 || t.shape == TextureShape.Cube ||
-		t.shape == TextureShape.CubeArray;
-	const depth = t.shape == TextureShape.Depth2d || t.shape == TextureShape.Depth2dArray ||
-		t.shape == TextureShape.DepthCube;
-	const depthLevel = depth && e.intrinsic == Intrinsic.TextureSampleLevel;
+	const color = !isDepthShape(t.shape) && t.shape != TextureShape.Multisampled2d;
+	const depthLevel = isDepthShape(t.shape) && e.intrinsic == Intrinsic.TextureSampleLevel;
 	if (!depthLevel && (!color || t.scalar != ScalarKind.F32)) {
 		return name + " of a " + t.shape.toString() + " texture of " + t.scalar.toString() +
 			": it samples a float color texture here";
 	}
-	const tail = e.intrinsic == Intrinsic.TextureSampleGrad ? 2 : 1;
-	const base = 3 + (isArrayTexture(t) ? 1 : 0) + tail;
+	const base = sampleBase(e);
 	if (o.length != base && o.length != base + 1) {
 		return name + " takes a texture, a sampler, coordinates, a layer of an array, and " +
-			(tail == 2 ? "two derivatives" : "a level or bias") + ", as WGSL's";
+			(e.intrinsic == Intrinsic.TextureSampleGrad ? "two derivatives" : "a level or bias") +
+			", as WGSL's";
 	}
 	const level = o[base - 1].type;
 	if (depthLevel && (level.kind != ShaderTypeKind.Scalar ||
@@ -152,7 +154,7 @@ export function explicitSampleError(e: ShaderExpr): string {
 	return "";
 }
 
-export function sampleError(m: ShaderModule, e: ShaderExpr): string {
+function sampleError(m: ShaderModule, e: ShaderExpr): string {
 	const name = e.intrinsic.toString();
 	const o = e.operands;
 	const typed = o.length >= 2 && o[0].type.kind == ShaderTypeKind.Texture &&
@@ -210,7 +212,7 @@ function bitsResult(e: ShaderExpr): ShaderType {
 	};
 }
 
-export function bitsError(e: ShaderExpr): string {
+function bitsError(e: ShaderExpr): string {
 	const name = e.intrinsic.toString();
 	const want = bitsOperands(e);
 	if (e.operands.length != want.length) {
@@ -232,7 +234,7 @@ export function bitsError(e: ShaderExpr): string {
 
 // Bitcast keeps its operand's shape and changes its scalar; ldexp scales an f32 shape by an i32
 // one.
-export function mixedMathError(e: ShaderExpr): string {
+function mixedMathError(e: ShaderExpr): string {
 	const name = e.intrinsic.toString();
 	const o = e.operands;
 	const first = o.length > 0 ? o[0].type : new ShaderType();
@@ -254,7 +256,7 @@ export function mixedMathError(e: ShaderExpr): string {
 }
 
 // modf and frexp take an f32 scalar or vector and answer the predeclared result of its width.
-export function splitError(e: ShaderExpr): string {
+function splitError(e: ShaderExpr): string {
 	const name = e.intrinsic.toString();
 	const o = e.operands;
 	const want = e.intrinsic == Intrinsic.Modf ?
@@ -265,4 +267,29 @@ export function splitError(e: ShaderExpr): string {
 			"width, as WGSL's";
 	}
 	return "";
+}
+
+function atomicError(e: ShaderExpr): string {
+	return e.operands.length > 0 && e.operands[0].type.kind == ShaderTypeKind.Atomic ? "" :
+		e.intrinsic.toString() + " works on an atomic, as WGSL's";
+}
+
+export function intrinsicFaults(m: ShaderModule, e: ShaderExpr): string[] {
+	const op = e.intrinsic;
+	if (isExplicitSample(op)) {
+		return [explicitSampleError(e), sampleError(m, e), offsetError(e)];
+	}
+	if (isSampling(op)) { return [sampleError(m, e), offsetError(e)]; }
+	if (isBitsOp(op)) { return [bitsError(e)]; }
+	if (isAtomic(op)) { return [atomicError(e)]; }
+	return match (op) {
+		Intrinsic.ArrayLength => [arrayLengthError(m, e)],
+		Intrinsic.WorkgroupUniformLoad => [uniformLoadError(e)],
+		Intrinsic.TextureLoad => [multisampleError(e), storageTexelError(e), loadLevelError(e)],
+		Intrinsic.TextureStore => [storageTexelError(e)],
+		Intrinsic.TextureDimensions | Intrinsic.TextureNumSamples => [multisampleError(e)],
+		Intrinsic.Bitcast | Intrinsic.Ldexp => [mixedMathError(e)],
+		Intrinsic.Modf | Intrinsic.Frexp => [splitError(e)],
+		_ => [],
+	};
 }

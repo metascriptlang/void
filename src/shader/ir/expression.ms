@@ -53,9 +53,9 @@ export function isShift(op: BinaryOp): boolean {
 	return op == BinaryOp.ShiftLeft || op == BinaryOp.ShiftRight;
 }
 
-export function callsOrWrites(e: ShaderExpr): boolean {
+export function hasCallOrEffect(e: ShaderExpr): boolean {
 	return e.kind == ExprKind.Call || e.kind == ExprKind.Intrinsic && isEffect(e.intrinsic) ||
-		e.operands.some((o) => callsOrWrites(o));
+		e.operands.some((o) => hasCallOrEffect(o));
 }
 
 export function isUniformLoad(e: ShaderExpr): boolean {

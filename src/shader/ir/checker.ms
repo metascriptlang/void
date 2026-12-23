@@ -37,6 +37,10 @@ export class Checker {
 	uniformLoads: int32 = 0;
 }
 
+export function report(c: Checker, owner: string, fault: string): void {
+	if (fault != "") { c.errors.push(owner + ": " + fault); }
+}
+
 export function noted(list: string[], what: string): void {
 	if (!list.includes(what)) { list.push(what); }
 }
