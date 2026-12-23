@@ -46,6 +46,7 @@ let samplers: Vec<SamplerSlot> = [{}];
 @inline export function samplerNameOf(id: uint32): uint32 {
 	return samplers[samplerRecords.slotIndex(id)].native;
 }
+
 export let dummySampler: uint32 = 0;
 
 export function openDummySampler(): void {
