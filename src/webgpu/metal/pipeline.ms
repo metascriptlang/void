@@ -38,13 +38,12 @@ import {
 } from "./conv";
 import { device } from "./device";
 import { shaders } from "./shader";
-import { stop, stopOnMember } from "./stop";
+import { stop, stopOnMember, stopWithLog } from "./stop";
 import {
 	MtlComputePipelineImpl,
 	MtlDepthStateImpl,
 	MtlPipelineImpl,
 	mtlComputeMaxThreads,
-	mtlErrorLog,
 	mtlNewComputePipeline,
 	mtlNewDepthState,
 	mtlNewPipeline,
@@ -112,10 +111,7 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 		descriptor.multisample.count,
 	);
 	if (slot.state == null) {
-		const log: string = mtlErrorLog() as string;
-		stop(
-			`newRenderPipelineStateWithDescriptor failed for ${labelOf(descriptor.label)}:\n${log}`,
-		);
+		stopWithLog(`newRenderPipelineStateWithDescriptor failed for ${labelOf(descriptor.label)}`);
 	}
 	slot.depth = newDepthState(descriptor, stencilPixel != MTLPixelFormat.Invalid);
 	slot.depthBias = descriptor.depthStencil.depthBias as float32;
@@ -234,10 +230,8 @@ export function createComputePipeline(id: uint32, descriptor: GPUComputePipeline
 	checkedComputeModule(shaders[s].compute != null, entry, shaders[s].computeEntry);
 	const state = mtlNewComputePipeline(device, shaders[s].compute, labelText(descriptor.label));
 	if (state == null) {
-		const log: string = mtlErrorLog() as string;
-		stop(
-			`newComputePipelineStateWithDescriptor failed for ` +
-				`${labelOf(descriptor.label)}:\n${log}`,
+		stopWithLog(
+			`newComputePipelineStateWithDescriptor failed for ${labelOf(descriptor.label)}`,
 		);
 	}
 	const size: int32[3] = shaders[s].workgroup;

@@ -15,11 +15,10 @@ import { put, shaderRecords, slotIndex, vacate } from "../pool.ms";
 import { has } from "./conv";
 import { device } from "./device";
 import { MAX_STAGE_SAMPLERS, MAX_STAGE_TEXTURES } from "./stageBinds";
-import { stop, stopOnMember } from "./stop";
+import { stop, stopOnMember, stopWithLog } from "./stop";
 import {
 	MtlFunctionImpl,
 	MtlLibraryImpl,
-	mtlErrorLog,
 	mtlNewFunction,
 	mtlNewLibrary,
 	mtlNewLibraryFromBytes,
@@ -213,10 +212,9 @@ function compileLibrary(
 		}
 		const loaded = mtlNewLibraryFromBytes(device, bytecode[0], bytecode.length as int64);
 		if (loaded == null) {
-			const log: string = mtlErrorLog() as string;
-			stop(
+			stopWithLog(
 				`the device rejected GPUShaderModuleDescriptor.${stage}Bytecode of ` +
-					`${labelOf(label)}:\n${log}`,
+					labelOf(label),
 			);
 		}
 		return loaded;
@@ -226,8 +224,7 @@ function compileLibrary(
 	}
 	const library = mtlNewLibrary(device, code, strictMath ? 1 : 0);
 	if (library == null) {
-		const log: string = mtlErrorLog() as string;
-		stop(`the ${stage} MSL of ${labelOf(label)} does not compile:\n${log}`);
+		stopWithLog(`the ${stage} MSL of ${labelOf(label)} does not compile`);
 	}
 	return library;
 }

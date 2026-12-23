@@ -4,12 +4,11 @@ import { occlusionQueryIndex } from "../validate.ms";
 import { NO_BUFFER, useBuffer } from "./buffer";
 import { device } from "./device";
 import { beginFrame, commandBuffer, encoder } from "./frame";
-import { stop } from "./stop";
+import { stop, stopWithLog } from "./stop";
 import {
 	MtlBufferImpl,
 	MtlSampleBufferImpl,
 	mtlBlitBufferToBuffer,
-	mtlErrorLog,
 	mtlNewMappableBuffer,
 	mtlNewSampleBuffer,
 	mtlReleaseBuffer,
@@ -39,10 +38,8 @@ export function createQuerySet(id: uint32, descriptor: GPUQuerySetDescriptor): v
 	if (timestamp) {
 		slot.samples = mtlNewSampleBuffer(device, descriptor.count, labelText(descriptor.label));
 		if (slot.samples == null) {
-			const log: string = mtlErrorLog() as string;
-			stop(
-				`newCounterSampleBufferWithDescriptor failed for ` +
-					`${labelOf(descriptor.label)}:\n${log}`,
+			stopWithLog(
+				`newCounterSampleBufferWithDescriptor failed for ${labelOf(descriptor.label)}`,
 			);
 		}
 	} else {
