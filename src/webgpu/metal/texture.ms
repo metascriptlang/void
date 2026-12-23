@@ -24,7 +24,7 @@ import {
 } from "../pool.ms";
 import { computePassOpen, currentFrame, renderPassOpen } from "../validate.ms";
 import { MTLTextureType } from "./constants";
-import { formatInfo, has } from "./conv";
+import { FormatInfo, formatInfo, has } from "./conv";
 import { device } from "./device";
 import { DispatchTurns } from "./dispatchTurns";
 import { beginFrame, commandBuffer, openUploads, uploads } from "./frame";
@@ -73,14 +73,18 @@ export let views: Vec<ViewSlot> = [{}];
 export function createTexture(texture: TextureRecord, descriptor: GPUTextureDescriptor): void {
 	const info = formatInfo(descriptor.format, "GPUTextureDescriptor.format");
 	const dimension: string | null = descriptor.dimension;
-	if (dimension != null && dimension != "2d" && dimension != "3d") { stopOnMember("GPUTextureDescriptor.dimension", dimension); }
+	if (dimension != null && dimension != "2d" && dimension != "3d") {
+		stopOnMember("GPUTextureDescriptor.dimension", dimension);
+	}
 	const sampleCount = texture.sampleCount;
 	if (sampleCount != 1 && mtlSupportsSampleCount(device, sampleCount) == 0) {
 		stopOnMember("GPUTextureDescriptor.sampleCount", `${sampleCount}`);
 	}
 	const attachment = has(texture.usage, GPUTextureUsage.RENDER_ATTACHMENT as int32);
 	const storage = has(texture.usage, GPUTextureUsage.STORAGE_BINDING as int32);
-	if (storage && (sampleCount != 1 || info.depth)) { stop("GPUTextureUsage.STORAGE_BINDING takes a single-sample colour texture"); }
+	if (storage && (sampleCount != 1 || info.depth)) {
+		stop("GPUTextureUsage.STORAGE_BINDING takes a single-sample colour texture");
+	}
 	const native = mtlNewTexture(
 		device,
 		texture.width,
@@ -93,7 +97,9 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 		attachment ? 1 : 0,
 		storage ? 1 : 0,
 	);
-	if (native == null) { stop(`newTextureWithDescriptor failed for ${labelOf(descriptor.label)}`); }
+	if (native == null) {
+		stop(`newTextureWithDescriptor failed for ${labelOf(descriptor.label)}`);
+	}
 	mtlSetLabel(native as Ptr<void>, labelText(descriptor.label));
 	put(textures, texture.id, { native: native, gpuUseFrame: -1 });
 }
@@ -118,11 +124,11 @@ export function nativeTexture(texture: GPUTexture): Ptr<void> {
 	return mtlTextureNative(useTexture(textureRecords.slotIndex(texture.id)));
 }
 
-// A sampled texture is Private as wgpu-hal makes every texture (metal/device.rs:559-572 at 4fb3cca),
-// so every write is a staging buffer and a blit. It goes to the upload command buffer, committed
-// ahead of the frame's, as wgpu-core encodes it into pending writes (device/queue.rs:1051-1214),
-// unless a command of this frame already uses the texture: then the blit joins the frame's command
-// buffer behind that use, which no blit can do inside a pass.
+// A sampled texture is Private as wgpu-hal makes every texture (metal/device.rs:559-572 at
+// 4fb3cca), so every write is a staging buffer and a blit. It goes to the upload command buffer,
+// committed ahead of the frame's, as wgpu-core encodes it into pending writes
+// (device/queue.rs:1051-1214), unless a command of this frame already uses the texture: then the
+// blit joins the frame's command buffer behind that use, which no blit can do inside a pass.
 export function writeTexture<T>(
 	destination: GPUTexelCopyTextureInfo,
 	data: Readonly<Span<T>>,
@@ -131,9 +137,16 @@ export function writeTexture<T>(
 ): void {
 	const index = textureRecords.slotIndex(destination.texture.id);
 	const bytes = (data.length as int64) * (sizeof T as int64);
-	const bytesPerRow = textureCopyPitch(index, bytes, destination, layout, size);
-	const bytesPerImage = (bytesPerRow as int64) * (layout.rowsPerImage as int64);
 	const info = formatInfo(textureRecords.slots[index].format, "texture format");
+	const bytesPerRow = textureCopyPitch(
+		textureRecords.slots[index],
+		info,
+		bytes,
+		destination,
+		layout,
+		size,
+	);
+	const bytesPerImage = (bytesPerRow as int64) * (layout.rowsPerImage as int64);
 	const rows = size.height / info.blockSide;
 	const rowBytes = size.width / info.blockSide * info.blockBytes;
 	const span = bytesPerImage * ((size.depthOrArrayLayers - 1) as int64) +
@@ -142,20 +155,20 @@ export function writeTexture<T>(
 	const commands = writeCommands(index, size);
 	const staging = mtlNewStagingBuffer(device, data[0], layout.offset, span);
 	if (staging == null) {
-		stop(`newBufferWithBytes failed for the write to GPUTexture ${textureRecords.slots[index].id}`);
+		stop(`newBufferWithBytes failed for the write to GPUTexture ${destination.texture.id}`);
 	}
-	const inside = sizeInsideMip(
-		size,
-		textureRecords.slots[index].width,
-		textureRecords.slots[index].height,
-		destination,
-	);
 	const texels: TexelSource = {
 		buffer: staging,
 		offset: 0,
 		bytesPerRow: bytesPerRow,
 		bytesPerImage: bytesPerImage,
 	};
+	const inside = sizeInsideMip(
+		size,
+		textureRecords.slots[index].width,
+		textureRecords.slots[index].height,
+		destination,
+	);
 	blitIntoTexture(commands, texels, index, destination, inside);
 	mtlReleaseBuffer(staging);
 }
@@ -168,8 +181,8 @@ function writeCommands(index: int32, size: GPUExtent3D): Ptr<MtlCommandBufferImp
 	if (renderPassOpen() || computePassOpen()) {
 		stop(
 			`writeTexture of ${size.width}x${size.height} on GPUTexture ` +
-				`${textureRecords.slots[index].id} inside a pass: a command of this frame already ` +
-				`uses it, and a blit cannot join the frame inside a pass`,
+				`${textureRecords.slots[index].id} inside a pass: a command of this frame ` +
+				`already uses it, and a blit cannot join the frame inside a pass`,
 		);
 	}
 	beginFrame();
@@ -206,27 +219,27 @@ export function blitIntoTexture(
 }
 
 function textureCopyPitch(
-	index: int32,
+	texture: TextureRecord,
+	info: FormatInfo,
 	bytes: int64,
 	destination: GPUTexelCopyTextureInfo,
 	layout: GPUTexelCopyBufferLayout,
 	size: GPUExtent3D,
 ): int32 {
-	const width = textureRecords.slots[index].width;
-	const height = textureRecords.slots[index].height;
-	if (!has(textureRecords.slots[index].usage, GPUTextureUsage.COPY_DST as int32)) {
-		stop(`writeTexture on GPUTexture ${textureRecords.slots[index].id}, created without COPY_DST`);
+	if (!has(texture.usage, GPUTextureUsage.COPY_DST as int32)) {
+		stop(`writeTexture on GPUTexture ${texture.id}, created without COPY_DST`);
 	}
-	if (textureRecords.slots[index].sampleCount != 1) { stop(`writeTexture on GPUTexture ${textureRecords.slots[index].id}, which is multisampled`); }
-	const volume = textureRecords.slots[index].volume;
+	if (texture.sampleCount != 1) {
+		stop(`writeTexture on GPUTexture ${texture.id}, which is multisampled`);
+	}
 	const mip = destination.mipLevel;
-	const mips = textureRecords.slots[index].mipLevels;
-	const depth = volume && mip >= 0 && mip < mips ? Math.max(1, textureRecords.slots[index].layers >> mip) : textureRecords.slots[index].layers;
-	const info = formatInfo(textureRecords.slots[index].format, "texture format");
+	const depth = texture.volume && mip >= 0 && mip < texture.mipLevels
+		? Math.max(1, texture.layers >> mip)
+		: texture.layers;
 	return checkedTexelWritePitch(
-		width,
-		height,
-		mips,
+		texture.width,
+		texture.height,
+		texture.mipLevels,
 		depth,
 		info.blockBytes,
 		info.blockSide,
@@ -279,19 +292,29 @@ export function attachmentNative(v: int32): Ptr<MtlTextureImpl> {
 export function viewNative(v: int32): Ptr<MtlTextureImpl> {
 	const base = attachmentNative(v);
 	if (viewRecords.slots[v].swapchain || views[v].direct) { return base; }
-	const t = textureRecords.slotIndex(viewRecords.slots[v].texture);
 	if (views[v].native == null) {
-		const layerCount = views[v].viewType == MTLTextureType.ThreeD ? 1 : viewRecords.slots[v].layerCount;
-		views[v].native = mtlNewTextureView(
-			base,
-			formatInfo(textureRecords.slots[t].format, "texture format").pixel as int32,
-			views[v].viewType as int32,
-			viewRecords.slots[v].baseMip,
-			viewRecords.slots[v].mipCount,
-			viewRecords.slots[v].baseLayer,
-			layerCount,
-		);
-		if (views[v].native == null) { stop(`newTextureViewWithPixelFormat failed for GPUTexture ${textureRecords.slots[t].id}`); }
+		views[v].native = newView(base, views[v].viewType, viewRecords.slots[v]);
 	}
 	return views[v].native;
+}
+
+function newView(
+	base: Ptr<MtlTextureImpl>,
+	viewType: MTLTextureType,
+	view: ViewRecord,
+): Ptr<MtlTextureImpl> {
+	const format = textureRecords.record(view.texture).format;
+	const native = mtlNewTextureView(
+		base,
+		formatInfo(format, "texture format").pixel as int32,
+		viewType as int32,
+		view.baseMip,
+		view.mipCount,
+		view.baseLayer,
+		viewType == MTLTextureType.ThreeD ? 1 : view.layerCount,
+	);
+	if (native == null) {
+		stop(`newTextureViewWithPixelFormat failed for GPUTexture ${view.texture}`);
+	}
+	return native;
 }

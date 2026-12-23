@@ -29,18 +29,28 @@ function adoptSwapchainTexture(id: uint32, member: string): void {
 	put(views, textureRecords.record(id).swapchainView, views[0]);
 }
 
+function swapchainViewIndex(texture: uint32): int32 {
+	return viewRecords.slotIndex(textureRecords.record(texture).swapchainView);
+}
+
 export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	if (swapchain.renderView === null) { stop("the native swapchain has no render view"); }
-	const v = viewRecords.slotIndex(textureRecords.slots[textureRecords.slotIndex(swapchainColor)].swapchainView);
-	views[v].swapchainTexture = mtlTextureFrom(swapchain.renderView);
-	views[v].swapchainResolve = swapchain.resolveView === null ? NO_TEXTURE : mtlTextureFrom(swapchain.resolveView);
-	mtlKeepUntilFrameDone(views[v].swapchainTexture);
-	mtlKeepUntilFrameDone(views[v].swapchainResolve);
-	textures[textureRecords.slotIndex(swapchainColor)].native = swapchain.sampleCount > 1 ? views[v].swapchainResolve : views[v].swapchainTexture;
-	if (swapchainDepth != 0) {
-		if (swapchain.depthStencilView === null) { stop("the canvas has a depth format and the native swapchain no depth view"); }
-		const d = viewRecords.slotIndex(textureRecords.slots[textureRecords.slotIndex(swapchainDepth)].swapchainView);
-		views[d].swapchainTexture = mtlTextureFrom(swapchain.depthStencilView);
-		mtlKeepUntilFrameDone(views[d].swapchainTexture);
+	const color = mtlTextureFrom(swapchain.renderView);
+	const resolve = swapchain.resolveView === null
+		? NO_TEXTURE
+		: mtlTextureFrom(swapchain.resolveView);
+	mtlKeepUntilFrameDone(color);
+	mtlKeepUntilFrameDone(resolve);
+	const v = swapchainViewIndex(swapchainColor);
+	views[v].swapchainTexture = color;
+	views[v].swapchainResolve = resolve;
+	const shown = swapchain.sampleCount > 1 ? resolve : color;
+	textures[textureRecords.slotIndex(swapchainColor)].native = shown;
+	if (swapchainDepth == 0) { return; }
+	if (swapchain.depthStencilView === null) {
+		stop("the canvas has a depth format and the native swapchain no depth view");
 	}
+	const depth = mtlTextureFrom(swapchain.depthStencilView);
+	views[swapchainViewIndex(swapchainDepth)].swapchainTexture = depth;
+	mtlKeepUntilFrameDone(depth);
 }

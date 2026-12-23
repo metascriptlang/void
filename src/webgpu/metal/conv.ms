@@ -36,7 +36,7 @@ import { stopOnMember } from "./stop";
 
 @inline export function has(flags: int32, flag: int32): boolean { return (flags & flag) != 0; }
 
-struct FormatInfo {
+export struct FormatInfo {
 	pixel: MTLPixelFormat;
 	blockBytes: int32;
 	blockSide: int32;
