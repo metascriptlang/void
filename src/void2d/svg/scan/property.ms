@@ -1,9 +1,9 @@
+import { SvgRefusal } from "../refusal";
 import { Str, eq, isDigit, startsWith } from "../text";
 import {
-	SVG_REFUSED,
 	NAME_SHOWN,
 	Scan,
-	refuse,
+	unsupported,
 	emptyAt,
 	inList,
 	trim,
@@ -112,21 +112,20 @@ export function checkProperty(
 	name: Str,
 	value: Str,
 	isStyleText: boolean,
-): int32 {
+): Result<void, SvgRefusal> {
 	const trimmed = trim(value);
 	if (inList(name, DENIED_PROPERTIES)) {
-		return refuse(sc, SVG_REFUSED, "attribute ", name, "");
+		return unsupported(sc, "attribute ", name, "");
 	}
 	if (trimmed.eq("inherit")) {
-		return refuse(sc, SVG_REFUSED, "attribute ", name, " value inherit");
+		return unsupported(sc, "attribute ", name, " value inherit");
 	}
 	if (name.eq("style") && !isStyleText) {
 		return checkDeclarations(sc, value);
 	}
 	if (sc.opacityRefusedAs != 0 && name.eq("opacity")) {
-		return refuse(
+		return unsupported(
 			sc,
-			SVG_REFUSED,
 			"attribute opacity ",
 			emptyAt(sc),
 			sc.opacityRefusedAs == OPACITY_ON_GROUP ? "on <g>" : "in a css rule",
@@ -134,32 +133,35 @@ export function checkProperty(
 	}
 	if (name.eq("fill") || name.eq("stroke") || name.eq("stop-color")) {
 		if (colourRefused(value)) {
-			return refuse(sc, SVG_REFUSED, "attribute ", name, " colour value");
+			return unsupported(sc, "attribute ", name, " colour value");
 		}
 		if (!name.eq("stop-color")) {
 			notePaintReference(sc, value);
 		}
 	} else if (inList(name, OPACITIES)) {
 		if (hasPercent(value)) {
-			return refuse(sc, SVG_REFUSED, "attribute ", name, " as a percentage");
+			return unsupported(sc, "attribute ", name, " as a percentage");
 		}
 	} else if (name.eq("stroke-linecap")) {
 		if (valueRefused(value, CAPS)) {
-			return refuse(sc, SVG_REFUSED, "attribute ", name, " value");
+			return unsupported(sc, "attribute ", name, " value");
 		}
 	} else if (name.eq("stroke-linejoin")) {
 		if (valueRefused(value, JOINS)) {
-			return refuse(sc, SVG_REFUSED, "attribute ", name, " value");
+			return unsupported(sc, "attribute ", name, " value");
 		}
 	} else if (name.eq("fill-rule")) {
 		if (valueRefused(value, FILL_RULES)) {
-			return refuse(sc, SVG_REFUSED, "attribute ", name, " value");
+			return unsupported(sc, "attribute ", name, " value");
 		}
 	}
-	return 0;
+	return Result.ok(null);
 }
 
-export function checkDeclarations(sc: Scan, text: Str): int32 {
+export function checkDeclarations(
+	sc: Scan,
+	text: Str,
+): Result<void, SvgRefusal> {
 	let i = text.s;
 	while (i < text.e) {
 		let end = i;
@@ -177,12 +179,9 @@ export function checkDeclarations(sc: Scan, text: Str): int32 {
 				name.e - name.s <= NAME_SHOWN
 					? { b: sc.lowered, s: name.s, e: name.e }
 					: name;
-			const code = checkProperty(sc, folded, value, true);
-			if (code != 0) {
-				return code;
-			}
+			try checkProperty(sc, folded, value, true);
 		}
 		i = end + 1;
 	}
-	return 0;
+	return Result.ok(null);
 }

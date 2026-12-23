@@ -10,14 +10,8 @@ import {
 } from "./image";
 import { nsvgParse } from "./parse";
 import { fixedPointRefusal, rasterize } from "./rasterize";
-import {
-	SVG_BAD_HANDLE,
-	SVG_NO_MEMORY,
-	SVG_NO_SIZE,
-	SVG_REFUSED,
-	SVG_TOO_LARGE,
-	scanSource,
-} from "./scan";
+import { SvgStatus } from "./refusal";
+import { scanSource } from "./scan";
 import { formatG } from "../../math/formatG";
 
 const MAX_SOURCE_BYTES: int32 = 16 * 1024 * 1024;
@@ -163,15 +157,15 @@ function drawTinyPaths(image: SvgImage): int32 {
 			if (!round && !square) {
 				reason =
 					"a stroked path much smaller than its stroke width without round joins";
-				return SVG_REFUSED;
+				return SvgStatus.Unsupported as int32;
 			}
 			if (shape.stroke.kind != PaintKind.Color) {
 				reason = "a tiny stroked path with a gradient stroke";
-				return SVG_REFUSED;
+				return SvgStatus.Unsupported as int32;
 			}
 			if (shape.strokeDashCount > 0) {
 				reason = "a tiny stroked path with a dash array";
-				return SVG_REFUSED;
+				return SvgStatus.Unsupported as int32;
 			}
 			const cx: float32 = (path.bounds[0] + path.bounds[2]) * 0.5;
 			const cy: float32 = (path.bounds[1] + path.bounds[3]) * 0.5;
@@ -244,19 +238,19 @@ export function maskParse(source: string): int32 {
 	const length = bytes.length as int32;
 	if (length > MAX_SOURCE_BYTES) {
 		reason = `source of ${length} bytes, over the ${MAX_SOURCE_BYTES} byte limit`;
-		return SVG_TOO_LARGE;
+		return SvgStatus.TooLarge as int32;
 	}
 	const scanned = scanSource(source, bytes);
-	if (scanned.code != 0) {
-		reason = scanned.reason;
-		return scanned.code;
+	if (!scanned.ok) {
+		reason = scanned.error.reason;
+		return scanned.error.status as int32;
 	}
 	const parsed = nsvgParse(bytes, DPI);
 	parsedCount += 1;
 	if (!parsed.ok) {
 		reason = parsed.error;
 		releasedCount += 1;
-		return SVG_REFUSED;
+		return SvgStatus.Unsupported as int32;
 	}
 	const image = parsed.value;
 	if (
@@ -269,7 +263,7 @@ export function maskParse(source: string): int32 {
 	) {
 		reason = `size ${formatG(image.width as float64)}x${formatG(image.height as float64)}`;
 		releasedCount += 1;
-		return SVG_NO_SIZE;
+		return SvgStatus.NoSize as int32;
 	}
 	const code = drawTinyPaths(image);
 	if (code != 0) {
@@ -281,12 +275,12 @@ export function maskParse(source: string): int32 {
 	if (overflow != "") {
 		reason = overflow;
 		releasedCount += 1;
-		return SVG_REFUSED;
+		return SvgStatus.Unsupported as int32;
 	}
 	const handle = takeSlot(image);
 	if (handle == 0) {
 		releasedCount += 1;
-		return SVG_NO_MEMORY;
+		return SvgStatus.NoMemory as int32;
 	}
 	return handle;
 }
@@ -294,7 +288,7 @@ export function maskParse(source: string): int32 {
 export function maskFree(handle: int32): int32 {
 	const slot = slotOf(handle);
 	if (slot < 0) {
-		return SVG_BAD_HANDLE;
+		return SvgStatus.BadHandle as int32;
 	}
 	releasedCount += 1;
 	slotImages[slot] = null;

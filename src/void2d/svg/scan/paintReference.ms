@@ -1,5 +1,6 @@
+import { SvgRefusal } from "../refusal";
 import { Str, startsWith } from "../text";
-import { SVG_REFUSED, Scan, refuse, trim } from "./state";
+import { Scan, unsupported, trim } from "./state";
 
 const ID_BYTES: int32 = 63;
 
@@ -36,11 +37,11 @@ export function notePaintReference(sc: Scan, value: Str): void {
 	addSpan(sc.paintRefs, { b: v.b, s: s, e: end });
 }
 
-export function unresolvedPaintReference(sc: Scan): int32 {
+export function checkPaintReferences(sc: Scan): Result<void, SvgRefusal> {
 	for (const ref of sc.paintRefs) {
 		if (!sc.gradientIds.some((id) => sameBytes(id, ref))) {
-			return refuse(sc, SVG_REFUSED, "paint url(#", ref, ") names no gradient");
+			return unsupported(sc, "paint url(#", ref, ") names no gradient");
 		}
 	}
-	return 0;
+	return Result.ok(null);
 }

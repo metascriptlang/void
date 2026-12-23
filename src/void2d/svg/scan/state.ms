@@ -1,7 +1,6 @@
+import { SvgRefusal, SvgStatus } from "../refusal";
 import { Str, eq } from "../text";
 
-export const SVG_NOT_SVG: int32 = -1;
-export const SVG_REFUSED: int32 = -2;
 export const NAME_SHOWN: int32 = 48;
 const FORM_FEED: int32 = 12;
 const LOWER_LETTERS: string = "abcdefghijklmnopqrstuvwxyz";
@@ -12,7 +11,6 @@ export class Scan {
 	lowered: uint8[] = [];
 	length: int32 = 0;
 	at: int32 = 0;
-	reason: string = "";
 	svgCount: int32 = 0;
 	opacityRefusedAs: int32 = 0;
 	gradientIds: Str[] = [];
@@ -61,18 +59,25 @@ function shown(sc: Scan, name: Str): string {
 
 export function refuse(
 	sc: Scan,
-	code: int32,
+	status: SvgStatus,
 	kind: string,
 	name: Str,
 	tail: string,
-): int32 {
-	sc.reason = kind + shown(sc, name) + tail;
-	return code;
+): Result<void, SvgRefusal> {
+	return Result.err({ status, reason: kind + shown(sc, name) + tail });
 }
 
-export function notSvg(sc: Scan, what: string): int32 {
-	sc.reason = what;
-	return SVG_NOT_SVG;
+export function unsupported(
+	sc: Scan,
+	kind: string,
+	name: Str,
+	tail: string,
+): Result<void, SvgRefusal> {
+	return refuse(sc, SvgStatus.Unsupported, kind, name, tail);
+}
+
+export function notSvg(reason: string): Result<void, SvgRefusal> {
+	return Result.err({ status: SvgStatus.NotSvg, reason });
 }
 
 export function emptyAt(sc: Scan): Str {

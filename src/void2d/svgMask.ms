@@ -31,23 +31,24 @@ when (voidSvg) {
 		maskReason,
 		maskReleased,
 	} from "./svg/mask";
+	import { SvgStatus } from "./svg/refusal";
+
+	function unexpected(code: int32): never {
+		console.log(`void2d svg: unexpected status ${code}`);
+		unreachable;
+	}
 
 	function refusalOf(code: int32): SvgMaskRefusal {
-		const what: string = maskReason();
-		const error: SvgMaskError = match (code) {
-			-1 => SvgMaskError.Unparsable,
-			-2 => SvgMaskError.Unsupported,
-			-3 => SvgMaskError.NoSize,
-			-4 => SvgMaskError.OutOfMemory,
-			-6 => SvgMaskError.BadSize,
-			-7 => SvgMaskError.TooLarge,
-			_ => SvgMaskError.Unparsable,
+		const error: SvgMaskError = match (code as SvgStatus) {
+			SvgStatus.NotSvg => SvgMaskError.Unparsable,
+			SvgStatus.Unsupported => SvgMaskError.Unsupported,
+			SvgStatus.NoSize => SvgMaskError.NoSize,
+			SvgStatus.NoMemory => SvgMaskError.OutOfMemory,
+			SvgStatus.BadHandle => unexpected(code),
+			SvgStatus.BadSize => SvgMaskError.BadSize,
+			SvgStatus.TooLarge => SvgMaskError.TooLarge,
 		};
-		if (code == -5 || code < -7 || code >= 0) {
-			console.log(`void2d svg: unexpected status ${code}`);
-			unreachable;
-		}
-		return { error: error, what: what };
+		return { error, what: maskReason() };
 	}
 
 	function staleHandle(what: string, handle: int32): void {

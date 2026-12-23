@@ -1,10 +1,10 @@
+import { SvgRefusal, SvgStatus } from "../refusal";
 import { Str, eq } from "../text";
 import {
-	SVG_NOT_SVG,
-	SVG_REFUSED,
 	Scan,
 	isBlank,
 	refuse,
+	unsupported,
 	notSvg,
 	emptyAt,
 	inList,
@@ -42,7 +42,10 @@ function skipBlanks(sc: Scan, from: int32): int32 {
 	return i;
 }
 
-function scanAttribute(sc: Scan, inGradient: boolean): int32 {
+function scanAttribute(
+	sc: Scan,
+	inGradient: boolean,
+): Result<void, SvgRefusal> {
 	const s = sc.bytes;
 	const length = sc.length;
 	const attrStart = sc.at;
@@ -58,7 +61,7 @@ function scanAttribute(sc: Scan, inGradient: boolean): int32 {
 	}
 	const attr: Str = { b: s, s: attrStart, e: i };
 	if (i == attrStart) {
-		return notSvg(sc, "a malformed attribute");
+		return notSvg("a malformed attribute");
 	}
 	i = skipBlanks(sc, i);
 	let value = emptyAt(sc);
@@ -67,7 +70,7 @@ function scanAttribute(sc: Scan, inGradient: boolean): int32 {
 		if (i >= length || (s[i] != "\"".code && s[i] != "'".code)) {
 			return refuse(
 				sc,
-				SVG_NOT_SVG,
+				SvgStatus.NotSvg,
 				"attribute ",
 				attr,
 				" without a quoted value",
@@ -80,33 +83,24 @@ function scanAttribute(sc: Scan, inGradient: boolean): int32 {
 			i += 1;
 		}
 		if (i >= length) {
-			return notSvg(sc, "an unterminated attribute value");
+			return notSvg("an unterminated attribute value");
 		}
 		value = { b: s, s: valueStart, e: i };
 		i += 1;
 		if (findText(sc, value.e, value.s, ">") < value.e) {
-			return refuse(
-				sc,
-				SVG_REFUSED,
-				"attribute ",
-				attr,
-				" value holding '>'",
-			);
+			return unsupported(sc, "attribute ", attr, " value holding '>'");
 		}
 	}
-	const code = checkProperty(sc, attr, value, false);
-	if (code != 0) {
-		return code;
-	}
+	try checkProperty(sc, attr, value, false);
 	if (inGradient && attr.eq("id")) {
 		addSpan(sc.gradientIds, value);
 	}
 	sc.at = i;
-	return 0;
+	return Result.ok(null);
 }
 
-// scanTag: sc.at sits on '<' and moves past the tag; the result is the status.
-export function scanTag(sc: Scan): int32 {
+// scanTag: sc.at sits on '<' and moves past the tag.
+export function scanTag(sc: Scan): Result<void, SvgRefusal> {
 	const s = sc.bytes;
 	const length = sc.length;
 	let i = sc.at + 1;
@@ -121,24 +115,18 @@ export function scanTag(sc: Scan): int32 {
 	}
 	const name: Str = { b: s, s: nameStart, e: i };
 	if (i == nameStart) {
-		return notSvg(sc, "a tag without a name");
+		return notSvg("a tag without a name");
 	}
 	if (!inList(name, ELEMENTS)) {
-		return refuse(sc, SVG_REFUSED, "element <", name, ">");
+		return unsupported(sc, "element <", name, ">");
 	}
 	if (name.eq("svg")) {
 		sc.svgCount += 1;
 		if (sc.svgCount > 1) {
-			return refuse(
-				sc,
-				SVG_REFUSED,
-				"element <svg>",
-				emptyAt(sc),
-				" inside <svg>",
-			);
+			return unsupported(sc, "element <svg>", emptyAt(sc), " inside <svg>");
 		}
 	} else if (sc.svgCount == 0) {
-		return refuse(sc, SVG_NOT_SVG, "root element <", name, "> is not <svg>");
+		return refuse(sc, SvgStatus.NotSvg, "root element <", name, "> is not <svg>");
 	}
 	let selfClosing = false;
 	const isGradient = name.eq("linearGradient") || name.eq("radialGradient");
@@ -146,7 +134,7 @@ export function scanTag(sc: Scan): int32 {
 	while (true) {
 		i = skipBlanks(sc, i);
 		if (i >= length) {
-			return notSvg(sc, "an unterminated tag");
+			return notSvg("an unterminated tag");
 		}
 		if (s[i] == ">".code) {
 			i += 1;
@@ -158,25 +146,18 @@ export function scanTag(sc: Scan): int32 {
 			break;
 		}
 		sc.at = i;
-		const code = scanAttribute(sc, isGradient);
-		if (code != 0) {
-			sc.opacityRefusedAs = 0;
-			return code;
-		}
+		try scanAttribute(sc, isGradient);
 		i = sc.at;
 	}
 	sc.opacityRefusedAs = 0;
 	if (name.eq("style") && !selfClosing) {
 		const close = findText(sc, length, i, "</style");
 		if (close == length) {
-			return notSvg(sc, "a <style> element without its end tag");
+			return notSvg("a <style> element without its end tag");
 		}
-		const code = checkStyleElement(sc, i, close);
-		if (code != 0) {
-			return code;
-		}
+		try checkStyleElement(sc, i, close);
 		i = close;
 	}
 	sc.at = i;
-	return 0;
+	return Result.ok(null);
 }

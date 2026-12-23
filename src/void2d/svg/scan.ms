@@ -1,21 +1,13 @@
+import { SvgRefusal } from "./refusal";
 import { Scan, notSvg, startsAt, findText } from "./scan/state";
-import { unresolvedPaintReference } from "./scan/paintReference";
+import { checkPaintReferences } from "./scan/paintReference";
 import { scanTag } from "./scan/tag";
 
-export { SVG_REFUSED } from "./scan/state";
-
-export const SVG_NO_SIZE: int32 = -3;
-export const SVG_NO_MEMORY: int32 = -4;
-export const SVG_BAD_HANDLE: int32 = -5;
-export const SVG_TOO_LARGE: int32 = -7;
-
-export class ScanResult {
-	code: int32 = 0;
-	reason: string = "";
-}
-
 // scan() of svgMask.c over the bytes of `text` up to its first NUL; `bytes` is that prefix.
-export function scanSource(text: string, bytes: uint8[]): ScanResult {
+export function scanSource(
+	text: string,
+	bytes: uint8[],
+): Result<void, SvgRefusal> {
 	const sc = new Scan();
 	sc.text = text;
 	sc.bytes = bytes;
@@ -24,13 +16,10 @@ export function scanSource(text: string, bytes: uint8[]): ScanResult {
 		const c = bytes[i] as int32;
 		sc.lowered.push((c >= "A".code && c <= "Z".code ? c + 32 : c) as uint8);
 	}
-	const result = new ScanResult();
-	result.code = scanAll(sc);
-	result.reason = sc.reason;
-	return result;
+	return scanAll(sc);
 }
 
-function scanAll(sc: Scan): int32 {
+function scanAll(sc: Scan): Result<void, SvgRefusal> {
 	const s = sc.bytes;
 	const length = sc.length;
 	let i: int32 = 0;
@@ -42,19 +31,19 @@ function scanAll(sc: Scan): int32 {
 		if (startsAt(sc, i, length, "<!--")) {
 			i = findText(sc, length, i + 4, "-->");
 			if (i == length) {
-				return notSvg(sc, "an unterminated comment");
+				return notSvg("an unterminated comment");
 			}
 			i += 3;
 		} else if (startsAt(sc, i, length, "<![CDATA[")) {
 			i = findText(sc, length, i + 9, "]]>");
 			if (i == length) {
-				return notSvg(sc, "an unterminated CDATA section");
+				return notSvg("an unterminated CDATA section");
 			}
 			i += 3;
 		} else if (startsAt(sc, i, length, "<?")) {
 			i = findText(sc, length, i + 2, "?>");
 			if (i == length) {
-				return notSvg(sc, "an unterminated processing instruction");
+				return notSvg("an unterminated processing instruction");
 			}
 			i += 2;
 		} else if (startsAt(sc, i, length, "<!")) {
@@ -70,26 +59,23 @@ function scanAll(sc: Scan): int32 {
 				i += 1;
 			}
 			if (i == length) {
-				return notSvg(sc, "an unterminated declaration");
+				return notSvg("an unterminated declaration");
 			}
 			i += 1;
 		} else if (startsAt(sc, i, length, "</")) {
 			i = findText(sc, length, i + 2, ">");
 			if (i == length) {
-				return notSvg(sc, "an unterminated end tag");
+				return notSvg("an unterminated end tag");
 			}
 			i += 1;
 		} else {
 			sc.at = i;
-			const code = scanTag(sc);
-			if (code != 0) {
-				return code;
-			}
+			try scanTag(sc);
 			i = sc.at;
 		}
 	}
 	if (sc.svgCount == 0) {
-		return notSvg(sc, "no <svg> element");
+		return notSvg("no <svg> element");
 	}
-	return unresolvedPaintReference(sc);
+	return checkPaintReferences(sc);
 }
