@@ -2248,13 +2248,12 @@ export function wrapLines(
 		const rowEnd: int32 = rowBase + (wrap.rows.length as int32);
 		if ((out.glyphs.length as int32) < glyphEnd) { out.glyphs.length = glyphEnd; }
 		if ((out.lines.length as int32) < rowEnd) { out.lines.length = rowEnd; }
-		let there: boolean = false;
-		if (li < (shapes.written.length as int32)) {
-			const w: WrittenLine = shapes.written[li];
-			there = w.wrap === wrap && w.glyphs == glyphBase && w.rows == rowBase && w.chars == chars &&
-				w.units == units && w.bytes == bytes && w.shaped == shapedBase && w.top == top &&
-				sameRunIndices(shapes, li, w.runs);
-		}
+		const there: boolean = li < (shapes.written.length as int32) &&
+			shapes.written[li].wrap === wrap && shapes.written[li].glyphs == glyphBase &&
+			shapes.written[li].rows == rowBase && shapes.written[li].chars == chars &&
+			shapes.written[li].units == units && shapes.written[li].bytes == bytes &&
+			shapes.written[li].shaped == shapedBase && shapes.written[li].top == top &&
+			sameRunIndices(shapes, li, shapes.written[li].runs);
 		if (there) {
 			shapes.written[li].runs = shapes.runMapStarts[li];
 		} else {
