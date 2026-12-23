@@ -73,6 +73,12 @@ int32_t dx12SetRootDescriptorTable(uint64_t list, int32_t compute, uint32_t para
 int32_t dx12ShaderCompile(const char *source, const char *entryPoint, const char *target, uint64_t *blob, uint64_t *bytes, uint64_t *size);
 const char *dx12CompileLog(void);
 int32_t dx12RenderPipelineCreate(uint64_t device, uint64_t signature, const uint8_t *vertex, uint64_t vertexBytes, const uint8_t *pixel, uint64_t pixelBytes, const int32_t *elements, uint32_t elementCount, const int32_t *targets, uint32_t targetCount, const int32_t *words, uint32_t wordCount, double depthBiasSlopeScale, double depthBiasClamp, uint64_t *pipeline);
+uint32_t dx12WarmGeneration(void);
+// The pipeline dx12RenderPipelineCreate would make of the same words, on any thread: 0 when it
+// failed, or when dx12WarmStop came after `generation` was read.
+uint64_t dx12RenderPipelineWarm(uint32_t generation, uint64_t device, uint64_t signature, const uint8_t *vertex, uint64_t vertexBytes, const uint8_t *pixel, uint64_t pixelBytes, const int32_t *elements, uint32_t elementCount, const int32_t *targets, uint32_t targetCount, const int32_t *words, double depthBiasSlopeScale, double depthBiasClamp);
+// Returns once no thread is inside dx12RenderPipelineWarm; one that starts later makes nothing.
+void dx12WarmStop(void);
 int32_t dx12ComputePipelineCreate(uint64_t device, uint64_t signature, const uint8_t *compute, uint64_t computeBytes, uint64_t *pipeline);
 int32_t dx12RenderTargetView(uint64_t device, uint64_t resource, int32_t format, int32_t dimension, int32_t multisampled, uint32_t mip, uint32_t layer, uint64_t handle);
 int32_t dx12DepthStencilView(uint64_t device, uint64_t resource, int32_t format, int32_t dimension, int32_t multisampled, uint32_t mip, uint32_t layer, uint64_t handle);

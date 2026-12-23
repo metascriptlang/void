@@ -102,6 +102,17 @@ export struct PipelineNative {
 
 export const NO_PIPELINE: PipelineNative = { state: 0, topology: 0 };
 
+// What a pipeline is made of beside its root signature and its stages' bytes.
+export struct RenderWords {
+	elements: int32[INPUT_ELEMENT_WORDS * GPU_MAX_VERTEX_ATTRIBUTES];
+	elementCount: int32;
+	targets: int32[TARGET_WORDS * GPU_MAX_COLOR_ATTACHMENTS];
+	targetCount: int32;
+	state: int32[PIPELINE_WORDS];
+	depthBiasSlope: float64;
+	depthBiasClamp: float64;
+}
+
 @noinline function stopOnMember(member: string, value: string): never {
 	stop(`${member} '${value}' is not supported`);
 }
@@ -286,6 +297,36 @@ function colorTargets(
 	return count;
 }
 
+function topologyOf(descriptor: GPURenderPipelineDescriptor): int32 {
+	return topologyIndex(descriptor.primitive.topology, "primitive.topology", "d3d12");
+}
+
+export function renderWords(shader: ShaderNative, descriptor: GPURenderPipelineDescriptor): RenderWords {
+	checkedRenderModule(shader.compute);
+	let words: RenderWords = {
+		state: pipelineWords(descriptor, topologyOf(descriptor)),
+		depthBiasSlope: descriptor.depthStencil.depthBiasSlopeScale as float64,
+		depthBiasClamp: descriptor.depthStencil.depthBiasClamp as float64,
+	};
+	words.elementCount = inputElements(words.elements, shader, descriptor);
+	words.targetCount = colorTargets(words.targets, descriptor);
+	return words;
+}
+
+// Keeps `state`, a pipeline made of this descriptor, under `id`.
+export function adoptRenderPipeline(
+	ref pipelines: Vec<PipelineNative>,
+	id: uint32,
+	descriptor: GPURenderPipelineDescriptor,
+	state: uint64,
+): void {
+	let native: PipelineNative = { state: state, topology: TOPOLOGIES[topologyOf(descriptor)] };
+	for (let b: int32 = 0; b < GPU_MAX_VERTEX_BUFFERS; b++) {
+		native.strides[b] = descriptor.vertex.buffers[b].arrayStride;
+	}
+	put(pipelines, id, native);
+}
+
 export function createRenderPipeline(
 	ref pipelines: Vec<PipelineNative>,
 	device: uint64,
@@ -294,17 +335,7 @@ export function createRenderPipeline(
 	id: uint32,
 	descriptor: GPURenderPipelineDescriptor,
 ): Result<void, NativeError> {
-	checkedRenderModule(shader.compute);
-	const topology = topologyIndex(descriptor.primitive.topology, "primitive.topology", "d3d12");
-	let native: PipelineNative = { state: 0, topology: TOPOLOGIES[topology] };
-	for (let b: int32 = 0; b < GPU_MAX_VERTEX_BUFFERS; b++) {
-		native.strides[b] = descriptor.vertex.buffers[b].arrayStride;
-	}
-	let elements: int32[INPUT_ELEMENT_WORDS * GPU_MAX_VERTEX_ATTRIBUTES] = [0];
-	const elementCount = inputElements(elements, shader, descriptor);
-	let targets: int32[TARGET_WORDS * GPU_MAX_COLOR_ATTACHMENTS] = [0];
-	const targetCount = colorTargets(targets, descriptor);
-	const words = pipelineWords(descriptor, topology);
+	const words = renderWords(shader, descriptor);
 	let state: uint64 = 0;
 	try checkedFor(dx12RenderPipelineCreate(
 		device,
@@ -313,18 +344,17 @@ export function createRenderPipeline(
 		shader.vertex.length as uint64,
 		shader.pixel[0],
 		shader.pixel.length as uint64,
-		elements[0],
-		elementCount as uint32,
-		targets[0],
-		targetCount as uint32,
-		words[0],
+		words.elements[0],
+		words.elementCount as uint32,
+		words.targets[0],
+		words.targetCount as uint32,
+		words.state[0],
 		PIPELINE_WORDS as uint32,
-		descriptor.depthStencil.depthBiasSlopeScale as float64,
-		descriptor.depthStencil.depthBiasClamp as float64,
+		words.depthBiasSlope,
+		words.depthBiasClamp,
 		state,
 	), `pipeline ${labelOf(descriptor.label)} built from module ${labelOf(shader.label)}`);
-	native.state = state;
-	put(pipelines, id, native);
+	adoptRenderPipeline(pipelines, id, descriptor, state);
 	return Result.ok(null);
 }
 

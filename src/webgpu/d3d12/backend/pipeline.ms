@@ -25,17 +25,32 @@ export function destroyShaderModule(module: GPUShaderModule): void {
 	pipeline.destroyShaderModule(shaders, module.id);
 }
 
-// Pipelines are made at createRenderPipeline here, so no draw waits for one.
-export function askRenderPipeline(_descriptor: GPURenderPipelineDescriptor): int32 { return 0; }
+export function askRenderPipeline(descriptor: GPURenderPipelineDescriptor): int32 {
+	opened("askRenderPipeline");
+	const shader = shaders[slotOf(descriptor.vertex.module.id)];
+	return pipeline.askPipeline({
+		device: device,
+		words: pipeline.renderWords(shader, descriptor),
+		signature: layoutFor(shader.bindings, false).signature,
+		vertex: [...shader.vertex],
+		pixel: [...shader.pixel],
+	});
+}
 
-export function startAskedPipelines(): void {}
+export function startAskedPipelines(): void { pipeline.startAskedPipelines(); }
 
-export function renderPipelineWaits(_ticket: int32): boolean { return false; }
+export function renderPipelineWaits(ticket: int32): boolean { return pipeline.pipelineWaits(ticket); }
 
 export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDescriptor): void {
 	opened("createRenderPipeline");
 	const shader = shaders[slotOf(descriptor.vertex.module.id)];
 	adoptPipelineLayout(id, shader.bindings, false);
+	const kept: uint64 = pipeline.takePipeline(descriptor.asked);
+	if (kept != 0) {
+		pipeline.adoptRenderPipeline(pipelines, id, descriptor, kept);
+		setLabel(kept, descriptor.label);
+		return;
+	}
 	ran(
 		"createRenderPipeline",
 		pipeline.createRenderPipeline(
@@ -79,10 +94,17 @@ export function adoptPipelineLayout(
 	bindings: Readonly<Span<GPUShaderBinding>>,
 	compute: boolean,
 ): void {
+	put(layouts, pipeline, layoutFor(bindings, compute));
+}
+
+function layoutFor(
+	bindings: Readonly<Span<GPUShaderBinding>>,
+	compute: boolean,
+): descriptor.PipelineLayout {
 	opened("createPipelineLayout");
 	const layout = descriptor.createPipelineLayout(descriptors, bindings, compute);
 	if (!layout.ok) { stopOnFrame("createPipelineLayout", layout.error); }
-	put(layouts, pipeline, layout.value);
+	return layout.value;
 }
 
 export function releasePipelineLayout(pipeline: uint32): void {
@@ -91,6 +113,7 @@ export function releasePipelineLayout(pipeline: uint32): void {
 }
 
 export function dropPipelines(): void {
+	pipeline.giveUpPipelines();
 	for (const layout of layouts) { dx12Release(layout.signature); }
 	layouts = [descriptor.NO_LAYOUT];
 	for (const native of pipelines) { dx12Release(native.state); }

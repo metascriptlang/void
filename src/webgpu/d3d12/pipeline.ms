@@ -7,6 +7,15 @@ export {
 export {
 	NO_PIPELINE,
 	PipelineNative,
+	adoptRenderPipeline,
 	createComputePipeline,
 	createRenderPipeline,
+	renderWords,
 } from "./pipeline/create.ms";
+export {
+	askPipeline,
+	giveUpPipelines,
+	pipelineWaits,
+	startAskedPipelines,
+	takePipeline,
+} from "./pipeline/warm.ms";

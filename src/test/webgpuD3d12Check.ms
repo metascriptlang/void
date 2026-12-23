@@ -766,7 +766,7 @@ function flatShader(device: GPUDevice): GPUShaderModule {
 	return device.createShaderModule(descriptor);
 }
 
-function flatPipeline(device: GPUDevice, module: GPUShaderModule, sampleCount: int32): GPURenderPipeline {
+function flatDescriptor(module: GPUShaderModule, sampleCount: int32): GPURenderPipelineDescriptor {
 	let descriptor: GPURenderPipelineDescriptor = { label: "flat" };
 	descriptor.vertex.module = module;
 	descriptor.vertex.buffers[0].arrayStride = 8;
@@ -774,7 +774,11 @@ function flatPipeline(device: GPUDevice, module: GPUShaderModule, sampleCount: i
 	descriptor.fragment.module = module;
 	descriptor.fragment.targets[0].format = "rgba8unorm";
 	descriptor.multisample.count = sampleCount;
-	return device.createRenderPipeline(descriptor);
+	return descriptor;
+}
+
+function flatPipeline(device: GPUDevice, module: GPUShaderModule, sampleCount: int32): GPURenderPipeline {
+	return device.createRenderPipeline(flatDescriptor(module, sampleCount));
 }
 
 function colouredShader(device: GPUDevice): GPUShaderModule {
@@ -852,7 +856,10 @@ test "a depth32float clear to 0.5 reads back as 0.5 in every texel" {
 }
 
 function greenTriangle(device: GPUDevice, descriptor: GPUShaderModuleDescriptor): Vec<uint8> {
-	const pipeline = flatPipeline(device, device.createShaderModule(descriptor), 1);
+	return drawnTriangle(device, flatPipeline(device, device.createShaderModule(descriptor), 1));
+}
+
+function drawnTriangle(device: GPUDevice, pipeline: GPURenderPipeline): Vec<uint8> {
 	const vertices = vertexBuffer(device, 24);
 	const triangle: Vec<float32> = [-0.5, -0.5, 0.0, 0.5, 0.5, -0.5];
 	device.queue.writeBuffer(vertices, 0, triangle);
@@ -873,6 +880,38 @@ test "a triangle from DXBC with an empty layout draws its colour at the centre" 
 	assert texelAt(read, 256, 0, 0) == BLUE && texelAt(read, 256, 32, 32) == GREEN;
 	assert debugLayerMessages() == 0;
 	device.destroy();
+}
+
+const RED_HLSL = "float4 main() : SV_Target { return float4(1, 0, 0, 1); }";
+
+test "a pipeline asked for is compiled on another thread and handed to the one made with its ticket" {
+	const device = openDevice();
+	const green = flatDescriptor(device.createShaderModule(blobModule("green", VERTEX_HLSL, GREEN_HLSL)), 1);
+	const red = flatDescriptor(device.createShaderModule(blobModule("red", VERTEX_HLSL, RED_HLSL)), 1);
+	const greenTicket: int32 = device.askRenderPipeline(green);
+	const redTicket: int32 = device.askRenderPipeline(red);
+	device.startAskedPipelines();
+	assert greenTicket > 0 && redTicket > greenTicket;
+	let turns: int32 = 0;
+	while (device.renderPipelineWaits(greenTicket) || device.renderPipelineWaits(redTicket)) {
+		turns++;
+		assert turns < 2000;
+		await sleepAsync(1);
+	}
+	const kept = drawnTriangle(device, device.createRenderPipeline({ ...green, asked: greenTicket }));
+	assert texelAt(kept, 256, 32, 32) == GREEN;
+	const taken = drawnTriangle(device, device.createRenderPipeline({ ...green, asked: greenTicket }));
+	assert texelAt(taken, 256, 32, 32) == GREEN;
+	const other = drawnTriangle(device, device.createRenderPipeline({ ...green, asked: redTicket }));
+	assert texelAt(other, 256, 32, 32) != GREEN && texelAt(other, 256, 0, 0) == BLUE;
+	const _untaken: int32 = device.askRenderPipeline(red);
+	device.startAskedPipelines();
+	const _waiting: int32 = device.askRenderPipeline(green);
+	assert debugLayerMessages() == 0;
+	device.destroy();
+	const next = openDevice();
+	assert texelAt(greenTriangle(next, blobModule("green", VERTEX_HLSL, GREEN_HLSL)), 256, 32, 32) == GREEN;
+	next.destroy();
 }
 
 test "a module from HLSL text draws, and a stage without DXBC beside one with it still compiles its text" {

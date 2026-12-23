@@ -7,6 +7,7 @@
 #include <dxgi1_6.h>
 #include <limits.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -772,12 +773,10 @@ enum {
 	PIPELINE_WORDS,
 };
 
-int32_t dx12RenderPipelineCreate(uint64_t device, uint64_t signature, const uint8_t *vertex, uint64_t vertexBytes, const uint8_t *pixel, uint64_t pixelBytes,
-	const int32_t *elements, uint32_t elementCount, const int32_t *targets, uint32_t targetCount, const int32_t *words, uint32_t wordCount,
-	double depthBiasSlopeScale, double depthBiasClamp, uint64_t *pipeline) {
-	*pipeline = 0;
-	if (wordCount != PIPELINE_WORDS) return fail(DX12_ERROR_CALL, "a pipeline description has %u words, not %d", wordCount, PIPELINE_WORDS);
-	if (elementCount > D3D12_IA_VERTEX_INPUT_STRUCTURE_ELEMENT_COUNT) return fail(DX12_ERROR_CALL, "a pipeline has %u vertex attributes, over %d", elementCount, D3D12_IA_VERTEX_INPUT_STRUCTURE_ELEMENT_COUNT);
+// Writes no static, so the thread that compiles asked pipelines runs it beside the caller's.
+static HRESULT renderPipelineMake(uint64_t device, uint64_t signature, const uint8_t *vertex, uint64_t vertexBytes, const uint8_t *pixel, uint64_t pixelBytes,
+	const int32_t *elements, uint32_t elementCount, const int32_t *targets, uint32_t targetCount, const int32_t *words,
+	double depthBiasSlopeScale, double depthBiasClamp, ID3D12PipelineState **created) {
 	D3D12_INPUT_ELEMENT_DESC inputs[D3D12_IA_VERTEX_INPUT_STRUCTURE_ELEMENT_COUNT];
 	for (uint32_t i = 0; i < elementCount; i++) {
 		const int32_t *e = &elements[i * DX12_INPUT_ELEMENT_WORDS];
@@ -807,7 +806,6 @@ int32_t dx12RenderPipelineCreate(uint64_t device, uint64_t signature, const uint
 	}
 	for (uint32_t i = 0; i < targetCount; i++) {
 		const int32_t *t = &targets[i * DX12_TARGET_WORDS];
-		if (t[0] < 0 || t[0] >= D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT) return fail(DX12_ERROR_CALL, "colour target index %d is outside 0..7", t[0]);
 		D3D12_RENDER_TARGET_BLEND_DESC *target = &desc.BlendState.RenderTarget[t[0]];
 		target->BlendEnable = t[1] ? TRUE : FALSE;
 		target->SrcBlend = (D3D12_BLEND)t[2];
@@ -849,11 +847,47 @@ int32_t dx12RenderPipelineCreate(uint64_t device, uint64_t signature, const uint
 	desc.PrimitiveTopologyType = (D3D12_PRIMITIVE_TOPOLOGY_TYPE)words[PIPELINE_TOPOLOGY_TYPE];
 	desc.DSVFormat = (DXGI_FORMAT)words[PIPELINE_DSV_FORMAT];
 	desc.SampleDesc.Count = (UINT)words[PIPELINE_SAMPLE_COUNT];
+	return ID3D12Device_CreateGraphicsPipelineState(DEVICE(device), &desc, &IID_ID3D12PipelineState, (void **)created);
+}
+
+int32_t dx12RenderPipelineCreate(uint64_t device, uint64_t signature, const uint8_t *vertex, uint64_t vertexBytes, const uint8_t *pixel, uint64_t pixelBytes,
+	const int32_t *elements, uint32_t elementCount, const int32_t *targets, uint32_t targetCount, const int32_t *words, uint32_t wordCount,
+	double depthBiasSlopeScale, double depthBiasClamp, uint64_t *pipeline) {
+	*pipeline = 0;
+	if (wordCount != PIPELINE_WORDS) return fail(DX12_ERROR_CALL, "a pipeline description has %u words, not %d", wordCount, PIPELINE_WORDS);
+	if (elementCount > D3D12_IA_VERTEX_INPUT_STRUCTURE_ELEMENT_COUNT) return fail(DX12_ERROR_CALL, "a pipeline has %u vertex attributes, over %d", elementCount, D3D12_IA_VERTEX_INPUT_STRUCTURE_ELEMENT_COUNT);
+	for (uint32_t i = 0; i < targetCount; i++) {
+		int32_t index = targets[i * DX12_TARGET_WORDS];
+		if (index < 0 || index >= D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT) return fail(DX12_ERROR_CALL, "colour target index %d is outside 0..7", index);
+	}
 	ID3D12PipelineState *created = NULL;
-	HRESULT hr = ID3D12Device_CreateGraphicsPipelineState(DEVICE(device), &desc, &IID_ID3D12PipelineState, (void **)&created);
+	HRESULT hr = renderPipelineMake(device, signature, vertex, vertexBytes, pixel, pixelBytes, elements, elementCount, targets, targetCount, words, depthBiasSlopeScale, depthBiasClamp, &created);
 	if (FAILED(hr)) return failCall("ID3D12Device::CreateGraphicsPipelineState", hr);
 	*pipeline = NATIVE(created);
 	return DX12_OK;
+}
+
+static _Atomic uint32_t s_warmGeneration;
+static _Atomic uint32_t s_warming;
+
+uint32_t dx12WarmGeneration(void) { return atomic_load(&s_warmGeneration); }
+
+uint64_t dx12RenderPipelineWarm(uint32_t generation, uint64_t device, uint64_t signature, const uint8_t *vertex, uint64_t vertexBytes, const uint8_t *pixel, uint64_t pixelBytes,
+	const int32_t *elements, uint32_t elementCount, const int32_t *targets, uint32_t targetCount, const int32_t *words,
+	double depthBiasSlopeScale, double depthBiasClamp) {
+	ID3D12PipelineState *created = NULL;
+	atomic_fetch_add(&s_warming, 1);
+	if (atomic_load(&s_warmGeneration) == generation) {
+		HRESULT hr = renderPipelineMake(device, signature, vertex, vertexBytes, pixel, pixelBytes, elements, elementCount, targets, targetCount, words, depthBiasSlopeScale, depthBiasClamp, &created);
+		if (FAILED(hr)) created = NULL;
+	}
+	atomic_fetch_sub(&s_warming, 1);
+	return NATIVE(created);
+}
+
+void dx12WarmStop(void) {
+	atomic_fetch_add(&s_warmGeneration, 1);
+	while (atomic_load(&s_warming) != 0) Sleep(0);
 }
 
 int32_t dx12ComputePipelineCreate(uint64_t device, uint64_t signature, const uint8_t *compute, uint64_t computeBytes, uint64_t *pipeline) {
