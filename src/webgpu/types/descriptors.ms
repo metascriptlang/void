@@ -124,15 +124,18 @@ export struct GPUShaderModuleDescriptor {
 	computeCode: string;
 	computeEntryPoint: string;
 	// A stage's precompiled bytes in the backend's native format (DXBC on d3d11), used instead of
-	// compiling that stage's code; empty is none. A backend that compiles text stops on a non-empty one.
+	// compiling that stage's code; empty is none. A backend that compiles text stops on a non-empty
+	// one.
 	vertexBytecode: Vec<uint8>;
 	fragmentBytecode: Vec<uint8>;
 	computeBytecode: Vec<uint8>;
-	// WGSL instance_index and MSL instance_id include firstInstance but HLSL and GLSL count from 0: a draw with
-	// firstInstance != 0 on a vertex stage that reads it stops instead of differing per backend.
+	// WGSL instance_index and MSL instance_id include firstInstance but HLSL and GLSL count from 0:
+	// a draw with firstInstance != 0 on a vertex stage that reads it stops instead of differing per
+	// backend.
 	readsInstanceIndex: boolean;
-	// WGSL vertex_index, GLSL gl_VertexID and MSL vertex_id include firstVertex and baseVertex but HLSL SV_VertexID
-	// does not: a draw with either != 0 on a vertex stage that reads it stops instead of differing per backend.
+	// WGSL vertex_index, GLSL gl_VertexID and MSL vertex_id include firstVertex and baseVertex but
+	// HLSL SV_VertexID does not: a draw with either != 0 on a vertex stage that reads it stops
+	// instead of differing per backend.
 	readsVertexIndex: boolean;
 	// Dawn's ShaderModuleCompilationOptions.strictMath: on Metal, safe math (NaN and infinity kept,
 	// no reassociation) where the default is relaxed. Read where MSL compiles at load.
@@ -299,4 +302,9 @@ export struct GPURenderPassDescriptor {
 export struct GPUOrigin3D { x: int32; y: int32; z: int32; }
 export struct GPUTexelCopyTextureInfo { texture: GPUTexture; mipLevel: int32; origin: GPUOrigin3D; }
 export struct GPUTexelCopyBufferLayout { offset: int64; bytesPerRow: int32; rowsPerImage: int32; }
-export struct GPUTexelCopyBufferInfo { buffer: GPUBuffer; offset: int64; bytesPerRow: int32; rowsPerImage: int32; }
+export struct GPUTexelCopyBufferInfo {
+	buffer: GPUBuffer;
+	offset: int64;
+	bytesPerRow: int32;
+	rowsPerImage: int32;
+}

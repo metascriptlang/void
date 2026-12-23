@@ -31,7 +31,10 @@ import {
 } from "../pool.ms";
 import { onDeviceThread, useDevice } from "./deviceThread";
 
-@inline export function createRenderPipeline(this self: GPUDevice, descriptor: GPURenderPipelineDescriptor): GPURenderPipeline {
+@inline export function createRenderPipeline(
+	this self: GPUDevice,
+	descriptor: GPURenderPipelineDescriptor,
+): GPURenderPipeline {
 	useDevice("GPUDevice.createRenderPipeline");
 	defer backend.endUse();
 	checkedRenderPipeline(descriptor);
@@ -48,15 +51,21 @@ import { onDeviceThread, useDevice } from "./deviceThread";
 		strip: isStripTopology(descriptor.primitive.topology),
 		stripIndexFormat: descriptor.primitive.stripIndexFormat,
 	};
-	for (let b = 0; b < GPU_MAX_VERTEX_BUFFERS; b++) { record.vertexBuffers[b] = vertexBufferRecordOf(descriptor.vertex.buffers[b]); }
+	for (let b = 0; b < GPU_MAX_VERTEX_BUFFERS; b++) {
+		record.vertexBuffers[b] = vertexBufferRecordOf(descriptor.vertex.buffers[b]);
+	}
 	store(pipelineRecords, record);
 	backend.createRenderPipeline(id, resolvedRenderPipeline(descriptor));
 	return { id: id };
 }
 
-// Asks for what createRenderPipeline(descriptor) will need to be compiled off this thread, where the
-// backend can: the ticket renderPipelineWaits takes, 0 where the backend compiles at createRenderPipeline.
-@inline export function askRenderPipeline(this self: GPUDevice, descriptor: GPURenderPipelineDescriptor): int32 {
+// Asks for what createRenderPipeline(descriptor) will need to be compiled off this thread, where
+// the backend can: the ticket renderPipelineWaits takes, 0 where the backend compiles at
+// createRenderPipeline.
+@inline export function askRenderPipeline(
+	this self: GPUDevice,
+	descriptor: GPURenderPipelineDescriptor,
+): int32 {
 	useDevice("GPUDevice.askRenderPipeline");
 	defer backend.endUse();
 	checkedRenderPipeline(descriptor);
@@ -72,7 +81,10 @@ import { onDeviceThread, useDevice } from "./deviceThread";
 	return backend.renderPipelineWaits(ticket);
 }
 
-@inline export function createComputePipeline(this self: GPUDevice, descriptor: GPUComputePipelineDescriptor): GPUComputePipeline {
+@inline export function createComputePipeline(
+	this self: GPUDevice,
+	descriptor: GPUComputePipelineDescriptor,
+): GPUComputePipeline {
 	useDevice("GPUDevice.createComputePipeline");
 	defer backend.endUse();
 	const id = allocate(pipelineRecords);
@@ -87,12 +99,26 @@ import { onDeviceThread, useDevice } from "./deviceThread";
 	return { id: id };
 }
 
-@inline export function getBindGroupLayout(this self: GPURenderPipeline, index: int32): GPUBindGroupLayout { onDeviceThread("GPURenderPipeline.getBindGroupLayout"); return layoutOf(self.id, index); }
-@inline export function getBindGroupLayout(this self: GPUComputePipeline, index: int32): GPUBindGroupLayout { onDeviceThread("GPUComputePipeline.getBindGroupLayout"); return layoutOf(self.id, index); }
+@inline export function getBindGroupLayout(
+	this self: GPURenderPipeline,
+	index: int32,
+): GPUBindGroupLayout {
+	onDeviceThread("GPURenderPipeline.getBindGroupLayout");
+	return layoutOf(self.id, index);
+}
+@inline export function getBindGroupLayout(
+	this self: GPUComputePipeline,
+	index: int32,
+): GPUBindGroupLayout {
+	onDeviceThread("GPUComputePipeline.getBindGroupLayout");
+	return layoutOf(self.id, index);
+}
 
 function layoutOf(pipeline: uint32, index: int32): GPUBindGroupLayout {
 	const p = pipelineRecords.slotIndex(pipeline);
-	if (index != GPU_UNIFORM_GROUP && index != GPU_RESOURCE_GROUP) { stop(`getBindGroupLayout index '${index}' is not supported`); }
+	if (index != GPU_UNIFORM_GROUP && index != GPU_RESOURCE_GROUP) {
+		stop(`getBindGroupLayout index '${index}' is not supported`);
+	}
 	if (pipelineRecords.slots[p].layouts[index] == 0) {
 		const id = allocate(layoutRecords);
 		store(layoutRecords, { id: id, pipeline: pipeline, group: index });
@@ -108,5 +134,13 @@ export function destroyPipeline(pipeline: uint32): void {
 	free(pipelineRecords, pipeline);
 }
 
-@inline export function destroy(this self: GPUComputePipeline): void { useDevice("GPUComputePipeline.destroy"); defer backend.endUse(); destroyPipeline(self.id); }
-@inline export function destroy(this self: GPURenderPipeline): void { useDevice("GPURenderPipeline.destroy"); defer backend.endUse(); destroyPipeline(self.id); }
+@inline export function destroy(this self: GPUComputePipeline): void {
+	useDevice("GPUComputePipeline.destroy");
+	defer backend.endUse();
+	destroyPipeline(self.id);
+}
+@inline export function destroy(this self: GPURenderPipeline): void {
+	useDevice("GPURenderPipeline.destroy");
+	defer backend.endUse();
+	destroyPipeline(self.id);
+}

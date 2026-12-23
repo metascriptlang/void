@@ -16,7 +16,12 @@ import {
 import { bufferRecords, slotIndex } from "../pool.ms";
 import { useDevice } from "./deviceThread";
 
-@inline export function writeBuffer<T>(this self: GPUQueue, buffer: GPUBuffer, bufferOffset: int64, data: Readonly<Span<T>>): void {
+@inline export function writeBuffer<T>(
+	this self: GPUQueue,
+	buffer: GPUBuffer,
+	bufferOffset: int64,
+	data: Readonly<Span<T>>,
+): void {
 	useDevice("GPUQueue.writeBuffer");
 	defer backend.endUse();
 	if (data.length == 0) { return; }
@@ -41,15 +46,35 @@ import { useDevice } from "./deviceThread";
 }
 
 when (emcc && !voidDummy) {
-	import { voidExternalImageLive, voidExternalImageWidth, voidExternalImageHeight } from "../externalImage.h";
+	import {
+		voidExternalImageLive,
+		voidExternalImageWidth,
+		voidExternalImageHeight,
+	} from "../externalImage.h";
 	import { GPUExternalImage, stop } from "../types.ms";
 	import { checkedExternalImageCopy } from "../validate.ms";
 
-	export function copyExternalImageToTexture(this self: GPUQueue, source: GPUExternalImage, destination: GPUTexelCopyTextureInfo, copySize: GPUExtent3D): void {
+	export function copyExternalImageToTexture(
+		this self: GPUQueue,
+		source: GPUExternalImage,
+		destination: GPUTexelCopyTextureInfo,
+		copySize: GPUExtent3D,
+	): void {
 		useDevice("GPUQueue.copyExternalImageToTexture");
 		defer backend.endUse();
-		if (voidExternalImageLive(source.id) == 0) { stop(`copyExternalImageToTexture from external image ${source.id}, which is closed or was never made`); }
-		checkedExternalImageCopy(source.id, voidExternalImageWidth(source.id), voidExternalImageHeight(source.id), destination, copySize);
+		if (voidExternalImageLive(source.id) == 0) {
+			stop(
+				`copyExternalImageToTexture from external image ${source.id}, which is closed ` +
+					"or was never made",
+			);
+		}
+		checkedExternalImageCopy(
+			source.id,
+			voidExternalImageWidth(source.id),
+			voidExternalImageHeight(source.id),
+			destination,
+			copySize,
+		);
 		checkedWriteTexture(destination.texture.id, "copyExternalImageToTexture");
 		backend.copyExternalImageToTexture(source, destination, copySize);
 	}

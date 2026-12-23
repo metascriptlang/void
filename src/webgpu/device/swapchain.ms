@@ -12,16 +12,38 @@ let swapchainDepth: uint32 = 0;
 export function reserveSwapchain(): void {
 	const canvas = cachedCanvas();
 	const depthFormat = canvas.depthFormat;
-	swapchainColor = reserveSwapchainTexture(canvas.format, (GPUTextureUsage.RENDER_ATTACHMENT as int32) | (GPUTextureUsage.COPY_SRC as int32));
-	swapchainDepth = depthFormat == null ? 0 : reserveSwapchainTexture(depthFormat, GPUTextureUsage.RENDER_ATTACHMENT as int32);
+	swapchainColor = reserveSwapchainTexture(
+		canvas.format,
+		(GPUTextureUsage.RENDER_ATTACHMENT as int32) | (GPUTextureUsage.COPY_SRC as int32),
+	);
+	swapchainDepth = depthFormat == null
+		? 0
+		: reserveSwapchainTexture(depthFormat, GPUTextureUsage.RENDER_ATTACHMENT as int32);
 	backend.adoptSwapchain(swapchainColor, swapchainDepth);
 }
 
 function reserveSwapchainTexture(format: GPUTextureFormat, usage: int32): uint32 {
 	const textureId = allocate(textureRecords);
 	const viewId = allocate(viewRecords);
-	store(textureRecords, { id: textureId, format: format, usage: usage, sampleCount: 1, mipLevels: 1, layers: 1, swapchainView: viewId, readFrame: -1 });
-	store(viewRecords, { id: viewId, texture: textureId, dimension: "2d", mipCount: 1, layerCount: 1, attachable: true, swapchain: true });
+	store(textureRecords, {
+		id: textureId,
+		format: format,
+		usage: usage,
+		sampleCount: 1,
+		mipLevels: 1,
+		layers: 1,
+		swapchainView: viewId,
+		readFrame: -1,
+	});
+	store(viewRecords, {
+		id: viewId,
+		texture: textureId,
+		dimension: "2d",
+		mipCount: 1,
+		layerCount: 1,
+		attachable: true,
+		swapchain: true,
+	});
 	return textureId;
 }
 
@@ -42,4 +64,7 @@ function updateSwapchainTexture(id: uint32, swapchain: GPUNativeSwapchain): void
 }
 
 // The depth attachment the window adds to the canvas; valid after getCurrentTexture this frame.
-export function getCurrentDepthTexture(): GPUTexture { onDeviceThread("getCurrentDepthTexture"); return { id: swapchainDepth }; }
+export function getCurrentDepthTexture(): GPUTexture {
+	onDeviceThread("getCurrentDepthTexture");
+	return { id: swapchainDepth };
+}

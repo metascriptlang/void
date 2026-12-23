@@ -22,8 +22,14 @@ export let querySets: Vec<QuerySetSlot> = [{}];
 export function createQuerySet(id: uint32, descriptor: GPUQuerySetDescriptor): void {
 	const kind: string = descriptor.type ?? "";
 	const timestamp = kind == "timestamp";
-	const native = wgCreateQuerySet(timestamp ? 1 : 0, descriptor.count, labelText(descriptor.label));
-	if (native == null) { stop(`wgpuDeviceCreateQuerySet failed for ${labelOf(descriptor.label)}`); }
+	const native = wgCreateQuerySet(
+		timestamp ? 1 : 0,
+		descriptor.count,
+		labelText(descriptor.label),
+	);
+	if (native == null) {
+		stop(`wgpuDeviceCreateQuerySet failed for ${labelOf(descriptor.label)}`);
+	}
 	const slot: QuerySetSlot = {
 		native: native,
 	};
@@ -41,9 +47,21 @@ export function timestampNative(writes: GPUPassTimestampWrites): Ptr<WgQuerySetI
 	return querySets[querySetRecords.slotIndex(writes.querySet.id)].native;
 }
 
-export function resolveQuerySet(querySet: GPUQuerySet, firstQuery: int32, queryCount: int32, destination: GPUBuffer, destinationOffset: int64): void {
+export function resolveQuerySet(
+	querySet: GPUQuerySet,
+	firstQuery: int32,
+	queryCount: int32,
+	destination: GPUBuffer,
+	destinationOffset: int64,
+): void {
 	const q = querySetRecords.slotIndex(querySet.id);
 	const b = bufferRecords.slotIndex(destination.id);
 	const bytes = (queryCount as int64) * 8;
-	wgResolveQuerySet(querySets[q].native, firstQuery, queryCount, buffers[b].native, destinationOffset);
+	wgResolveQuerySet(
+		querySets[q].native,
+		firstQuery,
+		queryCount,
+		buffers[b].native,
+		destinationOffset,
+	);
 }

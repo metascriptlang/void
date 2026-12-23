@@ -64,7 +64,10 @@ struct ViewSlot {
 export let textures: Vec<TextureSlot> = [{}];
 export let views: Vec<ViewSlot> = [{}];
 
-export function storageFormatOf(format: GPUTextureFormat | null, member: string): WGPUTextureFormat {
+export function storageFormatOf(
+	format: GPUTextureFormat | null,
+	member: string,
+): WGPUTextureFormat {
 	if (format == null) { stop(`${member} is required for a storage-texture binding`); }
 	const info = formatInfo(format, member);
 	refuse(storageFormatRefusal(format, member, cachedFeatures()));
@@ -77,11 +80,16 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 		storageFormatOf(descriptor.format, "GPUTextureDescriptor.format");
 	}
 	const dimension: string | null = descriptor.dimension;
-	if (dimension != null && dimension != "2d" && dimension != "3d") { stopOnMember("GPUTextureDescriptor.dimension", dimension); }
+	if (dimension != null && dimension != "2d" && dimension != "3d") {
+		stopOnMember("GPUTextureDescriptor.dimension", dimension);
+	}
 	const sampleCount = texture.sampleCount;
-	if (sampleCount != 1 && sampleCount != 4) { stopOnMember("GPUTextureDescriptor.sampleCount", `${sampleCount}`); }
+	if (sampleCount != 1 && sampleCount != 4) {
+		stopOnMember("GPUTextureDescriptor.sampleCount", `${sampleCount}`);
+	}
 	refuse(textureUsageRefusal(texture, cachedFeatures()));
-	// Not every browser knows the bit, and leaving it off changes only the memory the texture takes.
+	// Not every browser knows the bit, and leaving it off changes only the memory the texture
+	// takes.
 	const usage = texture.usage & ~(GPUTextureUsage.TRANSIENT_ATTACHMENT as int32);
 	const native = wgCreateTexture(
 		texture.width,
@@ -108,9 +116,22 @@ export function nativeTexture(texture: GPUTexture): Ptr<void> {
 	return wgTextureNative(textures[textureRecords.slotIndex(texture.id)].native);
 }
 
-export function copyExternalImageToTexture(source: GPUExternalImage, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
+export function copyExternalImageToTexture(
+	source: GPUExternalImage,
+	destination: GPUTexelCopyTextureInfo,
+	size: GPUExtent3D,
+): void {
 	const native = textures[textureRecords.slotIndex(destination.texture.id)].native;
-	wgCopyExternalImage(source.id, native, destination.mipLevel, destination.origin.x, destination.origin.y, destination.origin.z, size.width, size.height);
+	wgCopyExternalImage(
+		source.id,
+		native,
+		destination.mipLevel,
+		destination.origin.x,
+		destination.origin.y,
+		destination.origin.z,
+		size.width,
+		size.height,
+	);
 }
 
 export function writeTexture<T>(
@@ -122,7 +143,14 @@ export function writeTexture<T>(
 	const index = textureRecords.slotIndex(destination.texture.id);
 	const bytes = (data.length as int64) * (sizeof(T) as int64);
 	const info = textures[index].info;
-	const bytesPerRow = checkedTextureWrite(destination, bytes, layout, size, info.blockBytes, info.blockSide);
+	const bytesPerRow = checkedTextureWrite(
+		destination,
+		bytes,
+		layout,
+		size,
+		info.blockBytes,
+		info.blockSide,
+	);
 	wgWriteTexture(
 		textures[index].native,
 		data[0],
@@ -149,19 +177,42 @@ export function createView(view: ViewRecord, descriptor: GPUTextureViewDescripto
 	const baseLayer = view.baseLayer;
 	const layerCount = view.layerCount;
 	const dimension = viewDimensionOf(view.dimension);
-	const native = wgCreateView(textures[t].native, WGPUTextureAspect.All as int32, dimension as int32, baseMip, mipCount, baseLayer, layerCount, label);
+	const native = wgCreateView(
+		textures[t].native,
+		WGPUTextureAspect.All as int32,
+		dimension as int32,
+		baseMip,
+		mipCount,
+		baseLayer,
+		layerCount,
+		label,
+	);
 	if (native == null) { stop(`wgpuTextureCreateView failed for ${labelOf(descriptor.label)}`); }
 	let binding = NO_VIEW;
 	if (hasFlag(textureRecords.slots[t].usage, GPUTextureUsage.TEXTURE_BINDING as int32)) {
 		binding = native;
 		if (info.stencil) {
-			binding = wgCreateView(textures[t].native, WGPUTextureAspect.DepthOnly as int32, dimension as int32, baseMip, mipCount, baseLayer, layerCount, label);
+			binding = wgCreateView(
+				textures[t].native,
+				WGPUTextureAspect.DepthOnly as int32,
+				dimension as int32,
+				baseMip,
+				mipCount,
+				baseLayer,
+				layerCount,
+				label,
+			);
 		}
 		if (binding == null) {
 			stop(`wgpuTextureCreateView (depth aspect) failed for ${labelOf(descriptor.label)}`);
 		}
 	}
-	put(views, view.id, { native: native, binding: binding, swapchainResolve: NO_VIEW, dimension: dimension });
+	put(views, view.id, {
+		native: native,
+		binding: binding,
+		swapchainResolve: NO_VIEW,
+		dimension: dimension,
+	});
 }
 
 export function destroyView(view: GPUTextureView): void {

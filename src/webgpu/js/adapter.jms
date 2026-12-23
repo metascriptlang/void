@@ -133,7 +133,13 @@ export function shutdown(): void {
 }
 
 export function adapterInfo(): GPUAdapterInfo {
-	return { backend: "webgpu", originTopLeft: true, depthZeroToOne: true, device: "", isFallbackAdapter };
+	return {
+		backend: "webgpu",
+		originTopLeft: true,
+		depthZeroToOne: true,
+		device: "",
+		isFallbackAdapter,
+	};
 }
 
 export function limits(): GPUSupportedLimits {

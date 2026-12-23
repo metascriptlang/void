@@ -37,7 +37,9 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 	if (wgSetup(environment.device) == 0) { stop("the WGPUDevice gave no queue or no limits"); }
 	isFallbackAdapter = wgAdapterIsFallback() == 1;
 	const sampleCount = cachedCanvas().sampleCount;
-	if (sampleCount != 1 && sampleCount != 4) { stopOnMember("NativeEnvironment.sampleCount", `${sampleCount}`); }
+	if (sampleCount != 1 && sampleCount != 4) {
+		stopOnMember("NativeEnvironment.sampleCount", `${sampleCount}`);
+	}
 	return { id: 1, queue: { id: 1 } };
 }
 
@@ -53,7 +55,13 @@ export function shutdown(): void {
 let isFallbackAdapter = false;
 
 export function adapterInfo(): GPUAdapterInfo {
-	return { backend: "webgpu", originTopLeft: true, depthZeroToOne: true, device: "", isFallbackAdapter };
+	return {
+		backend: "webgpu",
+		originTopLeft: true,
+		depthZeroToOne: true,
+		device: "",
+		isFallbackAdapter,
+	};
 }
 
 function limitOf(which: Limit): int32 { return wgLimit(which as int32) as int32; }
@@ -65,12 +73,27 @@ export function limits(): GPUSupportedLimits {
 		maxTextureDimension3D: limitOf(Limit.TextureDimension3D),
 		maxTextureArrayLayers: limitOf(Limit.TextureArrayLayers),
 		maxBindGroups: Math.min(limitOf(Limit.BindGroups), GPU_RESOURCE_GROUP + 1),
-		maxSampledTexturesPerShaderStage: Math.min(limitOf(Limit.SampledTextures), GPU_MAX_BIND_GROUP_ENTRIES),
+		maxSampledTexturesPerShaderStage: Math.min(
+			limitOf(Limit.SampledTextures),
+			GPU_MAX_BIND_GROUP_ENTRIES,
+		),
 		maxSamplersPerShaderStage: Math.min(limitOf(Limit.Samplers), GPU_MAX_BIND_GROUP_ENTRIES),
-		maxStorageBuffersPerShaderStage: Math.min(limitOf(Limit.StorageBuffers), GPU_MAX_BIND_GROUP_ENTRIES),
-		maxStorageBuffersInVertexStage: Math.min(limitOf(Limit.StorageBuffers), GPU_MAX_BIND_GROUP_ENTRIES),
-		maxStorageTexturesPerShaderStage: Math.min(limitOf(Limit.StorageTextures), GPU_MAX_BIND_GROUP_ENTRIES),
-		maxUniformBuffersPerShaderStage: Math.min(limitOf(Limit.UniformBuffers), GPU_MAX_UNIFORM_BLOCKS),
+		maxStorageBuffersPerShaderStage: Math.min(
+			limitOf(Limit.StorageBuffers),
+			GPU_MAX_BIND_GROUP_ENTRIES,
+		),
+		maxStorageBuffersInVertexStage: Math.min(
+			limitOf(Limit.StorageBuffers),
+			GPU_MAX_BIND_GROUP_ENTRIES,
+		),
+		maxStorageTexturesPerShaderStage: Math.min(
+			limitOf(Limit.StorageTextures),
+			GPU_MAX_BIND_GROUP_ENTRIES,
+		),
+		maxUniformBuffersPerShaderStage: Math.min(
+			limitOf(Limit.UniformBuffers),
+			GPU_MAX_UNIFORM_BLOCKS,
+		),
 		maxUniformBufferBindingSize: wgLimit(Limit.UniformBindingSize as int32),
 		maxStorageBufferBindingSize: wgLimit(Limit.StorageBindingSize as int32),
 		maxVertexBuffers: Math.min(limitOf(Limit.VertexBuffers), GPU_MAX_VERTEX_BUFFERS),

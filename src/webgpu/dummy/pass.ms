@@ -44,7 +44,11 @@ struct PassTimestamps {
 let renderPass: PassTimestamps = { set: 0 };
 let computePass: PassTimestamps = { set: 0 };
 
-export function beginRenderPass(passEncoder: GPUCommandEncoder, descriptor: GPURenderPassDescriptor, extent: GPUExtent3D): GPURenderPassEncoder {
+export function beginRenderPass(
+	passEncoder: GPUCommandEncoder,
+	descriptor: GPURenderPassDescriptor,
+	extent: GPUExtent3D,
+): GPURenderPassEncoder {
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
 		if (descriptor.colorAttachments[i].view.id == 0) { continue; }
 		loadOp(descriptor.colorAttachments[i].loadOp, `colorAttachments[${i}].loadOp`);
@@ -52,11 +56,17 @@ export function beginRenderPass(passEncoder: GPUCommandEncoder, descriptor: GPUR
 	}
 	if (descriptor.depthStencilAttachment.view.id != 0) {
 		loadOp(descriptor.depthStencilAttachment.depthLoadOp, "depthStencilAttachment.depthLoadOp");
-		storeOp(descriptor.depthStencilAttachment.depthStoreOp, "depthStencilAttachment.depthStoreOp");
+		storeOp(
+			descriptor.depthStencilAttachment.depthStoreOp,
+			"depthStencilAttachment.depthStoreOp",
+		);
 		const stencilLoadOp = descriptor.depthStencilAttachment.stencilLoadOp;
 		if (stencilLoadOp != null) {
 			loadOp(stencilLoadOp, "depthStencilAttachment.stencilLoadOp");
-			storeOp(descriptor.depthStencilAttachment.stencilStoreOp, "depthStencilAttachment.stencilStoreOp");
+			storeOp(
+				descriptor.depthStencilAttachment.stencilStoreOp,
+				"depthStencilAttachment.stencilStoreOp",
+			);
 		}
 	}
 	renderPass = begunTimestamps(descriptor.timestampWrites);
@@ -92,19 +102,35 @@ export function setIndexBuffer(buffer: GPUBuffer, format: GPUIndexFormat, offset
 	indexSize(format);
 }
 
-export function setBindGroup(index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
+export function setBindGroup(
+	index: int32,
+	bindGroup: GPUBindGroup,
+	dynamicOffsets: Readonly<Span<uint32>>,
+): void {
 }
 
 export function setScissorRect(x: int32, y: int32, width: int32, height: int32): void {}
 
-export function setViewport(x: float32, y: float32, width: float32, height: float32, minDepth: float32, maxDepth: float32): void {
+export function setViewport(
+	x: float32,
+	y: float32,
+	width: float32,
+	height: float32,
+	minDepth: float32,
+	maxDepth: float32,
+): void {
 }
 
 export function setBlendConstant(color: GPUColor): void {}
 
 export function setStencilReference(reference: uint32): void {}
 
-export function draw(vertexCount: int32, instanceCount: int32, firstVertex: int32, firstInstance: int32): void {
+export function draw(
+	vertexCount: int32,
+	instanceCount: int32,
+	firstVertex: int32,
+	firstInstance: int32,
+): void {
 	if (instanceCount == 0) { return; }
 	flush();
 }
@@ -139,7 +165,11 @@ function checkBoundGroups(s: int32): void {
 	if (shaders[s].uniformCount > 0) {
 		const g = bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_UNIFORM_GROUP]);
 		for (let u = 0; u < shaders[s].uniformCount; u++) {
-			bufferRecords.slotIndex(bindGroups[g].entries[entryOf(bindGroups[g], shaders[s].uniforms[u].binding)].buffer.id);
+			bufferRecords.slotIndex(
+				bindGroups[g].entries[
+					entryOf(bindGroups[g], shaders[s].uniforms[u].binding)
+				].buffer.id,
+			);
 		}
 	}
 	if (shaders[s].resourceCount > 0) {
@@ -148,13 +178,20 @@ function checkBoundGroups(s: int32): void {
 			const e = entryOf(bindGroups[g], shaders[s].resources[r].binding);
 			const entry: GPUBindGroupEntry = bindGroups[g].entries[e];
 			if (entry.buffer.id != 0) { bufferRecords.slotIndex(entry.buffer.id); }
-			if (entry.textureView.id != 0) { textureRecords.slotIndex(viewRecords.slots[viewRecords.slotIndex(entry.textureView.id)].texture); }
+			if (entry.textureView.id != 0) {
+				textureRecords.slotIndex(
+					viewRecords.slots[viewRecords.slotIndex(entry.textureView.id)].texture,
+				);
+			}
 			if (entry.sampler.id != 0) { samplerRecords.slotIndex(entry.sampler.id); }
 		}
 	}
 }
 
-export function beginComputePass(passEncoder: GPUCommandEncoder, descriptor: GPUComputePassDescriptor): GPUComputePassEncoder {
+export function beginComputePass(
+	passEncoder: GPUCommandEncoder,
+	descriptor: GPUComputePassDescriptor,
+): GPUComputePassEncoder {
 	computePass = begunTimestamps(descriptor.timestampWrites);
 	return { id: 1 };
 }
@@ -162,7 +199,11 @@ export function beginComputePass(passEncoder: GPUCommandEncoder, descriptor: GPU
 export function setComputePipeline(pipeline: GPUComputePipeline): void {
 }
 
-export function setComputeBindGroup(index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
+export function setComputeBindGroup(
+	index: int32,
+	bindGroup: GPUBindGroup,
+	dynamicOffsets: Readonly<Span<uint32>>,
+): void {
 }
 
 function checkCompute(): void {

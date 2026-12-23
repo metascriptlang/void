@@ -30,7 +30,13 @@ export function writeTimestamp(querySet: uint32, queryIndex: int32): void {
 	querySets[q].values[queryIndex] = ticks;
 }
 
-export function resolveQuerySet(querySet: GPUQuerySet, firstQuery: int32, queryCount: int32, destination: GPUBuffer, destinationOffset: int64): void {
+export function resolveQuerySet(
+	querySet: GPUQuerySet,
+	firstQuery: int32,
+	queryCount: int32,
+	destination: GPUBuffer,
+	destinationOffset: int64,
+): void {
 	const q = querySetRecords.slotIndex(querySet.id);
 	const b = bufferRecords.slotIndex(destination.id);
 	storeTicks(buffers[b].bytes, destinationOffset, querySets[q].values, firstQuery, queryCount);

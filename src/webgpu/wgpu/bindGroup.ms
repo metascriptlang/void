@@ -50,7 +50,9 @@ export let bindGroups: Vec<BindGroupSlot> = [{}];
 export function createBindGroup(id: uint32, descriptor: GPUBindGroupDescriptor): void {
 	const l = layoutRecords.slotIndex(descriptor.layout.id);
 	const group = layoutRecords.slots[l].group;
-	const shader = shaderRecords.slotIndex(pipelines[pipelineRecords.slotIndex(layoutRecords.slots[l].pipeline)].shader);
+	const shader = shaderRecords.slotIndex(
+		pipelines[pipelineRecords.slotIndex(layoutRecords.slots[l].pipeline)].shader,
+	);
 	let slot: BindGroupSlot = { group: group };
 	let count = 0;
 	let bindings: int32[GPU_MAX_BIND_GROUP_ENTRIES] = [0];
@@ -94,11 +96,17 @@ export function createBindGroup(id: uint32, descriptor: GPUBindGroupDescriptor):
 	put(bindGroups, id, slot);
 }
 
-function storageViewDimension(shader: int32, group: int32, binding: int32): WGPUTextureViewDimension | null {
+function storageViewDimension(
+	shader: int32,
+	group: int32,
+	binding: int32,
+): WGPUTextureViewDimension | null {
 	for (let r = 0; r < shaders[shader].resourceCount; r++) {
 		const resource = shaders[shader].resources[r];
 		if (resource.kind != BindingKind.StorageTexture) { continue; }
-		if (addressesBinding(group, binding, resource.binding, resource.kind)) { return resource.viewDimension; }
+		if (addressesBinding(group, binding, resource.binding, resource.kind)) {
+			return resource.viewDimension;
+		}
 	}
 	return null;
 }
@@ -108,7 +116,10 @@ function boundView(view: uint32, shader: int32, group: int32, binding: int32): P
 	const expected = storageViewDimension(shader, group, binding);
 	if (expected === null) { return slot.binding; }
 	if (slot.dimension != expected) {
-		stop(`bind group entry ${binding}: the view dimension ${slot.dimension} differs from the shader's ${expected}`);
+		stop(
+			`bind group entry ${binding}: the view dimension ${slot.dimension} differs from the ` +
+				`shader's ${expected}`,
+		);
 	}
 	return slot.native;
 }

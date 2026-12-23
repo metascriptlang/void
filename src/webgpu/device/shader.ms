@@ -4,7 +4,10 @@ import { cachedLimits, checkedShaderModule, groupOfKind } from "../validate.ms";
 import { ShaderRecord, allocate, free, shaderRecords, store } from "../pool.ms";
 import { useDevice } from "./deviceThread";
 
-@inline export function createShaderModule(this self: GPUDevice, descriptor: GPUShaderModuleDescriptor): GPUShaderModule {
+@inline export function createShaderModule(
+	this self: GPUDevice,
+	descriptor: GPUShaderModuleDescriptor,
+): GPUShaderModule {
 	useDevice("GPUDevice.createShaderModule");
 	defer backend.endUse();
 	checkedShaderModule(descriptor, cachedLimits());

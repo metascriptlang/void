@@ -5,7 +5,8 @@ export const GPU_MAX_STAGE_BINDINGS: int32 = 16;
 export const GPU_MAX_BIND_GROUP_ENTRIES: int32 = 64;
 export const GPU_MAX_DYNAMIC_OFFSETS: int32 = 16;
 export const GPU_MAX_UNIFORM_BLOCKS: int32 = 8;
-// sokol_gfx.h SG_MAX_*_BINDSLOTS per shader: 8 uniform blocks, 32 views, 12 samplers, 32 texture-sampler pairs.
+// sokol_gfx.h SG_MAX_*_BINDSLOTS per shader: 8 uniform blocks, 32 views, 12 samplers, 32
+// texture-sampler pairs.
 export const GPU_MAX_SHADER_BINDINGS: int32 = 84;
 // The MSL buffer slot of the storage binding sizes, in bytes and indexed by each binding's own
 // buffer slot: Metal binds a pointer, so MSL reads a runtime array's length from here (Tint's

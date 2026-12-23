@@ -22,7 +22,11 @@ import { createComputePipeline, getBindGroupLayout } from "./pipeline";
 import { writeBuffer } from "./queue";
 import { createShaderModule } from "./shader";
 
-when (!voidDummy && !js && (voidVulkan || (android && !voidGles3) || (windows && !voidGlCore))) {
+when (
+	!voidDummy &&
+	!js &&
+	(voidVulkan || (android && !voidGles3) || (windows && !voidGlCore))
+) {
 	import { timestampsToNanosecondsShaderModule } from "../timestampModules.ms";
 }
 
@@ -42,19 +46,43 @@ export function convertTimestampsOn(device: GPUDevice): void {
 
 // The resolved queries bind as storage on a QUERY_RESOLVE buffer, Dawn's kInternalStorageBuffer
 // (Buffer.cpp @da6952f30), so this group skips createBindGroup's STORAGE check.
-export function convertTimestamps(encoder: GPUCommandEncoder, queryCount: int32, destination: GPUBuffer, destinationOffset: int64): void {
-	when (!voidDummy && !js && (voidVulkan || (android && !voidGles3) || (windows && !voidGlCore))) {
+export function convertTimestamps(
+	encoder: GPUCommandEncoder,
+	queryCount: int32,
+	destination: GPUBuffer,
+	destinationOffset: int64,
+): void {
+	when (
+		!voidDummy &&
+		!js &&
+		(voidVulkan || (android && !voidGles3) || (windows && !voidGlCore))
+	) {
 		if (timestampPipeline == 0) {
 			const module = requested.createShaderModule(timestampsToNanosecondsShaderModule());
-			timestampPipeline = requested.createComputePipeline({ label: "timestampsToNanoseconds", compute: { module } }).id;
+			timestampPipeline = requested.createComputePipeline({
+				label: "timestampsToNanoseconds",
+				compute: { module },
+			}).id;
 			const scale = timestampScaleOf(backend.timestampPeriod());
 			const values: Vec<uint32> = [scale.multiplier, scale.rightShift];
-			timestampScale = requested.createBuffer({ label: "timestampScale", size: 8, usage: (GPUBufferUsage.STORAGE as int32) | (GPUBufferUsage.COPY_DST as int32) }).id;
+			timestampScale = requested.createBuffer({
+				label: "timestampScale",
+				size: 8,
+				usage: (GPUBufferUsage.STORAGE as int32) | (GPUBufferUsage.COPY_DST as int32),
+			}).id;
 			requested.queue.writeBuffer({ id: timestampScale }, 0, values);
 		}
 		const pipeline: GPUComputePipeline = { id: timestampPipeline };
-		let descriptor = { label: "timestampsToNanoseconds", layout: pipeline.getBindGroupLayout(GPU_RESOURCE_GROUP) } as GPUBindGroupDescriptor;
-		descriptor.entries[0] = { binding: 0, buffer: destination, offset: destinationOffset, size: (queryCount as int64) * 8 };
+		let descriptor = {
+			label: "timestampsToNanoseconds",
+			layout: pipeline.getBindGroupLayout(GPU_RESOURCE_GROUP),
+		} as GPUBindGroupDescriptor;
+		descriptor.entries[0] = {
+			binding: 0,
+			buffer: destination,
+			offset: destinationOffset,
+			size: (queryCount as int64) * 8,
+		};
 		descriptor.entries[1] = { binding: 1, buffer: { id: timestampScale }, size: 8 };
 		const group = storedBindGroup(descriptor);
 		const pass = encoder.beginComputePass({});

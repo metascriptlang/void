@@ -27,8 +27,19 @@ export function linearFilter(filter: string, member: string, backend: string): b
 	};
 }
 
-export function nativeAt<T>(table: T[], members: int32, index: int32, backend: string, what: string): T {
-	if (table.length != members) { stop(`webgpu ${backend}: the ${what} table has ${table.length} entries for ${members} members`); }
+export function nativeAt<T>(
+	table: T[],
+	members: int32,
+	index: int32,
+	backend: string,
+	what: string,
+): T {
+	if (table.length != members) {
+		stop(
+			`webgpu ${backend}: the ${what} table has ${table.length} entries for ${members} ` +
+				"members",
+		);
+	}
 	return table[index];
 }
 
@@ -47,7 +58,12 @@ export function compareIndex(value: string | null, member: string, backend: stri
 	};
 }
 
-export function compareNative<T>(table: T[], value: string | null, member: string, backend: string): T {
+export function compareNative<T>(
+	table: T[],
+	value: string | null,
+	member: string,
+	backend: string,
+): T {
 	return nativeAt(table, 8, compareIndex(value, member, backend), backend, "compare function");
 }
 
@@ -71,7 +87,12 @@ export function blendFactorIndex(value: string | null, member: string, backend: 
 	};
 }
 
-export function blendFactorNative<T>(table: T[], value: string | null, member: string, backend: string): T {
+export function blendFactorNative<T>(
+	table: T[],
+	value: string | null,
+	member: string,
+	backend: string,
+): T {
 	return nativeAt(table, 13, blendFactorIndex(value, member, backend), backend, "blend factor");
 }
 
@@ -86,8 +107,19 @@ export function blendOperationIndex(value: string, member: string, backend: stri
 	};
 }
 
-export function blendOperationNative<T>(table: T[], value: string, member: string, backend: string): T {
-	return nativeAt(table, 5, blendOperationIndex(value, member, backend), backend, "blend operation");
+export function blendOperationNative<T>(
+	table: T[],
+	value: string,
+	member: string,
+	backend: string,
+): T {
+	return nativeAt(
+		table,
+		5,
+		blendOperationIndex(value, member, backend),
+		backend,
+		"blend operation",
+	);
 }
 
 export function stencilOperationIndex(value: string, member: string, backend: string): int32 {
@@ -104,8 +136,19 @@ export function stencilOperationIndex(value: string, member: string, backend: st
 	};
 }
 
-export function stencilOperationNative<T>(table: T[], value: string, member: string, backend: string): T {
-	return nativeAt(table, 8, stencilOperationIndex(value, member, backend), backend, "stencil operation");
+export function stencilOperationNative<T>(
+	table: T[],
+	value: string,
+	member: string,
+	backend: string,
+): T {
+	return nativeAt(
+		table,
+		8,
+		stencilOperationIndex(value, member, backend),
+		backend,
+		"stencil operation",
+	);
 }
 
 export function vertexFormatIndex(value: string, member: string, backend: string): int32 {
@@ -144,7 +187,12 @@ export function vertexFormatIndex(value: string, member: string, backend: string
 	};
 }
 
-export function vertexFormatNative<T>(table: T[], value: string, member: string, backend: string): T {
+export function vertexFormatNative<T>(
+	table: T[],
+	value: string,
+	member: string,
+	backend: string,
+): T {
 	return nativeAt(table, 30, vertexFormatIndex(value, member, backend), backend, "vertex format");
 }
 
@@ -157,7 +205,12 @@ export function addressModeIndex(value: string, member: string, backend: string)
 	};
 }
 
-export function addressModeNative<T>(table: T[], value: string, member: string, backend: string): T {
+export function addressModeNative<T>(
+	table: T[],
+	value: string,
+	member: string,
+	backend: string,
+): T {
 	return nativeAt(table, 3, addressModeIndex(value, member, backend), backend, "address mode");
 }
 
@@ -173,6 +226,11 @@ export function topologyIndex(value: string | null, member: string, backend: str
 	};
 }
 
-export function topologyNative<T>(table: T[], value: string | null, member: string, backend: string): T {
+export function topologyNative<T>(
+	table: T[],
+	value: string | null,
+	member: string,
+	backend: string,
+): T {
 	return nativeAt(table, 5, topologyIndex(value, member, backend), backend, "primitive topology");
 }

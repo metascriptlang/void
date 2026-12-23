@@ -51,13 +51,24 @@ import { pipelineRecords, slotIndex, textureRecords, viewRecords } from "../pool
 import { checkedBoundGroup } from "./bindGroup";
 import { onDeviceThread, useDevice } from "./deviceThread";
 
-@inline export function beginRenderPass(this self: GPUCommandEncoder, descriptor: GPURenderPassDescriptor): GPURenderPassEncoder {
+@inline export function beginRenderPass(
+	this self: GPUCommandEncoder,
+	descriptor: GPURenderPassDescriptor,
+): GPURenderPassEncoder {
 	useDevice("GPUCommandEncoder.beginRenderPass");
 	checkedBeginPass(PASS_RENDER);
 	attachOcclusionSet(descriptor.occlusionQuerySet.id);
-	checkedPassQueries("GPURenderPassDescriptor.timestampWrites", descriptor.timestampWrites, descriptor.occlusionQuerySet.id);
+	checkedPassQueries(
+		"GPURenderPassDescriptor.timestampWrites",
+		descriptor.timestampWrites,
+		descriptor.occlusionQuerySet.id,
+	);
 	fillPassFacts(descriptor);
-	const pass = backend.beginRenderPass(self, descriptor, checkedRenderPass(descriptor, passFacts));
+	const pass = backend.beginRenderPass(
+		self,
+		descriptor,
+		checkedRenderPass(descriptor, passFacts),
+	);
 	markLoadedAttachments(descriptor);
 	markTimestampsWritten(descriptor.timestampWrites);
 	return pass;
@@ -69,7 +80,9 @@ function fillPassFacts(descriptor: GPURenderPassDescriptor): void {
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
 		const attachment = descriptor.colorAttachments[i];
 		if (attachment.view.id != 0) { passFacts.colors[i] = attachmentFacts(attachment.view.id); }
-		if (attachment.resolveTarget.id != 0) { passFacts.resolves[i] = attachmentFacts(attachment.resolveTarget.id); }
+		if (attachment.resolveTarget.id != 0) {
+			passFacts.resolves[i] = attachmentFacts(attachment.resolveTarget.id);
+		}
 	}
 	const depth = descriptor.depthStencilAttachment.view;
 	if (depth.id != 0) { passFacts.depth = attachmentFacts(depth.id); }
@@ -77,7 +90,10 @@ function fillPassFacts(descriptor: GPURenderPassDescriptor): void {
 
 function attachmentFacts(view: uint32): AttachmentFacts {
 	const v = viewRecords.slotIndex(view);
-	return attachmentFactsOf(viewRecords.slots[v], textureRecords.slots[textureRecords.slotIndex(viewRecords.slots[v].texture)]);
+	return attachmentFactsOf(
+		viewRecords.slots[v],
+		textureRecords.slots[textureRecords.slotIndex(viewRecords.slots[v].texture)],
+	);
 }
 
 @inline export function pushDebugGroup(this self: GPURenderPassEncoder, label: string): void {
@@ -99,7 +115,10 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 	backend.insertDebugMarker(label);
 }
 
-@inline export function beginOcclusionQuery(this self: GPURenderPassEncoder, queryIndex: int32): void {
+@inline export function beginOcclusionQuery(
+	this self: GPURenderPassEncoder,
+	queryIndex: int32,
+): void {
 	useDevice("GPURenderPassEncoder.beginOcclusionQuery");
 	defer backend.endUse();
 	checkedInPass(PASS_RENDER, "beginOcclusionQuery");
@@ -116,16 +135,27 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 	markOcclusionEnded();
 }
 
-@inline export function setPipeline(this self: GPURenderPassEncoder, pipeline: GPURenderPipeline): void {
+@inline export function setPipeline(
+	this self: GPURenderPassEncoder,
+	pipeline: GPURenderPipeline,
+): void {
 	useDevice("GPURenderPassEncoder.setPipeline");
 	defer backend.endUse();
 	checkedInPass(PASS_RENDER, "setPipeline");
-	checkedRenderPassPipeline(pipeline.id, pipelineRecords.slots[pipelineRecords.slotIndex(pipeline.id)].compute);
+	checkedRenderPassPipeline(
+		pipeline.id,
+		pipelineRecords.slots[pipelineRecords.slotIndex(pipeline.id)].compute,
+	);
 	markPipelineSet(pipeline.id);
 	backend.setPipeline(pipeline);
 }
 
-@inline export function setVertexBuffer(this self: GPURenderPassEncoder, slot: int32, buffer: GPUBuffer, offset: int64): void {
+@inline export function setVertexBuffer(
+	this self: GPURenderPassEncoder,
+	slot: int32,
+	buffer: GPUBuffer,
+	offset: int64,
+): void {
 	useDevice("GPURenderPassEncoder.setVertexBuffer");
 	defer backend.endUse();
 	checkedInPass(PASS_RENDER, "setVertexBuffer");
@@ -133,7 +163,12 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 	backend.setVertexBuffer(slot, buffer, offset);
 }
 
-@inline export function setIndexBuffer(this self: GPURenderPassEncoder, buffer: GPUBuffer, indexFormat: GPUIndexFormat, offset: int64): void {
+@inline export function setIndexBuffer(
+	this self: GPURenderPassEncoder,
+	buffer: GPUBuffer,
+	indexFormat: GPUIndexFormat,
+	offset: int64,
+): void {
 	useDevice("GPURenderPassEncoder.setIndexBuffer");
 	defer backend.endUse();
 	checkedInPass(PASS_RENDER, "setIndexBuffer");
@@ -141,7 +176,12 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 	backend.setIndexBuffer(buffer, indexFormat, offset);
 }
 
-@inline export function setBindGroup(this self: GPURenderPassEncoder, index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
+@inline export function setBindGroup(
+	this self: GPURenderPassEncoder,
+	index: int32,
+	bindGroup: GPUBindGroup,
+	dynamicOffsets: Readonly<Span<uint32>>,
+): void {
 	useDevice("GPURenderPassEncoder.setBindGroup");
 	defer backend.endUse();
 	checkedInPass(PASS_RENDER, "setBindGroup");
@@ -152,7 +192,13 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 	backend.setBindGroup(index, bindGroup, dynamicOffsets);
 }
 
-@inline export function setScissorRect(this self: GPURenderPassEncoder, x: int32, y: int32, width: int32, height: int32): void {
+@inline export function setScissorRect(
+	this self: GPURenderPassEncoder,
+	x: int32,
+	y: int32,
+	width: int32,
+	height: int32,
+): void {
 	useDevice("GPURenderPassEncoder.setScissorRect");
 	defer backend.endUse();
 	checkedInPass(PASS_RENDER, "setScissorRect");
@@ -181,20 +227,31 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 	backend.setBlendConstant(color);
 }
 
-@inline export function setStencilReference(this self: GPURenderPassEncoder, reference: uint32): void {
+@inline export function setStencilReference(
+	this self: GPURenderPassEncoder,
+	reference: uint32,
+): void {
 	useDevice("GPURenderPassEncoder.setStencilReference");
 	defer backend.endUse();
 	checkedInPass(PASS_RENDER, "setStencilReference");
 	backend.setStencilReference(reference);
 }
 
-@inline export function draw(this self: GPURenderPassEncoder, vertexCount: int32, instanceCount: int32, firstVertex: int32, firstInstance: int32): void {
+@inline export function draw(
+	this self: GPURenderPassEncoder,
+	vertexCount: int32,
+	instanceCount: int32,
+	firstVertex: int32,
+	firstInstance: int32,
+): void {
 	useDevice("GPURenderPassEncoder.draw");
 	defer backend.endUse();
 	checkedInPass(PASS_RENDER, "draw");
 	checkedDrawState("draw", false);
 	checkedDrawRange("draw", false, vertexCount, instanceCount, firstVertex, firstInstance);
-	if (instanceCount != 0) { checkedDrawOffsets("draw", "firstVertex", firstVertex, firstInstance); }
+	if (instanceCount != 0) {
+		checkedDrawOffsets("draw", "firstVertex", firstVertex, firstInstance);
+	}
 	backend.draw(vertexCount, instanceCount, firstVertex, firstInstance);
 }
 
@@ -209,11 +266,17 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 	checkedInPass(PASS_RENDER, "drawIndexed");
 	checkedDrawState("drawIndexed", true);
 	checkedDrawRange("drawIndexed", true, indexCount, instanceCount, firstIndex, firstInstance);
-	if (instanceCount != 0) { checkedDrawOffsets("drawIndexed", "baseVertex", baseVertex, firstInstance); }
+	if (instanceCount != 0) {
+		checkedDrawOffsets("drawIndexed", "baseVertex", baseVertex, firstInstance);
+	}
 	backend.drawIndexed(indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
 }
 
-@inline export function drawIndexedIndirect(this self: GPURenderPassEncoder, indirectBuffer: GPUBuffer, indirectOffset: int64): void {
+@inline export function drawIndexedIndirect(
+	this self: GPURenderPassEncoder,
+	indirectBuffer: GPUBuffer,
+	indirectOffset: int64,
+): void {
 	useDevice("GPURenderPassEncoder.drawIndexedIndirect");
 	defer backend.endUse();
 	checkedInPass(PASS_RENDER, "drawIndexedIndirect");
@@ -222,9 +285,14 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 	backend.multiDrawIndexedIndirect(indirectBuffer, indirectOffset, 1);
 }
 
-// drawIndexedIndirect of a record whose firstIndex, baseVertex and firstInstance the caller keeps 0. Every
-// backend counts vertex_index and instance_index alike from there, so a stage may read them.
-@inline export function drawIndexedCounted(this self: GPURenderPassEncoder, indirectBuffer: GPUBuffer, indirectOffset: int64): void {
+// drawIndexedIndirect of a record whose firstIndex, baseVertex and firstInstance the caller keeps
+// 0. Every backend counts vertex_index and instance_index alike from there, so a stage may read
+// them.
+@inline export function drawIndexedCounted(
+	this self: GPURenderPassEncoder,
+	indirectBuffer: GPUBuffer,
+	indirectOffset: int64,
+): void {
 	useDevice("GPURenderPassEncoder.drawIndexedCounted");
 	defer backend.endUse();
 	checkedInPass(PASS_RENDER, "drawIndexedCounted");
@@ -233,11 +301,21 @@ function attachmentFacts(view: uint32): AttachmentFacts {
 	backend.multiDrawIndexedIndirect(indirectBuffer, indirectOffset, 1);
 }
 
-@inline export function multiDrawIndexedIndirect(this self: GPURenderPassEncoder, indirectBuffer: GPUBuffer, indirectOffset: int64, maxDrawCount: int32): void {
+@inline export function multiDrawIndexedIndirect(
+	this self: GPURenderPassEncoder,
+	indirectBuffer: GPUBuffer,
+	indirectOffset: int64,
+	maxDrawCount: int32,
+): void {
 	useDevice("GPURenderPassEncoder.multiDrawIndexedIndirect");
 	defer backend.endUse();
 	checkedInPass(PASS_RENDER, "multiDrawIndexedIndirect");
-	checkedDrawIndirect("multiDrawIndexedIndirect", indirectBuffer.id, indirectOffset, maxDrawCount);
+	checkedDrawIndirect(
+		"multiDrawIndexedIndirect",
+		indirectBuffer.id,
+		indirectOffset,
+		maxDrawCount,
+	);
 	markBufferRead(indirectBuffer.id);
 	if (maxDrawCount == 0) { return; }
 	backend.multiDrawIndexedIndirect(indirectBuffer, indirectOffset, maxDrawCount);

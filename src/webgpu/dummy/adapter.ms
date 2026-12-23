@@ -44,7 +44,9 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 	resetTicks();
 	resetPasses();
 	const sampleCount = cachedCanvas().sampleCount;
-	if (sampleCount != 1 && sampleCount != 4) { stopOnMember("NativeEnvironment.sampleCount", `${sampleCount}`); }
+	if (sampleCount != 1 && sampleCount != 4) {
+		stopOnMember("NativeEnvironment.sampleCount", `${sampleCount}`);
+	}
 	return { id: 1, queue: { id: 1 } };
 }
 
@@ -56,7 +58,13 @@ export function formatRenderable(format: GPUTextureFormat): boolean {
 export function shutdown(): void {}
 
 export function adapterInfo(): GPUAdapterInfo {
-	return { backend: "dummy", originTopLeft: true, depthZeroToOne: true, device: "", isFallbackAdapter: false };
+	return {
+		backend: "dummy",
+		originTopLeft: true,
+		depthZeroToOne: true,
+		device: "",
+		isFallbackAdapter: false,
+	};
 }
 
 export function limits(): GPUSupportedLimits {

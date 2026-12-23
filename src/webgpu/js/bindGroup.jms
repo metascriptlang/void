@@ -95,7 +95,11 @@ export function createBindGroup(
 			setNumber(range, "size", num(size));
 			setObject(native, "resource", range);
 		} else if (entry.textureView.id != 0) {
-			setObject(native, "resource", boundView(entry.textureView.id, shader, group, entry.binding));
+			setObject(
+				native,
+				"resource",
+				boundView(entry.textureView.id, shader, group, entry.binding),
+			);
 		} else {
 			const samplerIndex = samplerRecords.slotIndex(entry.sampler.id);
 			setObject(native, "resource", samplers[samplerIndex].native);

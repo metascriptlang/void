@@ -10,13 +10,17 @@ const MAX_UNIFORM_WGSL_BINDING = 16;
 const MAX_RESOURCE_WGSL_BINDING = 128;
 
 export function wgslBindingRefusal(binding: GPUShaderBinding, kind: BindingKind): string {
-	const limit = kind == BindingKind.Uniform ? MAX_UNIFORM_WGSL_BINDING : MAX_RESOURCE_WGSL_BINDING;
+	const limit = kind == BindingKind.Uniform
+		? MAX_UNIFORM_WGSL_BINDING
+		: MAX_RESOURCE_WGSL_BINDING;
 	if (binding.binding < 0 || binding.binding >= limit) {
-		return `shader binding ${binding.binding} is outside the WGSL group ${binding.group} range 0..${limit - 1}`;
+		return `shader binding ${binding.binding} is outside the WGSL group ${binding.group} ` +
+			`range 0..${limit - 1}`;
 	}
 	const dimension: string = binding.viewDimension ?? "";
 	if (kind == BindingKind.StorageTexture && (dimension == "cube" || dimension == "cube-array")) {
-		return `shader binding ${binding.binding} is a storage texture with a cube viewDimension, which WebGPU does not allow`;
+		return `shader binding ${binding.binding} is a storage texture with a cube ` +
+			"viewDimension, which WebGPU does not allow";
 	}
 	return "";
 }
@@ -30,12 +34,20 @@ function storageCapable(format: string, features: GPUSupportedFeatures): boolean
 	};
 }
 
-export function storageFormatRefusal(format: GPUTextureFormat, member: string, features: GPUSupportedFeatures): string {
+export function storageFormatRefusal(
+	format: GPUTextureFormat,
+	member: string,
+	features: GPUSupportedFeatures,
+): string {
 	if (storageCapable(format, features)) { return ""; }
-	return `${member} '${format}' is not a WebGPU storage texture format (bgra8unorm needs the device feature bgra8unorm-storage)`;
+	return `${member} '${format}' is not a WebGPU storage texture format (bgra8unorm needs the ` +
+		"device feature bgra8unorm-storage)";
 }
 
-export function textureUsageRefusal(texture: TextureRecord, features: GPUSupportedFeatures): string {
+export function textureUsageRefusal(
+	texture: TextureRecord,
+	features: GPUSupportedFeatures,
+): string {
 	const storage = hasFlag(texture.usage, GPUTextureUsage.STORAGE_BINDING as int32);
 	if (texture.sampleCount > 1 && storage) {
 		return "a multisampled texture cannot be STORAGE_BINDING";
@@ -43,16 +55,22 @@ export function textureUsageRefusal(texture: TextureRecord, features: GPUSupport
 	const rendered = hasFlag(texture.usage, GPUTextureUsage.RENDER_ATTACHMENT as int32);
 	const needsFeature = rendered && texture.format == "rg11b10ufloat";
 	if (needsFeature && !features.has("rg11b10ufloat-renderable")) {
-		return "rg11b10ufloat as RENDER_ATTACHMENT needs the device feature rg11b10ufloat-renderable, which this device was not created with";
+		return "rg11b10ufloat as RENDER_ATTACHMENT needs the device feature " +
+			"rg11b10ufloat-renderable, which this device was not created with";
 	}
 	return "";
 }
 
-export function float32BlendRefusal(target: GPUColorTargetState, index: int32, features: GPUSupportedFeatures): string {
+export function float32BlendRefusal(
+	target: GPUColorTargetState,
+	index: int32,
+	features: GPUSupportedFeatures,
+): string {
 	const format: string = target.format ?? "";
 	const float32 = format == "r32float" || format == "rg32float" || format == "rgba32float";
 	if (!float32 || !target.blendEnabled || features.has("float32-blendable")) { return ""; }
-	return `fragment.targets[${index}] blends a ${format} target, which needs the device feature float32-blendable`;
+	return `fragment.targets[${index}] blends a ${format} target, which needs the device ` +
+		"feature float32-blendable";
 }
 
 export function bufferCopyOffsetRefusal(offset: int64, member: string): string {

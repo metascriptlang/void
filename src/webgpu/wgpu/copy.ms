@@ -22,7 +22,9 @@ import {
 
 function copyableTexture(info: GPUTexelCopyTextureInfo, member: string): int32 {
 	const index = textureRecords.slotIndex(info.texture.id);
-	if (textureRecords.slots[index].swapchainView != 0) { stop(`${member}: the swapchain texture belongs to the platform`); }
+	if (textureRecords.slots[index].swapchainView != 0) {
+		stop(`${member}: the swapchain texture belongs to the platform`);
+	}
 	return index;
 }
 
@@ -49,17 +51,39 @@ function checkedBufferLayout(
 	return checkedTexelBufferLayout(member, blockBytes, bufferRecords.slots[slot].size, info, size);
 }
 
-export function copyBufferToBuffer(source: GPUBuffer, sourceOffset: int64, destination: GPUBuffer, destinationOffset: int64, size: int64): void {
+export function copyBufferToBuffer(
+	source: GPUBuffer,
+	sourceOffset: int64,
+	destination: GPUBuffer,
+	destinationOffset: int64,
+	size: int64,
+): void {
 	const from = bufferRecords.slotIndex(source.id);
 	const to = bufferRecords.slotIndex(destination.id);
-	wgCopyBufferToBuffer(buffers[from].native, sourceOffset, buffers[to].native, destinationOffset, size);
+	wgCopyBufferToBuffer(
+		buffers[from].native,
+		sourceOffset,
+		buffers[to].native,
+		destinationOffset,
+		size,
+	);
 }
 
-export function copyBufferToTexture(source: GPUTexelCopyBufferInfo, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
+export function copyBufferToTexture(
+	source: GPUTexelCopyBufferInfo,
+	destination: GPUTexelCopyTextureInfo,
+	size: GPUExtent3D,
+): void {
 	const from = bufferRecords.slotIndex(source.buffer.id);
 	const to = copyableTexture(destination, "copyBufferToTexture destination");
 	const info = texelFormatOf(to, "copyBufferToTexture destination", true, destination, size);
-	const bytesPerRow = checkedBufferLayout("copyBufferToTexture source", info.blockBytes, from, source, size);
+	const bytesPerRow = checkedBufferLayout(
+		"copyBufferToTexture source",
+		info.blockBytes,
+		from,
+		source,
+		size,
+	);
 	wgCopyBufferToTexture(
 		buffers[from].native,
 		source.offset,
@@ -76,11 +100,21 @@ export function copyBufferToTexture(source: GPUTexelCopyBufferInfo, destination:
 	);
 }
 
-export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyBufferInfo, size: GPUExtent3D): void {
+export function copyTextureToBuffer(
+	source: GPUTexelCopyTextureInfo,
+	destination: GPUTexelCopyBufferInfo,
+	size: GPUExtent3D,
+): void {
 	const from = copyableTexture(source, "copyTextureToBuffer source");
 	const to = bufferRecords.slotIndex(destination.buffer.id);
 	const info = texelFormatOf(from, "copyTextureToBuffer source", false, source, size);
-	const bytesPerRow = checkedBufferLayout("copyTextureToBuffer destination", info.blockBytes, to, destination, size);
+	const bytesPerRow = checkedBufferLayout(
+		"copyTextureToBuffer destination",
+		info.blockBytes,
+		to,
+		destination,
+		size,
+	);
 	wgCopyTextureToBuffer(
 		textures[from].native,
 		source.mipLevel,
@@ -97,7 +131,11 @@ export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination
 	);
 }
 
-export function copyTextureToTexture(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
+export function copyTextureToTexture(
+	source: GPUTexelCopyTextureInfo,
+	destination: GPUTexelCopyTextureInfo,
+	size: GPUExtent3D,
+): void {
 	const from = copyableTexture(source, "copyTextureToTexture source");
 	const to = copyableTexture(destination, "copyTextureToTexture destination");
 	wgCopyTextureToTexture(

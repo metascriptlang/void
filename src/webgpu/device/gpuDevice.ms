@@ -73,14 +73,29 @@ export function destroy(this self: GPUDevice): void {
 	useDevice("GPUDevice.destroy");
 	defer backend.endUse();
 	checkedShutdown();
-	for (const id of querySetRecords.liveIds()) { const querySet: GPUQuerySet = { id: id }; querySet.destroy(); }
-	for (const id of bindGroupRecords.liveIds()) { const bindGroup: GPUBindGroup = { id: id }; bindGroup.destroy(); }
+	for (const id of querySetRecords.liveIds()) {
+		const querySet: GPUQuerySet = { id: id };
+		querySet.destroy();
+	}
+	for (const id of bindGroupRecords.liveIds()) {
+		const bindGroup: GPUBindGroup = { id: id };
+		bindGroup.destroy();
+	}
 	for (const id of pipelineRecords.liveIds()) { destroyPipeline(id); }
-	for (const id of shaderRecords.liveIds()) { const module: GPUShaderModule = { id: id }; module.destroy(); }
-	for (const id of samplerRecords.liveIds()) { const sampler: GPUSampler = { id: id }; sampler.destroy(); }
+	for (const id of shaderRecords.liveIds()) {
+		const module: GPUShaderModule = { id: id };
+		module.destroy();
+	}
+	for (const id of samplerRecords.liveIds()) {
+		const sampler: GPUSampler = { id: id };
+		sampler.destroy();
+	}
 	for (const id of viewRecords.liveIds()) { discardView(id); }
 	for (const id of textureRecords.liveIds()) { discardTexture(id); }
-	for (const id of bufferRecords.liveIds()) { const buffer: GPUBuffer = { id: id }; buffer.destroy(); }
+	for (const id of bufferRecords.liveIds()) {
+		const buffer: GPUBuffer = { id: id };
+		buffer.destroy();
+	}
 	backend.shutdown();
 	resetEncoder();
 	leaveDeviceThread();
@@ -88,19 +103,33 @@ export function destroy(this self: GPUDevice): void {
 }
 
 function discardView(id: uint32): void {
-	if (!viewRecords.slots[viewRecords.slotIndex(id)].swapchain) { backend.destroyView({ id: id }); }
+	if (!viewRecords.slots[viewRecords.slotIndex(id)].swapchain) {
+		backend.destroyView({ id: id });
+	}
 	free(viewRecords, id);
 }
 
 function discardTexture(id: uint32): void {
-	if (textureRecords.slots[textureRecords.slotIndex(id)].swapchainView == 0) { backend.destroyTexture({ id: id }); }
+	if (textureRecords.slots[textureRecords.slotIndex(id)].swapchainView == 0) {
+		backend.destroyTexture({ id: id });
+	}
 	free(textureRecords, id);
 }
 
-export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo { useDevice("GPUDevice.getAdapterInfo"); defer backend.endUse(); return backend.adapterInfo(); }
+export function getAdapterInfo(this self: GPUDevice): GPUAdapterInfo {
+	useDevice("GPUDevice.getAdapterInfo");
+	defer backend.endUse();
+	return backend.adapterInfo();
+}
 
-@inline export function limits(this self: GPUDevice): GPUSupportedLimits { onDeviceThread("GPUDevice.limits"); return cachedLimits(); }
-@inline export function features(this self: GPUDevice): GPUSupportedFeatures { onDeviceThread("GPUDevice.features"); return cachedFeatures(); }
+@inline export function limits(this self: GPUDevice): GPUSupportedLimits {
+	onDeviceThread("GPUDevice.limits");
+	return cachedLimits();
+}
+@inline export function features(this self: GPUDevice): GPUSupportedFeatures {
+	onDeviceThread("GPUDevice.features");
+	return cachedFeatures();
+}
 
 export function getCanvasConfiguration(this self: GPUDevice): GPUCanvasConfiguration {
 	useDevice("GPUDevice.getCanvasConfiguration");
@@ -114,14 +143,23 @@ export function isRenderable(this self: GPUDevice, format: GPUTextureFormat): bo
 	return !isCompressedFormat(format) && backend.formatRenderable(format);
 }
 
-export function frameIndex(this self: GPUDevice): uint32 { onDeviceThread("GPUDevice.frameIndex"); return (currentFrame() + 1) as uint32; }
+export function frameIndex(this self: GPUDevice): uint32 {
+	onDeviceThread("GPUDevice.frameIndex");
+	return (currentFrame() + 1) as uint32;
+}
 
 export function liveCounts(this self: GPUDevice): GPULiveCounts {
 	useDevice("GPUDevice.liveCounts");
 	defer backend.endUse();
 	let counts: GPULiveCounts = { buffers: bufferRecords.live() };
-	for (const id of textureRecords.liveIds()) { if (textureRecords.slots[textureRecords.slotIndex(id)].swapchainView == 0) { counts.textures += 1; } }
-	for (const id of viewRecords.liveIds()) { if (!viewRecords.slots[viewRecords.slotIndex(id)].swapchain) { counts.views += 1; } }
+	for (const id of textureRecords.liveIds()) {
+		if (textureRecords.slots[textureRecords.slotIndex(id)].swapchainView == 0) {
+			counts.textures += 1;
+		}
+	}
+	for (const id of viewRecords.liveIds()) {
+		if (!viewRecords.slots[viewRecords.slotIndex(id)].swapchain) { counts.views += 1; }
+	}
 	counts.samplers = samplerRecords.live();
 	counts.shaderModules = shaderRecords.live();
 	counts.pipelines = pipelineRecords.live();

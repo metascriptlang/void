@@ -88,8 +88,18 @@ export function beginRenderPass(
 	let count = 0;
 	let ints: int32[PASS_SIZE] = [0];
 	let reals: float64[PASS_STENCIL_CLEAR + 1] = [0];
-	let colorViews: Ptr<WgViewImpl>[GPU_MAX_COLOR_ATTACHMENTS] = [NO_VIEW, NO_VIEW, NO_VIEW, NO_VIEW];
-	let resolveViews: Ptr<WgViewImpl>[GPU_MAX_COLOR_ATTACHMENTS] = [NO_VIEW, NO_VIEW, NO_VIEW, NO_VIEW];
+	let colorViews: Ptr<WgViewImpl>[GPU_MAX_COLOR_ATTACHMENTS] = [
+		NO_VIEW,
+		NO_VIEW,
+		NO_VIEW,
+		NO_VIEW,
+	];
+	let resolveViews: Ptr<WgViewImpl>[GPU_MAX_COLOR_ATTACHMENTS] = [
+		NO_VIEW,
+		NO_VIEW,
+		NO_VIEW,
+		NO_VIEW,
+	];
 	let depthNative = NO_VIEW;
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
 		const attachment = descriptor.colorAttachments[i];
@@ -99,7 +109,9 @@ export function beginRenderPass(
 		const v = viewRecords.slotIndex(attachment.view.id);
 		const slice = attachment.depthSlice;
 		let resolve = views[v].swapchainResolve;
-		if (attachment.resolveTarget.id != 0) { resolve = views[viewRecords.slotIndex(attachment.resolveTarget.id)].native; }
+		if (attachment.resolveTarget.id != 0) {
+			resolve = views[viewRecords.slotIndex(attachment.resolveTarget.id)].native;
+		}
 		const color = attachment.clearValue;
 		colorViews[i] = views[v].native;
 		resolveViews[i] = resolve;
@@ -167,7 +179,11 @@ export function endPass(): void {
 	format: GPUIndexFormat,
 	offset: int64,
 ): void {
-	wgSetIndexBuffer(buffers[bufferRecords.slotIndex(buffer.id)].native, indexFormat(format) as int32, offset);
+	wgSetIndexBuffer(
+		buffers[bufferRecords.slotIndex(buffer.id)].native,
+		indexFormat(format) as int32,
+		offset,
+	);
 }
 
 export function setBindGroup(
@@ -194,11 +210,23 @@ function stageBindGroup(
 		return;
 	}
 	const g = bindGroupRecords.slotIndex(bindGroup.id);
-	for (let i = 0; i < bindGroupRecords.slots[g].dynamicCount; i++) { offsets[i] = dynamicOffsets[i]; }
+	for (let i = 0; i < bindGroupRecords.slots[g].dynamicCount; i++) {
+		offsets[i] = dynamicOffsets[i];
+	}
 	if (compute) {
-		wgSetComputeBindGroup(index, bindGroups[g].native, bindGroupRecords.slots[g].dynamicCount, offsets[0]);
+		wgSetComputeBindGroup(
+			index,
+			bindGroups[g].native,
+			bindGroupRecords.slots[g].dynamicCount,
+			offsets[0],
+		);
 	} else {
-		wgSetBindGroup(index, bindGroups[g].native, bindGroupRecords.slots[g].dynamicCount, offsets[0]);
+		wgSetBindGroup(
+			index,
+			bindGroups[g].native,
+			bindGroupRecords.slots[g].dynamicCount,
+			offsets[0],
+		);
 	}
 }
 
@@ -206,7 +234,14 @@ function stageBindGroup(
 	wgSetScissorRect(x, y, width, height);
 }
 
-export function setViewport(x: float32, y: float32, width: float32, height: float32, minDepth: float32, maxDepth: float32): void {
+export function setViewport(
+	x: float32,
+	y: float32,
+	width: float32,
+	height: float32,
+	minDepth: float32,
+	maxDepth: float32,
+): void {
 	wgSetViewport(x, y, width, height, minDepth, maxDepth);
 }
 
@@ -239,10 +274,15 @@ export function setStencilReference(reference: uint32): void {
 
 export function multiDrawIndexedIndirect(buffer: GPUBuffer, offset: int64, drawCount: int32): void {
 	const native = buffers[slotOf(buffer.id)].native;
-	for (let i = 0; i < drawCount; i++) { wgDrawIndexedIndirect(native, offset + (i as int64) * GPU_DRAW_INDEXED_INDIRECT_STRIDE); }
+	for (let i = 0; i < drawCount; i++) {
+		wgDrawIndexedIndirect(native, offset + (i as int64) * GPU_DRAW_INDEXED_INDIRECT_STRIDE);
+	}
 }
 
-export function beginComputePass(encoder: GPUCommandEncoder, descriptor: GPUComputePassDescriptor): GPUComputePassEncoder {
+export function beginComputePass(
+	encoder: GPUCommandEncoder,
+	descriptor: GPUComputePassDescriptor,
+): GPUComputePassEncoder {
 	const writes = descriptor.timestampWrites;
 	if (wgBeginComputePass(
 		labelText(descriptor.label),
@@ -260,7 +300,11 @@ export function setComputePipeline(pipeline: GPUComputePipeline): void {
 	wgSetComputePipeline(pipelines[p].native);
 }
 
-export function setComputeBindGroup(index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
+export function setComputeBindGroup(
+	index: int32,
+	bindGroup: GPUBindGroup,
+	dynamicOffsets: Readonly<Span<uint32>>,
+): void {
 	stageBindGroup(index, bindGroup, dynamicOffsets, true);
 }
 

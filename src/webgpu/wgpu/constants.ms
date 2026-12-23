@@ -532,6 +532,11 @@ const MIRRORED_CONSTANTS: int32[] = [
 ];
 
 export function checkMirroredConstants(): void {
-	const disagreement: string = wgConstantsDisagreement(MIRRORED_CONSTANTS[0], MIRRORED_CONSTANTS.length as int32) as string;
-	if (disagreement != "") { stop(`a constant of constants.ms disagrees with webgpu.h or wgpu.c, ${disagreement}`); }
+	const disagreement: string = wgConstantsDisagreement(
+		MIRRORED_CONSTANTS[0],
+		MIRRORED_CONSTANTS.length as int32,
+	) as string;
+	if (disagreement != "") {
+		stop(`a constant of constants.ms disagrees with webgpu.h or wgpu.c, ${disagreement}`);
+	}
 }

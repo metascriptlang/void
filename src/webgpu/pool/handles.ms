@@ -15,7 +15,10 @@ export struct Pool<T> {
 }
 
 export function newPool<T>(backend: string, kind: string, what: string, zero: T): Pool<T> {
-	return { slots: [zero], core: { free: [], generations: [], backend: backend, kind: kind, what: what } };
+	return {
+		slots: [zero],
+		core: { free: [], generations: [], backend: backend, kind: kind, what: what },
+	};
 }
 
 @noinline function stopOnPool(backend: string, message: string): never {
@@ -38,7 +41,10 @@ export function newPool<T>(backend: string, kind: string, what: string, zero: T)
 		if (core.generations.length == 0) { core.generations.push(0); }
 		index = core.generations.length as int32;
 		if (index > SLOT_MASK) {
-			stopOnPool(core.backend, `${core.what} pool exhausted: all ${SLOT_MASK} slots are live or retired`);
+			stopOnPool(
+				core.backend,
+				`${core.what} pool exhausted: all ${SLOT_MASK} slots are live or retired`,
+			);
 		}
 		core.generations.push(0);
 	}
@@ -71,7 +77,9 @@ export function put<T>(ref natives: Vec<T>, id: uint32, native: T): void {
 	natives[index] = native;
 }
 
-export function vacate<T>(ref natives: Vec<T>, id: uint32): void { natives[slotOf(id)] = natives[0]; }
+export function vacate<T>(ref natives: Vec<T>, id: uint32): void {
+	natives[slotOf(id)] = natives[0];
+}
 
 @noinline function refreshFree(ref core: PoolCore): void {
 	core.free = [];
@@ -99,14 +107,20 @@ export function slotIndex<T>(this pool: Pool<T>, id: uint32): int32 {
 
 export function live<T>(this pool: Pool<T>): int32 {
 	let count: int32 = 0;
-	for (let i: int32 = 1; i < pool.slots.length; i++) { if (pool.slots[i].id != 0) { count += 1; } }
+	for (let i: int32 = 1; i < pool.slots.length; i++) {
+		if (pool.slots[i].id != 0) { count += 1; }
+	}
 	return count;
 }
 
 export function liveIds<T>(this pool: Pool<T>): Vec<uint32> {
 	let ids: Vec<uint32> = [];
-	for (let i: int32 = 1; i < pool.slots.length; i++) { if (pool.slots[i].id != 0) { ids.push(pool.slots[i].id); } }
+	for (let i: int32 = 1; i < pool.slots.length; i++) {
+		if (pool.slots[i].id != 0) { ids.push(pool.slots[i].id); }
+	}
 	return ids;
 }
 
-export function record<T>(this pool: Pool<T>, id: uint32): Borrow<T> { return pool.slots[pool.slotIndex(id)]; }
+export function record<T>(this pool: Pool<T>, id: uint32): Borrow<T> {
+	return pool.slots[pool.slotIndex(id)];
+}

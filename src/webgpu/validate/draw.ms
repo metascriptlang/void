@@ -26,10 +26,10 @@ import { markBufferRead, markGroupsRead, markVertexRead } from "./frame.ms";
 
 const UNBOUNDED_RANGE: int64 = 1 << 40;
 
-// Dawn ValidateOperation (CommandBufferStateTracker.cpp:513-530) and its lazy aspects (:339, :791-854):
-// each aspect a draw needs (bind groups, vertex buffers, index buffer) is judged once and stays
-// out of `stale` until a set call touches that aspect; the shader module and the pipeline are
-// live handles that can die between draws, so they are read on every draw.
+// Dawn ValidateOperation (CommandBufferStateTracker.cpp:513-530) and its lazy aspects (:339,
+// :791-854): each aspect a draw needs (bind groups, vertex buffers, index buffer) is judged once
+// and stays out of `stale` until a set call touches that aspect; the shader module and the pipeline
+// are live handles that can die between draws, so they are read on every draw.
 export function checkedDrawState(call: string, indexed: boolean): void {
 	const stale = boundFacts.stale & (indexed ? ASPECT_ALL : ASPECT_GROUPS | ASPECT_VERTEX);
 	if (stale != 0) { refuse(encoder.drawRefusal(call, indexed)); }
@@ -39,22 +39,37 @@ export function checkedDrawState(call: string, indexed: boolean): void {
 	}
 	if (stale == 0) { return; }
 	const groups = (stale & ASPECT_GROUPS) != 0 ? pipelineRecords.slots[p].groups : 0;
-	refuse(boundRefusal((stale & ASPECT_VERTEX) != 0 ? pipelineRecords.slots[p].vertexSlots : 0, groups, false));
+	refuse(
+		boundRefusal(
+			(stale & ASPECT_VERTEX) != 0 ? pipelineRecords.slots[p].vertexSlots : 0,
+			groups,
+			false,
+		),
+	);
 	if (groups != 0) { checkGroupOwners(groups, false); markGroupsRead(groups); }
 	if ((stale & ASPECT_VERTEX) != 0) { markVertexRead(pipelineRecords.slots[p].vertexSlots); }
 	if ((stale & ASPECT_INDEX) != 0) { markBufferRead(boundFacts.indexBuffer); }
-	if ((stale & ASPECT_INDEX) != 0) { refuse(stripDrawRefusal(pipelineRecords.slots[p].strip, pipelineRecords.slots[p].stripIndexFormat == boundFacts.indexFormat)); }
+	if ((stale & ASPECT_INDEX) != 0) {
+		refuse(
+			stripDrawRefusal(
+				pipelineRecords.slots[p].strip,
+				pipelineRecords.slots[p].stripIndexFormat == boundFacts.indexFormat,
+			),
+		);
+	}
 	if ((stale & ASPECT_VERTEX) != 0) { limitVertexRanges(p); }
 	if ((stale & ASPECT_INDEX) != 0) { limitIndexRange(); }
 	boundFacts.stale &= ~stale;
 }
 
-function boundSize(buffer: uint32, offset: int64): int64 { return bufferRecords.slots[bufferRecords.slotIndex(buffer)].size - offset; }
+function boundSize(buffer: uint32, offset: int64): int64 {
+	return bufferRecords.slots[bufferRecords.slotIndex(buffer)].size - offset;
+}
 
-// The strides a bound range holds, judged when its aspect was (wgpu render.rs:583-590 update_limits and
-// :507, :525 validate_*_limit; Dawn CommandBufferStateTracker.cpp:405-510): a draw then compares
-// first + count with a limit. A destroyed buffer gets the limit that no non-empty draw passes, so
-// the slow path below names it as it always did.
+// The strides a bound range holds, judged when its aspect was (wgpu render.rs:583-590 update_limits
+// and :507, :525 validate_*_limit; Dawn CommandBufferStateTracker.cpp:405-510): a draw then
+// compares first + count with a limit. A destroyed buffer gets the limit that no non-empty draw
+// passes, so the slow path below names it as it always did.
 function strideLimit(layout: VertexBufferRecord, bound: int64): int64 {
 	if (bound < (layout.lastStride as int64)) { return 0; }
 	if (layout.stride == 0) { return UNBOUNDED_RANGE; }
@@ -69,7 +84,9 @@ function limitVertexRanges(p: int32): void {
 		if ((pipelineRecords.slots[p].vertexSlots & (1 << slot)) == 0) { continue; }
 		const id = boundFacts.vertexBuffers[slot];
 		const layout = pipelineRecords.slots[p].vertexBuffers[slot];
-		const limit = bufferRecords.alive(id) ? strideLimit(layout, boundSize(id, boundFacts.vertexOffsets[slot])) : 0;
+		const limit = bufferRecords.alive(id)
+			? strideLimit(layout, boundSize(id, boundFacts.vertexOffsets[slot]))
+			: 0;
 		if (layout.instance) {
 			instanceUsed |= 1 << slot;
 			if (limit < instance) { instance = limit; }
@@ -86,25 +103,53 @@ function limitVertexRanges(p: int32): void {
 function limitIndexRange(): void {
 	const id = boundFacts.indexBuffer;
 	if (!bufferRecords.alive(id)) { boundFacts.indexLimit = -1; return; }
-	boundFacts.indexLimit = boundSize(id, boundFacts.indexOffset) / (boundFacts.indexFormat == "uint32" ? 4 : 2);
+	boundFacts.indexLimit = boundSize(id, boundFacts.indexOffset) /
+		(boundFacts.indexFormat == "uint32" ? 4 : 2);
 }
 
 function boundBuffersAlive(slots: int32): boolean {
 	for (let slot = 0; slot < GPU_MAX_VERTEX_BUFFERS; slot++) {
-		if ((slots & (1 << slot)) != 0 && !bufferRecords.alive(boundFacts.vertexBuffers[slot])) { return false; }
+		if ((slots & (1 << slot)) != 0 && !bufferRecords.alive(boundFacts.vertexBuffers[slot])) {
+			return false;
+		}
 	}
 	return true;
 }
 
-export function checkedDrawRange(call: string, indexed: boolean, count: int32, instanceCount: int32, first: int32, firstInstance: int32): void {
+export function checkedDrawRange(
+	call: string,
+	indexed: boolean,
+	count: int32,
+	instanceCount: int32,
+	first: int32,
+	firstInstance: int32,
+): void {
 	const instances = (firstInstance as int64) + (instanceCount as int64);
-	const fits = (first as int64) + (count as int64) <= (indexed ? boundFacts.indexLimit : boundFacts.vertexLimit);
-	if (fits && count >= 0 && instanceCount >= 0 && first >= 0 && firstInstance >= 0 && instances <= boundFacts.instanceLimit
-		&& boundBuffersAlive(indexed ? boundFacts.instanceUsed : boundFacts.vertexUsed)
-		&& (!indexed || bufferRecords.alive(boundFacts.indexBuffer))) { return; }
+	const fits = (first as int64) + (count as int64) <=
+		(indexed ? boundFacts.indexLimit : boundFacts.vertexLimit);
+	if (
+		fits &&
+		count >= 0 &&
+		instanceCount >= 0 &&
+		first >= 0 &&
+		firstInstance >= 0 &&
+		instances <= boundFacts.instanceLimit &&
+		boundBuffersAlive(indexed ? boundFacts.instanceUsed : boundFacts.vertexUsed) &&
+		(!indexed || bufferRecords.alive(boundFacts.indexBuffer))
+	) {
+		return;
+	}
 	refuse(drawSignRefusal(call, indexed, count, instanceCount, first, firstInstance));
 	if (indexed) {
-		refuse(indexRangeRefusal(call, boundFacts.indexFormat, boundSize(boundFacts.indexBuffer, boundFacts.indexOffset), first, count));
+		refuse(
+			indexRangeRefusal(
+				call,
+				boundFacts.indexFormat,
+				boundSize(boundFacts.indexBuffer, boundFacts.indexOffset),
+				first,
+				count,
+			),
+		);
 	}
 	const p = pipelineRecords.slotIndex(boundFacts.pipeline);
 	for (let slot = 0; slot < GPU_MAX_VERTEX_BUFFERS; slot++) {
@@ -126,19 +171,36 @@ export function checkedDispatchBound(): void {
 	boundFacts.stale &= ~ASPECT_GROUPS;
 }
 
-// WebGPU (Validate encoder bind groups): a bind group is group-equivalent with the pipeline's layout
-// only when it was made from that pipeline's own getBindGroupLayout, since every layout here is a
-// default layout with that pipeline as its [[exclusivePipeline]]. Checked when the pipeline or a group was set.
-export function groupOwnerRefusal(bindGroup: uint32, index: int32, owner: uint32, bound: uint32, compute: boolean): string {
+// WebGPU (Validate encoder bind groups): a bind group is group-equivalent with the pipeline's
+// layout only when it was made from that pipeline's own getBindGroupLayout, since every layout here
+// is a default layout with that pipeline as its [[exclusivePipeline]]. Checked when the pipeline or
+// a group was set.
+export function groupOwnerRefusal(
+	bindGroup: uint32,
+	index: int32,
+	owner: uint32,
+	bound: uint32,
+	compute: boolean,
+): string {
 	if (owner == bound) { return ""; }
-	return `bind group ${bindGroup} (group ${index}) was made for ${compute ? "GPUComputePipeline" : "GPURenderPipeline"} ${owner}, not the bound pipeline ${bound}`;
+	return `bind group ${bindGroup} (group ${index}) was made for ` +
+		`${compute ? "GPUComputePipeline" : "GPURenderPipeline"} ${owner}, not the bound ` +
+		`pipeline ${bound}`;
 }
 
 function checkGroupOwners(groups: int32, compute: boolean): void {
 	for (let index = 0; index <= GPU_RESOURCE_GROUP; index++) {
 		if ((groups & (1 << index)) == 0) { continue; }
 		const id = boundFacts.bindGroups[index];
-		refuse(groupOwnerRefusal(id, index, bindGroupRecords.slots[bindGroupRecords.slotIndex(id)].pipeline, boundFacts.pipeline, compute));
+		refuse(
+			groupOwnerRefusal(
+				id,
+				index,
+				bindGroupRecords.slots[bindGroupRecords.slotIndex(id)].pipeline,
+				boundFacts.pipeline,
+				compute,
+			),
+		);
 	}
 }
 
@@ -148,42 +210,97 @@ export function boundRefusal(vertexSlots: int32, groups: int32, compute: boolean
 	const missingGroups = groups & ~boundFacts.groupSet;
 	if (missingGroups != 0) {
 		const group = (missingGroups & 1) != 0 ? GPU_UNIFORM_GROUP : GPU_RESOURCE_GROUP;
-		return `the ${compute ? "compute pipeline" : "pipeline"} reads bind group ${group}, which is not set`;
+		return `the ${compute ? "compute pipeline" : "pipeline"} reads bind group ${group}, ` +
+			"which is not set";
 	}
 	const missingSlots = vertexSlots & ~boundFacts.vertexSet;
 	if (missingSlots != 0) {
-		return `the pipeline reads vertex buffer ${(missingSlots & 1) != 0 ? 0 : 1}, which is not set`;
+		return `the pipeline reads vertex buffer ${(missingSlots & 1) != 0 ? 0 : 1}, which is ` +
+			"not set";
 	}
 	return "";
 }
 
-export function drawOffsetRefusal(pipeline: PipelineRecord, call: string, vertexMember: string, vertexOffset: int32, firstInstance: int32): string {
-	if (firstInstance != 0 && pipeline.readsInstanceIndex) { return firstInstanceRefusal(call, labelOf(pipeline.label), firstInstance); }
-	if (vertexOffset != 0 && pipeline.readsVertexIndex) { return vertexOffsetRefusal(call, labelOf(pipeline.label), vertexMember, vertexOffset); }
+export function drawOffsetRefusal(
+	pipeline: PipelineRecord,
+	call: string,
+	vertexMember: string,
+	vertexOffset: int32,
+	firstInstance: int32,
+): string {
+	if (firstInstance != 0 && pipeline.readsInstanceIndex) {
+		return firstInstanceRefusal(call, labelOf(pipeline.label), firstInstance);
+	}
+	if (vertexOffset != 0 && pipeline.readsVertexIndex) {
+		return vertexOffsetRefusal(call, labelOf(pipeline.label), vertexMember, vertexOffset);
+	}
 	return "";
 }
 
-export function checkedDrawOffsets(call: string, vertexMember: string, vertexOffset: int32, firstInstance: int32): void {
-	refuse(drawOffsetRefusal(pipelineRecords.slots[pipelineRecords.slotIndex(boundFacts.pipeline)], call, vertexMember, vertexOffset, firstInstance));
+export function checkedDrawOffsets(
+	call: string,
+	vertexMember: string,
+	vertexOffset: int32,
+	firstInstance: int32,
+): void {
+	refuse(
+		drawOffsetRefusal(
+			pipelineRecords.slots[pipelineRecords.slotIndex(boundFacts.pipeline)],
+			call,
+			vertexMember,
+			vertexOffset,
+			firstInstance,
+		),
+	);
 }
 
 // The checks of a record that holds counts alone.
-export function checkedDrawCounted(call: string, buffer: uint32, offset: int64, drawCount: int32): void {
+export function checkedDrawCounted(
+	call: string,
+	buffer: uint32,
+	offset: int64,
+	drawCount: int32,
+): void {
 	checkedDrawState(call, true);
 	const b = bufferRecords.slotIndex(buffer);
-	refuse(drawIndirectRefusal(call, buffer, bufferRecords.slots[b].usage, bufferRecords.slots[b].size, offset, drawCount));
+	refuse(
+		drawIndirectRefusal(
+			call,
+			buffer,
+			bufferRecords.slots[b].usage,
+			bufferRecords.slots[b].size,
+			offset,
+			drawCount,
+		),
+	);
 }
 
-export function checkedDrawIndirect(call: string, buffer: uint32, offset: int64, drawCount: int32): void {
+export function checkedDrawIndirect(
+	call: string,
+	buffer: uint32,
+	offset: int64,
+	drawCount: int32,
+): void {
 	checkedDrawCounted(call, buffer, offset, drawCount);
-	refuse(indirectPipelineRefusal(pipelineRecords.slots[pipelineRecords.slotIndex(boundFacts.pipeline)], call));
+	refuse(
+		indirectPipelineRefusal(
+			pipelineRecords.slots[pipelineRecords.slotIndex(boundFacts.pipeline)],
+			call,
+		),
+	);
 	refuse(indirectFeatureRefusal(call, cachedFeatures().has("indirect-first-instance")));
 }
 
-// `matches` is whether the pipeline's strip index format is the bound index format; none never matches.
+// `matches` is whether the pipeline's strip index format is the bound index format; none never
+// matches.
 export function stripDrawRefusal(strip: boolean, matches: boolean): string {
-	if (strip && !matches) { return "an indexed strip draw needs primitive.stripIndexFormat equal to the setIndexBuffer format"; }
+	if (strip && !matches) {
+		return "an indexed strip draw needs primitive.stripIndexFormat equal to the " +
+			"setIndexBuffer format";
+	}
 	return "";
 }
 
-export function checkedDispatch(x: int32, y: int32, z: int32, limit: int32): void { refuse(dispatchRefusal(x, y, z, limit)); }
+export function checkedDispatch(x: int32, y: int32, z: int32, limit: int32): void {
+	refuse(dispatchRefusal(x, y, z, limit));
+}

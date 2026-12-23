@@ -74,17 +74,26 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 	describeDepthStencil(descriptor);
 	primitiveType(descriptor.primitive.topology);
 	const cull: string | null = descriptor.primitive.cullMode;
-	if (cull != null && cull != "none" && cull != "front" && cull != "back") { stopOnMember("primitive.cullMode", cull); }
+	if (cull != null && cull != "none" && cull != "front" && cull != "back") {
+		stopOnMember("primitive.cullMode", cull);
+	}
 	const face: string | null = descriptor.primitive.frontFace;
-	if (face != null && face != "ccw" && face != "cw") { stopOnMember("primitive.frontFace", face); }
+	if (face != null && face != "ccw" && face != "cw") {
+		stopOnMember("primitive.frontFace", face);
+	}
 	slot.unclippedDepth = descriptor.primitive.unclippedDepth;
 	slot.wireframe = descriptor.primitive.polygonMode == "line";
 	const sampleCount = descriptor.multisample.count;
-	if (sampleCount != 1 && sampleCount != 4) { stopOnMember("multisample.count", `${sampleCount}`); }
+	if (sampleCount != 1 && sampleCount != 4) {
+		stopOnMember("multisample.count", `${sampleCount}`);
+	}
 	put(pipelines, id, slot);
 }
 
-function describeVertexLayout(descriptor: GPURenderPipelineDescriptor, ref slot: PipelineSlot): void {
+function describeVertexLayout(
+	descriptor: GPURenderPipelineDescriptor,
+	ref slot: PipelineSlot,
+): void {
 	for (let b = 0; b < GPU_MAX_VERTEX_BUFFERS; b++) {
 		const stepMode: string | null = descriptor.vertex.buffers[b].stepMode;
 		if (stepMode != null && stepMode != "vertex" && stepMode != "instance") {

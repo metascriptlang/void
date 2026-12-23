@@ -16,20 +16,31 @@ export function adoptSwapchain(color: uint32, depth: uint32): void {
 }
 
 function adoptSwapchainTexture(id: uint32, member: string): void {
-	put(textures, id, { info: formatInfo(textureRecords.record(id).format, member), native: NO_TEXTURE });
-	put(views, textureRecords.record(id).swapchainView, { native: NO_VIEW, binding: NO_VIEW, swapchainResolve: NO_VIEW });
+	put(textures, id, {
+		info: formatInfo(textureRecords.record(id).format, member),
+		native: NO_TEXTURE,
+	});
+	put(views, textureRecords.record(id).swapchainView, {
+		native: NO_VIEW,
+		binding: NO_VIEW,
+		swapchainResolve: NO_VIEW,
+	});
 }
 
 export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	if (swapchain.renderView === null) { stop("the native swapchain has no render view"); }
-	const v = viewRecords.slotIndex(textureRecords.slots[textureRecords.slotIndex(swapchainColor)].swapchainView);
+	const v = viewRecords.slotIndex(
+		textureRecords.slots[textureRecords.slotIndex(swapchainColor)].swapchainView,
+	);
 	views[v].native = wgViewFrom(swapchain.renderView);
 	views[v].swapchainResolve = wgViewFrom(swapchain.resolveView);
 	if (swapchainDepth != 0) {
 		if (swapchain.depthStencilView === null) {
 			stop("the canvas has a depth format and the swapchain no depth view");
 		}
-		const d = viewRecords.slotIndex(textureRecords.slots[textureRecords.slotIndex(swapchainDepth)].swapchainView);
+		const d = viewRecords.slotIndex(
+			textureRecords.slots[textureRecords.slotIndex(swapchainDepth)].swapchainView,
+		);
 		views[d].native = wgViewFrom(swapchain.depthStencilView);
 	}
 }

@@ -20,7 +20,9 @@ export function createBindGroup(id: uint32, descriptor: GPUBindGroupDescriptor):
 	let slot: BindGroupSlot = { group: group };
 	for (let i = 0; i < GPU_MAX_BIND_GROUP_ENTRIES; i++) {
 		const entry: GPUBindGroupEntry = descriptor.entries[i];
-		if (entry.buffer.id == 0 && entry.textureView.id == 0 && entry.sampler.id == 0) { continue; }
+		if (entry.buffer.id == 0 && entry.textureView.id == 0 && entry.sampler.id == 0) {
+			continue;
+		}
 		slot.entries[slot.entryCount] = entry;
 		slot.entryCount += 1;
 	}

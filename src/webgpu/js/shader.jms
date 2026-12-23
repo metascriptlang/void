@@ -183,7 +183,10 @@ export function createShaderModule(
 			slot.uniformCount += 1;
 		} else {
 			if (slot.resourceCount == GPU_MAX_SHADER_BINDINGS) {
-				stop(`shader '${descriptor.label ?? ""}' has over ${GPU_MAX_SHADER_BINDINGS} resource bindings (binding ${native.binding})`);
+				stop(
+					`shader '${descriptor.label ?? ""}' has over ${GPU_MAX_SHADER_BINDINGS} ` +
+						`resource bindings (binding ${native.binding})`,
+				);
 			}
 			slot.resources[slot.resourceCount] = native;
 			slot.resourceCount += 1;

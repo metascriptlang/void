@@ -130,20 +130,37 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 	put(pipelines, id, slot);
 }
 
-function packDepthStencil(state: int32[], depthStencil: GPUDepthStencilState, format: GPUTextureFormat): void {
+function packDepthStencil(
+	state: int32[],
+	depthStencil: GPUDepthStencilState,
+	format: GPUTextureFormat,
+): void {
 	const info = formatInfo(format, "depthStencil.format");
 	if (!info.depth) { stopOnMember("depthStencil.format", format); }
 	state[PL_DEPTH_FORMAT] = info.native as int32;
 	state[PL_DEPTH_WRITE] = depthStencil.depthWriteEnabled ? 1 : 0;
-	state[PL_DEPTH_COMPARE] = compareFunction(depthStencil.depthCompare, "depthStencil.depthCompare") as int32;
+	state[PL_DEPTH_COMPARE] = compareFunction(
+		depthStencil.depthCompare,
+		"depthStencil.depthCompare",
+	) as int32;
 	state[PL_STENCIL_READ_MASK] = stencil8Mask(depthStencil.stencilReadMask);
 	state[PL_STENCIL_WRITE_MASK] = stencil8Mask(depthStencil.stencilWriteMask);
 	state[PL_DEPTH_BIAS] = depthStencil.depthBias;
-	packStencilFace(state, PL_STENCIL_FRONT, depthStencil.stencilFront, "depthStencil.stencilFront");
+	packStencilFace(
+		state,
+		PL_STENCIL_FRONT,
+		depthStencil.stencilFront,
+		"depthStencil.stencilFront",
+	);
 	packStencilFace(state, PL_STENCIL_BACK, depthStencil.stencilBack, "depthStencil.stencilBack");
 }
 
-function packStencilFace(state: int32[], at: int32, face: GPUStencilFaceState, member: string): void {
+function packStencilFace(
+	state: int32[],
+	at: int32,
+	face: GPUStencilFaceState,
+	member: string,
+): void {
 	state[at] = compareFunction(face.compare, `${member}.compare`) as int32;
 	state[at + 1] = stencilOperation(face.failOp ?? "", `${member}.failOp`) as int32;
 	state[at + 2] = stencilOperation(face.depthFailOp ?? "", `${member}.depthFailOp`) as int32;
@@ -232,7 +249,13 @@ export function createComputePipeline(id: uint32, descriptor: GPUComputePipeline
 		shaders[s].groupLayouts[GPU_RESOURCE_GROUP],
 		labelText(descriptor.label),
 	);
-	if (native == null) { stop(`wgpuDeviceCreateComputePipeline failed for ${labelOf(descriptor.label)}`); }
-	const slot: PipelineSlot = { shader: descriptor.compute.module.id, native: native, compute: true };
+	if (native == null) {
+		stop(`wgpuDeviceCreateComputePipeline failed for ${labelOf(descriptor.label)}`);
+	}
+	const slot: PipelineSlot = {
+		shader: descriptor.compute.module.id,
+		native: native,
+		compute: true,
+	};
 	put(pipelines, id, slot);
 }

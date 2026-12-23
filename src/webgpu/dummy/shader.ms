@@ -50,7 +50,9 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 		if (binding.kind == BindingKind.Uniform) {
 			slot.uniforms[slot.uniformCount] = binding;
 			slot.uniformCount += 1;
-		} else if (!(binding.kind == BindingKind.Sampler && binding.binding == DUMMY_SAMPLER_BINDING)) {
+		} else if (
+			!(binding.kind == BindingKind.Sampler && binding.binding == DUMMY_SAMPLER_BINDING)
+		) {
 			addResource(slot, binding);
 		}
 	}
@@ -63,7 +65,9 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 function checkStorageMember(binding: GPUShaderBinding, kind: BindingKind): void {
 	if (kind == BindingKind.StorageBuffer) {
 		const type: string = binding.bufferType ?? "";
-		if (type != "storage" && type != "read-only-storage") { stopOnMember("GPUShaderBinding.bufferType", type); }
+		if (type != "storage" && type != "read-only-storage") {
+			stopOnMember("GPUShaderBinding.bufferType", type);
+		}
 	}
 	if (kind == BindingKind.StorageTexture) {
 		const access: string = binding.storageAccess ?? "";
@@ -75,7 +79,11 @@ function checkStorageMember(binding: GPUShaderBinding, kind: BindingKind): void 
 
 function addResource(ref slot: ShaderSlot, resource: ShaderBinding): void {
 	for (let r = 0; r < slot.resourceCount; r++) {
-		if (slot.resources[r].binding == resource.binding && slot.resources[r].kind == resource.kind) { return; }
+		if (
+			slot.resources[r].binding == resource.binding && slot.resources[r].kind == resource.kind
+		) {
+			return;
+		}
 	}
 	slot.resources[slot.resourceCount] = resource;
 	slot.resourceCount += 1;
@@ -88,23 +96,47 @@ function checkStageLimits(slot: ShaderSlot): void {
 		GPUShaderStage.COMPUTE as int32,
 	];
 	for (const stage of stages) {
-		checkStageLimit(stage, "textures", slot.countIn(stage, BindingKind.Texture), MAX_STAGE_TEXTURES);
-		checkStageLimit(stage, "samplers", slot.countIn(stage, BindingKind.Sampler), MAX_STAGE_SAMPLERS);
-		checkStageLimit(stage, "storage buffers", slot.countIn(stage, BindingKind.StorageBuffer), MAX_STAGE_STORAGE_BUFFERS);
-		checkStageLimit(stage, "storage textures", slot.countIn(stage, BindingKind.StorageTexture), MAX_STAGE_STORAGE_TEXTURES);
+		checkStageLimit(
+			stage,
+			"textures",
+			slot.countIn(stage, BindingKind.Texture),
+			MAX_STAGE_TEXTURES,
+		);
+		checkStageLimit(
+			stage,
+			"samplers",
+			slot.countIn(stage, BindingKind.Sampler),
+			MAX_STAGE_SAMPLERS,
+		);
+		checkStageLimit(
+			stage,
+			"storage buffers",
+			slot.countIn(stage, BindingKind.StorageBuffer),
+			MAX_STAGE_STORAGE_BUFFERS,
+		);
+		checkStageLimit(
+			stage,
+			"storage textures",
+			slot.countIn(stage, BindingKind.StorageTexture),
+			MAX_STAGE_STORAGE_TEXTURES,
+		);
 	}
 }
 
 function countIn(this slot: ShaderSlot, stage: int32, kind: BindingKind): int32 {
 	let count = 0;
 	for (let r = 0; r < slot.resourceCount; r++) {
-		if (slot.resources[r].kind == kind && hasFlag(slot.resources[r].visibility, stage)) { count += 1; }
+		if (slot.resources[r].kind == kind && hasFlag(slot.resources[r].visibility, stage)) {
+			count += 1;
+		}
 	}
 	return count;
 }
 
 function checkStageLimit(stage: int32, what: string, count: int32, limit: int32): void {
-	if (count > limit) { stop(`shader stage ${stage} binds ${count} ${what}, over the limit of ${limit}`); }
+	if (count > limit) {
+		stop(`shader stage ${stage} binds ${count} ${what}, over the limit of ${limit}`);
+	}
 }
 
 export function destroyShaderModule(module: GPUShaderModule): void {

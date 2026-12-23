@@ -25,7 +25,11 @@ export function vertexBufferRecordOf(layout: GPUVertexBufferLayout): VertexBuffe
 		const end = layout.attributes[a].offset + vertexFormatSize(format);
 		if (end > lastStride) { lastStride = end; }
 	}
-	return { stride: layout.arrayStride, lastStride: lastStride, instance: layout.stepMode == "instance" };
+	return {
+		stride: layout.arrayStride,
+		lastStride: lastStride,
+		instance: layout.stepMode == "instance",
+	};
 }
 
 export function vertexSlotsOf(descriptor: GPURenderPipelineDescriptor): int32 {
@@ -44,9 +48,13 @@ export function isStripTopology(topology: string | null): boolean {
 }
 
 // createRenderPipeline: unclippedDepth is valid only on a device with "depth-clip-control".
-export function unclippedDepthRefusal(primitive: GPUPrimitiveState, depthClipControl: boolean): string {
+export function unclippedDepthRefusal(
+	primitive: GPUPrimitiveState,
+	depthClipControl: boolean,
+): string {
 	if (primitive.unclippedDepth && !depthClipControl) {
-		return "primitive.unclippedDepth needs the 'depth-clip-control' feature, which this device does not have";
+		return "primitive.unclippedDepth needs the 'depth-clip-control' feature, which this " +
+			"device does not have";
 	}
 	return "";
 }
@@ -58,7 +66,8 @@ export function polygonModeRefusal(primitive: GPUPrimitiveState, polygonModeLine
 		return `primitive.polygonMode '${mode}' is not supported`;
 	}
 	if (mode == "line" && !polygonModeLine) {
-		return "primitive.polygonMode 'line' needs the 'polygon-mode-line' feature, which this device does not have";
+		return "primitive.polygonMode 'line' needs the 'polygon-mode-line' feature, which this " +
+			"device does not have";
 	}
 	return "";
 }
@@ -71,25 +80,40 @@ export function primitiveRefusal(primitive: GPUPrimitiveState): string {
 	return "";
 }
 
-export function resolvedRenderPipeline(descriptor: GPURenderPipelineDescriptor): GPURenderPipelineDescriptor {
+export function resolvedRenderPipeline(
+	descriptor: GPURenderPipelineDescriptor,
+): GPURenderPipelineDescriptor {
 	let resolved = descriptor;
 	if (resolved.multisample.count == 0) { resolved.multisample.count = 1; }
 	return resolved;
 }
 
 export function stencilMask(mask: uint32 | null): uint32 { return mask ?? 0xFFFFFFFF; }
-export function colorWriteBits(mask: int32 | null): int32 { return mask ?? GPUColorWrite.ALL as int32; }
-export function stencil8Mask(mask: uint32 | null): int32 { return (stencilMask(mask) & 0xFF) as int32; }
+export function colorWriteBits(mask: int32 | null): int32 {
+	return mask ?? GPUColorWrite.ALL as int32;
+}
+export function stencil8Mask(mask: uint32 | null): int32 {
+	return (stencilMask(mask) & 0xFF) as int32;
+}
 
 // A depth bias only offsets triangles, and its slope and clamp are finite numbers (Dawn
 // RenderPipeline.cpp:342-343, :390-400).
 export function depthBiasRefusal(descriptor: GPURenderPipelineDescriptor): string {
 	const depth = descriptor.depthStencil;
-	if (!Number.isFinite(depth.depthBiasSlopeScale)) { return `depthStencil.depthBiasSlopeScale ${depth.depthBiasSlopeScale} is not a finite number`; }
-	if (!Number.isFinite(depth.depthBiasClamp)) { return `depthStencil.depthBiasClamp ${depth.depthBiasClamp} is not a finite number`; }
-	const biased = depth.depthBias != 0 || depth.depthBiasSlopeScale != 0.0 || depth.depthBiasClamp != 0.0;
+	if (!Number.isFinite(depth.depthBiasSlopeScale)) {
+		return `depthStencil.depthBiasSlopeScale ${depth.depthBiasSlopeScale} is not a finite ` +
+			"number";
+	}
+	if (!Number.isFinite(depth.depthBiasClamp)) {
+		return `depthStencil.depthBiasClamp ${depth.depthBiasClamp} is not a finite number`;
+	}
+	const biased = depth.depthBias != 0 ||
+		depth.depthBiasSlopeScale != 0.0 ||
+		depth.depthBiasClamp != 0.0;
 	const topology = descriptor.primitive.topology;
-	if (biased && (topology == "point-list" || topology == "line-list" || topology == "line-strip")) {
+	if (
+		biased && (topology == "point-list" || topology == "line-list" || topology == "line-strip")
+	) {
 		return `a depth bias on primitive.topology '${topology}': only triangles take one`;
 	}
 	return "";
@@ -101,13 +125,23 @@ export function renderPipelineRefusal(descriptor: GPURenderPipelineDescriptor): 
 	}
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
 		const format = descriptor.fragment.targets[i].format;
-		if (descriptor.fragment.targets[i].blendEnabled && format != null && isIntegerFormat(format)) { return `fragment.targets[${i}] blends ${format}, an integer format`; }
+		if (
+			descriptor.fragment.targets[i].blendEnabled && format != null && isIntegerFormat(format)
+		) {
+			return `fragment.targets[${i}] blends ${format}, an integer format`;
+		}
 	}
 	const bias = depthBiasRefusal(descriptor);
 	if (bias != "") { return bias; }
-	const clip = unclippedDepthRefusal(descriptor.primitive, cachedFeatures().has("depth-clip-control"));
+	const clip = unclippedDepthRefusal(
+		descriptor.primitive,
+		cachedFeatures().has("depth-clip-control"),
+	);
 	if (clip != "") { return clip; }
-	const polygon = polygonModeRefusal(descriptor.primitive, cachedFeatures().has("polygon-mode-line"));
+	const polygon = polygonModeRefusal(
+		descriptor.primitive,
+		cachedFeatures().has("polygon-mode-line"),
+	);
 	if (polygon != "") { return polygon; }
 	return primitiveRefusal(descriptor.primitive);
 }
@@ -117,9 +151,18 @@ export function renderModuleRefusal(moduleIsCompute: boolean): string {
 	return moduleIsCompute ? "a compute GPUShaderModule cannot make a GPURenderPipeline" : "";
 }
 
-export function computeModuleRefusal(moduleIsCompute: boolean, entry: string, moduleEntry: string): string {
-	if (!moduleIsCompute) { return "createComputePipeline needs a GPUShaderModule made with computeCode"; }
-	if (entry != moduleEntry) { return `compute.entryPoint '${entry}' differs from the module's computeEntryPoint '${moduleEntry}'`; }
+export function computeModuleRefusal(
+	moduleIsCompute: boolean,
+	entry: string,
+	moduleEntry: string,
+): string {
+	if (!moduleIsCompute) {
+		return "createComputePipeline needs a GPUShaderModule made with computeCode";
+	}
+	if (entry != moduleEntry) {
+		return `compute.entryPoint '${entry}' differs from the module's computeEntryPoint ` +
+			`'${moduleEntry}'`;
+	}
 	return "";
 }
 
@@ -128,7 +171,10 @@ export function computePipelineRefusal(pipeline: uint32, isCompute: boolean): st
 }
 
 export function renderPassPipelineRefusal(pipeline: uint32, isCompute: boolean): string {
-	return isCompute ? `GPUPipeline ${pipeline} is a compute pipeline: setPipeline on a render pass takes a render pipeline` : "";
+	return isCompute
+		? `GPUPipeline ${pipeline} is a compute pipeline: setPipeline on a render pass takes a ` +
+			"render pipeline"
+		: "";
 }
 
 export function checkedRenderPipeline(descriptor: GPURenderPipelineDescriptor): void {
@@ -136,9 +182,13 @@ export function checkedRenderPipeline(descriptor: GPURenderPipelineDescriptor): 
 	refuse(vertexInputRefusal(descriptor, shaderRecords.record(descriptor.vertex.module.id)));
 }
 
-// WebGPU createRenderPipeline: an attribute's format feeds the vertex input at its shaderLocation only
-// when the format's base type is the input's scalar type, so a float input never reads uint bits.
-export function vertexInputRefusal(descriptor: GPURenderPipelineDescriptor, shader: ShaderRecord): string {
+// WebGPU createRenderPipeline: an attribute's format feeds the vertex input at its shaderLocation
+// only when the format's base type is the input's scalar type, so a float input never reads uint
+// bits.
+export function vertexInputRefusal(
+	descriptor: GPURenderPipelineDescriptor,
+	shader: ShaderRecord,
+): string {
 	for (let b = 0; b < GPU_MAX_VERTEX_BUFFERS; b++) {
 		for (let a = 0; a < GPU_MAX_VERTEX_ATTRIBUTES; a++) {
 			const format = descriptor.vertex.buffers[b].attributes[a].format;
@@ -149,14 +199,27 @@ export function vertexInputRefusal(descriptor: GPURenderPipelineDescriptor, shad
 				if (input == null || shader.attributes[i].location != location) { continue; }
 				const fed = vertexFormatBaseType(format);
 				if (fed != input) {
-					return `vertex.buffers[${b}].attributes[${a}] feeds ${format} (${fed}) to shader location ${location}, which the vertex stage reads as ${input}`;
+					return `vertex.buffers[${b}].attributes[${a}] feeds ${format} (${fed}) to ` +
+						`shader location ${location}, which the vertex stage reads as ${input}`;
 				}
 			}
 		}
 	}
 	return "";
 }
-export function checkedRenderModule(moduleIsCompute: boolean): void { refuse(renderModuleRefusal(moduleIsCompute)); }
-export function checkedComputeModule(moduleIsCompute: boolean, entry: string, moduleEntry: string): void { refuse(computeModuleRefusal(moduleIsCompute, entry, moduleEntry)); }
-export function checkedComputePipeline(pipeline: uint32, isCompute: boolean): void { refuse(computePipelineRefusal(pipeline, isCompute)); }
-export function checkedRenderPassPipeline(pipeline: uint32, isCompute: boolean): void { refuse(renderPassPipelineRefusal(pipeline, isCompute)); }
+export function checkedRenderModule(moduleIsCompute: boolean): void {
+	refuse(renderModuleRefusal(moduleIsCompute));
+}
+export function checkedComputeModule(
+	moduleIsCompute: boolean,
+	entry: string,
+	moduleEntry: string,
+): void {
+	refuse(computeModuleRefusal(moduleIsCompute, entry, moduleEntry));
+}
+export function checkedComputePipeline(pipeline: uint32, isCompute: boolean): void {
+	refuse(computePipelineRefusal(pipeline, isCompute));
+}
+export function checkedRenderPassPipeline(pipeline: uint32, isCompute: boolean): void {
+	refuse(renderPassPipelineRefusal(pipeline, isCompute));
+}

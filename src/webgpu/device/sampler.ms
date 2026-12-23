@@ -4,7 +4,10 @@ import { checkedSampler } from "../validate.ms";
 import { alive, allocate, free, samplerRecords, store } from "../pool.ms";
 import { onDeviceThread, useDevice } from "./deviceThread";
 
-@inline export function createSampler(this self: GPUDevice, descriptor: GPUSamplerDescriptor): GPUSampler {
+@inline export function createSampler(
+	this self: GPUDevice,
+	descriptor: GPUSamplerDescriptor,
+): GPUSampler {
 	useDevice("GPUDevice.createSampler");
 	defer backend.endUse();
 	checkedSampler(descriptor);
@@ -21,4 +24,7 @@ import { onDeviceThread, useDevice } from "./deviceThread";
 	free(samplerRecords, self.id);
 }
 
-@inline export function isAlive(this self: GPUSampler): boolean { onDeviceThread("GPUSampler.isAlive"); return samplerRecords.alive(self.id); }
+@inline export function isAlive(this self: GPUSampler): boolean {
+	onDeviceThread("GPUSampler.isAlive");
+	return samplerRecords.alive(self.id);
+}

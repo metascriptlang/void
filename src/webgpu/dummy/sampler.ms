@@ -8,7 +8,9 @@ export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): voi
 	addressMode(descriptor.addressModeU ?? "", "GPUSamplerDescriptor.addressModeU");
 	addressMode(descriptor.addressModeV ?? "", "GPUSamplerDescriptor.addressModeV");
 	addressMode(descriptor.addressModeW ?? "", "GPUSamplerDescriptor.addressModeW");
-	if (descriptor.compare != null) { compareFunction(descriptor.compare, "GPUSamplerDescriptor.compare"); }
+	if (descriptor.compare != null) {
+		compareFunction(descriptor.compare, "GPUSamplerDescriptor.compare");
+	}
 }
 
 export function destroySampler(sampler: GPUSampler): void {}

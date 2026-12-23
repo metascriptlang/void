@@ -48,7 +48,12 @@ export type GPUCullMode = "none" | "front" | "back";
 export type GPUFrontFace = "ccw" | "cw";
 // wgpu's PolygonMode, native only: "line" needs the "polygon-mode-line" feature.
 export type GPUPolygonMode = "fill" | "line";
-export type GPUPrimitiveTopology = "point-list" | "line-list" | "line-strip" | "triangle-list" | "triangle-strip";
+export type GPUPrimitiveTopology =
+	| "point-list"
+	| "line-list"
+	| "line-strip"
+	| "triangle-list"
+	| "triangle-strip";
 export type GPUStencilOperation =
 	| "keep"
 	| "zero"
@@ -134,6 +139,11 @@ export type GPUBackend = "d3d12" | "metal" | "vulkan" | "glcore" | "gles3" | "we
 
 // A shader module carries one stage's source per entry, compiled for the backend this build
 // targets, and the reflection that maps a WebGPU binding to the backend's register or name.
-export type GPUShaderBindingKind = "uniform" | "texture" | "sampler" | "storage-buffer" | "storage-texture";
+export type GPUShaderBindingKind =
+	| "uniform"
+	| "texture"
+	| "sampler"
+	| "storage-buffer"
+	| "storage-texture";
 export type GPUBufferBindingType = "uniform" | "storage" | "read-only-storage";
 export type GPUStorageTextureAccess = "write-only" | "read-only" | "read-write";

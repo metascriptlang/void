@@ -33,7 +33,10 @@ import { bufferRecords, pipelineRecords, slotIndex } from "../pool.ms";
 import { checkedBoundGroup } from "./bindGroup";
 import { onDeviceThread, useDevice } from "./deviceThread";
 
-@inline export function beginComputePass(this self: GPUCommandEncoder, descriptor: GPUComputePassDescriptor): GPUComputePassEncoder {
+@inline export function beginComputePass(
+	this self: GPUCommandEncoder,
+	descriptor: GPUComputePassDescriptor,
+): GPUComputePassEncoder {
 	useDevice("GPUCommandEncoder.beginComputePass");
 	checkedBeginPass(PASS_COMPUTE);
 	checkedPassQueries("GPUComputePassDescriptor.timestampWrites", descriptor.timestampWrites, 0);
@@ -42,16 +45,27 @@ import { onDeviceThread, useDevice } from "./deviceThread";
 	return pass;
 }
 
-@inline export function setPipeline(this self: GPUComputePassEncoder, pipeline: GPUComputePipeline): void {
+@inline export function setPipeline(
+	this self: GPUComputePassEncoder,
+	pipeline: GPUComputePipeline,
+): void {
 	useDevice("GPUComputePassEncoder.setPipeline");
 	defer backend.endUse();
 	checkedInPass(PASS_COMPUTE, "setPipeline");
-	checkedComputePipeline(pipeline.id, pipelineRecords.slots[pipelineRecords.slotIndex(pipeline.id)].compute);
+	checkedComputePipeline(
+		pipeline.id,
+		pipelineRecords.slots[pipelineRecords.slotIndex(pipeline.id)].compute,
+	);
 	markPipelineSet(pipeline.id);
 	backend.setComputePipeline(pipeline);
 }
 
-@inline export function setBindGroup(this self: GPUComputePassEncoder, index: int32, bindGroup: GPUBindGroup, dynamicOffsets: Readonly<Span<uint32>>): void {
+@inline export function setBindGroup(
+	this self: GPUComputePassEncoder,
+	index: int32,
+	bindGroup: GPUBindGroup,
+	dynamicOffsets: Readonly<Span<uint32>>,
+): void {
 	useDevice("GPUComputePassEncoder.setBindGroup");
 	defer backend.endUse();
 	checkedInPass(PASS_COMPUTE, "setBindGroup");
@@ -62,7 +76,12 @@ import { onDeviceThread, useDevice } from "./deviceThread";
 	backend.setComputeBindGroup(index, bindGroup, dynamicOffsets);
 }
 
-@inline export function dispatchWorkgroups(this self: GPUComputePassEncoder, x: int32, y: int32, z: int32): void {
+@inline export function dispatchWorkgroups(
+	this self: GPUComputePassEncoder,
+	x: int32,
+	y: int32,
+	z: int32,
+): void {
 	useDevice("GPUComputePassEncoder.dispatchWorkgroups");
 	defer backend.endUse();
 	checkedInPass(PASS_COMPUTE, "dispatchWorkgroups");
@@ -72,14 +91,23 @@ import { onDeviceThread, useDevice } from "./deviceThread";
 	backend.dispatchWorkgroups(x, y, z);
 }
 
-@inline export function dispatchWorkgroupsIndirect(this self: GPUComputePassEncoder, buffer: GPUBuffer, offset: int64): void {
+@inline export function dispatchWorkgroupsIndirect(
+	this self: GPUComputePassEncoder,
+	buffer: GPUBuffer,
+	offset: int64,
+): void {
 	useDevice("GPUComputePassEncoder.dispatchWorkgroupsIndirect");
 	defer backend.endUse();
 	checkedInPass(PASS_COMPUTE, "dispatchWorkgroupsIndirect");
 	checkedPipelineSet("dispatchWorkgroupsIndirect");
 	checkedDispatchBound();
 	const b = bufferRecords.slotIndex(buffer.id);
-	checkedDispatchIndirect(buffer.id, bufferRecords.slots[b].usage, bufferRecords.slots[b].size, offset);
+	checkedDispatchIndirect(
+		buffer.id,
+		bufferRecords.slots[b].usage,
+		bufferRecords.slots[b].size,
+		offset,
+	);
 	markBufferRead(buffer.id);
 	backend.dispatchWorkgroupsIndirect(buffer, offset);
 }

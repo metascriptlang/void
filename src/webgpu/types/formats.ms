@@ -15,10 +15,13 @@ export function vertexFormatSize(format: GPUVertexFormat): int32 {
 
 export function vertexFormatBaseType(format: GPUVertexFormat): GPUVertexBaseType {
 	return match (format) {
-		"uint8x2" | "uint8x4" | "uint16x2" | "uint16x4" | "uint32" | "uint32x2" | "uint32x3" | "uint32x4" => "uint" as GPUVertexBaseType,
-		"sint8x2" | "sint8x4" | "sint16x2" | "sint16x4" | "sint32" | "sint32x2" | "sint32x3" | "sint32x4" => "sint" as GPUVertexBaseType,
-		"unorm8x2" | "unorm8x4" | "snorm8x2" | "snorm8x4" | "unorm16x2" | "unorm16x4" | "snorm16x2" | "snorm16x4" |
-			"float16x2" | "float16x4" | "float32" | "float32x2" | "float32x3" | "float32x4" => "float" as GPUVertexBaseType,
+		"uint8x2" | "uint8x4" | "uint16x2" | "uint16x4" | "uint32" | "uint32x2" | "uint32x3" |
+			"uint32x4" => "uint" as GPUVertexBaseType,
+		"sint8x2" | "sint8x4" | "sint16x2" | "sint16x4" | "sint32" | "sint32x2" | "sint32x3" |
+			"sint32x4" => "sint" as GPUVertexBaseType,
+		"unorm8x2" | "unorm8x4" | "snorm8x2" | "snorm8x4" | "unorm16x2" | "unorm16x4" |
+			"snorm16x2" | "snorm16x4" | "float16x2" | "float16x4" | "float32" | "float32x2" |
+			"float32x3" | "float32x4" => "float" as GPUVertexBaseType,
 	};
 }
 
@@ -45,18 +48,30 @@ function compressedFacts(index: int32, blockBytes: int32): TextureFormatFacts {
 // The feature a compressed format needs, or null for a format that is not compressed.
 export function compressionFeature(format: string): GPUFeatureName | null {
 	if (format.startsWith("bc")) { return "texture-compression-bc"; }
-	if (format.startsWith("etc2") || format.startsWith("eac")) { return "texture-compression-etc2"; }
+	if (format.startsWith("etc2") || format.startsWith("eac")) {
+		return "texture-compression-etc2";
+	}
 	return format.startsWith("astc") ? "texture-compression-astc" : null;
 }
 
-export function isCompressedFormat(format: string): boolean { return compressionFeature(format) != null; }
+export function isCompressedFormat(format: string): boolean {
+	return compressionFeature(format) != null;
+}
 
-@noinline export function stopOnFormat(backend: string, member: string, value: string): TextureFormatFacts {
+@noinline export function stopOnFormat(
+	backend: string,
+	member: string,
+	value: string,
+): TextureFormatFacts {
 	console.log(`webgpu ${backend}: ${member} '${value}' is not supported`);
 	unreachable;
 }
 
-export function textureFormatFacts(format: string, member: string, backend: string): TextureFormatFacts {
+export function textureFormatFacts(
+	format: string,
+	member: string,
+	backend: string,
+): TextureFormatFacts {
 	return match (format) {
 		"r8unorm" => colorFacts(0, 1),
 		"rg8unorm" => colorFacts(1, 2),
@@ -79,7 +94,13 @@ export function textureFormatFacts(format: string, member: string, backend: stri
 		"rg11b10ufloat" => colorFacts(18, 4),
 		"depth16unorm" => ({ index: 19, blockBytes: 2, blockSide: 1, depth: true, stencil: false }),
 		"depth32float" => ({ index: 20, blockBytes: 4, blockSide: 1, depth: true, stencil: false }),
-		"depth24plus-stencil8" => ({ index: 21, blockBytes: 8, blockSide: 1, depth: true, stencil: true }),
+		"depth24plus-stencil8" => ({
+			index: 21,
+			blockBytes: 8,
+			blockSide: 1,
+			depth: true,
+			stencil: true,
+		}),
 		"bc1-rgba-unorm" => compressedFacts(22, 8),
 		"bc3-rgba-unorm" => compressedFacts(23, 16),
 		"bc4-r-unorm" => compressedFacts(24, 8),
@@ -103,5 +124,9 @@ export function isStencilFormat(format: string): boolean {
 }
 
 export function isIntegerFormat(format: string): boolean {
-	return format == "r32uint" || format == "rgba8uint" || format == "rgba8sint" || format == "rgba16uint" || format == "rgba32uint";
+	return format == "r32uint" ||
+		format == "rgba8uint" ||
+		format == "rgba8sint" ||
+		format == "rgba16uint" ||
+		format == "rgba32uint";
 }

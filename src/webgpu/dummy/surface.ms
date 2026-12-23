@@ -11,7 +11,9 @@ export function adoptSwapchain(color: uint32, depth: uint32): void {
 	swapchainDepth = depth;
 	formatInfo(cachedCanvas().format, "NativeEnvironment.colorFormat");
 	const depthFormat = cachedCanvas().depthFormat;
-	if (depth != 0 && depthFormat != null) { formatInfo(depthFormat, "NativeEnvironment.depthFormat"); }
+	if (depth != 0 && depthFormat != null) {
+		formatInfo(depthFormat, "NativeEnvironment.depthFormat");
+	}
 }
 
 export function acquireSwapchain(swapchain: NativeSwapchain): void {

@@ -2,20 +2,47 @@ import { GPUBufferUsage, GPUMapMode } from "../types/constants.ms";
 import { refuse, stop } from "../types/stop.ms";
 
 // A size of 0 means the rest of the buffer, as WebGPU's omitted size does.
-@noinline export function checkedMapRange(member: string, id: uint32, bufferSize: int64, offset: int64, size: int64): int64 {
-	if (offset < 0 || offset % 8 != 0) { stop(`${member} offset ${offset} of GPUBuffer ${id} is not a non-negative multiple of 8`); }
+@noinline export function checkedMapRange(
+	member: string,
+	id: uint32,
+	bufferSize: int64,
+	offset: int64,
+	size: int64,
+): int64 {
+	if (offset < 0 || offset % 8 != 0) {
+		stop(`${member} offset ${offset} of GPUBuffer ${id} is not a non-negative multiple of 8`);
+	}
 	const length = size == 0 ? bufferSize - offset : size;
-	if (length <= 0 || length % 4 != 0) { stop(`${member} size ${length} of GPUBuffer ${id} is not a positive multiple of 4`); }
-	if (offset + length > bufferSize) { stop(`${member} of ${length} bytes at ${offset} overruns GPUBuffer ${id} of ${bufferSize}`); }
+	if (length <= 0 || length % 4 != 0) {
+		stop(`${member} size ${length} of GPUBuffer ${id} is not a positive multiple of 4`);
+	}
+	if (offset + length > bufferSize) {
+		stop(`${member} of ${length} bytes at ${offset} overruns GPUBuffer ${id} of ${bufferSize}`);
+	}
 	return length;
 }
 
 // `mapMode` is the buffer's current map (0 when unmapped); returns the byte length mapped.
-@noinline export function checkedMapAsync(id: uint32, usage: int32, mapMode: int32, bufferSize: int64, mode: int32, offset: int64, size: int64): int64 {
+@noinline export function checkedMapAsync(
+	id: uint32,
+	usage: int32,
+	mapMode: int32,
+	bufferSize: int64,
+	mode: int32,
+	offset: int64,
+	size: int64,
+): int64 {
 	const read = mode == (GPUMapMode.READ as int32);
-	if (!read && mode != (GPUMapMode.WRITE as int32)) { stop(`mapAsync mode ${mode} is not GPUMapMode READ or WRITE`); }
+	if (!read && mode != (GPUMapMode.WRITE as int32)) {
+		stop(`mapAsync mode ${mode} is not GPUMapMode READ or WRITE`);
+	}
 	const need = read ? GPUBufferUsage.MAP_READ as int32 : GPUBufferUsage.MAP_WRITE as int32;
-	if ((usage & need) == 0) { stop(`mapAsync ${read ? "READ" : "WRITE"} on GPUBuffer ${id}, created without ${read ? "MAP_READ" : "MAP_WRITE"}`); }
+	if ((usage & need) == 0) {
+		stop(
+			`mapAsync ${read ? "READ" : "WRITE"} on GPUBuffer ${id}, created without ` +
+				`${read ? "MAP_READ" : "MAP_WRITE"}`,
+		);
+	}
 	if (mapMode != 0) { stop(`mapAsync on GPUBuffer ${id}, which is already mapped`); }
 	return checkedMapRange("mapAsync", id, bufferSize, offset, size);
 }
@@ -32,10 +59,23 @@ import { refuse, stop } from "../types/stop.ms";
 	offset: int64,
 	size: int64,
 ): int64 {
-	if (currentMode != mode) { stop(`${member} on GPUBuffer ${id}, which is not mapped for ${mode == 1 ? "READ" : "WRITE"}`); }
-	const length = checkedMapRange(member, id, bufferSize, offset, size == 0 ? mapOffset + mapSize - offset : size);
+	if (currentMode != mode) {
+		stop(
+			`${member} on GPUBuffer ${id}, which is not mapped for ${mode == 1 ? "READ" : "WRITE"}`,
+		);
+	}
+	const length = checkedMapRange(
+		member,
+		id,
+		bufferSize,
+		offset,
+		size == 0 ? mapOffset + mapSize - offset : size,
+	);
 	if (offset < mapOffset || offset + length > mapOffset + mapSize) {
-		stop(`${member} of ${length} bytes at ${offset} leaves the mapped range ${mapOffset}..${mapOffset + mapSize} of GPUBuffer ${id}`);
+		stop(
+			`${member} of ${length} bytes at ${offset} leaves the mapped range ` +
+				`${mapOffset}..${mapOffset + mapSize} of GPUBuffer ${id}`,
+		);
 	}
 	return length;
 }
@@ -58,4 +98,6 @@ export function bufferRefusal(size: int64, usage: int32): string {
 	return "";
 }
 
-export function checkedBuffer(size: int64, usage: int32): void { refuse(bufferRefusal(size, usage)); }
+export function checkedBuffer(size: int64, usage: int32): void {
+	refuse(bufferRefusal(size, usage));
+}

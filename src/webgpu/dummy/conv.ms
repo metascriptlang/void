@@ -25,19 +25,33 @@ export function formatInfo(format: GPUTextureFormat, member: string): TextureFor
 	return textureFormatFacts(format, member, "dummy");
 }
 
-export function compareFunction(compare: string | null, member: string): int32 { return compareIndex(compare, member, "dummy"); }
+export function compareFunction(compare: string | null, member: string): int32 {
+	return compareIndex(compare, member, "dummy");
+}
 
-export function blendFactor(factor: string | null, member: string): int32 { return blendFactorIndex(factor, member, "dummy"); }
+export function blendFactor(factor: string | null, member: string): int32 {
+	return blendFactorIndex(factor, member, "dummy");
+}
 
-export function blendOperation(operation: string, member: string): int32 { return blendOperationIndex(operation, member, "dummy"); }
+export function blendOperation(operation: string, member: string): int32 {
+	return blendOperationIndex(operation, member, "dummy");
+}
 
-export function stencilOperation(operation: string, member: string): int32 { return stencilOperationIndex(operation, member, "dummy"); }
+export function stencilOperation(operation: string, member: string): int32 {
+	return stencilOperationIndex(operation, member, "dummy");
+}
 
-export function vertexFormat(format: string): int32 { return vertexFormatIndex(format, "vertex attribute format", "dummy"); }
+export function vertexFormat(format: string): int32 {
+	return vertexFormatIndex(format, "vertex attribute format", "dummy");
+}
 
-export function addressMode(mode: string, member: string): int32 { return addressModeIndex(mode, member, "dummy"); }
+export function addressMode(mode: string, member: string): int32 {
+	return addressModeIndex(mode, member, "dummy");
+}
 
-export function primitiveType(topology: string | null): int32 { return topologyIndex(topology, "primitive.topology", "dummy"); }
+export function primitiveType(topology: string | null): int32 {
+	return topologyIndex(topology, "primitive.topology", "dummy");
+}
 
 export function indexSize(format: GPUIndexFormat): int32 {
 	const value: string = format;

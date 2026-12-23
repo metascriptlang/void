@@ -31,7 +31,11 @@ export function getMappedRange(buffer: GPUBuffer, offset: int64, length: int64):
 	return bytes;
 }
 
-export function writeMappedRange<T>(buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): void {
+export function writeMappedRange<T>(
+	buffer: GPUBuffer,
+	offset: int64,
+	data: Readonly<Span<T>>,
+): void {
 	const index = bufferRecords.slotIndex(buffer.id);
 	storeElements(buffers[index].bytes, offset, data);
 }

@@ -103,7 +103,10 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 			slot.uniformCount += 1;
 		} else {
 			if (slot.resourceCount == GPU_MAX_BIND_GROUP_ENTRIES) {
-				stop(`shader ${labelOf(descriptor.label)} has over ${GPU_MAX_BIND_GROUP_ENTRIES} resource bindings (binding ${native.binding})`);
+				stop(
+					`shader ${labelOf(descriptor.label)} has over ${GPU_MAX_BIND_GROUP_ENTRIES} ` +
+						`resource bindings (binding ${native.binding})`,
+				);
 			}
 			slot.resources[slot.resourceCount] = native;
 			slot.resourceCount += 1;
@@ -118,12 +121,24 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 		slot.vertexEntry = entryPoint(descriptor.vertexEntryPoint);
 		slot.fragmentEntry = entryPoint(descriptor.fragmentEntryPoint);
 	}
-	slot.groupLayouts[GPU_UNIFORM_GROUP] = createLayout(slot.uniforms, slot.uniformCount, descriptor.label);
-	slot.groupLayouts[GPU_RESOURCE_GROUP] = createLayout(slot.resources, slot.resourceCount, descriptor.label);
+	slot.groupLayouts[GPU_UNIFORM_GROUP] = createLayout(
+		slot.uniforms,
+		slot.uniformCount,
+		descriptor.label,
+	);
+	slot.groupLayouts[GPU_RESOURCE_GROUP] = createLayout(
+		slot.resources,
+		slot.resourceCount,
+		descriptor.label,
+	);
 	put(shaders, id, slot);
 }
 
-function createLayout(bindings: Readonly<Span<ShaderBinding>>, count: int32, label: string | null): Ptr<WgLayoutImpl> {
+function createLayout(
+	bindings: Readonly<Span<ShaderBinding>>,
+	count: int32,
+	label: string | null,
+): Ptr<WgLayoutImpl> {
 	const entries = new Array<int32>(GPU_MAX_SHADER_BINDINGS * LAYOUT_STRIDE);
 	for (let i = 0; i < count; i++) { packLayoutEntry(entries, i * LAYOUT_STRIDE, bindings[i]); }
 	const layout = wgCreateLayout(entries[0], count, labelText(label));
