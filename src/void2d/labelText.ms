@@ -483,7 +483,6 @@ function lineDecorations(
 	slot: DecorationKind,
 	ref out: Vec<Decoration>,
 ): void {
-	const size: float32 = entry.style.size;
 	const gridCell: float32 = entry.options.forceWidth;
 	let open: boolean = false;
 	let openKind: DecorationKind = slot;
@@ -508,6 +507,7 @@ function lineDecorations(
 		if (color.a > 0.0 && slot != DecorationKind.Background) {
 			const style: TextRun = entry.runs[run];
 			const face: int32 = fontFace(style.font);
+			const size: float32 = style.size > 0.0 ? style.size : entry.style.size;
 			const deco = decorationMetrics(face, size);
 			if (slot == DecorationKind.Underline) {
 				kind = underlineKind(style);
@@ -561,7 +561,10 @@ function lineDecorations(
 function shapesAlike(stored: Readonly<Span<TextRun>>, runs: Readonly<Span<TextRun>>): boolean {
 	if (stored.length != runs.length) { return false; }
 	for (let r: int32 = 0; r < (runs.length as int32); r++) {
-		if (stored[r].len != runs[r].len || stored[r].font != runs[r].font) { return false; }
+		if (stored[r].len != runs[r].len || stored[r].font != runs[r].font ||
+			stored[r].size != runs[r].size || stored[r].box != runs[r].box) {
+			return false;
+		}
 	}
 	return true;
 }

@@ -27,6 +27,7 @@ import "./textLayoutCheck";
 import "./nerdFontCheck";
 import "./lineShapesCheck";
 import "./labelTextCheck";
+import "./mixedTextCheck";
 import "./labelRecolourCheck";
 import "./spriteMoveCheck";
 import "./loadTableCheck";

@@ -2990,6 +2990,17 @@ export function characterAt(this n: NodeRef, x: float32, y: float32): int32 {
 	return labelTexts[shapedPayload(n, "characterAt")].layout.characterAt(x, y);
 }
 
+// Where a label left room for the TextBox of one of its runs, in the label's own space; null when
+// truncation or maxLines cut that part of the text away. Put a child of the label there.
+export function textBox(this n: NodeRef, run: int32): Bounds2D | null {
+	const entry: LabelText = labelTexts[shapedPayload(n, "textBox")];
+	if (run < 0 || run >= (entry.runs.length as int32)) {
+		console.log(`void2d: textBox of run ${run}, and the label has ${entry.runs.length}`);
+		unreachable;
+	}
+	return entry.layout.boxOfRun(run, entry.runs[run].box);
+}
+
 export function lineBoxAt(
 	this n: NodeRef, index: int32, affinity: WrapAffinity = WrapAffinity.Upstream,
 ): LineBox {

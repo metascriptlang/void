@@ -223,6 +223,27 @@ test "runs that cross lines, an empty run and shaping breaks keep their indices"
 	assert matchesWhole(text, runs, breaks, cache);
 }
 
+test "runs of other sizes and a box keep their rows when laid out one line at a time" {
+	const text: string = "title\nbody \u{FFFC} text\nend";
+	const noBreaks: Vec<int32> = new Array(0);
+	let runs: Vec<TextRun> = new Array(0);
+	runs.push({ ...runOf(6, DEFAULT_FONT), size: 30.0 });
+	runs.push(runOf(5, DEFAULT_FONT));
+	runs.push({ ...runOf(1, DEFAULT_FONT), box: { width: 24.0, ascent: 32.0, descent: 4.0 } });
+	runs.push(runOf(9, DEFAULT_FONT));
+	let cache: LineShapes = emptyLineShapes(STYLE);
+	assert matchesWhole(text, runs, noBreaks, cache);
+	const title = cache.lines[0].shaped;
+	const body = cache.lines[1].shaped;
+	runs[2].box.width = 40.0;
+	assert matchesWhole(text, runs, noBreaks, cache);
+	assert cache.lines[0].shaped === title;
+	assert cache.lines[1].shaped !== body;
+	runs[0].size = 0.0;
+	assert matchesWhole(text, runs, noBreaks, cache);
+	assert cache.lines[0].shaped !== title;
+}
+
 test "an edit lays out only its line again and the layout still equals the whole" {
 	const noRuns: Vec<TextRun> = new Array(0);
 	const noBreaks: Vec<int32> = new Array(0);

@@ -25,7 +25,7 @@ import {
 	fontResolutionEpoch,
 	isFontFace,
 } from "./font";
-import { Color } from "./types";
+import { Bounds2D, Color } from "./types";
 import { Align, TextStyle } from "./textStyle";
 export { Align, TextStyle } from "./textStyle";
 import { CellMetrics, InkBox, cellConstraint, constrainInk, uniformEquivalent } from "./nerdFont";
@@ -82,6 +82,7 @@ const ZERO_WIDTH_JOINER: int32 = 0x200D;
 const ZERO_WIDTH_NON_JOINER: int32 = 0x200C;
 
 const ELLIPSIS: int32 = 0x2026;
+export const OBJECT_REPLACEMENT: int32 = 0xFFFC;
 
 export const NO_GLYPH: int32 = -1;
 export const TAB_STOP_SPACES: int32 = 8;
@@ -148,9 +149,21 @@ export const NO_RUN: int32 = -1;
 
 export enum UnderlineStyle { Solid, Double, Dotted, Dashed, Wavy }
 
+// Room a line keeps for something the caller draws, sitting `ascent` above the baseline and
+// `descent` below it. Its run covers one U+FFFC, the character Unicode gives such an object.
+export struct TextBox {
+	width: float32;
+	ascent: float32;
+	descent: float32;
+}
+
+export const NO_TEXT_BOX: TextBox = { width: 0.0, ascent: 0.0, descent: 0.0 };
+
 export struct TextRun {
 	len: int32;
 	font: FontId;
+	size: float32;   // 0: the label's
+	box: TextBox;
 	color: Color;
 	background: Color;
 	underline: Color;
@@ -202,6 +215,7 @@ export struct TextLayout {
 
 export interface ShapedText {
 	glyphs: Vec<LaidGlyph>;
+	boxes: Vec<TextBox>;
 	values: Vec<int32>;
 	breaks: Vec<boolean>;
 	ellipsis: Vec<LaidGlyph>;
@@ -220,7 +234,9 @@ struct Codepoint {
 	byteStart: int32;
 	byteEnd: int32;
 	font: FontId;
+	size: float32;
 	run: int32;
+	box: boolean;
 	face: int32;
 	scale: float32;
 	clusterStart: boolean;
@@ -231,7 +247,7 @@ enum GraphemeCoverage {
 	NoFaceCoversAll,
 }
 
-function decodeUtf8(text: string, font: FontId): Vec<Codepoint> {
+function decodeUtf8(text: string, style: TextStyle): Vec<Codepoint> {
 	let out: Vec<Codepoint> = new Array(0);
 	let index: int32 = 0;
 	const bytes: Readonly<Span<char>> = text;
@@ -257,8 +273,8 @@ function decodeUtf8(text: string, font: FontId): Vec<Codepoint> {
 		}
 		out.push({
 			value: value, shown: value, joining: false, index: index, byteStart: i,
-			byteEnd: i + length, font: font,
-			run: NO_RUN, face: -1, scale: 1.0, clusterStart: false, shapingBreak: false,
+			byteEnd: i + length, font: style.font, size: style.size,
+			run: NO_RUN, box: false, face: -1, scale: 1.0, clusterStart: false, shapingBreak: false,
 		});
 		index = index + (value >= 0x10000 ? 2 : 1);
 		i = i + length;
@@ -348,6 +364,10 @@ function memberFace(
 
 function assignGrapheme(cps: Span<Codepoint>, first: int32, end: int32): void {
 	const font: FontId = cps[first].font;
+	if (cps[first].box) {
+		for (let k = first; k < end; k++) { cps[k].face = fontFace(font); }
+		return;
+	}
 	if (end - first > 1) {
 		const whole = graphemeFace(font, cps, first, end);
 		if (whole.ok) {
@@ -390,7 +410,7 @@ function step(
 ): Step {
 	const spacing: float32 = spaced ? style.letterSpacing : 0.0;
 	return {
-		face: codepoint.face, glyph: cell.glyph, size: style.size * codepoint.scale, x: pen,
+		face: codepoint.face, glyph: cell.glyph, size: codepoint.size * codepoint.scale, x: pen,
 		advance: cell.advance, next: pen + cell.advance + spacing,
 	};
 }
@@ -411,19 +431,19 @@ function step(
 			next = ((Math.floor(pen / stop) as float32) + 1.0) * stop;
 		}
 		return {
-			face: codepoint.face, glyph: NO_GLYPH, size: style.size, x: pen, advance: next - pen,
+			face: codepoint.face, glyph: NO_GLYPH, size: codepoint.size, x: pen, advance: next - pen,
 			next: next,
 		};
 	}
 	if (isJoiner(codepoint.value)) {
 		const gap: float32 = spaced ? style.letterSpacing : 0.0;
 		return {
-			face: codepoint.face, glyph: NO_GLYPH, size: style.size, x: pen, advance: 0.0,
+			face: codepoint.face, glyph: NO_GLYPH, size: codepoint.size, x: pen, advance: 0.0,
 			next: pen + gap,
 		};
 	}
 	const face: int32 = codepoint.face;
-	const size: float32 = style.size * codepoint.scale;
+	const size: float32 = codepoint.size * codepoint.scale;
 	let glyph: int32 = glyphIndex(face, codepoint.shown);
 	if (glyph == 0 && codepoint.shown != codepoint.value) {
 		glyph = glyphIndex(face, codepoint.value);
@@ -509,26 +529,33 @@ function fitsUnbroken(
 }
 
 function tallestFaces(
-	glyphs: Readonly<Span<LaidGlyph>>, primary: int32, style: TextStyle,
+	glyphs: Readonly<Span<LaidGlyph>>, boxes: Readonly<Span<TextBox>>, primary: int32,
+	style: TextStyle,
 ): FaceMetrics {
 	const own: FaceMetrics = faceMetrics(primary, style.size);
 	let ascent: float32 = own.ascent;
 	let descent: float32 = own.descent;
+	let lineGap: float32 = own.lineGap;
 	let measuredFace: int32 = primary;
 	let measuredSize: float32 = style.size;
 	for (let i = 0; i < (glyphs.length as int32); i++) {
 		const face: int32 = glyphs[i].face;
 		const size: float32 = glyphs[i].size;
+		if (glyphs[i].codepoint == OBJECT_REPLACEMENT && (boxes.length as int32) > 0) {
+			ascent = Math.max(ascent, boxes[glyphs[i].run].ascent);
+			descent = Math.max(descent, boxes[glyphs[i].run].descent);
+		}
 		if (glyphs[i].glyph == NO_GLYPH || (face == measuredFace && size == measuredSize)) {
 			continue;
 		}
 		const m: FaceMetrics = faceMetrics(face, size);
 		if (m.ascent > ascent) { ascent = m.ascent; }
 		if (m.descent > descent) { descent = m.descent; }
+		if (face == primary && m.lineGap > lineGap) { lineGap = m.lineGap; }
 		measuredFace = face;
 		measuredSize = size;
 	}
-	return { ascent: ascent, descent: descent, lineGap: own.lineGap };
+	return { ascent: ascent, descent: descent, lineGap: lineGap };
 }
 
 function rowHeight(style: TextStyle, face: FaceMetrics): float32 {
@@ -591,7 +618,25 @@ function assignRuns(cps: Span<Codepoint>, runs: Readonly<Span<TextRun>>, units: 
 		}
 		cps[i].run = run;
 		cps[i].font = runs[run].font;
+		if (runs[run].size > 0.0) { cps[i].size = runs[run].size; }
+		cps[i].box = cps[i].value == OBJECT_REPLACEMENT && runs[run].len == 1;
+		if (!cps[i].box && runs[run].box != NO_TEXT_BOX) {
+			console.log(
+				`void2d: text run ${run} holds a box and covers ${runs[run].len} UTF-16 units from ` +
+				`${cps[i].index}, not one U+FFFC`,
+			);
+			unreachable;
+		}
 	}
+}
+
+function boxesOf(runs: Readonly<Span<TextRun>>): Vec<TextBox> {
+	let out: Vec<TextBox> = new Array(0);
+	let any: boolean = false;
+	for (const run of runs) { any = any || run.box != NO_TEXT_BOX; }
+	if (!any) { return out; }
+	for (const run of runs) { out.push(run.box); }
+	return out;
 }
 
 function refuseBreaksOutside(breaks: Readonly<Span<int32>>, units: int32): void {
@@ -713,7 +758,8 @@ when (voidShaper) {
 	const OPTIONAL_LIGATURES: string[] = ["liga", "clig", "dlig", "hlig", "calt"];
 
 	function sameGroup(this a: Codepoint, b: Codepoint): boolean {
-		return !isControl(b.value) && a.face == b.face && a.scale == b.scale &&
+		return !isControl(b.value) && !b.box && a.face == b.face && a.scale == b.scale &&
+			a.size == b.size &&
 			(a.font as int32) == (b.font as int32);
 	}
 
@@ -852,7 +898,7 @@ when (voidShaper) {
 		for (let j = total - 1; j >= 0; j--) {
 			tail[j] = Math.min(glyphs.glyphs[j].index, tail[j + 1]);
 		}
-		const size: float32 = style.size * first.scale;
+		const size: float32 = first.size * first.scale;
 		const perUnit: float32 = glyphScale(first.face, size);
 		const bold: float32 = glyphEmbolden(first.face, size);
 		let clusterFirst: int32 = 0;
@@ -945,7 +991,7 @@ when (voidShaper) {
 		for (let i = 0; i < count; i++) { cells[i] = UNSHAPED; }
 		let from: int32 = 0;
 		while (from < count) {
-			if (isControl(cps[from].value)) {
+			if (isControl(cps[from].value) || cps[from].box) {
 				from = from + 1;
 				continue;
 			}
@@ -984,7 +1030,7 @@ export function shapeText(
 	direction: TextDirection = TextDirection.Auto,
 ): Result<ShapedText, TextError> {
 	shapeCalls = shapeCalls + 1;
-	let cps: Vec<Codepoint> = decodeUtf8(text, style.font);
+	let cps: Vec<Codepoint> = decodeUtf8(text, style);
 	const accepted = try refusedText(cps, direction);
 	const count: int32 = cps.length as int32;
 	const units: int32 = count > 0 ? cps[count - 1].unitEnd() : 0;
@@ -1008,11 +1054,14 @@ export function shapeText(
 		const cp: Codepoint = cps[i];
 		values.push(cp.value);
 		let s: Step = {
-			face: cp.face, glyph: NO_GLYPH, size: style.size, x: pen, advance: 0.0, next: pen,
+			face: cp.face, glyph: NO_GLYPH, size: cp.size, x: pen, advance: 0.0, next: pen,
 		};
 		let cell: Cell = UNSHAPED;
 		const spaced: boolean = (i + 1 >= count || cps[i + 1].clusterStart) && !cp.joining;
-		if (cp.value != NEWLINE) {
+		if (cp.box) {
+			s.advance = runs[cp.run].box.width;
+			s.next = pen + s.advance + (spaced ? style.letterSpacing : 0.0);
+		} else if (cp.value != NEWLINE) {
 			if (cells.length > 0 && cells[i].shaped) {
 				cell = cells[i];
 				const own: boolean = spaced && cell.extraTo == cell.extraFrom;
@@ -1078,6 +1127,7 @@ export function shapeText(
 	}
 	return Result.ok({
 		glyphs: glyphs,
+		boxes: boxesOf(runs),
 		values: values,
 		breaks: new Array(0),
 		ellipsis: new Array(0),
@@ -1089,10 +1139,21 @@ export function shapeText(
 	});
 }
 
+// What of a run its shape depends on; its length is kept beside it.
+export struct RunShape {
+	font: FontId;
+	size: float32;
+	box: TextBox;
+}
+
+function runShape(this run: TextRun): RunShape {
+	return { font: run.font, size: run.size, box: run.box };
+}
+
 export interface ShapedLine {
 	text: string;
 	runLens: Vec<int32>;
-	runFonts: Vec<FontId>;
+	runShapes: Vec<RunShape>;
 	breaks: Vec<int32>;
 	shaped: ShapedText;
 	cached: CachedShape;
@@ -1180,7 +1241,7 @@ export interface CachedShape {
 	direction: TextDirection;
 	shaping: boolean;
 	runLens: Vec<int32>;
-	runFonts: Vec<FontId>;
+	runShapes: Vec<RunShape>;
 	breaks: Vec<int32>;
 	shaped: ShapedText;
 	wraps: Vec<WrapSlot>;
@@ -1224,10 +1285,10 @@ function sameInts(a: Readonly<Span<int32>>, b: Readonly<Span<int32>>): boolean {
 	return true;
 }
 
-function sameFonts(a: Readonly<Span<FontId>>, b: Readonly<Span<FontId>>): boolean {
+function sameShapes(a: Readonly<Span<RunShape>>, b: Readonly<Span<RunShape>>): boolean {
 	if (a.length != b.length) { return false; }
 	for (let k: int32 = 0; k < (a.length as int32); k++) {
-		if ((a[k] as int32) != (b[k] as int32)) { return false; }
+		if (a[k] != b[k]) { return false; }
 	}
 	return true;
 }
@@ -1237,7 +1298,7 @@ function findShape(
 	lineText: string,
 	style: TextStyle,
 	runLens: Readonly<Span<int32>>,
-	runFonts: Readonly<Span<FontId>>,
+	runShapes: Readonly<Span<RunShape>>,
 	breaks: Readonly<Span<int32>>,
 	direction: TextDirection,
 	shaping: boolean,
@@ -1247,7 +1308,7 @@ function findShape(
 	for (const c of bucket) {
 		if ((c.font as int32) == (style.font as int32) && c.size == style.size &&
 			c.letterSpacing == style.letterSpacing && c.direction == direction &&
-			c.shaping == shaping && sameInts(c.runLens, runLens) && sameFonts(c.runFonts, runFonts) &&
+			c.shaping == shaping && sameInts(c.runLens, runLens) && sameShapes(c.runShapes, runShapes) &&
 			sameInts(c.breaks, breaks)) {
 			return c;
 		}
@@ -1267,15 +1328,15 @@ function shapedLine(
 	style: TextStyle,
 	lineRuns: Readonly<Span<TextRun>>,
 	runLens: Readonly<Span<int32>>,
-	runFonts: Readonly<Span<FontId>>,
+	runShapes: Readonly<Span<RunShape>>,
 	breaks: Readonly<Span<int32>>,
 	direction: TextDirection,
 	shaping: boolean,
 ): Result<CachedShape, TextError> {
 	syncShapeEpoch();
-	const now = findShape(shapesThisFrame, lineText, style, runLens, runFonts, breaks, direction, shaping);
+	const now = findShape(shapesThisFrame, lineText, style, runLens, runShapes, breaks, direction, shaping);
 	if (now !== null) { return Result.ok(now); }
-	const before = findShape(shapesLastFrame, lineText, style, runLens, runFonts, breaks, direction, shaping);
+	const before = findShape(shapesLastFrame, lineText, style, runLens, runShapes, breaks, direction, shaping);
 	if (before !== null) {
 		keepShape(lineText, before);
 		return Result.ok(before);
@@ -1284,7 +1345,7 @@ function shapedLine(
 	if (!shaped.ok) { return Result.err(shaped.error); }
 	const entry: CachedShape = {
 		font: style.font, size: style.size, letterSpacing: style.letterSpacing, direction: direction,
-		shaping: shaping, runLens: [...runLens], runFonts: [...runFonts], breaks: [...breaks],
+		shaping: shaping, runLens: [...runLens], runShapes: [...runShapes], breaks: [...breaks],
 		shaped: shaped.value, wraps: new Array(0),
 	};
 	keepShape(lineText, entry);
@@ -1354,7 +1415,7 @@ export function shapeLines(
 				if (alike) {
 					const old: ShapedLine = cache.lines[hit];
 					alike = pieces < (old.runLens.length as int32) && old.runLens[pieces] == len &&
-						(old.runFonts[pieces] as int32) == (runs[run].font as int32);
+						old.runShapes[pieces] == runs[run].runShape();
 				}
 				cache.runMap.push(run);
 				pieces = pieces + 1;
@@ -1382,7 +1443,7 @@ export function shapeLines(
 			lines.push(cache.lines[hit]);
 		} else {
 			let runLens: Vec<int32> = new Array(0);
-			let runFonts: Vec<FontId> = new Array(0);
+			let runShapes: Vec<RunShape> = new Array(0);
 			let lineRuns: Vec<TextRun> = new Array(0);
 			let at: int32 = lineRunStart;
 			let walked: int32 = lineRun;
@@ -1394,7 +1455,7 @@ export function shapeLines(
 				}
 				const len: int32 = Math.min(at + runs[r].len, unitEnd) - Math.max(at, unitStart);
 				runLens.push(len);
-				runFonts.push(runs[r].font);
+				runShapes.push(runs[r].runShape());
 				lineRuns.push({ ...runs[r], len: len });
 			}
 			let breaks: Vec<int32> = new Array(0);
@@ -1402,12 +1463,12 @@ export function shapeLines(
 				if (b >= unitStart && b < unitEnd) { breaks.push(b - unitStart); }
 			}
 			const lineText: string = start == 0 && stop == total ? text : text.byteSlice(start, stop);
-			const shaped = shapedLine(lineText, style, lineRuns, runLens, runFonts, breaks, direction, shaping);
+			const shaped = shapedLine(lineText, style, lineRuns, runLens, runShapes, breaks, direction, shaping);
 			if (!shaped.ok) {
 				return Result.err({ kind: shaped.error.kind, index: shaped.error.index + unitStart });
 			}
 			lines.push({
-				text: lineText, runLens: runLens, runFonts: runFonts, breaks: breaks,
+				text: lineText, runLens: runLens, runShapes: runShapes, breaks: breaks,
 				shaped: shaped.value.shaped, cached: shaped.value, wrap: UNWRAPPED,
 			});
 		}
@@ -1516,7 +1577,8 @@ function lineWidthOf(glyphs: Readonly<Span<LaidGlyph>>, first: int32): float32 {
 	let width: float32 = 0.0;
 	for (let k = first; k < (glyphs.length as int32); k++) {
 		const g: LaidGlyph = glyphs[k];
-		if (g.codepoint != SPACE && (g.glyph != NO_GLYPH || !g.shapeStart)) {
+		if (g.codepoint != SPACE &&
+			(g.glyph != NO_GLYPH || !g.shapeStart || g.codepoint == OBJECT_REPLACEMENT)) {
 			width = g.x + g.advance;
 		}
 	}
@@ -1977,6 +2039,10 @@ function wrapParagraph(
 	primary: int32,
 	into: LineWrap,
 ): void {
+	if (options.forceWidth > 0.0 && (shaped.boxes.length as int32) > 0) {
+		console.log("void2d: a text box has its own width and cannot sit on a cell grid");
+		unreachable;
+	}
 	const count: int32 = shaped.glyphs.length as int32;
 	const elides: boolean = options.truncate != Truncate.None;
 	let lineStart: int32 = start;
@@ -2012,7 +2078,9 @@ function wrapParagraph(
 		const fixed: boolean = style.lineHeight > 0.0;
 		const box: FaceMetrics = fixed || options.forceWidth > 0.0
 			? faceMetrics(primary, style.size)
-			: tallestFaces(into.glyphs[firstGlyph..(into.glyphs.length as int32)], primary, style);
+			: tallestFaces(
+				into.glyphs[firstGlyph..(into.glyphs.length as int32)], shaped.boxes, primary, style,
+			);
 		const height: float32 = rowHeight(style, box);
 		const leading: float32 = fixed ? (height - box.ascent - box.descent) * 0.5 : 0.0;
 		const atEnd: boolean = lineStart >= count;
@@ -2607,6 +2675,19 @@ export function lineBoxAt(
 	this l: TextLayout, index: int32, affinity: WrapAffinity = WrapAffinity.Upstream,
 ): LineBox {
 	return l.lines[l.lineOfIndex(index, affinity)];
+}
+
+// Where the row left room for the box of a run; null once truncation or maxLines cut it away.
+export function boxOfRun(this l: TextLayout, run: int32, box: TextBox): Bounds2D | null {
+	for (const g of l.glyphs) {
+		if (g.run != run || g.codepoint != OBJECT_REPLACEMENT) { continue; }
+		const baseline: float32 = l.lines[g.line].baseline;
+		return {
+			xMin: g.x, yMin: baseline - box.ascent, xMax: g.x + box.width,
+			yMax: baseline + box.descent,
+		};
+	}
+	return null;
 }
 
 function lineUnder(this l: TextLayout, y: float32): int32 {
