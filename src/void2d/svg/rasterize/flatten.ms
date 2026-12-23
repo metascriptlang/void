@@ -1,6 +1,6 @@
 import { Shape } from "../image";
 import { absf } from "../xform";
-import { Rasterizer } from "./state";
+import { PointFlag, Rasterizer, SMOOTH } from "./state";
 
 export function ptEquals(
 	x1: float32,
@@ -21,7 +21,7 @@ function setPoint(
 	k: int32,
 	x: float32,
 	y: float32,
-	flags: int32,
+	flags: BitSet<PointFlag>,
 ): void {
 	if (k >= (r.px.length as int32)) {
 		r.px.push(0.0);
@@ -31,23 +31,23 @@ function setPoint(
 		r.plen.push(0.0);
 		r.pdmx.push(0.0);
 		r.pdmy.push(0.0);
-		r.pflags.push(0);
+		r.pflags.push(SMOOTH);
 	}
 	r.px[k] = x;
 	r.py[k] = y;
-	r.pflags[k] = flags & 255;
+	r.pflags[k] = flags;
 }
 
 export function addPathPoint(
 	r: Rasterizer,
 	x: float32,
 	y: float32,
-	flags: int32,
+	flags: BitSet<PointFlag>,
 ): void {
 	if (r.npoints > 0) {
 		const last = r.npoints - 1;
 		if (ptEquals(r.px[last], r.py[last], x, y, r.distTol)) {
-			r.pflags[last] = (r.pflags[last] | flags) & 255;
+			r.pflags[last] = r.pflags[last].union(flags);
 			return;
 		}
 	}
@@ -59,7 +59,7 @@ export function appendPathPoint(
 	r: Rasterizer,
 	x: float32,
 	y: float32,
-	flags: int32,
+	flags: BitSet<PointFlag>,
 ): void {
 	setPoint(r, r.npoints, x, y, flags);
 	r.npoints += 1;
@@ -69,7 +69,7 @@ export function duplicatePoints(r: Rasterizer): void {
 	while ((r.qx.length as int32) < r.npoints) {
 		r.qx.push(0.0);
 		r.qy.push(0.0);
-		r.qflags.push(0);
+		r.qflags.push(SMOOTH);
 	}
 	for (let i: int32 = 0; i < r.npoints; i++) {
 		r.qx[i] = r.px[i];
@@ -124,7 +124,7 @@ function flattenCubicBez(
 	x4: float32,
 	y4: float32,
 	level: int32,
-	kind: int32,
+	kind: BitSet<PointFlag>,
 ): void {
 	if (level > 10) {
 		return;
@@ -151,7 +151,19 @@ function flattenCubicBez(
 	const y234: float32 = (y23 + y34) * 0.5;
 	const x1234: float32 = (x123 + x234) * 0.5;
 	const y1234: float32 = (y123 + y234) * 0.5;
-	flattenCubicBez(r, x1, y1, x12, y12, x123, y123, x1234, y1234, level + 1, 0);
+	flattenCubicBez(
+		r,
+		x1,
+		y1,
+		x12,
+		y12,
+		x123,
+		y123,
+		x1234,
+		y1234,
+		level + 1,
+		SMOOTH,
+	);
 	flattenCubicBez(
 		r,
 		x1234,
@@ -172,7 +184,7 @@ export function flattenPath(
 	pts: float32[],
 	npts: int32,
 	scale: float32,
-	kind: int32,
+	kind: BitSet<PointFlag>,
 ): void {
 	r.npoints = 0;
 	const x0: float32 = pts[0] * scale;
@@ -194,10 +206,10 @@ export function flattenPath(
 
 export function flattenShape(r: Rasterizer, shape: Shape, scale: float32): void {
 	for (const path of shape.paths) {
-		flattenPath(r, path.pts, path.npts, scale, 0);
+		flattenPath(r, path.pts, path.npts, scale, SMOOTH);
 		const x0: float32 = path.pts[0] * scale;
 		const y0: float32 = path.pts[1] * scale;
-		addPathPoint(r, x0, y0, 0);
+		addPathPoint(r, x0, y0, SMOOTH);
 		let j = r.npoints - 1;
 		for (let i: int32 = 0; i < r.npoints; i++) {
 			addEdge(r, r.px[j], r.py[j], r.px[i], r.py[i]);

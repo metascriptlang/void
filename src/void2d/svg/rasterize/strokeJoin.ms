@@ -1,13 +1,9 @@
 import { floatToInt } from "../text";
 import { NSVG_PI, absf } from "../xform";
-import { Rasterizer } from "./state";
+import { PointFlag, Rasterizer } from "./state";
 import { cosf, sinf, atan2f, ceilf } from "./float";
 import { addEdge } from "./flatten";
 import { Corner } from "./strokeCap";
-
-export const PT_CORNER: int32 = 1;
-export const PT_BEVEL: int32 = 2;
-export const PT_LEFT: int32 = 4;
 
 export function bevelJoin(
 	r: Rasterizer,
@@ -61,7 +57,7 @@ export function miterJoin(
 	let ly1: float32 = 0.0;
 	let rx1: float32 = 0.0;
 	let ry1: float32 = 0.0;
-	if ((r.pflags[p1] & PT_LEFT) != 0) {
+	if (r.pflags[p1].has(PointFlag.Left)) {
 		const lx0: float32 = x1 - r.pdmx[p1] * w;
 		const ly0: float32 = y1 - r.pdmy[p1] * w;
 		lx1 = lx0;

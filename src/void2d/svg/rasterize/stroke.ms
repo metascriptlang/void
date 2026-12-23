@@ -1,7 +1,7 @@
 import { LineCap, LineJoin, Shape } from "../image";
 import { floatToInt } from "../text";
 import { NSVG_PI, sqrtf } from "../xform";
-import { Rasterizer } from "./state";
+import { CORNER, PointFlag, Rasterizer, SMOOTH } from "./state";
 import { acosf, ceilf, fmodf } from "./float";
 import {
 	ptEquals,
@@ -13,9 +13,6 @@ import {
 } from "./flatten";
 import { Corner, addCap } from "./strokeCap";
 import {
-	PT_CORNER,
-	PT_BEVEL,
-	PT_LEFT,
 	bevelJoin,
 	miterJoin,
 	roundJoin,
@@ -119,10 +116,10 @@ function expandStroke(
 	}
 
 	for (let j = s; j < e; j++) {
-		if ((r.pflags[p1] & PT_CORNER) != 0) {
+		if (r.pflags[p1].has(PointFlag.Corner)) {
 			if (lineJoin == LineJoin.Round) {
 				roundJoin(r, left, right, p0, p1, lineWidth, ncap);
-			} else if (lineJoin == LineJoin.Bevel || (r.pflags[p1] & PT_BEVEL) != 0) {
+			} else if (lineJoin == LineJoin.Bevel || r.pflags[p1].has(PointFlag.Bevel)) {
 				bevelJoin(r, left, right, p0, p1, lineWidth);
 			} else {
 				miterJoin(r, left, right, p0, p1, lineWidth);
@@ -182,15 +179,16 @@ function prepareStroke(
 		r.pdmx[p1] = dmx;
 		r.pdmy[p1] = dmy;
 
-		let flags: int32 = (r.pflags[p1] & PT_CORNER) != 0 ? PT_CORNER : 0;
+		const corner = r.pflags[p1].has(PointFlag.Corner);
+		let flags = corner ? CORNER : SMOOTH;
 		const cross: float32 = r.pdx[p1] * r.pdy[p0] - r.pdx[p0] * r.pdy[p1];
 		if (cross > 0.0) {
-			flags = flags | PT_LEFT;
+			flags = flags.incl(PointFlag.Left);
 		}
-		if ((flags & PT_CORNER) != 0) {
+		if (corner) {
 			const limited: float32 = dmr2 * miterLimit * miterLimit;
 			if (limited < 1.0 || lineJoin != LineJoin.Miter) {
-				flags = flags | PT_BEVEL;
+				flags = flags.incl(PointFlag.Bevel);
 			}
 		}
 		r.pflags[p1] = flags;
@@ -262,7 +260,7 @@ function strokeDashes(
 			const d: float32 = (dashLen - totalDist) / dist;
 			const x: float32 = curX + dx * d;
 			const y: float32 = curY + dy * d;
-			addPathPoint(r, x, y, PT_CORNER);
+			addPathPoint(r, x, y, CORNER);
 			if (r.npoints > 1 && dashState) {
 				strokeSegment(r, miterLimit, lineJoin, lineCap, lineWidth);
 			}
@@ -273,7 +271,7 @@ function strokeDashes(
 			curY = y;
 			totalDist = 0.0;
 			r.npoints = 0;
-			appendPathPoint(r, curX, curY, PT_CORNER);
+			appendPathPoint(r, curX, curY, CORNER);
 		} else {
 			totalDist = totalDist + dist;
 			curX = r.qx[j];
@@ -296,7 +294,7 @@ export function flattenShapeStroke(
 	const lineCap = shape.strokeLineCap;
 	const lineWidth: float32 = shape.strokeWidth * scale;
 	for (const path of shape.paths) {
-		flattenPath(r, path.pts, path.npts, scale, PT_CORNER);
+		flattenPath(r, path.pts, path.npts, scale, CORNER);
 		if (r.npoints < 2) {
 			continue;
 		}

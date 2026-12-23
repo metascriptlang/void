@@ -1,6 +1,16 @@
 const TESSELLATION_TOLERANCE: float32 = 0.05;
 const DISTANCE_TOLERANCE: float32 = 0.01;
 
+// nsvg__PointFlags.
+export enum PointFlag {
+	Corner,
+	Bevel,
+	Left,
+}
+
+export const SMOOTH: BitSet<PointFlag> = 0 as BitSet<PointFlag>;
+export const CORNER: BitSet<PointFlag> = SMOOTH.incl(PointFlag.Corner);
+
 export class Rasterizer {
 	tessTol: float32 = TESSELLATION_TOLERANCE;
 	distTol: float32 = DISTANCE_TOLERANCE;
@@ -17,11 +27,11 @@ export class Rasterizer {
 	plen: float32[] = [];
 	pdmx: float32[] = [];
 	pdmy: float32[] = [];
-	pflags: int32[] = [];
+	pflags: BitSet<PointFlag>[] = [];
 	npoints: int32 = 0;
 	qx: float32[] = [];
 	qy: float32[] = [];
-	qflags: int32[] = [];
+	qflags: BitSet<PointFlag>[] = [];
 	nq: int32 = 0;
 	ndx: float32 = 0.0;
 	ndy: float32 = 0.0;
