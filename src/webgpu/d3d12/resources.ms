@@ -24,12 +24,11 @@ export {
 } from "./resources/buffer.ms";
 export { createTexture, destroyTexture, makeTexture } from "./resources/texture.ms";
 export {
-	CopySplit,
 	copyBufferToBuffer,
 	copyBufferToTexture,
 	copyTextureToBuffer,
 	copyTextureToTexture,
 	resolveQueries,
-	splitTextureCopy,
 	writeTexture,
 } from "./resources/copy.ms";
+export { CopySplit, splitTextureCopy } from "./resources/copySplitter.ms";
