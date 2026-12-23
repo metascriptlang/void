@@ -72,8 +72,8 @@ export function clear(this atlas: ShelfAtlas): void {
 		isEmpty: true,
 	});
 	atlas.items.push({
-		x: 0, width: atlas.width, prev: NONE, next: NONE, prevUnallocated: NONE, nextUnallocated: NONE,
-		shelf: 0, allocated: false, generation: 1,
+		x: 0, width: atlas.width, prev: NONE, next: NONE, prevUnallocated: NONE,
+		nextUnallocated: NONE, shelf: 0, allocated: false, generation: 1,
 	});
 	atlas.firstShelf = 0;
 	atlas.freeItems = NONE;
@@ -130,7 +130,11 @@ function removeShelf(atlas: ShelfAtlas, idx: int32): void {
 }
 
 // AtlasAllocator::allocate: null when no shelf has room.
-export function allocate(this atlas: ShelfAtlas, requestWidth: int32, requestHeight: int32): ShelfAllocation | null {
+export function allocate(
+	this atlas: ShelfAtlas,
+	requestWidth: int32,
+	requestHeight: int32,
+): ShelfAllocation | null {
 	if (requestWidth <= 0 || requestHeight <= 0) { return null; }
 	if (requestWidth > atlas.width || requestHeight > atlas.height) { return null; }
 	let width: int32 = requestWidth;
@@ -201,8 +205,12 @@ export function allocate(this atlas: ShelfAtlas, requestWidth: int32, requestHei
 		if (atlas.shelves[selectedShelf].firstUnallocated == selectedItem) {
 			atlas.shelves[selectedShelf].firstUnallocated = newItem;
 		}
-		if (item.prevUnallocated != NONE) { atlas.items[item.prevUnallocated].nextUnallocated = newItem; }
-		if (item.nextUnallocated != NONE) { atlas.items[item.nextUnallocated].prevUnallocated = newItem; }
+		if (item.prevUnallocated != NONE) {
+			atlas.items[item.prevUnallocated].nextUnallocated = newItem;
+		}
+		if (item.nextUnallocated != NONE) {
+			atlas.items[item.nextUnallocated].prevUnallocated = newItem;
+		}
 	} else {
 		if (atlas.shelves[selectedShelf].firstUnallocated == selectedItem) {
 			atlas.shelves[selectedShelf].firstUnallocated = item.nextUnallocated;
@@ -242,9 +250,15 @@ export function deallocate(this atlas: ShelfAtlas, id: int32, generation: int32)
 		const nextWidth: int32 = atlas.items[next].width;
 		const nextUnallocated: int32 = atlas.items[next].nextUnallocated;
 		const prevUnallocated: int32 = atlas.items[next].prevUnallocated;
-		if (atlas.shelves[shelf].firstUnallocated == next) { atlas.shelves[shelf].firstUnallocated = nextUnallocated; }
-		if (prevUnallocated != NONE) { atlas.items[prevUnallocated].nextUnallocated = nextUnallocated; }
-		if (nextUnallocated != NONE) { atlas.items[nextUnallocated].prevUnallocated = prevUnallocated; }
+		if (atlas.shelves[shelf].firstUnallocated == next) {
+			atlas.shelves[shelf].firstUnallocated = nextUnallocated;
+		}
+		if (prevUnallocated != NONE) {
+			atlas.items[prevUnallocated].nextUnallocated = nextUnallocated;
+		}
+		if (nextUnallocated != NONE) {
+			atlas.items[nextUnallocated].prevUnallocated = prevUnallocated;
+		}
 		atlas.items[id].next = nextNext;
 		atlas.items[id].width += nextWidth;
 		width = atlas.items[id].width;
@@ -271,7 +285,11 @@ export function deallocate(this atlas: ShelfAtlas, id: int32, generation: int32)
 		atlas.shelves[shelf].isEmpty = true;
 		const x: int32 = atlas.shelves[shelf].x;
 		const nextShelf: int32 = atlas.shelves[shelf].next;
-		if (nextShelf != NONE && atlas.shelves[nextShelf].isEmpty && atlas.shelves[nextShelf].x == x) {
+		if (
+			nextShelf != NONE &&
+			atlas.shelves[nextShelf].isEmpty &&
+			atlas.shelves[nextShelf].x == x
+		) {
 			const nextNext: int32 = atlas.shelves[nextShelf].next;
 			atlas.shelves[shelf].next = nextNext;
 			atlas.shelves[shelf].height += atlas.shelves[nextShelf].height;
@@ -279,7 +297,11 @@ export function deallocate(this atlas: ShelfAtlas, id: int32, generation: int32)
 			removeShelf(atlas, nextShelf);
 		}
 		const prevShelf: int32 = atlas.shelves[shelf].prev;
-		if (prevShelf != NONE && atlas.shelves[prevShelf].isEmpty && atlas.shelves[prevShelf].x == x) {
+		if (
+			prevShelf != NONE &&
+			atlas.shelves[prevShelf].isEmpty &&
+			atlas.shelves[prevShelf].x == x
+		) {
 			const after: int32 = atlas.shelves[shelf].next;
 			atlas.shelves[prevShelf].next = after;
 			atlas.shelves[prevShelf].height += atlas.shelves[shelf].height;
