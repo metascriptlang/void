@@ -772,8 +772,17 @@ struct StateCache {
 }
 
 let pass: PassState = { width: 0 };
+
+function resetPass(): void { pass = { width: 0 }; }
+
 let bound: BoundState = { appliedPipeline: 0 };
+
+function resetBound(): void { bound = { appliedPipeline: 0 }; }
+
 let computeBound: ComputeState = { dirty: false };
+
+function resetComputeBound(): void { computeBound = { dirty: false }; }
+
 let contextVersion: int32 = 0;
 let computeSupported = false;
 let debugSupported = false;
@@ -784,7 +793,28 @@ let maxStorageBindings: int32 = 0;
 let vertexStorageBlocks: int32 = 0;
 let fragmentStorageBlocks: int32 = 0;
 let maxImageUnits: int32 = 0;
-let deviceFeatures: GPUSupportedFeatures = { bits: 0 };
+let maxVertexAttributes: int32 = 0;
+let maxTextureUnits: int32 = 0;
+
+function readContext(): void {
+	contextVersion = oglGetInteger(GL_MAJOR_VERSION) * 100 + oglGetInteger(GL_MINOR_VERSION) * 10;
+	checkContext(contextVersion);
+	maxVertexAttributes = smaller(oglGetInteger(GL_MAX_VERTEX_ATTRIBS), GPU_MAX_VERTEX_ATTRIBUTES);
+	maxTextureUnits = smaller(oglGetInteger(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS), MAX_TEXTURE_UNITS);
+	const capabilities = oglCapabilities();
+	computeSupported = (capabilities & OGL_CAPABILITY_COMPUTE) != 0 && contextVersion >= COMPUTE_CONTEXT_VERSION;
+	debugSupported = (capabilities & OGL_CAPABILITY_DEBUG) != 0 && contextVersion >= DEBUG_CONTEXT_VERSION;
+	timerSupported = (capabilities & OGL_CAPABILITY_TIMER) != 0 && oglQueryCounterBits() > 0;
+	exactSamples = (capabilities & OGL_CAPABILITY_EXACT_SAMPLES) != 0;
+	compilesInParallel = extensionOn("KHR_parallel_shader_compile") || extensionOn("ARB_parallel_shader_compile");
+	if (computeSupported) {
+		maxStorageBindings = oglGetInteger(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);
+		maxImageUnits = oglGetInteger(GL_MAX_IMAGE_UNITS);
+	}
+	vertexStorageBlocks = computeSupported ? oglGetInteger(GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS) : 0;
+	fragmentStorageBlocks = computeSupported ? oglGetInteger(GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS) : 0;
+}
+
 export struct BindStats {
 	vertexBuffers: int64;
 	indexBuffers: int64;
@@ -799,14 +829,52 @@ let cache: StateCache = { program: 0 };
 let cachedAttributes: Vec<CachedAttribute> = [];
 let cachedUnits: Vec<CachedUnit> = [];
 let vertexArray: uint32 = 0;
+
+function openVertexArray(): void {
+	vertexArray = oglCreateVertexArray();
+	oglBindVertexArray(vertexArray);
+}
+
+function closeVertexArray(): void {
+	oglDeleteVertexArray(vertexArray);
+	vertexArray = 0;
+}
+
 let dummySampler: uint32 = 0;
+
+function openDummySampler(): void {
+	dummySampler = oglCreateSampler();
+	oglSamplerParameteri(dummySampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	oglSamplerParameteri(dummySampler, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	oglSamplerParameteri(dummySampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	oglSamplerParameteri(dummySampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	oglSamplerParameteri(dummySampler, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+}
+
+function closeDummySampler(): void {
+	cacheInvalidateTextureSampler(0, dummySampler);
+	oglDeleteSampler(dummySampler);
+	dummySampler = 0;
+}
+
 let framebuffer: uint32 = 0;
+let readFramebuffer: uint32 = 0;
 // glCheckFramebufferStatus waits for the GPU process on WebGL, so a set of attachments is checked
 // on its first pass only; a destroyed view takes its sets with it.
 let completeTargets: Vec<FramebufferTargets> = [];
-let readFramebuffer: uint32 = 0;
-let maxVertexAttributes: int32 = 0;
-let maxTextureUnits: int32 = 0;
+
+function openFramebuffers(): void {
+	framebuffer = oglCreateFramebuffer();
+	readFramebuffer = oglCreateFramebuffer();
+}
+
+function closeFramebuffers(): void {
+	oglDeleteFramebuffer(framebuffer);
+	completeTargets = [];
+	oglDeleteFramebuffer(readFramebuffer);
+	framebuffer = 0;
+	readFramebuffer = 0;
+}
 
 export const BACKEND = "gl";
 
@@ -1287,45 +1355,22 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 	}
 	clearEarlierErrors();
 	checkMirroredConstants();
-	const version = oglGetInteger(GL_MAJOR_VERSION) * 100 + oglGetInteger(GL_MINOR_VERSION) * 10;
-	checkContext(version);
-	maxVertexAttributes = smaller(oglGetInteger(GL_MAX_VERTEX_ATTRIBS), GPU_MAX_VERTEX_ATTRIBUTES);
-	maxTextureUnits = smaller(oglGetInteger(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS), MAX_TEXTURE_UNITS);
+	readContext();
 	if (cachedCanvas().sampleCount > oglGetInteger(GL_MAX_SAMPLES)) { stopOnMember("NativeEnvironment.sampleCount", `${cachedCanvas().sampleCount}`); }
-	contextVersion = version;
 	deviceName = oglRenderer() as string;
 	const renderer = deviceName.toLowerCase();
 	rendersOnCpu = CPU_RENDERERS.some((name) => renderer.includes(name));
-	const capabilities = oglCapabilities();
-	computeSupported = (capabilities & OGL_CAPABILITY_COMPUTE) != 0 && version >= COMPUTE_CONTEXT_VERSION;
-	debugSupported = (capabilities & OGL_CAPABILITY_DEBUG) != 0 && version >= DEBUG_CONTEXT_VERSION;
-	timerSupported = (capabilities & OGL_CAPABILITY_TIMER) != 0 && oglQueryCounterBits() > 0;
-	exactSamples = (capabilities & OGL_CAPABILITY_EXACT_SAMPLES) != 0;
-	compilesInParallel = extensionOn("KHR_parallel_shader_compile") || extensionOn("ARB_parallel_shader_compile");
-	if (computeSupported) {
-		maxStorageBindings = oglGetInteger(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);
-		maxImageUnits = oglGetInteger(GL_MAX_IMAGE_UNITS);
-	}
-	vertexStorageBlocks = computeSupported ? oglGetInteger(GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS) : 0;
-	fragmentStorageBlocks = computeSupported ? oglGetInteger(GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS) : 0;
-	deviceFeatures = queryFeatures();
-	vertexArray = oglCreateVertexArray();
-	oglBindVertexArray(vertexArray);
-	framebuffer = oglCreateFramebuffer();
-	readFramebuffer = oglCreateFramebuffer();
-	dummySampler = oglCreateSampler();
-	oglSamplerParameteri(dummySampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-	oglSamplerParameteri(dummySampler, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	oglSamplerParameteri(dummySampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-	oglSamplerParameteri(dummySampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	oglSamplerParameteri(dummySampler, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+	readFeatures();
+	openVertexArray();
+	openFramebuffers();
+	openDummySampler();
 	oglPixelStore(GL_UNPACK_ALIGNMENT, 1);
 	enableSeamlessCubemaps();
 	resetStateCache();
 	checkError("setup");
-	pass = { width: 0 };
-	bound = { appliedPipeline: 0 };
-	computeBound = { dirty: false };
+	resetPass();
+	resetBound();
+	resetComputeBound();
 	return { id: 1, queue: { id: 1 } };
 }
 
@@ -1348,16 +1393,9 @@ export function formatRenderable(format: GPUTextureFormat): boolean {
 
 export function shutdown(): void {
 	deviceName = "";
-	cacheInvalidateTextureSampler(0, dummySampler);
-	oglDeleteSampler(dummySampler);
-	dummySampler = 0;
-	oglDeleteFramebuffer(framebuffer);
-	completeTargets = [];
-	oglDeleteFramebuffer(readFramebuffer);
-	oglDeleteVertexArray(vertexArray);
-	framebuffer = 0;
-	readFramebuffer = 0;
-	vertexArray = 0;
+	closeDummySampler();
+	closeFramebuffers();
+	closeVertexArray();
 	forgetStarted();
 	oglUnload();
 }
@@ -3522,7 +3560,9 @@ function setSamplerAnisotropy(native: uint32, maxAnisotropy: int32): void {
 	}
 }
 
-function queryFeatures(): GPUSupportedFeatures {
+let deviceFeatures: GPUSupportedFeatures = { bits: 0 };
+
+function readFeatures(): void {
 	let bits: uint32 = 0;
 	if (timerSupported) { bits |= featureBit("timestamp-query"); }
 	bits |= floatFeatureBits();
@@ -3530,7 +3570,7 @@ function queryFeatures(): GPUSupportedFeatures {
 	bits |= polygonModeFeatureBits();
 	bits |= compressionFeatureBits();
 	if (computeSupported) { bits |= indirectFeatureBits(); }
-	return { bits: bits };
+	deviceFeatures = { bits: bits };
 }
 
 export function features(): GPUSupportedFeatures { return deviceFeatures; }
