@@ -16,7 +16,7 @@ import {
 } from "./simBlocks";
 import { NoiseDrift, noiseField } from "./noise";
 import {
-	AGE, BIRTH_CARRY, COLOR_A, COLOR_B, COLOR_G, COLOR_R, CUSTOM1_X, FRAME, LIFETIME, MOVE_X, MOVE_Y, MOVE_Z, PARTICLE_COLUMNS, PENDING, POS_X,
+	AGE, BIRTH_CARRY, COLOR_A, COLOR_B, COLOR_G, COLOR_R, CUSTOM1_X, EVENT_ROWS, FRAME, LIFETIME, MOVE_X, MOVE_Y, MOVE_Z, PARTICLE_COLUMNS, PENDING, POS_X,
 	POS_Y, POS_Z, ROT_X, ROT_Y, ROT_Z, SIZE_X, SIZE_Y,
 	SIZE_Z, START_A, START_B, START_G, START_R, START_SIZE_X, START_SIZE_Y, START_SIZE_Z, VEL_X, VEL_Y, VEL_Z,
 	RIBBON, columnStride,
@@ -68,9 +68,6 @@ export const EVENT_BIRTH: float32 = 0.0;
 export const EVENT_BORN: float32 = 1.0;
 export const EVENT_COLLISION: float32 = 2.0;
 export const EVENT_DEATH: float32 = 3.0;
-// An event's rows, T0's ParticleEvent: (from, seconds left in the step), (position, age fraction),
-// (velocity, kind), colour, (size, slot), (rotation, seed's low half), (normal, seed's high half).
-export const EVENT_ROWS: int32 = 7;
 // A child to bear: (place, age), colour, (size factor, lifetime factor), (rotation, its index among
 // the event's children), (the parent's velocity, how many those are); its seed is a word of its own.
 export const BIRTH_ROWS: int32 = 5;

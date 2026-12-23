@@ -83,6 +83,12 @@ export function longestTextureSide(): int32 {
 	return current.limits().maxTextureDimension2D;
 }
 
+// The most bytes of a buffer a shader can bind as storage on the device set up now.
+export function largestStorageBinding(): int64 {
+	if (current.id == 0) { stop("largestStorageBinding with no device set up"); }
+	return current.limits().maxStorageBufferBindingSize;
+}
+
 export function featureRefusal(feature: Feature, call: string): string {
 	return call + " needs the " + featureName(feature) +
 		" feature, which this device does not have";

@@ -44,6 +44,9 @@ export const MAX_BIRTH_LINKS: int32 = 2;
 export const RIBBON: int32 = 40;
 export const PARTICLE_COLUMNS: int32 = 41;
 export const COLUMN_PAD: int32 = 32;
+// An event's rows, T0's ParticleEvent: (from, seconds left in the step), (position, age fraction),
+// (velocity, kind), colour, (size, slot), (rotation, seed's low half), (normal, seed's high half).
+export const EVENT_ROWS: int32 = 7;
 
 // A capacity rounded to a 64-byte line, moved off a multiple of 256 floats: 41 columns that each start
 // at one 4 KiB page offset ran the update 3x slower on Zen2 (capacity 110592, measured 2026-10-29).

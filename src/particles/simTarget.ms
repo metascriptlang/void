@@ -7,7 +7,8 @@
 // (particle-emitter.js:358,562 @e8346e7), and below GPU_SIM_MIN_CAPACITY, a count threshold as
 // Niagara's GPUSorting.CPUToGPUThreshold moves a stage between targets.
 
-import { ParticleSystemAsset, RingBufferMode, SimTarget, TriggerAction, TriggerModule } from "./asset";
+import { ParticleSystemAsset, RingBufferMode, SimTarget, SubEmitterType, TriggerAction, TriggerModule } from "./asset";
+import { EVENT_ROWS, PARTICLE_COLUMNS, columnStride } from "./columns";
 import { colliderTable } from "./collision";
 import { CurveMode } from "./curve";
 import { CompiledCurves } from "./compiled";
@@ -62,7 +63,22 @@ export const GPU_TARGET_DRAWN: boolean = true;
 export function gpuSimGap(a: ParticleSystemAsset, c: CompiledCurves): string {
 	const blocks = gpuBlocksGap(a, c);
 	if (blocks != "") { return blocks; }
+	const held = deviceBufferGap(a);
+	if (held != "") { return held; }
 	return GPU_TARGET_DRAWN ? "" : "void3d drawing a GPU-target system";
+}
+
+// Why no shader could bind the largest buffer of `a`, its columns or its events, where a binding holds
+// `limit` bytes, or "".
+export function bufferGap(a: ParticleSystemAsset, limit: float64): string {
+	let kinds = 0 as BitSet<SubEmitterType>;
+	if (a.subEmitters.enabled) {
+		for (const entry of a.subEmitters.subEmitters) { kinds = kinds.incl(entry.subEmitterType); }
+	}
+	const slots = columnStride(a.main.maxParticles) as float64;
+	const bytes: float64 = slots * Math.max(PARTICLE_COLUMNS * 4, kinds.size() * EVENT_ROWS * 16);
+	if (bytes <= limit) { return ""; }
+	return `main.maxParticles ${a.main.maxParticles}, which takes ${bytes} bytes in one buffer, past the ${limit} a shader binds here`;
 }
 
 // The first part of `a` the GPU kernels do not run, or "". What is left to the CPU is what the app reads
@@ -108,8 +124,12 @@ when ((macos || ios || windows) && !js && !voidDummy && !voidVulkan && !voidGlCo
 when (webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser) {
 	export function deviceCompute(): boolean { return false; }
 	export function autoGpu(): boolean { return false; }
+	function deviceBufferGap(_a: ParticleSystemAsset): string { return ""; }
 } else {
-	import { Feature, hasDevice, hasFeature, onFallbackAdapter } from "../gpu/feature";
+	import { Feature, hasDevice, hasFeature, largestStorageBinding, onFallbackAdapter } from "../gpu/feature";
+	function deviceBufferGap(a: ParticleSystemAsset): string {
+		return deviceCompute() ? bufferGap(a, largestStorageBinding() as float64) : "";
+	}
 	export function deviceCompute(): boolean { return hasDevice() && hasFeature(Feature.Compute); }
 	// Whether Auto may take the GPU on the running device: the build's backend is proven, and the
 	// device is a GPU. On D3D12's WARP 65536 turbulent particles took 106 ms a frame, on the CPU

@@ -2,13 +2,13 @@
 // refused by name, Auto reads compute, the asset's parts and the capacity threshold, and create
 // records the choice, the CPU when no device is set up.
 
-import { ParticleSystemAsset, ParticleSortMode, RenderAlignment, RenderMode, ShapeType, RingBufferMode, SimTarget, SimulationSpace, TriggerAction } from "../particles/asset";
+import { ParticleSystemAsset, ParticleSortMode, RenderAlignment, RenderMode, ShapeType, RingBufferMode, SimTarget, SimulationSpace, SubEmitter, SubEmitterProperty, SubEmitterType, TriggerAction } from "../particles/asset";
 import { vec3 } from "../math/math3d";
 import { AnimationCurve, GradientKind, constantCurve, curveOf, key, twoConstants, twoCurves } from "../particles/curve";
 import { CompiledCurves, compileCurves } from "../particles/compiled";
 import { ParticleSystem, ParticleSystemError } from "../particles/system";
 import {
-	GPU_SIM_MIN_CAPACITY, SimTargetError, SimTargetFacts, chooseSimTarget, gpuBlocksGap, gpuSimGap,
+	GPU_SIM_MIN_CAPACITY, SimTargetError, SimTargetFacts, bufferGap, chooseSimTarget, gpuBlocksGap, gpuSimGap,
 } from "../particles/simTarget";
 
 function facts(asked: SimTarget, gap: string, compute: boolean, capacity: int32): SimTargetFacts {
@@ -81,6 +81,27 @@ test "Auto stays on the CPU on a backend whose GPU target is unproven, and a for
 	const unproven = { ...facts(SimTarget.Auto, "", true, 1 << 20), autoGpu: false };
 	assert chosen(unproven) == "cpu";
 	assert chosen({ ...unproven, asked: SimTarget.Gpu }) == "gpu";
+}
+
+test "a capacity whose buffer no shader can bind is a gap, by its columns or by the kinds of events it records" {
+	const webgpu: float64 = 134217728.0;
+	const d3d12: float64 = 2147483648.0;
+	let a = torch();
+	a.main.maxParticles = 800000;
+	assert bufferGap(a, webgpu) == "";
+	a.main.maxParticles = 1 << 20;
+	assert bufferGap(a, webgpu).startsWith("main.maxParticles 1048576");
+	assert bufferGap(a, d3d12) == "";
+	a.main.maxParticles = 500000;
+	const once = (subEmitterType: SubEmitterType): SubEmitter => ({
+		system: 1, subEmitterType, properties: 0 as BitSet<SubEmitterProperty>, emitProbability: 1.0,
+	});
+	a.subEmitters = { enabled: true, subEmitters: [once(SubEmitterType.Birth), once(SubEmitterType.Death), once(SubEmitterType.Death)] };
+	assert bufferGap(a, webgpu) == "";
+	a.subEmitters.subEmitters.push(once(SubEmitterType.Collision));
+	assert bufferGap(a, webgpu) != "";
+	a.subEmitters.enabled = false;
+	assert bufferGap(a, webgpu) == "";
 }
 
 test "the gap names the first part the GPU blocks do not run" {
