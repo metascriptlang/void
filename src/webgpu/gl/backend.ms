@@ -1675,8 +1675,6 @@ export function writeTexture<T>(
 	rotateOnWholeWrite(index, size);
 	const rowsPerImage = layout.rowsPerImage == 0 ? size.height : layout.rowsPerImage;
 	const target = textures[index].target;
-	const first = destination.origin.z;
-	const count = size.depthOrArrayLayers;
 	cacheStoreUnit0();
 	cacheBindTextureSampler(0, target, textureName(index), 0);
 	if (info.blockSide != 1) {
@@ -1685,41 +1683,32 @@ export function writeTexture<T>(
 		return;
 	}
 	cacheUnpack(target, rowPitch / info.blockBytes, rowsPerImage);
-	if (target == GL_TEXTURE_CUBE_MAP) {
-		const imageBytes = (rowPitch as int64) * (rowsPerImage as int64);
-		for (let z = 0; z < count; z++) {
-			oglTexSubImage(
-				GL_TEXTURE_CUBE_MAP_POSITIVE_X + first + z,
-				mip,
-				destination.origin.x,
-				destination.origin.y,
-				0,
-				size.width,
-				size.height,
-				1,
-				info.pixelFormat,
-				info.pixelType,
-				data[0],
-				layout.offset + imageBytes * (z as int64),
-			);
-		}
-	} else {
+	const cube = target == GL_TEXTURE_CUBE_MAP;
+	const first = destination.origin.z;
+	const count = size.depthOrArrayLayers;
+	const imageBytes = (rowPitch as int64) * (rowsPerImage as int64);
+	for (let call = 0; call < (cube ? count : 1); call++) {
 		oglTexSubImage(
-			target,
+			imageTarget(target, first + call),
 			mip,
 			destination.origin.x,
 			destination.origin.y,
-			first,
+			cube ? 0 : first,
 			size.width,
 			size.height,
-			count,
+			cube ? 1 : count,
 			info.pixelFormat,
 			info.pixelType,
 			data[0],
-			layout.offset,
+			layout.offset + imageBytes * (call as int64),
 		);
 	}
 	cacheRestoreUnit0();
+}
+
+// A cube map takes its images a face at a time, every other target all of them in one call.
+@inline function imageTarget(target: int32, layer: int32): int32 {
+	return target == GL_TEXTURE_CUBE_MAP ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + layer : target;
 }
 
 // GL reads compressed blocks tightly packed: the row length and image height are not for them.
@@ -1740,11 +1729,10 @@ function writeBlocks<T>(
 	}
 	const inside = sizeInsideMip(size, textureRecords.slots[index].width, textureRecords.slots[index].height, destination);
 	const imageBytes = rowBytes * rows;
-	const cube = textures[index].target == GL_TEXTURE_CUBE_MAP;
 	for (let z = 0; z < images; z++) {
 		const layer = destination.origin.z + z;
 		oglCompressedTexSubImage(
-			cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + layer : textures[index].target,
+			imageTarget(textures[index].target, layer),
 			destination.mipLevel,
 			destination.origin.x,
 			destination.origin.y,
@@ -2432,10 +2420,8 @@ function attachView(attachment: int32, v: int32, layer: int32): void {
 		oglFramebufferRenderbuffer(attachment, name);
 	} else if (target == GL_TEXTURE_2D_ARRAY || target == GL_TEXTURE_3D) {
 		oglFramebufferTextureLayer(attachment, name, viewRecords.slots[v].baseMip, layer);
-	} else if (target == GL_TEXTURE_CUBE_MAP) {
-		oglFramebufferTexture2D(attachment, GL_TEXTURE_CUBE_MAP_POSITIVE_X + viewRecords.slots[v].baseLayer, name, viewRecords.slots[v].baseMip);
 	} else {
-		oglFramebufferTexture2D(attachment, target, name, viewRecords.slots[v].baseMip);
+		oglFramebufferTexture2D(attachment, imageTarget(target, viewRecords.slots[v].baseLayer), name, viewRecords.slots[v].baseMip);
 	}
 }
 
@@ -3290,37 +3276,22 @@ export function copyBufferToTexture(source: GPUTexelCopyBufferInfo, destination:
 	cacheStoreUnit0();
 	cacheBindTextureSampler(0, target, textureName(to), 0);
 	cacheUnpack(target, bytesPerRow / info.blockBytes, rowsPerImage);
-	if (target == GL_TEXTURE_CUBE_MAP) {
-		for (let z = 0; z < size.depthOrArrayLayers; z++) {
-			oglTexSubImageFromBufferUncached(
-				GL_TEXTURE_CUBE_MAP_POSITIVE_X + first + z,
-				destination.mipLevel,
-				destination.origin.x,
-				destination.origin.y,
-				0,
-				size.width,
-				size.height,
-				1,
-				info.pixelFormat,
-				info.pixelType,
-				bufferName(from),
-				source.offset + imageBytes * (z as int64),
-			);
-		}
-	} else {
+	const cube = target == GL_TEXTURE_CUBE_MAP;
+	const count = size.depthOrArrayLayers;
+	for (let call = 0; call < (cube ? count : 1); call++) {
 		oglTexSubImageFromBufferUncached(
-			target,
+			imageTarget(target, first + call),
 			destination.mipLevel,
 			destination.origin.x,
 			destination.origin.y,
-			first,
+			cube ? 0 : first,
 			size.width,
 			size.height,
-			size.depthOrArrayLayers,
+			cube ? 1 : count,
 			info.pixelFormat,
 			info.pixelType,
 			bufferName(from),
-			source.offset,
+			source.offset + imageBytes * (call as int64),
 		);
 	}
 	cacheRestoreUnit0();
