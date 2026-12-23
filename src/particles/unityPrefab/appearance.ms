@@ -14,7 +14,9 @@ export function readColor(m: Place, ref color: ColorOverLifetimeModule): Result<
 	return Result.ok(null);
 }
 
-export function readColorBySpeed(m: Place, ref color: ColorBySpeedModule): Result<void, PrefabError> {
+export function readColorBySpeed(
+	m: Place, ref color: ColorBySpeedModule,
+): Result<void, PrefabError> {
 	color.enabled = try m.flag("enabled");
 	color.color = try m.gradient("gradient");
 	color.range = try m.range("range");

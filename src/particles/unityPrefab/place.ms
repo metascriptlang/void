@@ -12,7 +12,9 @@ export struct Place {
 	path: string;
 }
 
-export function errorAt(this at: Place, key: string, kind: PrefabErrorKind, detail: string): PrefabError {
+export function errorAt(
+	this at: Place, key: string, kind: PrefabErrorKind, detail: string,
+): PrefabError {
 	return { kind, path: `${at.path}.${key}`, detail };
 }
 
