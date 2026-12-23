@@ -111,8 +111,7 @@ export function rasterize(
 	}
 	const cache = new Cache();
 
-	for (let k: int32 = 0; k < (image.shapes.length as int32); k++) {
-		const shape = image.shapes[k];
+	for (const shape of image.shapes) {
 		if (!shape.visible) {
 			continue;
 		}

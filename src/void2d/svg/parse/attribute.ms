@@ -158,11 +158,11 @@ function parseStyle(p: Parser, str: Str): void {
 }
 
 export function parseAttribs(p: Parser, attrs: Attr[]): void {
-	for (let i: int32 = 0; i < (attrs.length as int32); i++) {
-		if (attrs[i].name.eq("style")) {
-			parseStyle(p, attrs[i].value);
+	for (const { name, value } of attrs) {
+		if (name.eq("style")) {
+			parseStyle(p, value);
 		} else {
-			parseAttr(p, attrs[i].name, attrs[i].value);
+			parseAttr(p, name, value);
 		}
 	}
 }

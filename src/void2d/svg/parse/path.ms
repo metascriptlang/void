@@ -22,13 +22,12 @@ import { Item, nextArcFlagItem, nextPathItem, itemStr } from "./token";
 export function parsePath(p: Parser, attrs: Attr[]): void {
 	let d: Str = { b: [], s: 0, e: 0 };
 	let hasD = false;
-	for (let i: int32 = 0; i < (attrs.length as int32); i++) {
-		if (attrs[i].name.eq("d")) {
-			d = attrs[i].value;
+	for (const attr of attrs) {
+		if (attr.name.eq("d")) {
+			d = attr.value;
 			hasD = true;
 		} else {
-			const one: Attr[] = [attrs[i]];
-			parseAttribs(p, one);
+			parseAttribs(p, [attr]);
 		}
 	}
 

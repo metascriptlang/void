@@ -1,6 +1,6 @@
 import { PaintKind } from "../image";
 import { Str, ch, eq, isSpace, sub } from "../text";
-import { Attr, StyleDecl, Parser, pushAttr, popAttr } from "./state";
+import { Attr, Parser, pushAttr, popAttr } from "./state";
 import { parseAttribs } from "./attribute";
 import { parsePath } from "./path";
 import {
@@ -98,7 +98,6 @@ function content(p: Parser, s: Str): void {
 	}
 	let at: int32 = 0;
 	while (s.ch(at) != 0) {
-		const staged: StyleDecl[] = [];
 		const selectors: Str[] = [];
 		while (s.ch(at) != 0 && s.ch(at) != "{".code) {
 			while (s.ch(at) != 0 && (isSpace(s.ch(at)) || s.ch(at) == ",".code)) {
@@ -132,8 +131,8 @@ function content(p: Parser, s: Str): void {
 			at += 1;
 		}
 		const properties = s.sub(propsStart, at);
-		for (let i: int32 = 0; i < (selectors.length as int32); i++) {
-			p.styles.push({ className: selectors[i], properties: properties });
+		for (const className of selectors) {
+			p.styles.push({ className, properties });
 		}
 		if (s.ch(at) != 0) {
 			at += 1;

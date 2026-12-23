@@ -193,8 +193,7 @@ export function flattenPath(
 }
 
 export function flattenShape(r: Rasterizer, shape: Shape, scale: float32): void {
-	for (let k: int32 = 0; k < (shape.paths.length as int32); k++) {
-		const path = shape.paths[k];
+	for (const path of shape.paths) {
 		flattenPath(r, path.pts, path.npts, scale, 0);
 		const x0: float32 = path.pts[0] * scale;
 		const y0: float32 = path.pts[1] * scale;

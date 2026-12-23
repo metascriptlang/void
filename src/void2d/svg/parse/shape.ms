@@ -20,9 +20,7 @@ export function parseRect(p: Parser, attrs: Attr[]): void {
 	let h: float32 = 0.0;
 	let rx: float32 = -1.0;
 	let ry: float32 = -1.0;
-	for (let i: int32 = 0; i < (attrs.length as int32); i++) {
-		const name = attrs[i].name;
-		const value = attrs[i].value;
+	for (const { name, value } of attrs) {
 		if (!parseAttr(p, name, value)) {
 			if (name.eq("x")) {
 				x = parseCoordinate(p, value, p.viewMinx, p.viewWidth);
@@ -142,9 +140,7 @@ export function parseCircle(p: Parser, attrs: Attr[]): void {
 	let cx: float32 = 0.0;
 	let cy: float32 = 0.0;
 	let r: float32 = 0.0;
-	for (let i: int32 = 0; i < (attrs.length as int32); i++) {
-		const name = attrs[i].name;
-		const value = attrs[i].value;
+	for (const { name, value } of attrs) {
 		if (!parseAttr(p, name, value)) {
 			if (name.eq("cx")) {
 				cx = parseCoordinate(p, value, p.viewMinx, p.viewWidth);
@@ -167,9 +163,7 @@ export function parseEllipse(p: Parser, attrs: Attr[]): void {
 	let cy: float32 = 0.0;
 	let rx: float32 = 0.0;
 	let ry: float32 = 0.0;
-	for (let i: int32 = 0; i < (attrs.length as int32); i++) {
-		const name = attrs[i].name;
-		const value = attrs[i].value;
+	for (const { name, value } of attrs) {
 		if (!parseAttr(p, name, value)) {
 			if (name.eq("cx")) {
 				cx = parseCoordinate(p, value, p.viewMinx, p.viewWidth);
@@ -195,9 +189,7 @@ export function parseLine(p: Parser, attrs: Attr[]): void {
 	let y1: float32 = 0.0;
 	let x2: float32 = 0.0;
 	let y2: float32 = 0.0;
-	for (let i: int32 = 0; i < (attrs.length as int32); i++) {
-		const name = attrs[i].name;
-		const value = attrs[i].value;
+	for (const { name, value } of attrs) {
 		if (!parseAttr(p, name, value)) {
 			if (name.eq("x1")) {
 				x1 = parseCoordinate(p, value, p.viewMinx, p.viewWidth);
@@ -225,9 +217,7 @@ export function parsePoly(p: Parser, attrs: Attr[], closeFlag: boolean): void {
 	let npts: int32 = 0;
 	const item = new Item();
 	resetPath(p);
-	for (let i: int32 = 0; i < (attrs.length as int32); i++) {
-		const name = attrs[i].name;
-		const value = attrs[i].value;
+	for (const { name, value } of attrs) {
 		if (!parseAttr(p, name, value)) {
 			if (name.eq("points")) {
 				let s: int32 = 0;
