@@ -98,20 +98,32 @@ function writtenBuffer(this t: StateTracker, id: uint64): int32 {
 	return -1;
 }
 
-function copiedBuffer(this t: StateTracker, id: uint64): int32 { return t.copyBuffers.indexOf(id) as int32; }
+function copiedBuffer(this t: StateTracker, id: uint64): int32 {
+	return t.copyBuffers.indexOf(id) as int32;
+}
 
-function levelIndex<T extends { id: uint64; mip: int32 }>(levels: Readonly<Span<T>>, id: uint64, mip: int32): int32 {
+function levelIndex<T extends { id: uint64; mip: int32 }>(
+	levels: Readonly<Span<T>>,
+	id: uint64,
+	mip: int32,
+): int32 {
 	for (let i: int32 = 0; i < levels.length; i++) {
 		if (levels[i].id == id && levels[i].mip == mip) { return i; }
 	}
 	return -1;
 }
 
-function writtenTexture(this t: StateTracker, id: uint64, mip: int32): int32 { return levelIndex(t.writtenTextures, id, mip); }
+function writtenTexture(this t: StateTracker, id: uint64, mip: int32): int32 {
+	return levelIndex(t.writtenTextures, id, mip);
+}
 
-function settledTexture(this t: StateTracker, id: uint64, mip: int32): int32 { return levelIndex(t.settledTextures, id, mip); }
+function settledTexture(this t: StateTracker, id: uint64, mip: int32): int32 {
+	return levelIndex(t.settledTextures, id, mip);
+}
 
-function copiedTexture(this t: StateTracker, id: uint64, mip: int32): int32 { return levelIndex(t.copyTextures, id, mip); }
+function copiedTexture(this t: StateTracker, id: uint64, mip: int32): int32 {
+	return levelIndex(t.copyTextures, id, mip);
+}
 
 function restingAccess(ref t: StateTracker, id: uint64, mip: int32): uint32 {
 	const settled = t.settledTexture(id, mip);

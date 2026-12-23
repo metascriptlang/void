@@ -8,7 +8,8 @@ import {
 	stop,
 } from "../../types.ms";
 
-// Parked at ~/metascript/.inbox/compiler/2026-10-26-struct-field-array-size-const-chain.md: GPU_RESOURCE_GROUP + 1.
+// Parked at ~/metascript/.inbox/compiler/2026-10-26-struct-field-array-size-const-chain.md:
+// GPU_RESOURCE_GROUP + 1.
 export const GROUPS: int32 = 2;
 
 export struct ShaderBinding {
@@ -69,7 +70,9 @@ export struct VulkanPipelines {
 }
 
 export function openPipelines(): VulkanPipelines {
-	if (GROUPS != GPU_RESOURCE_GROUP + 1) { stop(`vulkan: GROUPS is ${GROUPS}, the bind groups are ${GPU_RESOURCE_GROUP + 1}`); }
+	if (GROUPS != GPU_RESOURCE_GROUP + 1) {
+		stop(`vulkan: GROUPS is ${GROUPS}, the bind groups are ${GPU_RESOURCE_GROUP + 1}`);
+	}
 	return {
 		shaders: [{ compute: false }],
 		pipelines: [{ native: 0, layout: 0 }],

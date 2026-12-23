@@ -127,7 +127,12 @@ export function bufferUsageFlags(usage: int32): uint32 {
 	let flags: uint32 = TRANSFER_DST;
 	if (has(usage, GPUBufferUsage.COPY_SRC as int32)) { flags |= TRANSFER_SRC; }
 	if (has(usage, GPUBufferUsage.UNIFORM as int32)) { flags |= BUFFER_UNIFORM; }
-	if (has(usage, GPUBufferUsage.STORAGE as int32) || has(usage, GPUBufferUsage.QUERY_RESOLVE as int32)) { flags |= BUFFER_STORAGE; }
+	if (
+		has(usage, GPUBufferUsage.STORAGE as int32) ||
+		has(usage, GPUBufferUsage.QUERY_RESOLVE as int32)
+	) {
+		flags |= BUFFER_STORAGE;
+	}
 	if (has(usage, GPUBufferUsage.INDEX as int32)) { flags |= BUFFER_INDEX; }
 	if (has(usage, GPUBufferUsage.VERTEX as int32)) { flags |= BUFFER_VERTEX; }
 	if (has(usage, GPUBufferUsage.INDIRECT as int32)) { flags |= BUFFER_INDIRECT; }
@@ -140,8 +145,12 @@ export function imageUsageBits(usage: int32, depth: boolean): uint32 {
 	if (has(usage, GPUTextureUsage.COPY_DST as int32)) { flags |= TRANSFER_DST; }
 	if (has(usage, GPUTextureUsage.TEXTURE_BINDING as int32)) { flags |= IMAGE_SAMPLED; }
 	if (has(usage, GPUTextureUsage.STORAGE_BINDING as int32)) { flags |= IMAGE_STORAGE; }
-	if (has(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32)) { flags |= depth ? IMAGE_DEPTH_STENCIL_ATTACHMENT : IMAGE_COLOR_ATTACHMENT; }
-	if (has(usage, GPUTextureUsage.TRANSIENT_ATTACHMENT as int32)) { flags |= IMAGE_TRANSIENT_ATTACHMENT; }
+	if (has(usage, GPUTextureUsage.RENDER_ATTACHMENT as int32)) {
+		flags |= depth ? IMAGE_DEPTH_STENCIL_ATTACHMENT : IMAGE_COLOR_ATTACHMENT;
+	}
+	if (has(usage, GPUTextureUsage.TRANSIENT_ATTACHMENT as int32)) {
+		flags |= IMAGE_TRANSIENT_ATTACHMENT;
+	}
 	return flags;
 }
 

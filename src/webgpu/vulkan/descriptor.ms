@@ -210,7 +210,9 @@ function finishLayout(ref layout: SetLayout, completed: uint64): void {
 			kept.push(pending);
 			continue;
 		}
-		if (layout.pools[pending.pool].freeSets.length == 0) { layout.available.push(pending.pool); }
+		if (layout.pools[pending.pool].freeSets.length == 0) {
+			layout.available.push(pending.pool);
+		}
 		layout.pools[pending.pool].freeSets.push(pending.set);
 	}
 	layout.pending = kept;

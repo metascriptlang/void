@@ -51,7 +51,11 @@ const RENDER_STATE_WORDS: int32 = 22;
 const BLEND_ONE: uint32 = 1;
 const BLEND_OP_ADD: uint32 = 0;
 
-function colorTargetWords(ref words: Vec<uint32>, descriptor: GPURenderPipelineDescriptor, i: int32): void {
+function colorTargetWords(
+	ref words: Vec<uint32>,
+	descriptor: GPURenderPipelineDescriptor,
+	i: int32,
+): void {
 	const target = descriptor.fragment.targets[i];
 	const member = `fragment.targets[${i}]`;
 	words.push(target.blendEnabled ? 1 : 0);
@@ -82,7 +86,11 @@ function stencilFaceWords(ref words: Vec<uint32>, face: GPUStencilFaceState, mem
 	words.push(pipelineCompare(face.compare, `${member}.compare`));
 }
 
-function stateWords(descriptor: GPURenderPipelineDescriptor, depth: boolean, stencil: boolean): Vec<uint32> {
+function stateWords(
+	descriptor: GPURenderPipelineDescriptor,
+	depth: boolean,
+	stencil: boolean,
+): Vec<uint32> {
 	const strip = isStripTopology(descriptor.primitive.topology);
 	const ds = descriptor.depthStencil;
 	let words: Vec<uint32> = [];
@@ -102,11 +110,17 @@ function stateWords(descriptor: GPURenderPipelineDescriptor, depth: boolean, ste
 	words.push(ds.depthBias as uint32);
 	words.push(descriptor.primitive.unclippedDepth ? 1 : 0);
 	words.push(descriptor.primitive.polygonMode == "line" ? 1 : 0);
-	if (words.length != RENDER_STATE_WORDS) { stop(`vulkan: render state has ${words.length} words, not ${RENDER_STATE_WORDS}`); }
+	if (words.length != RENDER_STATE_WORDS) {
+		stop(`vulkan: render state has ${words.length} words, not ${RENDER_STATE_WORDS}`);
+	}
 	return words;
 }
 
-function vertexWords(descriptor: GPURenderPipelineDescriptor, ref bufferCount: uint32, ref attributeCount: uint32): Vec<uint32> {
+function vertexWords(
+	descriptor: GPURenderPipelineDescriptor,
+	ref bufferCount: uint32,
+	ref attributeCount: uint32,
+): Vec<uint32> {
 	let buffers: Vec<uint32> = [];
 	let attributes: Vec<uint32> = [];
 	for (let b = 0; b < GPU_MAX_VERTEX_BUFFERS; b++) {
@@ -117,7 +131,10 @@ function vertexWords(descriptor: GPURenderPipelineDescriptor, ref bufferCount: u
 			if (attribute.format == null) { continue; }
 			attributes.push(attribute.shaderLocation as uint32);
 			attributes.push(b as uint32);
-			attributes.push(vertexFormat(attribute.format, `vertex.buffers[${b}].attributes[${a}].format`));
+			attributes.push(vertexFormat(
+				attribute.format,
+				`vertex.buffers[${b}].attributes[${a}].format`,
+			));
 			attributes.push(attribute.offset as uint32);
 			used = true;
 		}

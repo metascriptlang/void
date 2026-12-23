@@ -40,7 +40,9 @@ function bindingWritable(binding: GPUShaderBinding): boolean {
 		return match (bufferType) {
 			"storage" => true,
 			"read-only-storage" => false,
-			_ => { stop(`vulkan: GPUShaderBinding.bufferType '${bufferType}' is not a storage type`); },
+			_ => {
+				stop(`vulkan: GPUShaderBinding.bufferType '${bufferType}' is not a storage type`);
+			},
 		};
 	}
 	if (binding.kind == "storage-texture") {
@@ -65,11 +67,17 @@ export function descriptorType(kind: BindingKind): uint32 {
 }
 
 @noinline function refuseRenderStorage(binding: int32): never {
-	stop(`vulkan: shader binding ${binding} is writable storage or a storage texture in a render stage, which the vulkan backend does not track inside a render pass yet`);
+	stop(
+		`vulkan: shader binding ${binding} is writable storage or a storage texture in a render ` +
+			`stage, which the vulkan backend does not track inside a render pass yet`,
+	);
 }
 
 @noinline function refuseText(stage: string): never {
-	stop(`vulkan: GPUShaderModuleDescriptor.${stage}Code is text; Vulkan takes SPIR-V in ${stage}Bytecode`);
+	stop(
+		`vulkan: GPUShaderModuleDescriptor.${stage}Code is text; Vulkan takes SPIR-V in ` +
+			`${stage}Bytecode`,
+	);
 }
 
 function module(code: string, bytes: Vec<uint8>, stage: string): Result<uint64, ResourceError> {
@@ -108,7 +116,9 @@ function setKey(shader: ShaderNative, group: int32): Vec<uint32> {
 }
 
 function retireModules(ref r: VulkanResources, shader: ShaderNative): void {
-	if (shader.vertexOrCompute != 0) { retire(r, RetiredKind.Shader, shader.vertexOrCompute, NO_ALLOCATION); }
+	if (shader.vertexOrCompute != 0) {
+		retire(r, RetiredKind.Shader, shader.vertexOrCompute, NO_ALLOCATION);
+	}
 	if (shader.fragment != 0) { retire(r, RetiredKind.Shader, shader.fragment, NO_ALLOCATION); }
 }
 
@@ -133,7 +143,9 @@ export function createShaderModule(
 			size: descriptor.bindings[i].size,
 			viewDimension: descriptor.bindings[i].viewDimension,
 		};
-		if (!compute && (binding.writable || binding.kind == BindingKind.StorageTexture)) { refuseRenderStorage(binding.binding); }
+		if (!compute && (binding.writable || binding.kind == BindingKind.StorageTexture)) {
+			refuseRenderStorage(binding.binding);
+		}
 		shader.bindings[shader.bindingCount] = binding;
 		shader.bindingCount += 1;
 	}
@@ -152,13 +164,25 @@ export function createShaderModule(
 	if (layout != VULKAN_OK) { return Result.err(failure(layout)); }
 	if (compute) {
 		shader.computeEntry = entryName(descriptor.computeEntryPoint);
-		shader.vertexOrCompute = try module(descriptor.computeCode, descriptor.computeBytecode, "compute");
-		if (shader.vertexOrCompute == 0) { stop("vulkan: a compute GPUShaderModule needs computeBytecode"); }
+		shader.vertexOrCompute = try module(
+			descriptor.computeCode,
+			descriptor.computeBytecode,
+			"compute",
+		);
+		if (shader.vertexOrCompute == 0) {
+			stop("vulkan: a compute GPUShaderModule needs computeBytecode");
+		}
 	} else {
 		shader.vertexEntry = entryName(descriptor.vertexEntryPoint);
 		shader.fragmentEntry = entryName(descriptor.fragmentEntryPoint);
-		shader.vertexOrCompute = try module(descriptor.vertexCode, descriptor.vertexBytecode, "vertex");
-		if (shader.vertexOrCompute == 0) { stop("vulkan: a render GPUShaderModule needs vertexBytecode"); }
+		shader.vertexOrCompute = try module(
+			descriptor.vertexCode,
+			descriptor.vertexBytecode,
+			"vertex",
+		);
+		if (shader.vertexOrCompute == 0) {
+			stop("vulkan: a render GPUShaderModule needs vertexBytecode");
+		}
 		const fragment = module(descriptor.fragmentCode, descriptor.fragmentBytecode, "fragment");
 		if (!fragment.ok) {
 			retireModules(r, shader);
@@ -170,7 +194,11 @@ export function createShaderModule(
 	return Result.ok(null);
 }
 
-export function destroyShaderModule(ref p: VulkanPipelines, ref r: VulkanResources, id: uint32): void {
+export function destroyShaderModule(
+	ref p: VulkanPipelines,
+	ref r: VulkanResources,
+	id: uint32,
+): void {
 	giveUpPipelines();
 	retireModules(r, p.shaders[slotOf(id)]);
 	vacate(p.shaders, id);

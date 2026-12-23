@@ -47,7 +47,11 @@ export function createRenderPipeline(
 	return Result.ok(null);
 }
 
-export function createComputePipeline(ref p: VulkanPipelines, id: uint32, descriptor: GPUComputePipelineDescriptor): Result<void, ResourceError> {
+export function createComputePipeline(
+	ref p: VulkanPipelines,
+	id: uint32,
+	descriptor: GPUComputePipelineDescriptor,
+): Result<void, ResourceError> {
 	const shader = p.shaders[slotOf(descriptor.compute.module.id)];
 	const entry = entryName(descriptor.compute.entryPoint);
 	checkedComputeModule(shader.compute, entry, shader.computeEntry);
