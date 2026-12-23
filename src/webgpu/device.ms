@@ -143,7 +143,6 @@ import {
 	isStripTopology,
 	markBufferWritten,
 	markBindGroupSet,
-	markBindGroupSet,
 	markIndexSet,
 	markOcclusionBegun,
 	markOcclusionEnded,
@@ -202,11 +201,33 @@ export type GPUNativeSwapchain = backend.NativeSwapchain;
 let swapchainColor: uint32 = 0;
 let swapchainDepth: uint32 = 0;
 
+function reserveSwapchain(): void {
+	const canvas = cachedCanvas();
+	const depthFormat = canvas.depthFormat;
+	swapchainColor = reserveSwapchainTexture(canvas.format, (GPUTextureUsage.RENDER_ATTACHMENT as int32) | (GPUTextureUsage.COPY_SRC as int32));
+	swapchainDepth = depthFormat == null ? 0 : reserveSwapchainTexture(depthFormat, GPUTextureUsage.RENDER_ATTACHMENT as int32);
+	backend.adoptSwapchain(swapchainColor, swapchainDepth);
+}
+
 let deviceThread: uint64 = 0;
 let requested: GPUDevice = { id: 0, queue: { id: 0 } };
 let timestampPipeline: uint32 = 0;
 let timestampScale: uint32 = 0;
 let timestampModule: uint32 = 0;
+
+function forgetTimestampPipeline(): void {
+	timestampPipeline = 0;
+	timestampScale = 0;
+	timestampModule = 0;
+}
+
+function convertTimestampsOn(device: GPUDevice): void {
+	requested = device;
+	forgetTimestampPipeline();
+}
+
+function enterDeviceThread(): void { deviceThread = currentThread(); }
+function leaveDeviceThread(): void { deviceThread = 0; }
 
 @noinline function stopOffThread(call: string): never {
 	if (deviceThread == 0) { stop(`${call} with no device: requestDevice has not run, or GPUDevice.destroy ended it`); }
@@ -225,23 +246,16 @@ let timestampModule: uint32 = 0;
 export function requestDevice(environment: GPUNativeEnvironment): GPUDevice {
 	backend.beginUse();
 	defer backend.endUse();
-	deviceThread = currentThread();
+	enterDeviceThread();
 	resetEncoder();
 	resetFrame();
 	resetRecords(backend.BACKEND);
 	cacheCanvas(environment.colorFormat, environment.depthFormat, environment.sampleCount);
 	const device = backend.setup(environment);
-	requested = device;
-	timestampPipeline = 0;
-	timestampScale = 0;
-	timestampModule = 0;
+	convertTimestampsOn(device);
 	cacheLimits(backend.limits());
 	cacheFeatures(backend.features());
-	const canvas = cachedCanvas();
-	const depthFormat = canvas.depthFormat;
-	swapchainColor = reserveSwapchainTexture(canvas.format, (GPUTextureUsage.RENDER_ATTACHMENT as int32) | (GPUTextureUsage.COPY_SRC as int32));
-	swapchainDepth = depthFormat == null ? 0 : reserveSwapchainTexture(depthFormat, GPUTextureUsage.RENDER_ATTACHMENT as int32);
-	backend.adoptSwapchain(swapchainColor, swapchainDepth);
+	reserveSwapchain();
 	return device;
 }
 
@@ -267,10 +281,8 @@ export function destroy(this self: GPUDevice): void {
 	for (const id of bufferRecords.liveIds()) { destroy({ id: id } as GPUBuffer); }
 	backend.shutdown();
 	resetEncoder();
-	deviceThread = 0;
-	timestampPipeline = 0;
-	timestampScale = 0;
-	timestampModule = 0;
+	leaveDeviceThread();
+	forgetTimestampPipeline();
 }
 
 function discardView(id: uint32): void {
