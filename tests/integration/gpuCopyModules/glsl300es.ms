@@ -3,16 +3,16 @@
 
 import { GPUShaderModuleDescriptor } from "../../../src/webgpu/types.ms";
 
-const TEXT_6c3aa18c66fe2ef74c2a887f609880b414155149f4a67be1093d6f86ef4d5e62 = "#version 300 es\n\nlayout(location = 0) in vec2 position;\n\nvoid main()\n{\n    gl_Position = vec4(position, 0.5, 1.0);\n    return;\n}\n";
-const TEXT_8ef6eec9d5cc6d36e43b68c568eb4b9a6dc858f262a8ae906c861f1557556ca6 = "#version 300 es\nprecision highp float;\nprecision highp int;\n\nuniform highp sampler2D sourceTexture_SPIRV_Cross_DummySampler;\n\nlayout(location = 0) out highp vec4 fragColor;\n\nvoid main()\n{\n    highp ivec2 size = textureSize(sourceTexture_SPIRV_Cross_DummySampler, 0);\n    highp ivec2 p = clamp(ivec2(clamp(gl_FragCoord.xy, vec2(-2147483648.0), vec2(2147483520.0))), ivec2(0, 0), size - ivec2(1, 1));\n    fragColor = vec4(texelFetch(sourceTexture_SPIRV_Cross_DummySampler, ivec2(min(uvec2(p), uvec2(textureSize(sourceTexture_SPIRV_Cross_DummySampler, 0)) - uvec2(1u, 1u))), 0).xyz, 1.0);\n    return;\n}\n";
+const TEXT_a1afb942101ec0916e3175179395744961472b8aa4710179f3e0f5bbb87fe3aa = "#version 300 es\nuniform highp vec4 targetRows;\n\nlayout(location = 0) in vec2 position;\n\nvoid main()\n{\n    gl_Position = vec4(position, 0.5, 1.0);\n    gl_Position.y *= targetRows.x;\n    return;\n}\n";
+const TEXT_582d6ab98a999b5b73df77efd1d267b175925738cc2c2245a7f703480cebe430 = "#version 300 es\nuniform highp vec4 targetRows;\nprecision highp float;\nprecision highp int;\n\nvec4 pixelPosition;\n\nuniform highp sampler2D sourceTexture_SPIRV_Cross_DummySampler;\n\nlayout(location = 0) out highp vec4 fragColor;\n\nvoid main()\n{\n    pixelPosition = vec4(gl_FragCoord.x, targetRows.y - targetRows.x * gl_FragCoord.y, gl_FragCoord.zw);\n    highp ivec2 size = textureSize(sourceTexture_SPIRV_Cross_DummySampler, 0);\n    highp ivec2 p = clamp(ivec2(clamp(pixelPosition.xy, vec2(-2147483648.0), vec2(2147483520.0))), ivec2(0, 0), size - ivec2(1, 1));\n    fragColor = vec4(texelFetch(sourceTexture_SPIRV_Cross_DummySampler, ivec2(min(uvec2(p), uvec2(textureSize(sourceTexture_SPIRV_Cross_DummySampler, 0)) - uvec2(1u, 1u))), 0).xyz, 1.0);\n    return;\n}\n";
 
 export function gpuCopyShaderModule(): GPUShaderModuleDescriptor {
 	return {
 		label: "gpuCopy",
-		vertexCode: TEXT_6c3aa18c66fe2ef74c2a887f609880b414155149f4a67be1093d6f86ef4d5e62,
+		vertexCode: TEXT_a1afb942101ec0916e3175179395744961472b8aa4710179f3e0f5bbb87fe3aa,
 		vertexEntryPoint: "main",
 		vertexBytecode: [],
-		fragmentCode: TEXT_8ef6eec9d5cc6d36e43b68c568eb4b9a6dc858f262a8ae906c861f1557556ca6,
+		fragmentCode: TEXT_582d6ab98a999b5b73df77efd1d267b175925738cc2c2245a7f703480cebe430,
 		fragmentEntryPoint: "main",
 		fragmentBytecode: [],
 		bindings: [
