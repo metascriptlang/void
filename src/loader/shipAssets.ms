@@ -53,22 +53,30 @@ function nameEnds(code: int32): boolean {
 	return code < 32 || code == 34 || code == 39 || code == 96 || code == 92;
 }
 
+// Where `sought` stands in `bytes` with something after it.
+function placesOf(bytes: Buffer, sought: Buffer): int32[] {
+	const places: int32[] = [];
+	for (let at = 0; at + (sought.length as int32) < (bytes.length as int32); at++) {
+		let same = 0;
+		while (same < sought.length && bytes[at + same] == sought[same]) { same++; }
+		if (same == sought.length) { places.push(at); }
+	}
+	return places;
+}
+
 // Each name shaped as assetName makes it, with where it starts in `bytes`.
 function namesIn(bytes: Buffer): Map<string, int32[]> {
 	const found: Map<string, int32[]> = new Map<string, int32[]>();
-	const folder = Buffer.fromString(ASSET_FOLDER, "utf8");
-	const last = (bytes.length as int32) - (folder.length as int32);
-	for (let at = 0; at <= last; at++) {
-		let same = 0;
-		while (same < folder.length && bytes[at + same] == folder[same]) { same++; }
-		if (same < folder.length) { continue; }
-		let end = at;
-		while (end < (bytes.length as int32) && !nameEnds(bytes[end] as int32)) { end++; }
-		const name = bytes.subarray(at, end).toString();
+	let end: int32 = 0;
+	for (const at of placesOf(bytes, Buffer.fromString(ASSET_FOLDER, "utf8"))) {
+		if (at < end) { continue; }
+		let until = at;
+		while (until < (bytes.length as int32) && !nameEnds(bytes[until] as int32)) { until++; }
+		const name = bytes.subarray(at, until).toString();
 		if (digitsAt(name) < 0) { continue; }
 		if (!found.has(name)) { found.set(name, []); }
 		found.get(name)!.push(at);
-		at = end;
+		end = until;
 	}
 	return found;
 }
@@ -129,13 +137,10 @@ function isNamePart(code: int32): boolean {
 function definesFor(file: string, bytes: Buffer): string[] {
 	const asked = Buffer.fromString(`${file} -d:`, "utf8");
 	const defines: string[] = [];
-	for (let at = 0; at + (asked.length as int32) < (bytes.length as int32); at++) {
-		let same = 0;
-		while (same < asked.length && bytes[at + same] == asked[same]) { same++; }
-		if (same < asked.length) { continue; }
-		let end = at + same;
+	for (const at of placesOf(bytes, asked)) {
+		let end = at + (asked.length as int32);
 		while (end < (bytes.length as int32) && isNamePart(bytes[end] as int32)) { end++; }
-		const define = bytes.subarray(at + same, end).toString();
+		const define = bytes.subarray(at + asked.length, end).toString();
 		if (!defines.includes(define)) { defines.push(define); }
 	}
 	return defines;
@@ -218,10 +223,8 @@ function ship(depfile: string, program: string, out: string): ShippedFile[] {
 		return copied;
 	}
 	if (!writeFileBytes(join(out, basename(named)), bytes).ok) { stop(`cannot write ${basename(named)}`); }
-	{
-		for (const beside of [program, stem + ".data"]) {
-			if (isFile(beside) && !copyFile(beside, join(out, basename(beside))).ok) { stop(`cannot copy ${beside}`); }
-		}
+	for (const beside of [program, stem + ".data"]) {
+		if (isFile(beside) && !copyFile(beside, join(out, basename(beside))).ok) { stop(`cannot copy ${beside}`); }
 	}
 	return copied;
 }
