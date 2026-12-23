@@ -12,6 +12,7 @@ import {
 	squaredDistance,
 	windingAt,
 } from "../trueType/sdf";
+import { sqrtf } from "../../math/mat4";
 
 export const SDF_EM: float32 = 32.0;
 export const SDF_PAD: int32 = 4;
@@ -30,17 +31,13 @@ function absF(value: float32): float32 {
 	return Math.abs(value as float64) as float32;
 }
 
-function sqrtF(value: float32): float32 {
-	return Math.sqrt(value as float64) as float32;
-}
-
 const EPS: float32 = 1.0 / 1024;
 const EPS2: float32 = EPS * EPS;
 const FAR: float32 = 999999.0;
 const BOUND_SLACK: float32 = 1.0 / 64;
 
-// A segment at the tile's scale, points named as stb_truetype's GetGlyphSDF names them: 0 its end, then a
-// line's start, or a curve's control point and start. The box holds the points.
+// A segment at the tile's scale, points named as stb_truetype's GetGlyphSDF names them: 0 its end,
+// then a line's start, or a curve's control point and start. The box holds the points.
 struct Edge {
 	curve: boolean;
 	x0: float32;
@@ -85,7 +82,7 @@ function edgesOf(verts: Vec<Vertex>, scaleX: float32, scaleY: float32): Vec<Edge
 		const startX: float32 = (verts[i - 1].x as float32) * scaleX;
 		const startY: float32 = (verts[i - 1].y as float32) * scaleY;
 		if (v.kind == VERTEX_LINE) {
-			const length: float32 = sqrtF(squaredDistance(startX, startY, x0, y0));
+			const length: float32 = sqrtf(squaredDistance(startX, startY, x0, y0));
 			if (length >= EPS) { edges.push(lineEdge(x0, y0, startX, startY, 1.0 / length)); }
 		} else if (v.kind == VERTEX_CURVE) {
 			edges.push(curveEdge(x0, y0, (v.cx as float32) * scaleX, (v.cy as float32) * scaleY,
@@ -98,7 +95,7 @@ function edgesOf(verts: Vec<Vertex>, scaleX: float32, scaleY: float32): Vec<Edge
 function nearerOnLine(e: Edge, sx: float32, sy: float32, bound: float32): float32 {
 	let minDist: float32 = bound;
 	const dist2 = squaredDistance(e.x0, e.y0, sx, sy);
-	if (dist2 < minDist * minDist) { minDist = sqrtF(dist2); }
+	if (dist2 < minDist * minDist) { minDist = sqrtf(dist2); }
 	const dx: float32 = e.x1 - e.x0;
 	const dy: float32 = e.y1 - e.y0;
 	const px: float32 = e.x0 - sx;
@@ -135,7 +132,7 @@ function nearestOnCurve(e: Edge, sx: float32, sy: float32, res: float32[]): int3
 	}
 	const discriminant: float32 = b * b - 4 * a * c;
 	if (discriminant < 0) { return 0; }
-	const root: float32 = sqrtF(discriminant);
+	const root: float32 = sqrtf(discriminant);
 	res[0] = (-b - root) / (2 * a);
 	res[1] = (-b + root) / (2 * a);
 	return 2;
@@ -147,7 +144,7 @@ function nearerOnCurve(
 	let minDist: float32 = bound;
 	const roots: int32 = nearestOnCurve(e, sx, sy, res);
 	const end2 = squaredDistance(e.x0, e.y0, sx, sy);
-	if (end2 < minDist * minDist) { minDist = sqrtF(end2); }
+	if (end2 < minDist * minDist) { minDist = sqrtf(end2); }
 	for (let r: int32 = 0; r < roots; r++) {
 		const t: float32 = res[r];
 		if (t < 0.0 || t > 1.0) { continue; }
@@ -155,7 +152,7 @@ function nearerOnCurve(
 		const px: float32 = it * it * e.x0 + 2 * t * it * e.x1 + t * t * e.x2;
 		const py: float32 = it * it * e.y0 + 2 * t * it * e.y1 + t * t * e.y2;
 		const dist2 = squaredDistance(px, py, sx, sy);
-		if (dist2 < minDist * minDist) { minDist = sqrtF(dist2); }
+		if (dist2 < minDist * minDist) { minDist = sqrtf(dist2); }
 	}
 	return minDist;
 }
@@ -175,8 +172,10 @@ export function distanceFill(
 	const hits: float32[] = new Array<float32>(4);
 	const res: float32[] = new Array<float32>(3);
 	// Past these distances the texel is 0 outside and 255 inside, whatever the distance is.
-	const reachOutside: float32 = (outline ? 0.5 : (SDF_EDGE as float32) / SDF_DIST_SCALE) + bias;
-	const reachInside: float32 = (outline ? 0.5 : ((255 - SDF_EDGE) as float32) / SDF_DIST_SCALE) - bias;
+	const reachOutside: float32 =
+		(outline ? 0.5 : (SDF_EDGE as float32) / SDF_DIST_SCALE) + bias;
+	const reachInside: float32 =
+		(outline ? 0.5 : ((255 - SDF_EDGE) as float32) / SDF_DIST_SCALE) - bias;
 	for (let y: int32 = box.y0; y < box.y1; y++) {
 		const sy: float32 = (y as float32) + 0.5;
 		crossingsOfRow(sy / -scale, verts, hits, crossings);
@@ -184,9 +183,10 @@ export function distanceFill(
 		for (let x: int32 = box.x0; x < box.x1; x++) {
 			const sx: float32 = (x as float32) + 0.5 - shiftX;
 			const inside: boolean = windingAt(sx / scale, crossings) != 0;
-			// No edge is farther than one pixel past the left neighbour's nearest one, so the search
-			// starts there and most curves never have their cubic solved.
-			const bound: float32 = minF(before + 1.0, inside ? reachInside : reachOutside) + BOUND_SLACK;
+			// No edge is farther than one pixel past the left neighbour's nearest one, so the
+			// search starts there and most curves never have their cubic solved.
+			const bound: float32 =
+				minF(before + 1.0, inside ? reachInside : reachOutside) + BOUND_SLACK;
 			let minDist: float32 = bound;
 			if (bound > 0.0) {
 				for (const e of edges) {
