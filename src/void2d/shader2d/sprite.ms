@@ -16,7 +16,7 @@ import {
 import { clipEdgeDistance, roundClipPoint, roundClipCoverage } from "./clip";
 import { PixelColor } from "./pixelColor";
 
-// viewport.xy the framebuffer size in pixels, .z flipV, .w a source already premultiplied;
+// viewport.xy the framebuffer size in pixels, .w a source already premultiplied;
 // clipU/clipV an edge axis in xy and its accepted projection interval in zw, off when w <= z;
 // clipRoundU/V a rounded clip's axis, offset and half extent in device pixels and clipRadii its
 // corners TL TR BR BL, off when all four are zero.
@@ -86,7 +86,7 @@ export function spriteVs(input: SpriteAttributes, b: SpriteVertexBindings): Spri
 	const ndc = vec2f(moved.x / viewport.x * 2.0 - 1.0, 1.0 - moved.y / viewport.y * 2.0);
 	const t = mix(input.iUv.xy, input.iUv.zw, input.corner);
 	return {
-		uv: viewport.z > 0.5 ? vec2f(t.x, 1.0 - t.y) : t,
+		uv: t,
 		color: input.iColor,
 		srcPremult: viewport.w,
 		clipDistance: clipDistance,

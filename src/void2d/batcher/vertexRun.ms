@@ -20,7 +20,7 @@ import {
 	keepDrawn, pipelineChanged, startBindings,
 } from "./bound";
 import {
-	NO_RAMP_COLORS, NO_RAMP_STOPS, clipLanes, flag, flipFlag, gammaRatios, matrixAt, rampColorsAt,
+	NO_RAMP_COLORS, NO_RAMP_STOPS, clipLanes, flag, gammaRatios, matrixAt, rampColorsAt,
 	rampStopsAt, runEffect, textParams, vec4At,
 } from "./uniforms";
 
@@ -82,7 +82,7 @@ function applyVertexParams(
 	const scale: float32 = deviceScaleOf(cmd, frame.dpiScale);
 	const m: Homography2D = commandHomography(cmd, 0);
 	const params: BatchParams = {
-		viewport: vec4f(pass.width, pass.height, flipFlag(view), flag(premultiplied)),
+		viewport: vec4f(pass.width, pass.height, 0.0, flag(premultiplied)),
 		model0: vec4f(m.a, m.b, m.c, m.d),
 		model1: vec4f(m.tx, m.ty, glyphPageViewMode(view), scale),
 		globalColor: vec4f(1.0),

@@ -80,7 +80,7 @@ export function projectiveVs(
 		);
 	}
 	return {
-		uv: viewport.z > 0.5 ? vec2f(input.uv0.x, 1.0 - input.uv0.y) : input.uv0,
+		uv: input.uv0,
 		color: input.color0 * b.void2d_params.globalColor,
 		srcPremult: viewport.w,
 		coverageTexture: model1.z,

@@ -15,7 +15,7 @@ import { clipEdgeDistance, roundClipPoint } from "./clip";
 import { floorMod } from "./pattern";
 import { srgbToLinear, linearToOklab } from "./colour";
 
-// viewport.xy the logical size, .z flipV, .w physical pixels per logical pixel.
+// viewport.xy the logical size, .w physical pixels per logical pixel.
 export struct UiParams {
 	viewport: Vec4f;
 	clipU: Vec4f;
@@ -31,9 +31,10 @@ export struct UiVertexBindings {
 }
 
 // Per instance: iAffine a,b,c,d; iOriginSize tx,ty,w,h; iUvRadii an image's u0,v0,u1,v1 or a box's
-// four corner radii TL TR BR BL; iBorders the side widths L T R B; iParams0.x the mode, then
-// per-mode parameters; iParams1 gradient stops or a shadow's offset and spread; iClipRect the
-// scissor's x0,y0,x1,y1, read when the draw's clipU is off.
+// four corner radii TL TR BR BL; iBorders the side widths L T R B, or an image's corner radii;
+// iParams0.x the mode, then per-mode parameters; iParams1 gradient stops or a shadow's offset and
+// spread. An image's tile is u0,v0,u1 in iParams0.yzw and v1 in iParams1.z, after its grayscale and
+// premultiplied flags. iClipRect the scissor's x0,y0,x1,y1, read when the draw's clipU is off.
 export struct UiAttributes {
 	corner: Vec2f;
 	iAffine: Vec4f;
@@ -106,7 +107,7 @@ export function uiVs(input: UiAttributes, b: UiVertexBindings): UiVaryings {
 	const clip = vec4f(ndc, 0.0, 1.0);
 	const over = size.x > 0.0 && size.y > 0.0 ? local / size : vec2f(0.0);
 	const t = mix(input.iUvRadii.xy, input.iUvRadii.zw, over);
-	const uv = mode == 2.0 || mode == 3.0 ? (viewport.z > 0.5 ? vec2f(t.x, 1.0 - t.y) : t) : over;
+	const uv = mode == 2.0 || mode == 3.0 ? t : over;
 	const borders = input.iBorders;
 	// An Oklab box gradient's two stops convert once per vertex, not per fragment, as GPUI's
 	// prepare_gradient_color does: measured 42.4 -> 30.3 ms at 4000 full-screen layers.

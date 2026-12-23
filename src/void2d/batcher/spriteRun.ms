@@ -14,7 +14,7 @@ import {
 	applyParams, applyRunBindings, applyShaderBlock, bindTable, drawsLikeLast, ensureScissor,
 	keepDrawn, pipelineChanged, startBindings,
 } from "./bound";
-import { clipLanes, flag, flipFlag } from "./uniforms";
+import { clipLanes, flag } from "./uniforms";
 
 when (voidProfiler) {
 	import { coverSpriteRun } from "./covered";
@@ -89,7 +89,7 @@ function applySpriteParams(
 	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: uint32, data: RecordedFrame,
 ): void {
 	const params: SpriteParams = {
-		viewport: vec4f(pass.width, pass.height, flipFlag(view), flag(premultipliedSource(cmd))),
+		viewport: vec4f(pass.width, pass.height, 0.0, flag(premultipliedSource(cmd))),
 		...clipLanes(cmd, deviceScaleOf(cmd, frame.dpiScale), data),
 	};
 	writeUniform<SpriteParams>(spriteParams, 0, params);

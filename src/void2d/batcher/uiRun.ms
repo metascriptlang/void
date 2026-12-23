@@ -15,7 +15,7 @@ import {
 	keepDrawn, pipelineChanged, startBindings,
 } from "./bound";
 import {
-	clipLanes, flag, flipFlag, gammaRatios, matrixAt, runEffect, textParams, vec4At,
+	clipLanes, flag, gammaRatios, matrixAt, runEffect, textParams, vec4At,
 } from "./uniforms";
 
 when (voidProfiler) {
@@ -57,7 +57,7 @@ function applyUiParams(
 ): void {
 	const scale: float32 = deviceScaleOf(cmd, frame.dpiScale);
 	const params: UiParams = {
-		viewport: vec4f(pass.width, pass.height, flipFlag(view), scale),
+		viewport: vec4f(pass.width, pass.height, 0.0, scale),
 		...clipLanes(cmd, scale, data),
 	};
 	writeUniform<UiParams>(uiParams, 0, params);

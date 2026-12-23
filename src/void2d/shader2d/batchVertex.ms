@@ -1,8 +1,7 @@
 import { Vec2f, Vec4f, binding, builtin, vec2f, vec4f } from "../../shader/std";
 import { clipEdgeDistance, roundClipPoint } from "./clip";
 
-// viewport.xy the framebuffer size in pixels, .z flipV (1 when sampling a GL render target), .w
-// a premultiplied source with no effect; model0 the 2D affine's linear part (a,b,c,d), model1.xy
+// viewport.xy the framebuffer size in pixels, .w a premultiplied source with no effect; model0 the 2D affine's linear part (a,b,c,d), model1.xy
 // its translation, .z an R8 glyph-coverage texture, .w device pixels per unit; globalColor
 // multiplies the per-vertex tint.
 export struct BatchParams {
@@ -59,7 +58,7 @@ export function vs(input: BatchAttributes, b: BatchVertexBindings): BatchVarying
 		world, b.void2d_params.clipRoundU, b.void2d_params.clipRoundV, clipRadii);
 	const ndc = vec2f(moved.x / viewport.x * 2.0 - 1.0, 1.0 - moved.y / viewport.y * 2.0);
 	return {
-		uv: viewport.z > 0.5 ? vec2f(input.uv0.x, 1.0 - input.uv0.y) : input.uv0,
+		uv: input.uv0,
 		color: input.color0 * b.void2d_params.globalColor,
 		srcPremult: viewport.w,
 		coverageTexture: model1.z,

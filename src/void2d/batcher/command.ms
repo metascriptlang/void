@@ -1,4 +1,3 @@
-import { doorViewIsColorAttachment } from "../../gpu/doorGpu.ms";
 import { CMD_SAMPLER, SAMPLER_COUNT } from "../commandFields";
 import { truncated } from "../coverage";
 
@@ -25,8 +24,4 @@ export function samplerOf(cmd: Readonly<Span<float32>>): int32 {
 
 export function premultipliedSource(cmd: Readonly<Span<float32>>): boolean {
 	return sourceOf(cmd) >= SAMPLER_COUNT;
-}
-
-export function sampledTarget(view: uint32): boolean {
-	return doorViewIsColorAttachment(view) != 0;
 }

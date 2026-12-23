@@ -3,7 +3,7 @@ import {
 } from "../commandFields";
 import { CommandKind, Pipeline, spriteRunsJoin } from "../displayList";
 import { SPRITE_MULTI_SLOTS } from "../shader2d";
-import { fail, field, sampledTarget } from "./command";
+import { fail, field } from "./command";
 import { device } from "./deviceResources";
 import { JoinPlan, replay } from "./input";
 
@@ -41,7 +41,6 @@ function planJoins(
 		const at: int32 = plan.views.length as int32;
 		if (isSpriteDraw(cmds[i * COMMAND_FLOATS..(i + 1) * COMMAND_FLOATS])) {
 			const first: uint32 = replayView(cmds[i * COMMAND_FLOATS..(i + 1) * COMMAND_FLOATS]);
-			const flipped: boolean = sampledTarget(first);
 			plan.views.push(first);
 			while (
 				j + 1 < count && spriteRunsJoin(cmds, j * COMMAND_FLOATS, (j + 1) * COMMAND_FLOATS)
@@ -49,7 +48,6 @@ function planJoins(
 				const next: uint32 = replayView(
 					cmds[(j + 1) * COMMAND_FLOATS..(j + 2) * COMMAND_FLOATS],
 				);
-				if (sampledTarget(next) != flipped) { break; }
 				if (slotIn(plan.views, at, next) < 0) {
 					if ((plan.views.length as int32) - at == SPRITE_MULTI_SLOTS) { break; }
 					plan.views.push(next);

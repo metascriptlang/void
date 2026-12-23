@@ -1,5 +1,5 @@
 import {
-	DOOR_BUFFER_VERTEX, DOOR_BUFFER_INDEX, PixelFormat, doorOriginTopLeft, doorMakeTexture,
+	DOOR_BUFFER_VERTEX, DOOR_BUFFER_INDEX, PixelFormat, doorMakeTexture,
 	doorMakeTextureView, doorMakeSampler,
 } from "../../gpu/doorGpu.ms";
 import { CMD_BLEND, CMD_RT_MODE, CMD_SHADER, SAMPLER_COUNT } from "../commandFields";
@@ -39,7 +39,6 @@ const FULLSCREEN_QUAD: float32[] = [
 const WHITE_TEXEL: uint8[] = [255, 255, 255, 255];
 
 class DeviceResources {
-	originTopLeft: boolean = false;
 	unitQuad: uint32 = 0;
 	unitQuadIndices: uint32 = 0;
 	fsQuad: uint32 = 0;
@@ -82,7 +81,6 @@ export function commandPipeline(
 }
 
 export function makeDeviceResources(): void {
-	device.originTopLeft = doorOriginTopLeft() != 0;
 	device.unitQuad = makeStaticBuffer(DOOR_BUFFER_VERTEX, UNIT_QUAD, "unit quad");
 	device.unitQuadIndices = makeStaticBuffer(
 		DOOR_BUFFER_INDEX, UNIT_QUAD_INDICES, "unit quad index",

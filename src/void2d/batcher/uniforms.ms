@@ -2,8 +2,7 @@ import { CMD_CLIP_ROUND_U, CMD_CLIP_U_X, CMD_EFFECT } from "../commandFields";
 import { EFFECT_FLOATS } from "../displayList";
 import { zeroFloats } from "../zeros";
 import { Mat4x4f, Vec4f, mat4x4f, vec4f } from "../../shader/std";
-import { field, sampledTarget } from "./command";
-import { device } from "./deviceResources";
+import { field } from "./command";
 import { RecordedFrame, runScope } from "./input";
 
 const textGamma: float32[] = zeroFloats(4);
@@ -85,10 +84,6 @@ export function clipLanes(
 		clipRadii: scaledVec4At(cmd, CMD_CLIP_ROUND_U + 8, scale),
 		shift: shiftOf(data.scopes, runScope(cmd, data)),
 	};
-}
-
-export function flipFlag(view: uint32): float32 {
-	return flag(sampledTarget(view) && !device.originTopLeft);
 }
 
 export function runEffect(cmd: Readonly<Span<float32>>, data: RecordedFrame): int32 | null {

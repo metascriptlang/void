@@ -121,7 +121,6 @@ when (voidDummy || (windows && !voidVulkan)) {
 		doorMakeTargetImage,
 		doorMakeTextureView,
 		doorMakeImage,
-		doorViewIsColorAttachment,
 		doorUniformStamp,
 		doorDraw,
 		doorMakeBufferOf,
@@ -322,24 +321,6 @@ when (voidDummy || (windows && !voidVulkan)) {
 		const c: uint32 = doorMakeBuffer(DOOR_BUFFER_VERTEX, none, 16);
 		assert doorAppendBufferOf(c, four) == 0;
 		assert doorAppendBufferOf(c, [1.0]) == -1;
-		closeScene(scene);
-	}
-
-	test "a view is a color attachment when its texture is one, and a destroyed view is not" {
-		const scene: Scene = openScene();
-		const colorView: uint32 = doorMakeTextureView(doorMakeTargetImage(SIZE, SIZE, RGBA8));
-		const depthView: uint32 = doorMakeTextureView(
-			doorMakeTargetImage(SIZE, SIZE, PixelFormat.Depth as int32),
-		);
-		assert doorViewIsColorAttachment(colorView) == 1;
-		assert doorViewIsColorAttachment(colorView) == 1;
-		assert doorViewIsColorAttachment(depthView) == 0;
-		assert doorViewIsColorAttachment(0) == 0;
-		doorDestroyView(colorView);
-		assert doorViewIsColorAttachment(colorView) == 0;
-		const picture: uint32[] = new Array(16);
-		const mipped: uint32 = doorMakeTextureView(doorMakeImage(picture, 4, 4, 3));
-		assert mipped != 0 && doorViewIsColorAttachment(mipped) == 0;
 		closeScene(scene);
 	}
 
