@@ -30,6 +30,12 @@ function drawViewOf(
 	};
 }
 
+// What a view whose six planes face in shows of particles that reach `reach` around their place, all of
+// them when it gives none.
+function seenWithin(sink planes: Vec<Vec4>, reach: Vec4f): Seen {
+	return planes.length == 0 ? everything() : { planes, reach };
+}
+
 // How far a particle's quad reaches: the pivot moves it by its sizes, a stretch draws it out behind the
 // particle. A least size on screen reaches as far as the camera is away, so nothing is left out then.
 function seenBy(sys: ParticleSystem, sink planes: Vec<Vec4>, cameraVelocity: Vec3): Seen {
@@ -51,12 +57,12 @@ function seenBy(sys: ParticleSystem, sink planes: Vec<Vec4>, cameraVelocity: Vec
 // sortMode draws them seen from `eye` along `forward`; a view's six `planes`, facing in, leave out what
 // none of it shows.
 export function writeGpuTargetPoints(
-	sys: ParticleSystem, eye: Vec3, forward: Vec3, stream: GpuStream, planes: Vec<Vec4> = [],
+	sys: ParticleSystem, eye: Vec3, forward: Vec3, stream: GpuStream, sink planes: Vec<Vec4> = [],
 ): void {
 	if (sys.gpuSim < 0) { return; }
 	recordWaiting();
 	let order = targets[sys.gpuSim].order;
-	const seen: Seen = planes.length == 0 ? everything() : { planes, reach: vec4f(1.0, 0.0, 0.0, 0.0) };
+	const seen: Seen = seenWithin(planes, vec4f(1.0, 0.0, 0.0, 0.0));
 	writePointsGpu(order, targets[sys.gpuSim].sim, drawViewOf(sys, eye, forward, seen), stream);
 	targets[sys.gpuSim].order = order;
 }
@@ -104,7 +110,7 @@ export function writeGpuTargetTrails(sys: ParticleSystem, right: Vec3, up: Vec3,
 // vertex from its mesh's origin.
 export function writeGpuTargetMeshes(
 	sys: ParticleSystem, eye: Vec3, forward: Vec3, up: Vec3, streams: Readonly<Span<MeshStream>>,
-	planes: Vec<Vec4> = [], farthest: float32 = 0.0,
+	sink planes: Vec<Vec4> = [], farthest: float32 = 0.0,
 ): void {
 	if (sys.gpuSim < 0) { return; }
 	recordWaiting();
@@ -114,7 +120,7 @@ export function writeGpuTargetMeshes(
 	let widest: float32 = 0.0;
 	for (const mesh of streams) { widest = Math.max(widest, mesh.bounds.length()); }
 	const reach: float32 = 2.0 * (farthest + renderer.pivot.length() * widest);
-	const seen: Seen = planes.length == 0 ? everything() : { planes, reach: vec4f(reach, 0.0, 0.0, 0.0) };
+	const seen: Seen = seenWithin(planes, vec4f(reach, 0.0, 0.0, 0.0));
 	writeMeshesGpu(order, targets[sys.gpuSim].sim, drawViewOf(sys, eye, forward, seen), rows, streams);
 	targets[sys.gpuSim].order = order;
 }
