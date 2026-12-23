@@ -42,18 +42,20 @@ export function convertFormat<T>(
 ): Vec<T> {
 	let good: Vec<T> = new Array<T>(reqComp * count);
 	const grey = imgN < 3;
+	const green: int32 = grey ? 0 : 1;
+	const blue: int32 = grey ? 0 : 2;
 	const hasAlpha = (imgN & 1) == 0;
 	let src: int32 = 0;
 	let dest: int32 = 0;
 	for (let i: int32 = 0; i < count; i++) {
 		if (reqComp >= 3) {
 			good[dest] = data[src];
-			good[dest + 1] = data[grey ? src : src + 1];
-			good[dest + 2] = data[grey ? src : src + 2];
+			good[dest + 1] = data[src + green];
+			good[dest + 2] = data[src + blue];
 		} else {
 			good[dest] = grey
 				? data[src]
-				: computeY(data[src] as int32, data[src + 1] as int32, data[src + 2] as int32) as T;
+				: computeY(data[src] as int32, data[src + green] as int32, data[src + blue] as int32) as T;
 		}
 		if ((reqComp & 1) == 0) {
 			good[dest + reqComp - 1] = hasAlpha ? data[src + imgN - 1] : opaque;
