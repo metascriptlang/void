@@ -210,7 +210,8 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   error naming why (`GpuTargetWithoutCompute`, `GpuTargetCannotRun` with `gpuSimGap`), as Babylon
   refuses a GPU system the device lacks. Auto takes the GPU only on Metal and D3D12, the backends that
   have run `particleExecutorCheck` on a graphics card (`AUTO_GPU_BACKEND`; the person, 2026-12-22): each
-  other backend joins once that check passes on it, and a forced Gpu runs on any. There, Auto takes the
+  other backend joins once that check passes on it and its threshold is measured. A forced Gpu runs on GL
+  too. On Metal and D3D12, Auto takes the
   CPU on a device that is itself a CPU implementation (`GPUAdapterInfo.isFallbackAdapter`: on WARP the
   GPU target is the slower one), when the device has no compute, when the asset uses a part the GPU
   target lacks (PlayCanvas's rule, `particle-emitter.js:358,562`), and
@@ -468,7 +469,7 @@ by more than they differ. VFX Graph and Niagara have not been timed beside the G
 
 What holds the "both" rows: `particleParityCheck`, `particleExecutorCheck` and `gpuTrailsCheck` play one asset on
 the two targets and compare every particle, instance and trail; `particleUnityCheck` holds the CPU target to
-Unity's own captures. They pass on Metal (M3 Max) and on D3D12, a Radeon RX Vega included for the first two.
+Unity's own captures. The first three pass on Metal (M3 Max), D3D12 and GL core (a Radeon RX Vega, d87).
 
 ## New mechanisms
 
