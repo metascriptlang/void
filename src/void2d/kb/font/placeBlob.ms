@@ -25,83 +25,77 @@ import { swapHeadAndTables, swapGdefDefinitions, swapLookupLists } from "./swapT
 import { swapVariationTables } from "./swapVariations";
 import { bakeMatrices } from "./bakeMatrices";
 
+function copyTables(
+	m: Span<uint8>,
+	state: KbLoadFontState,
+	data: Readonly<Span<uint8>>,
+): int64 {
+	let bump = KB_BLOB_HEADER_SIZE;
+	for (let tableId = 0; tableId < KB_BLOB_TABLE_ID_COUNT; tableId++) {
+		const inOffset = state.tableOffsets[tableId];
+		const inLength = state.tableLengths[tableId];
+		const outTable = KB_BLOB_HEADER_TABLES + (tableId as int64) * 8;
+
+		const tableBase = kbAlign(bump, 4);
+		bump = tableBase + inLength;
+		m.kbSetU32(outTable, tableBase);
+		m.kbSetU32(outTable + 4, inLength);
+
+		for (let i: int64 = 0; i < inLength; i++) {
+			m[tableBase + i] = data[inOffset + i];
+		}
+	}
+	return bump;
+}
+
 function placeBlobUnchecked(
 	font: KbFont,
 	state: KbLoadFontState,
 	data: Readonly<Span<uint8>>,
 ): int32 {
-	let result = KB_LOAD_FONT_ERROR_NONE;
+	if (state.totalSize == 0) {
+		return KB_LOAD_FONT_ERROR_NONE;
+	}
+	font.blob = new Array<uint8>(state.totalSize as int32);
+	const m: Span<uint8> = font.blob[0 .. font.blob.length];
 
-	if (state.totalSize != 0) {
-		font.blob = new Array<uint8>(state.totalSize as int32);
-		const m: Span<uint8> = font.blob[0 .. font.blob.length];
+	m.kbSetU32(KB_BLOB_HEADER_MAGIC, KB_FOURCC_KBTS);
+	m.kbSetU32(KB_BLOB_HEADER_VERSION, KB_BLOB_VERSION_CURRENT);
+	m.kbSetU32(KB_BLOB_HEADER_LOOKUP_COUNT, state.lookupCount);
+	m.kbSetU32(KB_BLOB_HEADER_LOOKUP_SUBTABLE_COUNT, state.lookupSubtableCount);
+	const bump = copyTables(m, state, data);
 
-		let bump = KB_BLOB_HEADER_SIZE;
-
-		m.kbSetU32(KB_BLOB_HEADER_MAGIC, KB_FOURCC_KBTS);
-		m.kbSetU32(KB_BLOB_HEADER_VERSION, KB_BLOB_VERSION_CURRENT);
-		m.kbSetU32(KB_BLOB_HEADER_LOOKUP_COUNT, state.lookupCount);
-		m.kbSetU32(KB_BLOB_HEADER_LOOKUP_SUBTABLE_COUNT, state.lookupSubtableCount);
-
-		for (let tableId = 0; tableId < KB_BLOB_TABLE_ID_COUNT; tableId++) {
-			const inOffset = state.tableOffsets[tableId];
-			const inLength = state.tableLengths[tableId];
-			const outTable = KB_BLOB_HEADER_TABLES + (tableId as int64) * 8;
-
-			const tableBase = kbAlign(bump, 4);
-			bump = tableBase + inLength;
-			m.kbSetU32(outTable, tableBase);
-			m.kbSetU32(outTable + 4, inLength);
-
-			for (let i: int64 = 0; i < inLength; i++) {
-				m[tableBase + i] = data[inOffset + i];
-			}
-		}
-
-		if (swapHeadAndTables(m, font)) {
-			result = KB_LOAD_FONT_ERROR_INVALID_FONT;
-		}
-
-		const c = kbNewSwapContext(state.totalSize, state.scratchSize / 4);
-
-		if (swapVariationTables(m, c)) {
-			result = KB_LOAD_FONT_ERROR_INVALID_FONT;
-		}
-
-		swapGdefDefinitions(m, c);
-		swapLookupLists(m, c);
-
-		if (
-			result == KB_LOAD_FONT_ERROR_NONE &&
-			m.kbBlobTableLength(KB_BLOB_TABLE_ID_MAXP) != 0
-		) {
-			bakeMatrices(m, state, bump);
-		}
+	let valid = swapHeadAndTables(m, font);
+	const c = kbNewSwapContext(state.totalSize, state.scratchSize / 4);
+	valid = swapVariationTables(m, c) && valid;
+	swapGdefDefinitions(m, c);
+	swapLookupLists(m, c);
+	if (!valid) {
+		return KB_LOAD_FONT_ERROR_INVALID_FONT;
 	}
 
-	return result;
+	if (m.kbBlobTableLength(KB_BLOB_TABLE_ID_MAXP) != 0) {
+		bakeMatrices(m, state, bump);
+	}
+	return KB_LOAD_FONT_ERROR_NONE;
 }
 
 function kbPlaceBlob(
 	font: KbFont,
 	state: KbLoadFontState,
 	data: Readonly<Span<uint8>>,
-): int32 {
-	let result = KB_LOAD_FONT_ERROR_NONE;
+): void {
 	try {
-		result = placeBlobUnchecked(font, state, data);
+		font.error = placeBlobUnchecked(font, state, data);
 	} catch (e) {
-		if (e instanceof KbFontBoundsError) {
-			result = KB_LOAD_FONT_ERROR_OUT_OF_BOUNDS;
-		} else {
+		if (!(e instanceof KbFontBoundsError)) {
 			throw e;
 		}
+		font.error = KB_LOAD_FONT_ERROR_OUT_OF_BOUNDS;
 	}
-	if (result != KB_LOAD_FONT_ERROR_NONE) {
+	if (font.error != KB_LOAD_FONT_ERROR_NONE) {
 		font.hasBlob = false;
 	}
-	font.error = result;
-	return result;
 }
 
 export function kbFontFromMemory(

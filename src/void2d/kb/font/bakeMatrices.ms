@@ -38,6 +38,7 @@ import {
 import { KbLoadFontState } from "./loadFont";
 import {
 	KB_CLASSES_INCLUDED_WORDS,
+	KbMatrixRow,
 	markMatrixCoverage,
 	markMatrixClassDef,
 	markMatrixGlyphIds,
@@ -45,76 +46,59 @@ import {
 	includeClasses,
 } from "./matrixRow";
 
-function bakeSequenceContext(
-	m: Span<uint8>,
-	base: int64,
-	subtableMatrix: int64,
-	runningSubtableIndex: int64,
-	glyphCount: int64,
-): int64 {
+function newClassesIncluded(): int32[] {
+	return new Array<int32>(KB_CLASSES_INCLUDED_WORDS);
+}
+
+function bakeLigatures(this row: KbMatrixRow, m: Span<uint8>, base: int64): void {
+	const setCount = m.kbUn16(base + 4);
+	for (let setIndex: int64 = 0; setIndex < setCount; setIndex++) {
+		const set = kbGetLigatureSet(m, base, setIndex);
+		const ligatureCount = m.kbUn16(set);
+		for (let ligatureIndex: int64 = 0; ligatureIndex < ligatureCount; ligatureIndex++) {
+			const ligature = kbGetLigature(m, set, ligatureIndex);
+			row.markMatrixGlyphIds(m, ligature + 4, m.kbUn16(ligature + 2) - 1);
+		}
+	}
+}
+
+function bakeSequenceContext(this row: KbMatrixRow, m: Span<uint8>, base: int64): int64 {
 	let coverage: int64 = 0;
 	match (m.kbU16(base)) {
 		1 => {
-			for (let setIndex: int64 = 0; setIndex < m.kbUn16(base + 4); setIndex++) {
+			const setCount = m.kbUn16(base + 4);
+			for (let setIndex: int64 = 0; setIndex < setCount; setIndex++) {
 				const set = kbGetSequenceRuleSet(m, base, setIndex);
-
 				if (set != 0) {
-					for (let ruleIndex: int64 = 0; ruleIndex <
-					m.kbUn16(set); ruleIndex++) {
+					const ruleCount = m.kbUn16(set);
+					for (let ruleIndex: int64 = 0; ruleIndex < ruleCount; ruleIndex++) {
 						const rule = kbGetSequenceRule(m, set, ruleIndex);
-
-						markMatrixGlyphIds(
-							m,
-							subtableMatrix,
-							runningSubtableIndex,
-							glyphCount,
-							rule + 4,
-							m.kbUn16(rule) - 1,
-						);
+						row.markMatrixGlyphIds(m, rule + 4, m.kbUn16(rule) - 1);
 					}
 				}
 			}
 		},
 		2 => {
 			const classDefBase = base + m.kbUn16(base + 4);
+			const classesIncluded = newClassesIncluded();
 
-			const classesIncluded: int32[] = new Array<int32>(
-				KB_CLASSES_INCLUDED_WORDS,
-			);
-
-			for (let setIndex: int64 = 0; setIndex < m.kbUn16(base + 6); setIndex++) {
+			const setCount = m.kbUn16(base + 6);
+			for (let setIndex: int64 = 0; setIndex < setCount; setIndex++) {
 				const set = kbGetClassSequenceRuleSet(m, base, setIndex);
 				if (set != 0) {
-					for (let ruleIndex: int64 = 0; ruleIndex <
-					m.kbUn16(set); ruleIndex++) {
+					const ruleCount = m.kbUn16(set);
+					for (let ruleIndex: int64 = 0; ruleIndex < ruleCount; ruleIndex++) {
 						const rule = kbGetClassSequenceRule(m, set, ruleIndex);
 						includeClasses(classesIncluded, m, rule + 4, m.kbUn16(rule) - 1);
 					}
 				}
 			}
 
-			markMatrixClassDef(
-				m,
-				subtableMatrix,
-				runningSubtableIndex,
-				glyphCount,
-				classDefBase,
-				classesIncluded,
-			);
+			row.markMatrixClassDef(m, classDefBase, classesIncluded);
 		},
 		3 => {
 			const coverageOffsets = base + 6;
-
-			markMatrixCoverages(
-				m,
-				subtableMatrix,
-				runningSubtableIndex,
-				glyphCount,
-				base,
-				coverageOffsets + 2,
-				m.kbUn16(base + 2) - 1,
-			);
-
+			row.markMatrixCoverages(m, base, coverageOffsets + 2, m.kbUn16(base + 2) - 1);
 			coverage = base + m.kbUn16(coverageOffsets);
 		},
 		_ => {
@@ -123,171 +107,187 @@ function bakeSequenceContext(
 	return coverage;
 }
 
-function bakeChainedSequenceContext(
-	m: Span<uint8>,
-	base: int64,
-	subtableMatrix: int64,
-	runningSubtableIndex: int64,
-	glyphCount: int64,
-): int64 {
+function optionalClassDefinition(m: Span<uint8>, base: int64, offsetAt: int64): int64 {
+	const offset = m.kbUn16(offsetAt);
+	return offset != 0 ? base + offset : 0;
+}
+
+function bakeChainedRuleSets(this row: KbMatrixRow, m: Span<uint8>, base: int64): void {
+	const ruleSetOffsets = base + 6;
+
+	const setCount = m.kbUn16(base + 4);
+	for (let setIndex: int64 = 0; setIndex < setCount; setIndex++) {
+		const set = base + m.kbUn16(ruleSetOffsets + setIndex * 2);
+		const ruleCount = m.kbUn16(set);
+		for (let ruleIndex: int64 = 0; ruleIndex < ruleCount; ruleIndex++) {
+			const rule = kbGetChainedClassSequenceRule(m, set, ruleIndex);
+			const unpacked = kbUnpackChainedSequenceRule(m, rule, false);
+
+			row.markMatrixGlyphIds(m, unpacked.backtrack, unpacked.backtrackCount as int64);
+			row.markMatrixGlyphIds(m, unpacked.input, (unpacked.inputCount as int64) - 1);
+			row.markMatrixGlyphIds(m, unpacked.lookahead, unpacked.lookaheadCount as int64);
+		}
+	}
+}
+
+function bakeChainedClassRuleSets(this row: KbMatrixRow, m: Span<uint8>, base: int64): void {
+	const backtrackClassDefinition = optionalClassDefinition(m, base, base + 4);
+	const inputClassDefinition = optionalClassDefinition(m, base, base + 6);
+	const lookaheadClassDefinition = optionalClassDefinition(m, base, base + 8);
+
+	const backtrackClassesIncluded = newClassesIncluded();
+	const inputClassesIncluded = newClassesIncluded();
+	const lookaheadClassesIncluded = newClassesIncluded();
+
+	const setCount = m.kbUn16(base + 10);
+	for (let setIndex: int64 = 0; setIndex < setCount; setIndex++) {
+		const set = kbGetChainedClassSequenceRuleSet(m, base, setIndex);
+		if (set != 0) {
+			const ruleCount = m.kbUn16(set);
+			for (let ruleIndex: int64 = 0; ruleIndex < ruleCount; ruleIndex++) {
+				const rule = kbGetChainedSequenceRule(m, set, ruleIndex);
+				const unpacked = kbUnpackChainedSequenceRule(m, rule, false);
+
+				includeClasses(
+					backtrackClassesIncluded,
+					m,
+					unpacked.backtrack,
+					unpacked.backtrackCount as int64,
+				);
+				includeClasses(
+					inputClassesIncluded,
+					m,
+					unpacked.input,
+					(unpacked.inputCount as int64) - 1,
+				);
+				includeClasses(
+					lookaheadClassesIncluded,
+					m,
+					unpacked.lookahead,
+					unpacked.lookaheadCount as int64,
+				);
+			}
+		}
+	}
+
+	row.markMatrixClassDef(m, backtrackClassDefinition, backtrackClassesIncluded);
+	row.markMatrixClassDef(m, inputClassDefinition, inputClassesIncluded);
+	row.markMatrixClassDef(m, lookaheadClassDefinition, lookaheadClassesIncluded);
+}
+
+function bakeChainedCoverages(this row: KbMatrixRow, m: Span<uint8>, base: int64): int64 {
+	const unpacked = kbUnpackChainedSequenceContext3(m, base, false);
+	const coverage = base + m.kbUn16(unpacked.inputCoverageOffsets);
+
+	row.markMatrixCoverages(
+		m,
+		base,
+		unpacked.backtrackCoverageOffsets,
+		unpacked.backtrackCount as int64,
+	);
+	row.markMatrixCoverages(
+		m,
+		base,
+		unpacked.inputCoverageOffsets + 2,
+		(unpacked.inputCount as int64) - 1,
+	);
+	row.markMatrixCoverages(
+		m,
+		base,
+		unpacked.lookaheadCoverageOffsets,
+		unpacked.lookaheadCount as int64,
+	);
+	return coverage;
+}
+
+function bakeChainedSequenceContext(this row: KbMatrixRow, m: Span<uint8>, base: int64): int64 {
 	let coverage: int64 = 0;
 	match (m.kbU16(base)) {
 		1 => {
-			const ruleSetOffsets = base + 6;
-
-			for (let setIndex: int64 = 0; setIndex < m.kbUn16(base + 4); setIndex++) {
-				const set = base + m.kbUn16(ruleSetOffsets + setIndex * 2);
-				for (let ruleIndex: int64 = 0; ruleIndex < m.kbUn16(set); ruleIndex++) {
-					const rule = kbGetChainedClassSequenceRule(m, set, ruleIndex);
-					const unpacked = kbUnpackChainedSequenceRule(m, rule, false);
-
-					markMatrixGlyphIds(
-						m,
-						subtableMatrix,
-						runningSubtableIndex,
-						glyphCount,
-						unpacked.backtrack,
-						unpacked.backtrackCount as int64,
-					);
-					markMatrixGlyphIds(
-						m,
-						subtableMatrix,
-						runningSubtableIndex,
-						glyphCount,
-						unpacked.input,
-						(unpacked.inputCount as int64) - 1,
-					);
-					markMatrixGlyphIds(
-						m,
-						subtableMatrix,
-						runningSubtableIndex,
-						glyphCount,
-						unpacked.lookahead,
-						unpacked.lookaheadCount as int64,
-					);
-				}
-			}
+			row.bakeChainedRuleSets(m, base);
 		},
 		2 => {
-			const backtrackClassDefOffset = m.kbUn16(base + 4);
-			const inputClassDefOffset = m.kbUn16(base + 6);
-			const lookaheadClassDefOffset = m.kbUn16(base + 8);
-			let backtrackClassDefinition: int64 = 0;
-			if (backtrackClassDefOffset != 0) {
-				backtrackClassDefinition = base + backtrackClassDefOffset;
-			}
-			let inputClassDefinition: int64 = 0;
-			if (inputClassDefOffset != 0) {
-				inputClassDefinition = base + inputClassDefOffset;
-			}
-			let lookaheadClassDefinition: int64 = 0;
-			if (lookaheadClassDefOffset != 0) {
-				lookaheadClassDefinition = base + lookaheadClassDefOffset;
-			}
-
-			const backtrackClassesIncluded: int32[] = new Array<int32>(
-				KB_CLASSES_INCLUDED_WORDS,
-			);
-			const inputClassesIncluded: int32[] = new Array<int32>(
-				KB_CLASSES_INCLUDED_WORDS,
-			);
-			const lookaheadClassesIncluded: int32[] = new Array<int32>(
-				KB_CLASSES_INCLUDED_WORDS,
-			);
-
-			for (let setIndex: int64 = 0; setIndex <
-			m.kbUn16(base + 10); setIndex++) {
-				const set = kbGetChainedClassSequenceRuleSet(m, base, setIndex);
-				if (set != 0) {
-					for (let ruleIndex: int64 = 0; ruleIndex <
-					m.kbUn16(set); ruleIndex++) {
-						const rule = kbGetChainedSequenceRule(m, set, ruleIndex);
-						const unpacked = kbUnpackChainedSequenceRule(m, rule, false);
-
-						includeClasses(
-							backtrackClassesIncluded,
-							m,
-							unpacked.backtrack,
-							unpacked.backtrackCount as int64,
-						);
-						includeClasses(
-							inputClassesIncluded,
-							m,
-							unpacked.input,
-							(unpacked.inputCount as int64) - 1,
-						);
-						includeClasses(
-							lookaheadClassesIncluded,
-							m,
-							unpacked.lookahead,
-							unpacked.lookaheadCount as int64,
-						);
-					}
-				}
-			}
-
-			markMatrixClassDef(
-				m,
-				subtableMatrix,
-				runningSubtableIndex,
-				glyphCount,
-				backtrackClassDefinition,
-				backtrackClassesIncluded,
-			);
-			markMatrixClassDef(
-				m,
-				subtableMatrix,
-				runningSubtableIndex,
-				glyphCount,
-				inputClassDefinition,
-				inputClassesIncluded,
-			);
-			markMatrixClassDef(
-				m,
-				subtableMatrix,
-				runningSubtableIndex,
-				glyphCount,
-				lookaheadClassDefinition,
-				lookaheadClassesIncluded,
-			);
+			row.bakeChainedClassRuleSets(m, base);
 		},
 		3 => {
-			const unpacked = kbUnpackChainedSequenceContext3(m, base, false);
-
-			coverage = base + m.kbUn16(unpacked.inputCoverageOffsets);
-
-			markMatrixCoverages(
-				m,
-				subtableMatrix,
-				runningSubtableIndex,
-				glyphCount,
-				base,
-				unpacked.backtrackCoverageOffsets,
-				unpacked.backtrackCount as int64,
-			);
-			markMatrixCoverages(
-				m,
-				subtableMatrix,
-				runningSubtableIndex,
-				glyphCount,
-				base,
-				unpacked.inputCoverageOffsets + 2,
-				(unpacked.inputCount as int64) - 1,
-			);
-			markMatrixCoverages(
-				m,
-				subtableMatrix,
-				runningSubtableIndex,
-				glyphCount,
-				base,
-				unpacked.lookaheadCoverageOffsets,
-				unpacked.lookaheadCount as int64,
-			);
+			coverage = row.bakeChainedCoverages(m, base);
 		},
 		_ => {
 		},
 	};
 	return coverage;
+}
+
+function bakeReverseChain(this row: KbMatrixRow, m: Span<uint8>, base: int64): void {
+	const unpacked = kbUnpackReverseChainSubstitution(m, base, false);
+
+	row.markMatrixCoverages(
+		m,
+		base,
+		unpacked.backtrackCoverageOffsets,
+		unpacked.backtrackCount as int64,
+	);
+	row.markMatrixCoverages(
+		m,
+		base,
+		unpacked.lookaheadCoverageOffsets,
+		unpacked.lookaheadCount as int64,
+	);
+}
+
+struct KbLookupSubtable {
+	type: int32;
+	base: int64;
+}
+
+function resolveExtensions(
+	m: Span<uint8>,
+	inGpos: boolean,
+	packed: KbLookupSubtable,
+): KbLookupSubtable {
+	const extensionType = inGpos ? 9 : 7;
+	let subtable = packed;
+
+	let extensionSteps: int64 = 0;
+	while (subtable.type == extensionType) {
+		const extension = subtable.base;
+		subtable = {
+			type: m.kbU16(extension + 2),
+			base: extension + m.kbU32(extension + 4),
+		};
+
+		extensionSteps += 1;
+		if (extensionSteps > (m.length as int64)) {
+			throw kbBoundsFail("extension chain does not end", subtable.base);
+		}
+	}
+	return subtable;
+}
+
+function bakeSubtable(
+	this row: KbMatrixRow,
+	m: Span<uint8>,
+	inGpos: boolean,
+	subtable: KbLookupSubtable,
+): int64 {
+	const lookupType = subtable.type;
+	const base = subtable.base;
+	let firstGlyphCoverage: int64 = 0;
+	if (kbLookupBeginsWithCoverage(inGpos, lookupType, m.kbU16(base))) {
+		firstGlyphCoverage = base + m.kbUn16(base + 2);
+	}
+
+	let contextCoverage: int64 = 0;
+	if (lookupType == (inGpos ? 7 : 5)) {
+		contextCoverage = row.bakeSequenceContext(m, base);
+	} else if (lookupType == (inGpos ? 8 : 6)) {
+		contextCoverage = row.bakeChainedSequenceContext(m, base);
+	} else if (!inGpos && lookupType == 4) {
+		row.bakeLigatures(m, base);
+	} else if (!inGpos && lookupType == 8) {
+		row.bakeReverseChain(m, base);
+	}
+	return contextCoverage != 0 ? contextCoverage : firstGlyphCoverage;
 }
 
 export function bakeMatrices(
@@ -313,140 +313,54 @@ export function bakeMatrices(
 	let runningLookupIndex: int64 = 0;
 	let runningSubtableIndex: int64 = 0;
 
-	const tableIds: int32[] = [KB_BLOB_TABLE_ID_GSUB, KB_BLOB_TABLE_ID_GPOS];
-	for (let tableIdIndex = 0; tableIdIndex < 2; tableIdIndex++) {
-		const tableId = tableIds[tableIdIndex];
+	const tableIds: int32[2] = [KB_BLOB_TABLE_ID_GSUB, KB_BLOB_TABLE_ID_GPOS];
+	for (const tableId of tableIds) {
+		if (m.kbBlobTableLength(tableId) == 0) {
+			continue;
+		}
+		const shapingTable = m.kbBlobTableOffset(tableId);
+		const inGpos = tableId == KB_BLOB_TABLE_ID_GPOS;
 
-		if (m.kbBlobTableLength(tableId) != 0) {
-			const shapingTable = m.kbBlobTableOffset(tableId);
-			const inGpos = tableId == KB_BLOB_TABLE_ID_GPOS;
+		const lookupList = kbGetLookupList(m, shapingTable);
+		const lookupCount = m.kbUn16(lookupList);
+		for (let lookupIndex: int64 = 0; lookupIndex < lookupCount; lookupIndex++) {
+			const packedLookup = kbGetLookup(m, lookupList, lookupIndex);
+			const lookup = kbUnpackLookup(m, gdef, packedLookup);
+			const lookupRow: KbMatrixRow = {
+				matrix: glyphLookupMatrix,
+				row: runningLookupIndex,
+				glyphCount,
+			};
 
-			const lookupList = kbGetLookupList(m, shapingTable);
-			for (let lookupIndex: int64 = 0; lookupIndex <
-			m.kbUn16(lookupList); lookupIndex++) {
-				const packedLookup = kbGetLookup(m, lookupList, lookupIndex);
-				const lookup = kbUnpackLookup(m, gdef, packedLookup);
+			m.kbSetU32(
+				lookupSubtableIndexOffsets + runningLookupIndex * 4,
+				runningSubtableIndex,
+			);
 
-				m.kbSetU32(
-					lookupSubtableIndexOffsets + runningLookupIndex * 4,
-					runningSubtableIndex,
-				);
+			const subtableCount = lookup.subtableCount as int64;
+			for (let subtableIndex: int64 = 0; subtableIndex < subtableCount; subtableIndex++) {
+				const subtable = resolveExtensions(m, inGpos, {
+					type: lookup.type,
+					base: packedLookup + m.kbUn16(lookup.subtableOffsets + subtableIndex * 2),
+				});
+				const subtableRow: KbMatrixRow = {
+					matrix: glyphLookupSubtableMatrix,
+					row: runningSubtableIndex,
+					glyphCount,
+				};
 
-				for (let subtableIndex: int64 = 0; subtableIndex <
-				(lookup.subtableCount as int64); subtableIndex++) {
-					let lookupType = lookup.type;
-					let base =
-						packedLookup + m.kbUn16(lookup.subtableOffsets + subtableIndex * 2);
+				const coverage = subtableRow.bakeSubtable(m, inGpos, subtable);
+				lookupRow.markMatrixCoverage(m, coverage);
+				subtableRow.markMatrixCoverage(m, coverage);
 
-					let extensionSteps: int64 = 0;
-					while ((!inGpos && lookupType == 7) || (inGpos && lookupType == 9)) {
-						const extension = base;
-
-						lookupType = m.kbU16(extension + 2);
-						base = extension + m.kbU32(extension + 4);
-
-						extensionSteps += 1;
-						if (extensionSteps > (m.length as int64)) {
-							throw kbBoundsFail("extension chain does not end", base);
-						}
-					}
-
-					let coverage: int64 = 0;
-
-					if (kbLookupBeginsWithCoverage(inGpos, lookupType, m.kbU16(base))) {
-						coverage = base + m.kbUn16(base + 2);
-					}
-
-					if (!inGpos && lookupType == 4) {
-						for (let setIndex: int64 = 0; setIndex <
-						m.kbUn16(base + 4); setIndex++) {
-							const set = kbGetLigatureSet(m, base, setIndex);
-							for (let ligatureIndex: int64 = 0; ligatureIndex <
-							m.kbUn16(set); ligatureIndex++) {
-								const ligature = kbGetLigature(m, set, ligatureIndex);
-								markMatrixGlyphIds(
-									m,
-									glyphLookupSubtableMatrix,
-									runningSubtableIndex,
-									glyphCount,
-									ligature + 4,
-									m.kbUn16(ligature + 2) - 1,
-								);
-							}
-						}
-					} else if (
-						(!inGpos && lookupType == 5) || (inGpos && lookupType == 7)
-					) {
-						const contextCoverage = bakeSequenceContext(
-							m,
-							base,
-							glyphLookupSubtableMatrix,
-							runningSubtableIndex,
-							glyphCount,
-						);
-						if (contextCoverage != 0) {
-							coverage = contextCoverage;
-						}
-					} else if (
-						(!inGpos && lookupType == 6) || (inGpos && lookupType == 8)
-					) {
-						const contextCoverage = bakeChainedSequenceContext(
-							m,
-							base,
-							glyphLookupSubtableMatrix,
-							runningSubtableIndex,
-							glyphCount,
-						);
-						if (contextCoverage != 0) {
-							coverage = contextCoverage;
-						}
-					} else if (!inGpos && lookupType == 8) {
-						const unpacked = kbUnpackReverseChainSubstitution(m, base, false);
-
-						markMatrixCoverages(
-							m,
-							glyphLookupSubtableMatrix,
-							runningSubtableIndex,
-							glyphCount,
-							base,
-							unpacked.backtrackCoverageOffsets,
-							unpacked.backtrackCount as int64,
-						);
-						markMatrixCoverages(
-							m,
-							glyphLookupSubtableMatrix,
-							runningSubtableIndex,
-							glyphCount,
-							base,
-							unpacked.lookaheadCoverageOffsets,
-							unpacked.lookaheadCount as int64,
-						);
-					}
-
-					markMatrixCoverage(
-						m,
-						glyphLookupMatrix,
-						runningLookupIndex,
-						glyphCount,
-						coverage,
-					);
-					markMatrixCoverage(
-						m,
-						glyphLookupSubtableMatrix,
-						runningSubtableIndex,
-						glyphCount,
-						coverage,
-					);
-
-					runningSubtableIndex += 1;
-				}
-
-				runningLookupIndex += 1;
+				runningSubtableIndex += 1;
 			}
 
-			if (!inGpos) {
-				gposLookupIndexOffset = runningLookupIndex;
-			}
+			runningLookupIndex += 1;
+		}
+
+		if (!inGpos) {
+			gposLookupIndexOffset = runningLookupIndex;
 		}
 	}
 
