@@ -50,7 +50,6 @@ function beginTarget(cmd: Readonly<Span<float32>>): void {
 	resetBound();
 }
 
-// Draws command `i` with the sprite runs joined to it, and returns the last command it drew.
 function drawCommand(
 	commands: Readonly<Span<float32>>, i: int32, commandCount: int32, plan: JoinPlan, first: int32,
 	pass: ReplayPass, data: RecordedFrame,

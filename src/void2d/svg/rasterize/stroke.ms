@@ -208,7 +208,6 @@ function strokeSegment(
 	expandStroke(r, r.npoints, false, lineJoin, lineCap, lineWidth);
 }
 
-// Strokes the flattened path a dash at a time, each as an open path.
 function strokeDashes(
 	r: Rasterizer,
 	shape: Shape,

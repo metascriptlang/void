@@ -32,7 +32,6 @@ function sizeFit(w: float32, h: float32, lo: float32, hi: float32): float32 {
 	return 1.0;
 }
 
-// One live particle in the node's frame, y down, its tile flipped as its seed says.
 struct ParticleQuad {
 	tile: Tile;
 	color: Color;
@@ -110,7 +109,6 @@ function pushStretched(cells: TileCell[], q: ParticleQuad, renderer: Borrow<Rend
 	});
 }
 
-// `emitterTurned` is null in a Local-space system.
 function billboardTurn(
 	q: ParticleQuad, renderer: Borrow<RendererModule>, emitterTurned: float32 | null,
 	nodeTurned: float32,

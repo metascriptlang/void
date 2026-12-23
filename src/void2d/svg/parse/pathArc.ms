@@ -37,7 +37,6 @@ function vecang(ux: float32, uy: float32, vx: float32, vy: float32): float32 {
 	return result;
 }
 
-// The handle length of each of `ndivs` equal cubic pieces of a sweep of `da`, signed with it.
 function arcKappa(da: float32, ndivs: int32): float32 {
 	let hda: float32 = da / (ndivs as float32) / 2.0;
 	if (hda < 0.001 && hda > -0.001) {
@@ -51,7 +50,6 @@ function arcKappa(da: float32, ndivs: int32): float32 {
 	return da < 0.0 ? -kappa : kappa;
 }
 
-// The ellipse arc of radii rx, ry from angle a1 over da, placed by t.
 function arcCurves(
 	p: Parser,
 	rx: float32,

@@ -13,7 +13,6 @@ export class JoinPlan {
 	joined: int32 = 0;
 }
 
-// The buffer each stream of a replay is read from, and the byte its data starts at.
 export struct ReplaySources {
 	vertex: uint32;
 	vertexBase: int32;
@@ -29,8 +28,6 @@ export const NO_SOURCES: ReplaySources = {
 	vertex: 0, vertexBase: 0, sprite: 0, spriteBase: 0, ui: 0, uiBase: 0, slot: 0, slotBase: 0,
 };
 
-// What the next replay reads: the streams, the joins planned for each command list, and the slot
-// of every joined sprite instance.
 class ReplayInput {
 	sources: ReplaySources = NO_SOURCES;
 	uploaded: boolean = false;
@@ -42,7 +39,6 @@ class ReplayInput {
 
 export const replay: ReplayInput = new ReplayInput();
 
-// The arrays one replay was handed, borrowed for its call.
 export struct RecordedFrame {
 	effects: Readonly<Span<float32>>;
 	effectCount: int32;
@@ -54,7 +50,6 @@ export struct RecordedFrame {
 	ui: Readonly<Span<uint32>>;
 }
 
-// The pass a run draws in: its size in device pixels, and whether it renders into a target.
 export struct ReplayPass {
 	width: float32;
 	height: float32;

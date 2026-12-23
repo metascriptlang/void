@@ -53,7 +53,6 @@ function findGradientData(p: Parser, id: uint8[]): GradientData | null {
 	return null;
 }
 
-// The stops of `data`, or of the first gradient its links reach that has any.
 function stopsOf(p: Parser, data: GradientData): GradientStop[] | null {
 	let ref = data;
 	for (let refIter: int32 = 0; refIter <= MAX_LINKS; refIter++) {
@@ -69,7 +68,6 @@ function stopsOf(p: Parser, data: GradientData): GradientStop[] | null {
 	return null;
 }
 
-// The box a gradient's percentages are of: x, y, width, height.
 function unitBox(
 	p: Parser,
 	data: GradientData,

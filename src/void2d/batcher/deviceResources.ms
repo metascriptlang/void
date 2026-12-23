@@ -38,7 +38,6 @@ const FULLSCREEN_QUAD: float32[] = [
 ];
 const WHITE_TEXEL: uint8[] = [255, 255, 255, 255];
 
-// What the batcher makes once on a device and every replay binds.
 class DeviceResources {
 	originTopLeft: boolean = false;
 	unitQuad: uint32 = 0;

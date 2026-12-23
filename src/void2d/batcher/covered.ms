@@ -19,7 +19,6 @@ import { RecordedFrame, ReplayPass, runScissor, runScope } from "./input";
 const BLEND_NONE: int32 = 0;
 const BLEND_ALPHA: int32 = 1;
 
-// The device pixels one frame covers, and the instances that cover them.
 class CoveredPixels {
 	uiInstances: int32 = 0;
 	spriteInstances: int32 = 0;
@@ -32,7 +31,6 @@ class CoveredPixels {
 
 export const covered: CoveredPixels = new CoveredPixels();
 
-// Starts the pixels of a list that replays into `pass`.
 export function coverPass(pass: ReplayPass): void {
 	covered.swapchainPass = !pass.target;
 	if (covered.swapchainPass && pass.width > 0.0 && pass.height > 0.0) {
@@ -50,7 +48,6 @@ function addCoverage(area: float64, opaque: boolean): void {
 	}
 }
 
-// What every quad and triangle of one run is measured against.
 struct CoveredRun {
 	rect: ScissorRect;
 	scale: float64;

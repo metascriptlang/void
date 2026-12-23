@@ -22,7 +22,6 @@ function loopStart(loopEnds: Readonly<Span<int32>>, k: int32): int32 {
 	return k == 0 ? 0 : loopEnds[k - 1];
 }
 
-// The sign that turns a left normal of `loop` away from the region it bounds.
 function outwardSign(loop: Readonly<Span<Vec2>>): float32 {
 	let area: float32 = 0.0;
 	const count: int32 = loop.length as int32;
@@ -33,8 +32,6 @@ function outwardSign(loop: Readonly<Span<Vec2>>): float32 {
 	return area > 0.0 ? -1.0 : 1.0;
 }
 
-// Every point with the normals and limits of its nearest edges of any length, which a point no
-// edge reaches has none of.
 function cornersOf(
 	pts: Readonly<Span<Vec2>>, loopEnds: Readonly<Span<int32>>, edgeNormals: Vec2[],
 	edgeLimits: float32[],

@@ -45,7 +45,6 @@ function identityMatrix(effects: Readonly<Span<float32>>, at: int32): boolean {
 	return true;
 }
 
-// Whether the effect at `at` leaves every colour as it is.
 function plainEffect(effects: Readonly<Span<float32>>, at: int32): boolean {
 	return identityMatrix(effects, at) && effects[at + 16] == 0.0 && effects[at + 17] == 0.0 &&
 		effects[at + 18] == 0.0 && effects[at + 19] == 0.0 && effects[at + 23] <= 0.5;

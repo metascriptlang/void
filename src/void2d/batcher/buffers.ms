@@ -33,7 +33,6 @@ export function releaseRetiredBuffers(): void {
 	destroyBuffers(closedBuf);
 }
 
-// Keeps a buffer this frame may still read until the next one; false when too many wait already.
 export function retireBuffer(buffer: uint32): boolean {
 	if ((retiredBuf.length as int32) >= MAX_RETIRED_BUFFERS) { return false; }
 	retiredBuf.push(buffer);
@@ -83,7 +82,6 @@ export function ensureVertexBuffer(bytes: int32): boolean {
 	return true;
 }
 
-// The byte of the frame's vertex buffer `data` landed at, 0 for none; null drops the frame.
 export function appendFrame<T>(data: Readonly<Span<T>>): int32 | null {
 	if (data.length == 0) { return 0; }
 	const bytes: int64 = (data.length as int64) * (sizeof(T) as int64);

@@ -39,7 +39,6 @@ function positiveSweepBetween(from: Vec2, to: Vec2): float64 {
 	return a < 0.0 ? a + 6.283185307179586 : a;
 }
 
-// The three sides of every triangle, the sides two triangles share next to each other.
 function triangleSides(triangles: Readonly<Span<int32>>): TriangleSide[] {
 	const sides: TriangleSide[] = [];
 	for (let t: int32 = 0; t < (triangles.length as int32) / 3; t++) {
@@ -54,7 +53,6 @@ function triangleSides(triangles: Readonly<Span<int32>>): TriangleSide[] {
 	return sides;
 }
 
-// Where each run of equal sides starts, and the end of the last.
 function sideRuns(sides: TriangleSide[]): int32[] {
 	const runStart: int32[] = [];
 	for (let i: int32 = 0; i < (sides.length as int32); i++) {
@@ -66,7 +64,6 @@ function sideRuns(sides: TriangleSide[]): int32[] {
 	return runStart;
 }
 
-// Gives a triangle of no area the winding its neighbour across a shared side implies.
 function settleSigns(sides: TriangleSide[], runStart: int32[], signs: int32[]): void {
 	let settled: boolean = false;
 	while (!settled) {
@@ -97,7 +94,6 @@ function boundaryEdges(sides: TriangleSide[], runStart: int32[], signs: int32[])
 	return edges;
 }
 
-// The boundary as loops of vertices, each leaving a vertex by the edge that turns most.
 function boundaryLoops(p: Readonly<Span<Vec2>>, edges: BoundaryEdge[]): int32[][] {
 	const used: boolean[] = [];
 	const outgoing: int32[][] = [];

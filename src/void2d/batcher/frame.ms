@@ -1,4 +1,3 @@
-// What one frame has done so far, and the scale it draws at.
 class BatchFrame {
 	open: boolean = false;
 	serial: int32 = 0;

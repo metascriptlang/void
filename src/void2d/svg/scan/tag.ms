@@ -42,7 +42,6 @@ function skipBlanks(sc: Scan, from: int32): int32 {
 	return i;
 }
 
-// Checks the attribute that starts at sc.at and moves past it.
 function scanAttribute(sc: Scan, inGradient: boolean): int32 {
 	const s = sc.bytes;
 	const length = sc.length;

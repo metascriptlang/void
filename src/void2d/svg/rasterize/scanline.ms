@@ -130,7 +130,6 @@ function fillActiveEdges(r: Rasterizer, head: int32, fillRule: FillRule): void {
 	};
 }
 
-// Steps every active edge to the next sample row and frees those that end above it.
 function stepActive(r: Rasterizer, head: int32, scany: float32): int32 {
 	let active = head;
 	let prev: int32 = -1;

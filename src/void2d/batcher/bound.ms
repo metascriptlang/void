@@ -110,7 +110,7 @@ export function bindSource(view: uint32, sampler: uint32): void {
 	bindWords[DOOR_BINDING_SAMPLER + SAMPLER_SLOT] = sampler;
 }
 
-// The views spriteMulti reads by slot, the first one again past the last.
+// Unused slots repeat the first view, because every slot the program declares is bound.
 export function bindTable(views: Readonly<Span<uint32>>): void {
 	const count: int32 = views.length as int32;
 	for (let k: int32 = 0; k < SPRITE_MULTI_SLOTS; k++) {
@@ -122,7 +122,6 @@ export function applyBindings(): void {
 	doorApplyBindings(bindWords[0..DOOR_BINDING_LENGTH], bindOffsets[0..2]);
 }
 
-// The bindings of one run: its source, then the views and samplers its app shader reads.
 export function applyRunBindings(
 	cmd: Readonly<Span<float32>>, program: int32, view: uint32, blocks: Readonly<Span<float32>>,
 ): void {

@@ -65,8 +65,6 @@ function shiftOf(scopes: Readonly<Span<float32>>, scope: int32): Vec4f {
 	return scope >= 0 ? vec4f(scopes[scope], scopes[scope + 1], 0.0, 0.0) : vec4f(0.0);
 }
 
-// The lanes every program takes from its command: the clip, in device pixels where the shader
-// rounds it, and the shift of the command's scope.
 export struct ClipLanes {
 	clipU: Vec4f;
 	clipV: Vec4f;
@@ -93,7 +91,6 @@ export function flipFlag(view: uint32): float32 {
 	return flag(sampledTarget(view) && !device.originTopLeft);
 }
 
-// Where the run's effect starts in `effects`, or null when it has none.
 export function runEffect(cmd: Readonly<Span<float32>>, data: RecordedFrame): int32 | null {
 	const index: int32 = field(cmd, CMD_EFFECT);
 	return index >= 0 && index < data.effectCount ? index * EFFECT_FLOATS : null;

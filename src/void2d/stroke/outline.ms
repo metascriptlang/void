@@ -174,7 +174,6 @@ function isZeroLength(side: Vec2[]): boolean {
 	return true;
 }
 
-// Draws a closed contour of no length as its cap's dot; false when it has a length or no dot.
 function closeAsDot(s: Stroker): boolean {
 	if (s.cap == StrokeCap.Butt) { return false; }
 	if (s.segmentCount == 0) {

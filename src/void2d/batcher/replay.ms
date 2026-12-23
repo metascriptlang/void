@@ -18,7 +18,6 @@ function dropFrame(): boolean {
 	return false;
 }
 
-// A list that dropped a write uploads everything the next time it is replayed.
 function dropList(l: DisplayList): boolean {
 	l.stale = true;
 	return dropFrame();
