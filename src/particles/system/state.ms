@@ -3,6 +3,7 @@ import {
 	ParticleSystemAsset, SubEmitterType, ParticleCollider, ParticleVolume, ForceField, SimTarget,
 } from "../asset";
 import { ParticleColor, CompiledMinMaxCurve } from "../curve";
+import { COLOR_A, COLOR_B, COLOR_G, COLOR_R } from "../columns";
 import { CompiledCurves } from "../compiled";
 import { Vec4f } from "../../shader/std";
 import { SceneDepth } from "../sceneDepth";
@@ -69,7 +70,7 @@ export struct ParticleSystem {
 	asset: ParticleSystemAsset;
 	// The target that runs it, chosen once by create (simTarget.ms); never Auto.
 	simTarget: SimTarget;
-	// Its GPU target's state in gpuSims, from playSystem; -1 on the CPU target.
+	// Its number among the GPU targets (gpuTarget.ms), from playSystem; -1 on the CPU target.
 	gpuSim: int32;
 	curves: CompiledCurves;
 	data: Vec<float32>;
@@ -115,12 +116,12 @@ export struct ParticleSystem {
 	// force fields External Forces reads.
 	colliders: Vec<ParticleCollider>;
 	forceFields: Vec<ForceField>;
-	// The textures the vectorField module and the distance-field modules read, placed by the app in the
-	// same space. The GPU target reads their texels once, at the first step after playSystem.
+	// The textures the vectorField module and the distance-field modules read, placed by the app in
+	// the same space. The GPU target reads their texels once, at the first step after playSystem.
 	vectorField: ParticleVolume;
 	distanceField: ParticleVolume;
-	// What the app's camera last drew, for collision.depth and ShapeType.SceneDepth: set each frame before
-	// the update.
+	// What the app's camera last drew, for collision.depth and ShapeType.SceneDepth: set each frame
+	// before the update.
 	sceneDepth: SceneDepth;
 	// placeSpawnMesh's mesh, PATCH_ROWS a patch, and how many times it was given.
 	patches: Vec<Vec4f>;
@@ -166,4 +167,12 @@ export function isAlive(this sys: ParticleSystem): boolean {
 
 @inline export function getAxes(sys: ParticleSystem, c: int32, i: int32): Vec3 {
 	return vec3(get(sys, c, i), get(sys, c + 1, i), get(sys, c + 2, i));
+}
+
+// The colour a particle shows.
+export function colorAt(sys: ParticleSystem, i: int32): ParticleColor {
+	return {
+		r: get(sys, COLOR_R, i), g: get(sys, COLOR_G, i), b: get(sys, COLOR_B, i),
+		a: get(sys, COLOR_A, i),
+	};
 }

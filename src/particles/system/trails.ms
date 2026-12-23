@@ -3,8 +3,8 @@ import { SimulationSpace, TrailModule } from "../asset";
 import { unitDraw } from "../curve";
 import { DRAW_TRAIL, DRAW_TRAIL_LIFETIME, pointSeconds } from "../trailBlock";
 import { clearSlot, orphan, record } from "../trailRing";
-import { LIFETIME, SIZE_X, COLOR_R, COLOR_G, COLOR_B, COLOR_A } from "../columns";
-import { ParticleSystem, get } from "./state";
+import { LIFETIME, SIZE_X } from "../columns";
+import { ParticleSystem, colorAt, get } from "./state";
 import { emitterAt } from "./clock";
 
 export function recordTrail(ref sys: ParticleSystem, i: int32, at: Vec3, age: float32): void {
@@ -30,8 +30,8 @@ export function hasTrail(sys: ParticleSystem, i: int32): boolean {
 export function trailSeconds(sys: ParticleSystem, i: int32): float32 {
 	const t: Borrow<TrailModule> = sys.asset.trails;
 	return pointSeconds(
-		sys.curves.trailLifetime.evaluate(0.0, unitDraw(sys.seeds[i], DRAW_TRAIL_LIFETIME)), get(sys, LIFETIME, i),
-		get(sys, SIZE_X, i), t.sizeAffectsLifetime ? 1.0 : 0.0,
+		sys.curves.trailLifetime.evaluate(0.0, unitDraw(sys.seeds[i], DRAW_TRAIL_LIFETIME)),
+		get(sys, LIFETIME, i), get(sys, SIZE_X, i), t.sizeAffectsLifetime ? 1.0 : 0.0,
 	);
 }
 
@@ -39,9 +39,10 @@ export function trailSeconds(sys: ParticleSystem, i: int32): float32 {
 export function endTrail(ref sys: ParticleSystem, i: int32, age: float32): void {
 	if (sys.trails.perSlot == 0) { return; }
 	if (!sys.asset.trails.dieWithParticles && hasTrail(sys, i)) {
-		sys.trails.orphan(i, age, trailSeconds(sys, i),
-			{ r: get(sys, COLOR_R, i), g: get(sys, COLOR_G, i), b: get(sys, COLOR_B, i), a: get(sys, COLOR_A, i) },
-			get(sys, SIZE_X, i), get(sys, LIFETIME, i), sys.seeds[i]);
+		sys.trails.orphan(
+			i, age, trailSeconds(sys, i), colorAt(sys, i), get(sys, SIZE_X, i),
+			get(sys, LIFETIME, i), sys.seeds[i],
+		);
 	} else {
 		sys.trails.clearSlot(i);
 	}
