@@ -12,7 +12,7 @@
 import { CompiledCurve, CompiledMinMaxCurve, CurveMode, Gradient, GradientKind, MinMaxGradient } from "./curve";
 import { CompiledCurves } from "./compiled";
 import {
-	InheritVelocityMode, ParticleSystemAsset, RenderAlignment, RenderMode, SimulationSpace, TextureSheetAnimationModule, TextureSheetAnimationType,
+	InheritVelocityMode, ParticleSystemAsset, RenderAlignment, RenderMode, RendererModule, SimulationSpace, TextureSheetAnimationModule, TextureSheetAnimationType,
 	TextureSheetRowMode,
 } from "./asset";
 import {
@@ -23,6 +23,10 @@ import {
 import { DRAW_COLLISION } from "./collisionBlock";
 import { DRAW_LINEAR_ACCELERATION, DRAW_RADIAL_ACCELERATION, DRAW_TANGENTIAL_ACCELERATION } from "./fieldBlock";
 import { Vec4f, vec4f } from "../shader/std";
+
+export function drawsVelocity(r: Borrow<RendererModule>): boolean {
+	return r.renderMode == RenderMode.Stretch || r.alignment == RenderAlignment.Velocity;
+}
 
 // 3 KB, as void3d's skin rows: three size axes of two 8-key curves and two 8-key gradients fit.
 export const SIM_TABLE_ROWS: int32 = 192;
@@ -375,9 +379,7 @@ export function simCurves(a: ParticleSystemAsset, c: CompiledCurves): Result<Sim
 		}
 		give(w, AT_AGE, V_DRAG, c.drag, 0, DRAW_LIMIT);
 	}
-	const readsMove = a.renderer.renderMode == RenderMode.Stretch ||
-		a.renderer.alignment == RenderAlignment.Velocity;
-	let speedLooks = vec4f(-1.0, -1.0, flag(readsMove), main.flipRotation);
+	let speedLooks = vec4f(-1.0, -1.0, flag(drawsVelocity(a.renderer)), main.flipRotation);
 	if (a.sizeBySpeed.enabled) {
 		speedLooks.x = reserve(w, 1) as float32;
 		setRow(w, speedLooks.x as int32, vec4f(a.sizeBySpeed.range.min, a.sizeBySpeed.range.max, 0.0, 0.0));

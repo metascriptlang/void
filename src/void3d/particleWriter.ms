@@ -21,6 +21,7 @@ import {
 	COLOR_A, FRAME, AGE, DRAW_FLIP_U, DRAW_FLIP_V, MOVE_X, MOVE_Y, MOVE_Z,
 } from "../particles/system";
 import { VisualRows, visualRows } from "../particles/visual";
+import { drawsVelocity } from "../particles/simTables";
 import { vec3f, vec4f } from "../shader/std";
 import { AtlasTile } from "./billboard";
 import { Frustum3D } from "./frustum";
@@ -240,7 +241,8 @@ export function writeParticles(
 	const last: int32 = wanted - 1;
 	const local: boolean = sys.asset.main.simulationSpace == SimulationSpace.Local;
 	const world: Mat4 = sys.world;
-	const rows: VisualRows = visualRows(sys.asset, sys.world, true, vec4f(0.0, 0.0, 1.0, 1.0), cameraVelocity);
+	const moves: boolean = drawsVelocity(sys.asset.renderer);
+	const rows: VisualRows = visualRows(sys.asset, sys.world, moves, vec4f(0.0, 0.0, 1.0, 1.0), cameraVelocity);
 	const mirrors: boolean = rows.shape.z > 0.0 || rows.shape.w > 0.0;
 	const varies: boolean = sheet.enabled || mirrors;
 	let tile: AtlasTile = frames[0];
@@ -296,8 +298,8 @@ export function writeParticles(
 			row[13] = greens[i];
 			row[14] = blues[i];
 			row[15] = alphas[i];
-			const went: Vec3 = vec3(moveX[i], moveY[i], moveZ[i]);
-			const velocity: Vec3 = local ? went.transformDirection(world) : went;
+			const went: Vec3 = moves ? vec3(moveX[i], moveY[i], moveZ[i]) : vec3(0.0, 0.0, 0.0);
+			const velocity: Vec3 = moves && local ? went.transformDirection(world) : went;
 			row[16] = velocity.x;
 			row[17] = velocity.y;
 			row[18] = velocity.z;

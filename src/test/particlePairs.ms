@@ -7,7 +7,7 @@ import {
 	CurveKey, GradientKind, GradientMode, MinMaxGradient, ParticleColorSpace, WeightedMode, constantColor, constantCurve,
 	curveOf, key, rgbaColor, twoConstants, twoCurves,
 } from "../particles/curve";
-import { SimCurves, simCurves } from "../particles/simTables";
+import { SimCurves, drawsVelocity, simCurves } from "../particles/simTables";
 
 export const STEP: float32 = 1.0 / 60.0;
 
@@ -84,7 +84,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 	} from "../particles/system";
 	import { SceneDepth, noSceneDepth } from "../particles/sceneDepth";
 	import {
-		ForceField, ParticleCollider, ParticleVolume, RenderAlignment, RenderMode, ShapeMultiModeValue, ShapeType, SimTarget,
+		ForceField, ParticleCollider, ParticleVolume, ShapeMultiModeValue, ShapeType, SimTarget,
 		noVolume,
 	} from "../particles/asset";
 	import { Mat4, Vec3, rotationY, translation, vec3 } from "../math/math3d";
@@ -339,8 +339,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		const region: AtlasTile = { u: 0.25, v: 0.5, u2: 0.75, v2: 1.0 };
 		const tiles: Vec<AtlasTile> = sheet.enabled ? sheetTiles(region, sheet.numTilesX, sheet.numTilesY) : [region];
 		const rows: Vec<float32> = allowed.quads ? quadsOf(cpu, tiles, vec3(0.5, 0.0, -0.25)) : [];
-		const readsMove = cpu.asset.renderer.renderMode == RenderMode.Stretch ||
-			cpu.asset.renderer.alignment == RenderAlignment.Velocity;
+		const readsMove = drawsVelocity(cpu.asset.renderer);
 		const alive = words(sim.countersBuffer(), COUNTERS)[sim.aliveCounter()] as int32;
 		const list = words(sim.aliveList(), sim.capacity);
 		const seeds = words(sim.seedsBuffer(), sim.capacity);

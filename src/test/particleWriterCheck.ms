@@ -203,8 +203,24 @@ test "an instance carries the particle's world velocity and its system's render 
 	assert near(out[33], 0.0) && near(out[34], 1.0) && near(out[35], 0.0);
 }
 
+test "a row carries a velocity only where the particle's drawn shape depends on it" {
+	for (const alignment of [RenderAlignment.View, RenderAlignment.Velocity]) {
+		let a = row();
+		a.renderer.alignment = alignment;
+		a.main.startSpeed = constantCurve(4.0);
+		a.shape.enabled = false;
+		const sys = walked(a);
+		let w = ParticleWriter3D.create();
+		let out: Vec<float32> = new Array(PARTICLE_VISUAL_INSTANCE_STRIDE * sys.count);
+		const n = writeParticles(w, sys, [WHOLE], vec3(0.0, 0.0, -10.0), vec3(0.0, 0.0, 1.0), vec3(0.0, 0.0, 0.0), out);
+		assert n.ok && n.value >= 1;
+		assert near(vec3(out[16], out[17], out[18]).length(), alignment == RenderAlignment.Velocity ? 4.0 : 0.0);
+	}
+}
+
 test "a local-space particle's velocity is turned by the emitter into the world direction" {
 	let a = row();
+	a.renderer.renderMode = RenderMode.Stretch;
 	a.main.simulationSpace = SimulationSpace.Local;
 	a.main.startSpeed = constantCurve(4.0);
 	a.emission.rateOverTime = constantCurve(0.0);
