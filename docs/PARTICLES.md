@@ -197,16 +197,14 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   by the step, was rounding, and on Metal it put looks by speed 7e-3 off. A limit per axis whose space
   is not the simulation's is clamped along the axes of its own space on both targets, which no Unity
   capture has measured.
-- **The draw** (`src/void3d/particleColumns.ms`; ledger `gpu-executor.md` R14): each instance reads
-  the columns of its slot, Unity's output shape (`VFXParticleCommon.template:162`), the slot arriving
-  as an instance-rate uint32 attribute over the alive list as the resident rows do, because the door
-  refuses `instance_index` under an indirect draw (docs/GPU.md). Finish writes the indexed indirect
-  record's instance count, so the CPU never learns the count. `tests/bench/benchParticlesTarget.ms` (then `benchParticlesGpu.ms`) on
-  m1m (M1, 2026-12-21; 1,000,020 live with turbulence, 1080p offscreen, opaque and unsorted, each
-  frame ending in a readback): the step 5.9 ms a frame, the step drawn from the columns 11.1 ms, the
-  step plus Godot's copy into 36-float rows drawn from those 12.0 ms. The copy costs 0.9 ms, not the
-  4 ms the bandwidth estimate gave; the columns stay because they cost less and keep one copy of the
-  state.
+- **The draw** (`gpuDraw.ms`; ledger `vfx-graph-speed.md` R15 to R17): a kernel writes the living, in the
+  order they are drawn, into the instance rows the CPU target fills, 8 floats for `Program.Particle` and 36 for
+  `Program.ParticleVisual`, and the count into the draw's indirect record, so one shader and one renderer draw
+  both targets and the CPU never learns the count. Unity's output reads the simulation's own rows instead
+  (`VFXParticleCommon.template:162`). Void drew from the columns that way too, until an app's stream was timed
+  beside it: at 1M 6.0 ms against 6.1 to 6.2 (m1m, 2026-12-23), so the second path was dropped. A quad's two
+  triangles share two of its corners in the index buffer (`QUAD_INDICES`), which took 1.6 ms off that frame and
+  5.8 off the 36-float one.
 - **Which target runs a system** (`src/particles/simTarget.ms`; ledger `sim-target.md`):
   `asset.simTarget` is Auto, Cpu or Gpu, chosen once by `ParticleSystem.create` and read back as
   `sys.simTarget`. Cpu and Gpu are obeyed, as Niagara's Sim Target is; Gpu that cannot run is an
@@ -217,13 +215,14 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   implementation (`GPUAdapterInfo.isFallbackAdapter`: on WARP the GPU target is the slower one), when the
   asset uses a part the GPU target lacks (PlayCanvas's rule, `particle-emitter.js:358,562`), and below
   `GPU_SIM_MIN_CAPACITY`, a count threshold as Niagara's `CPUToGPUThreshold` moves sort and cull: 256 on
-  Metal and D3D12, 1024 on GL core and in a browser. Measured on m1m (M1,
+  Metal, D3D12 and Vulkan, 1024 on GL core and in a browser. Measured on m1m (M1,
   Metal, `benchParticlesTarget.ms`): T0 pays ~0.12 us a particle on the main thread, ~0.44 us with
   turbulence; the GPU target ~7-10 ns and 0.02 ms of encoding; one system costs the same frame on
   both at 128-256 particles, and at 64k the GPU's frame is 1.0 ms against T0's 31 ms with turbulence.
   On d87 (Radeon RX Vega, D3D12, quiet, 2026-12-22) the GPU's frame is the shorter one from 64 particles
   on: with turbulence 0.43 ms against 0.61 at 256 and 0.46 against 14.2 at 16k, and 6.6 against 15.0
-  for 64 systems of 256, so both backends share the threshold.
+  for 64 systems of 256, so both backends share the threshold. Vulkan's was timed on rtx's NVIDIA card
+  (`sim-target.md` R18).
   In Chrome (m1m, 2026-12-23, `benchParticlesStreams.ms`, the median of a system's cost in ms, CPU and GPU
   target; two runs agree within 0.2 up to 4k):
 
@@ -463,22 +462,46 @@ source being closed to us. "Both" is the CPU and the GPU target from one asset.
 | Grids and simulation stages (fluids) | none | yes | not built; the person decides |
 | Browsers with no compute | none | none | both, same asset: the GPU by transform feedback, without what needs compute |
 
-How fast it is, on an M1 (m1m, `tests/bench/benchParticlesTarget.ms` and `benchParticles.ms`; the GPU rows
-from 2026-12-22, the CPU's from 2026-12-23, the step before it was rebuilt in brackets;
-milliseconds, 1080p offscreen, opaque and unsorted, a GPU frame ending in a readback):
+How fast the GPU target is beside Unity's VFX Graph (m1m, an M1 Pro held quiet; 6000.6.0f1 URP; the same torch, 1080p
+offscreen, opaque and unsorted, every particle counted alive on both sides and the plain rows' lit pixels within 1%; 60
+frames to one wait; `tests/bench/benchParticlesTarget.ms` with `BENCH_BATCH=60`; 2026-12-23, milliseconds a frame, the
+medians of three rounds; ledger `vfx-graph-speed.md` R18):
 
-| | 16k | 100k | 262k | 1M |
-|---|---|---|---|---|
-| GPU frame, turbulence | 0.56-0.60 | | 2.71-2.77 | 10.3-10.4 |
-| GPU frame, turbulence, velocity, limits, noise, rotation, looks by speed and a sheet | 0.62 | | 3.67 | 14.9 |
-| CPU step, size and colour over life | 0.20-0.24 (0.83) | 1.23-1.25 (5.1) | | |
-| CPU step, the same with the Noise module | 0.50-0.52 | 2.93-2.96 | | |
-| CPU write of `ParticleVisual` rows | 0.17 (0.66) | 1.04-1.06 (4.1) | | |
-| CPU sort by distance | 0.19 (0.23) | 1.5-2.0 (3.1) | | |
-| CPU step and write, turbulence | 1.94-2.00 (7.7) | | | |
+| | 16k | 262k | 1M |
+|---|---|---|---|
+| turbulence, step and draw, Void | 0.30 | 2.45-2.46 | 9.20-9.23 |
+| the same, VFX Graph | 0.30-0.36 | 2.40-2.43 | 8.63-8.72 |
+| turbulence, step alone, Void | 0.19 | 1.39-1.40 | 5.20-5.21 |
+| the same, VFX Graph | 0.28-0.31 | 1.62-1.63 | 5.77-5.83 |
+| gravity alone, step and draw, Void | 0.22-0.23 | 1.69 | 6.11-6.21 |
+| the same, VFX Graph | 0.32-0.37 | 0.98-1.04 | 3.64-3.92 |
+| gravity alone, step alone, Void | 0.12-0.17 | 0.43 | 1.52-1.53 |
+| the same, VFX Graph | 0.29-0.34 | 0.50-0.52 | 1.22-1.26 |
 
-On Windows (d87, a Radeon RX Vega, 2026-12-23, the same bench, 1M particles with turbulence, every one counted
-alive on the GPU; two rounds in turns, milliseconds):
+A `Program.ParticleVisual` stream, whose rows are 36 floats, costs 0.32 ms at 16k, 2.95-2.97 at 262k and 10.97-11.00 at 1M
+with turbulence, and 0.24-0.25, 2.29 and 8.88-8.96 without. The same stream with velocity, limits, noise, rotation, looks by
+speed and a sheet on top of the turbulence costs 0.37, 3.75-3.77 and 14.2 (not held quiet). So under turbulence Void is
+level with VFX Graph up to 262k and 6% behind at 1M; where nothing but gravity runs it is faster at 16k and takes 1.6 to 1.7
+times as long from 262k on. The step is not the reason, except by 0.3 ms at 1M. Taken apart, that frame's draw is 3.1 ms and
+its kernels 2.1, and about 1 ms more goes because they do not overlap. How a quad reaches the vertex stage, how its colour
+is passed, depth, the buffer's storage and the order of the passes were each timed and do not explain it (R16, R17). Niagara
+has not been timed.
+
+The CPU target there (`benchParticles.ms`, 2026-12-23, the step before it was rebuilt in brackets):
+
+| | 16k | 100k |
+|---|---|---|
+| step, size and colour over life | 0.20-0.24 (0.83) | 1.23-1.25 (5.1) |
+| step, the same with the Noise module | 0.50-0.52 | 2.93-2.96 |
+| write of `ParticleVisual` rows | 0.17 (0.66) | 0.89-0.93 (4.1) |
+| sort by distance | 0.19 (0.23) | 1.5-2.0 (3.1) |
+| step and write, turbulence | 1.94-2.00 (7.7) | |
+
+So 100k cost the main thread about 2.15 ms, over the 2 asked. 17 of a row's 36 floats are the same for every particle of a
+system; without them the write takes 0.13 ms less, which waits for Neon to draw from the streams.
+
+On Windows (d87, a Radeon RX Vega, 2026-12-23, 1M particles with turbulence, every one counted alive on the GPU; two rounds
+in turns, milliseconds; before the update walked its slots in order, and drawn from the columns):
 
 | | D3D12 | GL core |
 |---|---|---|
@@ -499,11 +522,11 @@ best step of each run in milliseconds):
 | 100k, with the same Noise module | 4.38-5.92 | 4.91-5.16 |
 
 So the CPU step is level with Unity's: the two ranges overlap in every row, and the other work on the machine moved each
-by more than they differ. VFX Graph and Niagara have not been timed beside the GPU target.
+by more than they differ.
 
 What holds the "both" rows: `particleParityCheck`, `particleExecutorCheck` and `gpuTrailsCheck` play one asset on
 the two targets and compare every particle, instance and trail; `particleUnityCheck` holds the CPU target to
-Unity's own captures. The first three pass on Metal (M3 Max), D3D12 and GL core (a Radeon RX Vega, d87).
+Unity's own captures. The first three pass on Metal (M3 Max), D3D12, GL core and Vulkan (a Radeon RX Vega, d87).
 
 ## New mechanisms
 
