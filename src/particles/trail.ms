@@ -10,7 +10,7 @@ import {
 	ParticleSystem, POS_X, POS_Y, POS_Z, SIZE_X, COLOR_R, COLOR_G, COLOR_B, COLOR_A, AGE, LIFETIME,
 	RIBBON, hasTrail,
 } from "./system";
-import { distanceOf, pointCount, pointOf } from "./trailRing";
+import { AT_DIST, OrphanTrail, distanceOf, pointCount, pointOf } from "./trailRing";
 import { DRAW_TRAIL_LOOK, TRAIL_POINT_FLOATS, trailShare, trailU, trailWidth } from "./trailBlock";
 
 export struct TrailVertex {
@@ -103,17 +103,25 @@ export function buildTrails(sys: ParticleSystem, ref out: TrailChains): void {
 		}
 		finishChain(sys, out, start, sys.seeds[i], sys.trails.distanceOf(i, n - 1) + gap);
 	}
-	for (const o of sys.trails.orphans) {
-		const start: int32 = out.vertices.length as int32;
-		out.starts.push(start);
-		const tN: float32 = o.lifetime > 0.0 ? o.age / o.lifetime : 1.0;
-		const look: ParticleColor = trailTint(sys, o.color, tN > 1.0 ? 1.0 : tN);
-		for (let k = o.count - 1; k >= 0; k--) {
-			const at: int32 = k * TRAIL_POINT_FLOATS;
-			pushVertex(out, toWorld(sys, vec3(o.points[at], o.points[at + 1], o.points[at + 2]), inWorld), o.size, look);
-		}
-		finishChain(sys, out, start, o.seed, o.points[(o.count - 1) * TRAIL_POINT_FLOATS + 4]);
+	for (let k = 0; k < (sys.trails.orphans.length as int32); k++) {
+		buildOrphan(sys, sys.trails.orphans[k], inWorld, out);
 	}
+}
+
+function buildOrphan(
+	sys: ParticleSystem, o: OrphanTrail, inWorld: boolean, ref out: TrailChains,
+): void {
+	const start: int32 = out.vertices.length as int32;
+	out.starts.push(start);
+	const tN: float32 = o.lifetime > 0.0 ? o.age / o.lifetime : 1.0;
+	const look: ParticleColor = trailTint(sys, o.color, tN > 1.0 ? 1.0 : tN);
+	for (let k = o.count - 1; k >= 0; k--) {
+		const at: int32 = k * TRAIL_POINT_FLOATS;
+		const point: Vec3 = vec3(o.points[at], o.points[at + 1], o.points[at + 2]);
+		pushVertex(out, toWorld(sys, point, inWorld), o.size, look);
+	}
+	const newest: int32 = (o.count - 1) * TRAIL_POINT_FLOATS;
+	finishChain(sys, out, start, o.seed, o.points[newest + AT_DIST]);
 }
 
 function trailTint(sys: ParticleSystem, particle: ParticleColor, tN: float32): ParticleColor {

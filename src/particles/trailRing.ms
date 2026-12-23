@@ -13,7 +13,7 @@ const AT_X: int32 = 0;
 const AT_Y: int32 = 1;
 const AT_Z: int32 = 2;
 const AT_AGE: int32 = 3;
-const AT_DIST: int32 = 4;
+export const AT_DIST: int32 = 4;
 
 export struct TrailRings {
 	perSlot: int32;
@@ -141,25 +141,31 @@ export function orphan(
 	r.clearSlot(slot);
 }
 
+// Ages a trail by `dt` and drops the points that expired. Whether any is left.
+function drained(this ref trail: OrphanTrail, dt: float32): boolean {
+	trail.age = trail.age + dt;
+	let first: int32 = 0;
+	while (first < trail.count
+		&& pointExpired(trail.age, trail.points[first * TRAIL_POINT_FLOATS + AT_AGE], trail.seconds)) {
+		first = first + 1;
+	}
+	if (first == trail.count) { return false; }
+	if (first > 0) {
+		const left: int32 = trail.count - first;
+		for (let k = 0; k < left * TRAIL_POINT_FLOATS; k++) {
+			trail.points[k] = trail.points[first * TRAIL_POINT_FLOATS + k];
+		}
+		trail.count = left;
+	}
+	return true;
+}
+
 // Ages the orphans by `dt` and drops the points, then the trails, that expired.
 export function drainOrphans(this ref r: TrailRings, dt: float32): void {
 	let kept: int32 = 0;
 	for (let o = 0; o < (r.orphans.length as int32); o++) {
-		let trail: OrphanTrail = r.orphans[o];
-		trail.age = trail.age + dt;
-		let first: int32 = 0;
-		while (first < trail.count && pointExpired(trail.age, trail.points[first * TRAIL_POINT_FLOATS + AT_AGE], trail.seconds)) {
-			first = first + 1;
-		}
-		if (first == trail.count) { continue; }
-		if (first > 0) {
-			const left: int32 = trail.count - first;
-			for (let k = 0; k < left * TRAIL_POINT_FLOATS; k++) {
-				trail.points[k] = trail.points[first * TRAIL_POINT_FLOATS + k];
-			}
-			trail.count = left;
-		}
-		r.orphans[kept] = trail;
+		if (!r.orphans[o].drained(dt)) { continue; }
+		if (kept < o) { r.orphans[kept] = move r.orphans[o]; }
 		kept = kept + 1;
 	}
 	r.orphans.length = kept;
