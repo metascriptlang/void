@@ -230,7 +230,9 @@ export class WindowEvents {
 		e.modifiers = this.modifiers(event);
 		if (buttonEvent) {
 			const pressed = match (button) {
-				0 => MouseButton.Left,1 => MouseButton.Middle,_ => MouseButton.Right,
+				0 => MouseButton.Left,
+				1 => MouseButton.Middle,
+				_ => MouseButton.Right,
 			};
 			e.mouseButton = pressed as int32;
 		}
