@@ -73,7 +73,7 @@ a hand-written asset defaults to Linear, and `fromHeaps` sets sRGB. The person d
 particle carries one `uint32` seed, and its k-th random is `hash(seed, k)`; Godot and hanabi do
 the same. That seed replaces the 52 B block of stored draws. Compaction happens inside the update
 and keeps order. Radix sort runs only when the material sorts. Bounds are per emitter and are
-computed during the update. There is no compute path for now (RUNTIME §3).
+computed during the update.
 
 **One kernel, written once.** The appearance function `look(particle, params, lut)` is ordinary
 MetaScript. On the CPU it fills void2d's instances and serves as the oracle. The shady macro emits
@@ -88,7 +88,7 @@ with `textureLoad` plus a mix.
 |---|---|---|
 | T0 | CPU simulation; appearance computed in the vertex shader from a 48 B state instance | first; every effect can use it |
 | T1 | procedural: closed-form motion in the vertex shader; a looping emitter uploads nothing in steady state (Heaps `GpuParticles`) | automatic per emitter when every enabled module is closed-form |
-| T2 | GPU-stateful simulation | the arc `void-particles` (below); the WebGL2 path goes to the person |
+| T2 | GPU-stateful simulation | built (below), WebGL2 by transform feedback |
 | T3 | ribbon trails over CPU point rings: Unity Trails (both modes), Heaps `Trail`, 2D | with T0 |
 
 **T2, the GPU simulation (arc `void-particles`, 2026-12-20).** The person set the bar at Unity VFX
@@ -208,23 +208,31 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   `asset.simTarget` is Auto, Cpu or Gpu, chosen once by `ParticleSystem.create` and read back as
   `sys.simTarget`. Cpu and Gpu are obeyed, as Niagara's Sim Target is; Gpu that cannot run is an
   error naming why (`GpuTargetWithoutCompute`, `GpuTargetCannotRun` with `gpuSimGap`), as Babylon
-  refuses a GPU system the device lacks. Auto takes the GPU only on Metal and D3D12, the backends that
-  have run `particleExecutorCheck` on a graphics card (`AUTO_GPU_BACKEND`; the person, 2026-12-22): each
-  other backend joins once that check passes on it and its threshold is measured. A forced Gpu runs on GL
-  too. On Metal and D3D12, Auto takes the
-  CPU on a device that is itself a CPU implementation (`GPUAdapterInfo.isFallbackAdapter`: on WARP the
-  GPU target is the slower one), when the device has no compute, when the asset uses a part the GPU
-  target lacks (PlayCanvas's rule, `particle-emitter.js:358,562`), and
-  below `GPU_SIM_MIN_CAPACITY` (256), a count threshold as Niagara's `CPUToGPUThreshold` moves sort
-  and cull. A WebGL2 build answers "no compute" as a compile-time constant, so a WebGL2 GPU path
-  would live in its own `when (webgl2)` arm and cost no other build. Measured on m1m (M1, Metal,
-  `benchParticlesTarget.ms`): T0 pays ~0.12 us a particle on the main thread, ~0.44 us with
+  refuses a GPU system the device lacks. Auto takes the GPU on a backend whose two targets have been held to
+  each other on a graphics card and timed (`AUTO_GPU_BACKEND`; the person, 2026-12-22); a forced Gpu runs on
+  every backend with compute, and on WebGL2. Even there Auto takes the CPU on a device that is itself a CPU
+  implementation (`GPUAdapterInfo.isFallbackAdapter`: on WARP the GPU target is the slower one), when the
+  asset uses a part the GPU target lacks (PlayCanvas's rule, `particle-emitter.js:358,562`), and below
+  `GPU_SIM_MIN_CAPACITY`, a count threshold as Niagara's `CPUToGPUThreshold` moves sort and cull: 256 on
+  Metal and D3D12, 1024 on GL core and in a browser. Measured on m1m (M1,
+  Metal, `benchParticlesTarget.ms`): T0 pays ~0.12 us a particle on the main thread, ~0.44 us with
   turbulence; the GPU target ~7-10 ns and 0.02 ms of encoding; one system costs the same frame on
   both at 128-256 particles, and at 64k the GPU's frame is 1.0 ms against T0's 31 ms with turbulence.
   On d87 (Radeon RX Vega, D3D12, quiet, 2026-12-22) the GPU's frame is the shorter one from 64 particles
   on: with turbulence 0.43 ms against 0.61 at 256 and 0.46 against 14.2 at 16k, and 6.6 against 15.0
   for 64 systems of 256, so both backends share the threshold.
-  Both were timed before the CPU step was rebuilt over batches. After it (m1m, 2026-12-23) one system
+  In Chrome (m1m, 2026-12-23, `benchParticlesStreams.ms`, the median of a system's cost in ms, CPU and GPU
+  target; two runs agree within 0.2 up to 4k):
+
+  | live | WebGL2, turbulence | WebGL2, plain | WebGPU, turbulence | WebGPU, plain |
+  |---|---|---|---|---|
+  | 256 | 0.21, 0.14 | 0.00, 0.09 | 0.26, 0.29 | 0.04, 0.24 |
+  | 1024 | 0.85, 0.24 | 0.06, 0.13 | 0.83, 0.32 | 0.11, 0.24 |
+  | 4096 | 3.3, 0.46 | 0.30, 0.25 | 3.4, 0.43 | 0.35, 0.29 |
+  | 65536 | 54, 2.3 | 4.9, 2.8 | 53, 2.4 | 6.2, 2.1 |
+
+  So 1024 costs a plain system 0.13 ms at most and saves a turbulent one half a millisecond.
+  The Metal and D3D12 figures are from before the CPU step was rebuilt over batches. After it (m1m, 2026-12-23) one system
   still costs the same frame on both at 256, 0.33 ms, and at 16k 1.8 against 0.48 ms, or 3.1 against 0.58
   with turbulence.
 - **The systems of a frame run side by side on the GPU** (`src/particles/gpuTurns.ms`). A step's
@@ -266,6 +274,8 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   `placeSpawnMeshData(sys, meshData)` (or `placeSpawnMesh` with arrays) before `playSystem`,
   `ShapeType.DistanceField` over `sys.distanceField`, on its surface at `radiusThickness` 0 and through
   its inside at 1, and `ShapeType.SceneDepth` over `sys.sceneDepth`, which the GPU target alone runs. A
+  particle born on the depth leaves along the surface's normal, as one born on a mesh does; VFX Graph sets no
+  direction there, and Void's start speed needs one. A
   mesh is drawn as Unity's captures show (`tests/unity/goldens/shape_mesh_*`): a vertex alike, a triangle
   by its area, then one of its edges or a point on it. A skinned mesh is given again each frame with its
   posed positions. Unity's mesh colours, material index and spawn modes are not read.
@@ -283,8 +293,14 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
 - **T1** is Heaps `GpuParticles`: a 48 B record per particle, the motion in closed form in the vertex
   shader (`h3d/shader/GpuParticle.hx:59-109`), dirty-range upload, analytic bounds; new randoms per
   loop cycle come from a hash of slot and cycle, where Heaps replays the same path.
-- **WebGL2** has no compute: the person chooses between transform feedback (Godot GLES3
-  `particles_storage.cpp:779-785`, Babylon `webgl2ParticleSystem.pure.ts`), T2a, or T0 there.
+- **WebGL2** has no compute, so its GPU target steps a system in a vertex stage and captures it by transform
+  feedback (`gpuFeedback.ms`, as Godot GLES3 `particles_storage.cpp:779-785` and Babylon
+  `webgl2ParticleSystem.pure.ts` do; the person, 2026-12-21), in its own `when (webgl2)` arm: no other build
+  carries it, and it carries no compute kernel. The blocks are the same functions. Without atomics a slot is
+  given out in turn, so when births outrun `maxParticles` a new particle takes the oldest one's slot where
+  the other targets drop the birth. Sort, trails, meshes, sub-emitters, collisions, fields and an app's module
+  need compute (`deviceGap` in `simTarget.ms`): Auto keeps such a system on the CPU, and a forced Gpu names
+  the part.
 
 **Simulation.** It uses a fixed step `h = 1/60` that carries a remainder, at most 8 sub-steps, with
 the frame dt clamped to 0.1. Emission uses Unity/hanabi floor carry (Heaps uses ceil). Bursts split
@@ -432,12 +448,17 @@ source being closed to us. "Both" is the CPU and the GPU target from one asset.
 | Indirect draw, no readback | yes | yes | GPU |
 | An author's own module | Custom HLSL | module scripts | both, one MetaScript function |
 | Which side runs it | GPU only | per emitter, the author picks | the system picks, or the author |
-| Bounds | authored or recorded; automatic by a readback | fixed for GPU emitters | the node's culling collider, given by the author: an automatic one needs a readback |
-| Events or data the app reads | output events, by a readback | data interface readback | CPU only: collision messages, trigger callbacks, custom data, lights |
+| Bounds | authored or recorded; automatic by a readback, which Unity advises against | fixed for GPU emitters | the node's culling collider, given by the author; with none an effect is always drawn, and the camera's view leaves out its particles one by one |
+| Events or data the app reads | the CPU's spawn events (`VFXOutputEvent`); no particle's | data interface readback | CPU only: collision messages, trigger callbacks, custom data, lights |
+| Lit particles | lit quads and meshes, six-way smoke | in the material | both: a quad takes the sun, the ambient and the clustered lights as it faces the camera, a mesh is shaded as any mesh; no six-way maps |
+| Shadows | cast when asked, off by default | in the material | both: mesh particles cast and receive. A quad casts none: one that must is a mesh particle of a quad mesh, aligned to the view |
+| Leaving out what the camera does not show, a particle at a time | asked, off by default | asked, sprites | GPU, given the camera's view; the CPU writes them all. As in Unity, what is left out casts no shadow either |
+| Fewer or no effects by distance, count or budget | the asset's culling flags and mesh LOD by screen size | effect types | refused: it ranks a whole game's effects, which is the layer above Void; an app stops an effect or leaves it unstepped |
+| Distortion, decals, volumetric fog | HDRP outputs | in the material | the app's own material |
 | One dispatch for many systems of an asset | instancing | system batching | a dispatch a system, all of a frame's side by side |
 | CPU simulation over threads and SIMD | none on the CPU | VectorVM on workers | batches the compiler vectorizes; noise over threads |
 | Grids and simulation stages (fluids) | none | yes | not built; the person decides |
-| Browsers with no compute | none | none | the CPU target, same asset |
+| Browsers with no compute | none | none | both, same asset: the GPU by transform feedback, without what needs compute |
 
 How fast it is, on an M1 (m1m, `tests/bench/benchParticlesTarget.ms` and `benchParticles.ms`; the GPU rows
 from 2026-12-22, the CPU's from 2026-12-23, the step before it was rebuilt in brackets;
@@ -452,6 +473,16 @@ milliseconds, 1080p offscreen, opaque and unsorted, a GPU frame ending in a read
 | CPU write of `ParticleVisual` rows | 0.17 (0.66) | 1.04-1.06 (4.1) | | |
 | CPU sort by distance | 0.19 (0.23) | 1.5-2.0 (3.1) | | |
 | CPU step and write, turbulence | 1.94-2.00 (7.7) | | | |
+
+On Windows (d87, a Radeon RX Vega, 2026-12-23, the same bench, 1M particles with turbulence, every one counted
+alive on the GPU; two rounds in turns, milliseconds):
+
+| | D3D12 | GL core |
+|---|---|---|
+| step and draw | 3.7-3.9 | 4.9-5.0 |
+| step | 2.7-3.1 | 3.6 |
+
+GL core took 35 until its kernels' buffers were made `GL_STATIC_DRAW`, as Dawn makes every buffer.
 
 Beside Unity's own CPU system (`ParticleSystem.Simulate`, 6000.6.0f1, batch mode; `tests/unity/SpeedProbe.cs`
 and the same system in Void, in turns on one M3 Max with 14 threads and other work running, 2026-12-23; the
@@ -477,7 +508,6 @@ Unity's own captures. The first three pass on Metal (M3 Max), D3D12 and GL core 
 |---|---|---|
 | Ribbon neighbour taps: one instance buffer bound at four vertex slots with different offsets (three.js instanced segments) | trails with no storage buffer and no duplicated points | the shape of the vertex-buffer binding in the void3d door; a probe on every backend comes first |
 | `Program` key widened by one bit (15 of 16 slots are used, `src/void3d/gpu3d.ms:46-62`) | the particle and ribbon programs | every program table: regenerate, never hand-merge |
-| T2a fragment ping-pong simulation | GPU state on WebGL2 | not built; raised only if T2 is needed |
 
 Soft particles are `Program.SoftParticle` with `softParticleBlock(near, far)`
 (`src/void3d/softParticle.ms`; ledger `soft.md`): URP's fade over a copy of the opaque depth, made once
