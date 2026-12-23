@@ -1,0 +1,109 @@
+import { Vec3 } from "../../math/math3d";
+import { ParticleSortMode } from "../asset";
+import { AxisRows } from "../spawnRun";
+import {
+	ALIVE_ARGS_OFFSET, GpuSimState, SORT_ARGS_OFFSET, SORT_BLOCK, aliveArgs, columnsBuffer,
+} from "../gpuExecutor";
+import { CullList, Listed, Seen, culled, destroy } from "../gpuCull";
+import { shaderCompute } from "../../shader/program";
+import { vec4f } from "../../shader/std";
+import { DOOR_BUFFER_STORAGE, doorDestroyBuffer, doorMakeBuffer } from "../../gpu/doorGpu.ms";
+import {
+	applyComputeUniformsOf, beginComputePass, computeDispatchIndirect, endComputePass,
+} from "../../gpu/doorCompute.ms";
+import { KeyParams, simKeysCs } from "./keys";
+import { apply } from "./shared";
+import { SortParams, simMergeCs, simSortBlocksCs } from "./sort";
+
+shaderCompute(simKeysProgram, simKeysCs, [64, 1, 1]);
+shaderCompute(simSortBlocksProgram, simSortBlocksCs, [128, 1, 1]);
+shaderCompute(simMergeProgram, simMergeCs, [64, 1, 1]);
+
+// A drawn system's scratch: the keys and slots, and the other half a merge writes; 0 until a sort
+// first needs them, so an unsorted system holds none; and the list of what a camera sees.
+export struct GpuOrder {
+	keys: uint32[2];
+	slots: uint32[2];
+	capacity: int32;
+	seen: CullList;
+}
+
+export function none(this typeof GpuOrder): GpuOrder {
+	return { keys: [0, 0], slots: [0, 0], capacity: 0, seen: CullList.none() };
+}
+
+export function destroy(this ref order: GpuOrder): void {
+	freeSort(order);
+	let seen = order.seen;
+	seen.destroy();
+	order.seen = seen;
+}
+
+function freeSort(ref order: GpuOrder): void {
+	for (let i = 0; i < 2; i++) {
+		if (order.keys[i] != 0) { doorDestroyBuffer(order.keys[i]); }
+		if (order.slots[i] != 0) { doorDestroyBuffer(order.slots[i]); }
+		order.keys[i] = 0;
+		order.slots[i] = 0;
+	}
+	order.capacity = 0;
+}
+
+// Where the draw is seen from and how its particles are ordered; positions reach the world by `toWorld`.
+export struct DrawView {
+	sort: ParticleSortMode;
+	eye: Vec3;
+	forward: Vec3;
+	toWorld: AxisRows;
+	seen: Seen;
+}
+
+// Records the cull and the sort of `sim`'s alive list; answers the slots to draw, in draw order.
+export function ordered(ref order: GpuOrder, sim: GpuSimState, view: DrawView): Listed {
+	let list = order.seen;
+	const shown = culled(list, sim, view.toWorld, view.seen);
+	order.seen = list;
+	if (view.sort == ParticleSortMode.None) { return shown; }
+	if (order.capacity != sim.capacity) {
+		freeSort(order);
+		for (let i = 0; i < 2; i++) {
+			order.keys[i] = doorMakeBuffer(DOOR_BUFFER_STORAGE, [], (sim.capacity as int64) * 4);
+			order.slots[i] = doorMakeBuffer(DOOR_BUFFER_STORAGE, [], (sim.capacity as int64) * 4);
+		}
+		order.capacity = sim.capacity;
+	}
+	const counter = shown.counter as float32;
+	const keyParams: KeyParams = {
+		shape: vec4f(sim.stride as float32, counter, (view.sort as int32) as float32, 0.0),
+		toX: view.toWorld.x, toY: view.toWorld.y, toZ: view.toWorld.z,
+		eye: vec4f(view.eye.x, view.eye.y, view.eye.z, 0.0),
+		forward: vec4f(view.forward.x, view.forward.y, view.forward.z, 0.0),
+	};
+	apply(simKeysProgram, [sim.columnsBuffer(), shown.slots, shown.counters, order.keys[0], order.slots[0]][0..5]);
+	applyComputeUniformsOf(0, [keyParams][0..1]);
+	computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
+	const blocks: SortParams = { shape: vec4f(counter, SORT_BLOCK as float32, 0.0, 0.0) };
+	apply(simSortBlocksProgram, [shown.counters, order.keys[0], order.slots[0]][0..3]);
+	applyComputeUniformsOf(0, [blocks][0..1]);
+	computeDispatchIndirect(sim.aliveArgs(), SORT_ARGS_OFFSET);
+	let from: int32 = 0;
+	for (let run: int32 = SORT_BLOCK; run < sim.capacity; run = run * 2) {
+		const merge: SortParams = { shape: vec4f(counter, run as float32, 0.0, 0.0) };
+		const to: int32 = 1 - from;
+		apply(simMergeProgram, [
+			shown.counters, order.keys[from], order.slots[from], order.keys[to], order.slots[to],
+		][0..5]);
+		applyComputeUniformsOf(0, [merge][0..1]);
+		computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
+		from = to;
+	}
+	return { ...shown, slots: order.slots[from] };
+}
+
+// The slots of `sim`'s alive list in `view`'s order, in a pass of its own.
+export function orderGpu(ref order: GpuOrder, sim: GpuSimState, view: DrawView): uint32 {
+	beginComputePass();
+	const listed = ordered(order, sim, view);
+	endComputePass();
+	return listed.slots;
+}
