@@ -60,16 +60,20 @@ export function unallocated(
 	};
 }
 
+function forgetHandles(target: CubeTarget): void {
+	target.image = 0;
+	target.faces = [];
+	target.texture = 0;
+	target.generation = 0;
+}
+
 function destroyHandles(target: CubeTarget): void {
 	if (target.texture != 0) { destroyView(target.texture); }
 	for (const view of target.faces) {
 		if (view != 0) { destroyView(view); }
 	}
 	if (target.image != 0) { destroyImage(target.image); }
-	target.image = 0;
-	target.faces = [];
-	target.texture = 0;
-	target.generation = 0;
+	forgetHandles(target);
 }
 
 function stopOnRefusedCube(target: CubeTarget, what: string): never {
@@ -94,9 +98,7 @@ export function isCurrent(this target: CubeTarget): boolean {
 export function allocate(this target: CubeTarget): void {
 	if (target.closed) { stopOnClosedCube("allocate"); }
 	if (target.isCurrent()) { destroyHandles(target); }
-	target.image = 0;
-	target.faces = [];
-	target.texture = 0;
+	forgetHandles(target);
 	target.image = makeCubeTargetImage(target.size, target.levels, target.format);
 	if (target.image == 0) { stopOnRefusedCube(target, "image"); }
 	for (let face = 0; face < CUBE_FACES; face++) {
@@ -148,9 +150,6 @@ export function asTexture(this target: CubeTarget): uint32 {
 export function close(this target: CubeTarget): void {
 	if (target.closed) { stopOnClosedCube("close"); }
 	if (target.image != 0 && target.generation == contextGeneration()) { destroyHandles(target); }
-	target.image = 0;
-	target.faces = [];
-	target.texture = 0;
-	target.generation = 0;
+	forgetHandles(target);
 	target.closed = true;
 }

@@ -52,16 +52,20 @@ export function unallocated(
 	};
 }
 
+function forgetHandles(target: ArrayTarget): void {
+	target.image = 0;
+	target.views = [];
+	target.texture = 0;
+	target.generation = 0;
+}
+
 function destroyHandles(target: ArrayTarget): void {
 	if (target.texture != 0) { destroyView(target.texture); }
 	for (const view of target.views) {
 		if (view != 0) { destroyView(view); }
 	}
 	if (target.image != 0) { destroyImage(target.image); }
-	target.image = 0;
-	target.views = [];
-	target.texture = 0;
-	target.generation = 0;
+	forgetHandles(target);
 }
 
 function stopOnRefusedArray(target: ArrayTarget, what: string): never {
@@ -86,9 +90,7 @@ export function isCurrent(this target: ArrayTarget): boolean {
 export function allocate(this target: ArrayTarget): void {
 	if (target.closed) { stopOnClosedArray("allocate"); }
 	if (target.isCurrent()) { destroyHandles(target); }
-	target.image = 0;
-	target.views = [];
-	target.texture = 0;
+	forgetHandles(target);
 	target.image = makeArrayTargetImage(target.size, target.layers, target.format);
 	if (target.image == 0) { stopOnRefusedArray(target, "image"); }
 	for (let layer = 0; layer < target.layers; layer++) {
@@ -138,9 +140,6 @@ export function asTexture(this target: ArrayTarget): uint32 {
 export function close(this target: ArrayTarget): void {
 	if (target.closed) { stopOnClosedArray("close"); }
 	if (target.image != 0 && target.generation == contextGeneration()) { destroyHandles(target); }
-	target.image = 0;
-	target.views = [];
-	target.texture = 0;
-	target.generation = 0;
+	forgetHandles(target);
 	target.closed = true;
 }
