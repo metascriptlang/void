@@ -72,9 +72,9 @@ export function collectDrawListFor(
 }
 
 function emptyKeptList(scene: Scene3D): void {
-	scene.drawNodes.length = 0;
-	scene.dirtySlots.length = 0;
-	scene.lodSlots.length = 0;
+	scene.drawNodes.shrink(0);
+	scene.dirtySlots.shrink(0);
+	scene.lodSlots.shrink(0);
 	scene.itemCulls.clearItemCulls();
 	for (let row = 0; row < (scene.meshes.length as int32); row++) {
 		scene.meshes[row].drawSlot = -1;
@@ -189,7 +189,7 @@ function refreshItemsSynced(scene: Scene3D, ref items: Vec<DrawItem>): int32 {
 			scene.rewriteItem(items, at);
 		}
 	}
-	scene.dirtySlots.length = 0;
+	scene.dirtySlots.shrink(0);
 	for (const at of scene.lodSlots) { scene.rewriteItem(items, at); }
 	return count;
 }

@@ -63,7 +63,7 @@ export function collectLights(
 // The visible light nodes in tree order, whatever their layers: only a structural change moves
 // them, so `collectLightsFor` walks the tree once per change rather than once per call.
 function keepLightNodes(scene: Scene3D): void {
-	scene.lightNodes.length = 0;
+	scene.lightNodes.shrink(0);
 	scene.lightNodesRevision = scene.structureRevision;
 	if (scene.root == NO_NODE_3D) { return; }
 	let top: int32 = 0;
@@ -123,7 +123,7 @@ export function collectLightsFor(
 function sortLights(
 	scene: Scene3D, layers: uint32, ref directional: DirectionalLights,
 ): Result<void, LightError> {
-	scene.lightOrder.length = 0;
+	scene.lightOrder.shrink(0);
 	const visible: int32 = scene.lightNodes.length as int32;
 	for (let at = 0; at < visible; at++) {
 		const index: int32 = scene.lightNodes[at];
