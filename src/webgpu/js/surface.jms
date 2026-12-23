@@ -16,20 +16,51 @@ extern function preferredFormat(): string from "navigator.gpu.getPreferredCanvas
 let swapchainColor: uint32 = 0;
 let swapchainDepth: uint32 = 0;
 
+class Attachment {
+	texture: Js = NONE;
+	view: Js = NONE;
+	width: int32 = 0;
+	height: int32 = 0;
+	samples: int32 = 0;
+}
+
+function drop(this target: Attachment): void {
+	if (!isNone(target.texture)) {
+		target.texture.destroy();
+	}
+	target.texture = NONE;
+}
+
+function fitted(
+	this target: Attachment,
+	swapchain: NativeSwapchain,
+	format: string,
+	label: string,
+): Js {
+	const fits =
+		target.width == swapchain.width &&
+		target.height == swapchain.height &&
+		target.samples == swapchain.sampleCount;
+	if (isNone(target.texture) || !fits) {
+		target.drop();
+		target.texture = createAttachment(swapchain, format, label);
+		target.view = target.texture.createView(jsNew());
+		target.width = swapchain.width;
+		target.height = swapchain.height;
+		target.samples = swapchain.sampleCount;
+	}
+	return target.view;
+}
+
 export class Surface {
 	context: Js;
-	msaaTexture: Js = NONE;
-	msaaView: Js = NONE;
-	msaaWidth: int32 = 0;
-	msaaHeight: int32 = 0;
-	msaaSamples: int32 = 0;
-	depthTexture: Js = NONE;
-	depthView: Js = NONE;
-	depthWidth: int32 = 0;
-	depthHeight: int32 = 0;
+	msaa: Attachment;
+	depth: Attachment;
 
 	constructor(context: Js) {
 		this.context = context;
+		this.msaa = new Attachment();
+		this.depth = new Attachment();
 	}
 }
 
@@ -58,16 +89,8 @@ export function reconfigureSurfaces(): void {
 }
 
 function dropAttachments(surface: Surface): void {
-	if (!isNone(surface.msaaTexture)) {
-		surface.msaaTexture.destroy();
-	}
-	if (!isNone(surface.depthTexture)) {
-		surface.depthTexture.destroy();
-	}
-	surface.msaaTexture = NONE;
-	surface.depthTexture = NONE;
-	surface.msaaWidth = 0;
-	surface.depthWidth = 0;
+	surface.msaa.drop();
+	surface.depth.drop();
 }
 
 export function surfaceCreate(selector: string): Surface {
@@ -123,19 +146,22 @@ function adoptSwapchainTexture(id: uint32, member: string): void {
 }
 
 function createAttachment(
+	swapchain: NativeSwapchain,
 	format: string,
-	width: int32,
-	height: int32,
-	sampleCount: int32,
 	label: string,
 ): Js {
 	const native = jsNew();
-	setObject(native, "size", extent3(width, height, 1));
+	setObject(native, "size", extent3(swapchain.width, swapchain.height, 1));
 	setText(native, "format", format);
-	setNumber(native, "sampleCount", sampleCount);
+	setNumber(native, "sampleCount", swapchain.sampleCount);
 	setNumber(native, "usage", GPUTextureUsage.RENDER_ATTACHMENT as int32);
 	setText(native, "label", label);
 	return device.createTexture(native);
+}
+
+function swapchainViewSlot(texture: uint32): int32 {
+	const record = textureRecords.slots[textureRecords.slotIndex(texture)];
+	return viewRecords.slotIndex(record.swapchainView);
 }
 
 export function acquireSwapchain(swapchain: NativeSwapchain): void {
@@ -144,69 +170,23 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 		stop("getCurrentTexture needs a surface: choose one with surfaceUse");
 	}
 	const canvas = cachedCanvas();
-	const colorTexture = textureRecords.slotIndex(swapchainColor);
-	const colorView = viewRecords.slotIndex(
-		textureRecords.slots[colorTexture].swapchainView,
-	);
+	const colorView = swapchainViewSlot(swapchainColor);
 	const texture = surface.context.getCurrentTexture().createView(jsNew());
-	if (swapchain.sampleCount > 1) {
-		if (
-			isNone(surface.msaaTexture) ||
-			surface.msaaWidth != swapchain.width ||
-			surface.msaaHeight != swapchain.height ||
-			surface.msaaSamples != swapchain.sampleCount
-		) {
-			if (!isNone(surface.msaaTexture)) {
-				surface.msaaTexture.destroy();
-			}
-			surface.msaaTexture = createAttachment(
-				canvas.format,
-				swapchain.width,
-				swapchain.height,
-				swapchain.sampleCount,
-				"multisample target",
-			);
-			surface.msaaView = surface.msaaTexture.createView(jsNew());
-			surface.msaaWidth = swapchain.width;
-			surface.msaaHeight = swapchain.height;
-			surface.msaaSamples = swapchain.sampleCount;
-		}
-		views[colorView].native = surface.msaaView;
-		views[colorView].swapchainResolve = texture;
-	} else {
-		views[colorView].native = texture;
-		views[colorView].swapchainResolve = NONE;
+	const multisampled = swapchain.sampleCount > 1;
+	views[colorView].native = multisampled
+		? surface.msaa.fitted(swapchain, canvas.format, "multisample target")
+		: texture;
+	views[colorView].swapchainResolve = multisampled ? texture : NONE;
+	if (swapchainDepth == 0) {
+		return;
 	}
-	if (swapchainDepth != 0) {
-		if (
-			isNone(surface.depthTexture) ||
-			surface.depthWidth != swapchain.width ||
-			surface.depthHeight != swapchain.height
-		) {
-			if (!isNone(surface.depthTexture)) {
-				surface.depthTexture.destroy();
-			}
-			const depthFormat = canvas.depthFormat;
-			if (depthFormat == null) {
-				stop(
-					"the swapchain has a depth texture but the canvas has no depth format",
-				);
-			}
-			surface.depthTexture = createAttachment(
-				depthFormat,
-				swapchain.width,
-				swapchain.height,
-				swapchain.sampleCount,
-				"depth target",
-			);
-			surface.depthView = surface.depthTexture.createView(jsNew());
-			surface.depthWidth = swapchain.width;
-			surface.depthHeight = swapchain.height;
-		}
-		const depthTexture = textureRecords.slotIndex(swapchainDepth);
-		const depthView = viewRecords.slotIndex(
-			textureRecords.slots[depthTexture].swapchainView,
-		);
-		views[depthView].native = surface.depthView;
+	const depthFormat = canvas.depthFormat;
+	if (depthFormat == null) {
+		stop("the swapchain has a depth texture but the canvas has no depth format");
 	}
+	views[swapchainViewSlot(swapchainDepth)].native = surface.depth.fitted(
+		swapchain,
+		depthFormat,
+		"depth target",
+	);
 }
