@@ -85,6 +85,13 @@ async function load(command, kept = "", port = 0) {
 	}
 }
 
+// macOS has no such mask, so there the program has every core.
+function onFourCores(program) {
+	if (process.platform === "linux") return ["taskset", "-c", "0-3", program];
+	if (process.platform === "win32") return ["cmd", "/c", "start", "/b", "/wait", "/affinity", "f", program.replaceAll("/", "\\")];
+	return [program];
+}
+
 function assertLoaded(seen, partly) {
 	assert.deepEqual(seen.lines, [
 		`same=true bytes=${png.length} heard=1 missing=HTTP 404 prefetched=9`,
@@ -108,7 +115,7 @@ test("in JS a URL is fetched once, prefetches six at a time, a cut connection ag
 
 test("a native program loads the same files the same way off its own thread", async () => {
 	// On four cores six requests would hold every thread that reads files.
-	const seen = await load(process.platform === "linux" ? ["taskset", "-c", "0-3", native] : [native]);
+	const seen = await load(onFourCores(native));
 	assertLoaded(seen, false);
 	assert.ok(seen.most <= 6 + 2, `${seen.most} requests at once`);
 });
