@@ -1,7 +1,7 @@
 import { PixelFormat, LoadAction, endPass, depthZeroToOne } from "../../gpu/door";
 import { Compare } from "../../gpu/state";
 import { Material, Phase } from "../material";
-import { TargetLayout, beginPass } from "../../gpu/target";
+import { RenderTarget, TargetLayout, beginPass } from "../../gpu/target";
 import { DrawContext, DrawItem } from "../draw";
 import { ForwardOutlinePass, OUTLINE_SCENE_LAYOUT } from "../forwardOutline";
 import { ToneMapPass, linearBackground } from "../toneMap";
@@ -77,13 +77,12 @@ export function drawOutlined(
 		drawPhase(core, Phase.Additive, items, layout, depthView);
 		endPass();
 	}
-	renderer.outlineLitColors[0] = outline.lit.asColor(LoadAction.Load, SCREEN_CLEAR);
-	renderer.outlineToneColors[0] = outline.lit.asColor(LoadAction.DontCare, SCREEN_CLEAR);
-	drawTail(renderer, items, outline.translucentColors, renderer.outlineToneColors,
-		hdr ? renderer.outlineLitColors : outline.translucentColors, outline.translucentDepth,
-		outline.depth.asTexture());
+	const mixed: RenderTarget = renderer.shown.at;
+	renderer.shown.at = outline.lit;
+	drawTail(renderer, items, outline.translucentDepth, outline.depth.asTexture());
 	outline.prepare(core.context, renderer.outlineSettings, renderer.outlineBlend,
-		depthZeroToOne(), renderer.sampler.asHandle());
+		depthZeroToOne(), renderer.sampler.asHandle(), renderer.shown.at.asTexture());
+	renderer.shown.at = mixed;
 	outline.drawMask(core);
 	if (renderer.outlineSettings.pixelWidth != 2.0) { outline.drawWidth(core); }
 	outline.drawMix(core, renderer.sceneColors);

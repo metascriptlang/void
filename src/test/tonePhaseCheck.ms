@@ -106,14 +106,16 @@ test "a material in each tone-map phase lands in its own list, whichever walk fi
 
 test "the tail draws in the order of the reference renderer, with the tone map only for HDR" {
 	const hdr: Vec<TailStage> = [
-		TailStage.Decal, TailStage.BeforeToneMap, TailStage.ToneMap, TailStage.DecalAfterToneMap,
-		TailStage.AfterToneMap, TailStage.Overlay,
+		TailStage.Decal, TailStage.BeforeToneMap, TailStage.EffectsBeforeToneMap, TailStage.ToneMap,
+		TailStage.DecalAfterToneMap, TailStage.AfterToneMap, TailStage.EffectsAfterToneMap,
+		TailStage.Overlay,
 	];
 	assert tailStageCount(true) == (hdr.length as int32);
 	for (let i = 0; i < (hdr.length as int32); i++) { assert tailStageAt(true, i) == hdr[i]; }
 	const ldr: Vec<TailStage> = [
-		TailStage.Decal, TailStage.BeforeToneMap, TailStage.DecalAfterToneMap,
-		TailStage.AfterToneMap, TailStage.Overlay,
+		TailStage.Decal, TailStage.BeforeToneMap, TailStage.EffectsBeforeToneMap,
+		TailStage.DecalAfterToneMap, TailStage.AfterToneMap, TailStage.EffectsAfterToneMap,
+		TailStage.Overlay,
 	];
 	assert tailStageCount(false) == (ldr.length as int32);
 	for (let i = 0; i < (ldr.length as int32); i++) { assert tailStageAt(false, i) == ldr[i]; }

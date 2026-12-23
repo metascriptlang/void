@@ -203,14 +203,16 @@ export function prepare(this pass: ToneMapPass, core: Renderer, sampler: uint32)
 	pass.bloom.resize(pass.target.width, pass.target.height);
 }
 
-// The bloom chain on `target` when it is on, then one pass over `colors`, an Rgba8 target of
-// `target`'s size.
+// The bloom chain on `lit`, `target` or one of its size and format, when it is on, then one pass from
+// it over `colors`, an Rgba8 target.
 export function draw(
 	this pass: ToneMapPass,
 	core: Renderer,
+	lit: RenderTarget,
 	colors: Readonly<Span<ColorAttachment>>,
 ): void {
-	pass.bloom.draw(core, pass.target);
+	core.context.materials[pass.material.index].texture0 = lit.asTexture();
+	pass.bloom.draw(core, lit);
 	beginPass(colors, NO_DEPTH);
 	finishScreenPass(core, pass.material, TONE_MAP_LAYOUT);
 }

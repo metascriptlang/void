@@ -15,6 +15,7 @@ import { writeSkyParams } from "../sky";
 import { Environment } from "../environment";
 import "../bloom";
 import { FxaaPass } from "../fxaa";
+import { EffectStep, readsDepth } from "../screenEffect";
 import { ForwardOutlinePass } from "../forwardOutline";
 import { ToneMapPass, linearBackground, shownBackground } from "../toneMap";
 import {
@@ -43,7 +44,8 @@ import {
 	FAR_DEPTH,
 	SCREEN_CLEAR,
 	fromCore,
-	drawnTarget,
+	effectsAt,
+	shownPasses,
 	stopOnClosed,
 } from "./state";
 import { drawSceneLists, looksThrough } from "./scenePasses";
@@ -64,16 +66,11 @@ function adoptContext(renderer: ForwardRenderer): void {
 }
 
 function resizeTargets(renderer: ForwardRenderer, width: int32, height: int32): void {
-	const kept: boolean = renderer.colorTarget.isAllocatedAt(width, height);
-	if (kept && renderer.attached) { return; }
-	if (!kept) {
-		renderer.colorTarget.resize(width, height);
-		renderer.depthTarget.resize(width, height);
-		renderer.targetEpoch = renderer.targetEpoch + 1;
-	}
-	const drawn: RenderTarget = renderer.drawnTarget();
-	drawn.resize(width, height);
-	renderer.sceneColors[0] = drawn.asColor(LoadAction.Clear, renderer.background);
+	if (renderer.colorTarget.isAllocatedAt(width, height)) { return; }
+	renderer.colorTarget.resize(width, height);
+	renderer.depthTarget.resize(width, height);
+	renderer.targetEpoch = renderer.targetEpoch + 1;
+	renderer.sceneColors[0] = renderer.colorTarget.asColor(LoadAction.Clear, renderer.background);
 	renderer.sceneDepth =
 		renderer.depthTarget.asDepth(
 			LoadAction.Clear, FAR_DEPTH, StoreAction.DontCare,
@@ -82,16 +79,34 @@ function resizeTargets(renderer: ForwardRenderer, width: int32, height: int32): 
 	renderer.toneDepth =
 		renderer.depthTarget.asDepth(LoadAction.Load, FAR_DEPTH, StoreAction.Store);
 	renderer.blendedDepth = renderer.toneDepth;
-	renderer.decalColors[0] = drawn.asColor(LoadAction.Load, SCREEN_CLEAR);
-	renderer.toneMappedColors[0] = drawn.asColor(LoadAction.Load, SCREEN_CLEAR);
-	renderer.attached = true;
 	const toneMap: ToneMapPass | null = renderer.toneMap;
 	if (toneMap === null) { return; }
 	toneMap.target.resize(width, height);
-	renderer.decalColors[0] = toneMap.target.asColor(LoadAction.Load, SCREEN_CLEAR);
 	renderer.hdrColors[0] =
 		toneMap.target.asColor(LoadAction.Clear, linearBackground(renderer.background));
-	renderer.toneMapColors[0] = drawn.asColor(LoadAction.DontCare, SCREEN_CLEAR);
+}
+
+// Starts each colour in the target its passes leave for the one that reads it last: with the outline
+// the effects run on its own colour, and only FXAA follows the mix.
+function placeColours(renderer: ForwardRenderer, outlined: boolean): void {
+	const target: RenderTarget = renderer.colorTarget;
+	const spare: RenderTarget = renderer.spare;
+	const all: int32 = renderer.shownPasses();
+	if (all > 0) { spare.resize(target.width, target.height); }
+	const after: int32 = outlined ? (renderer.fxaa === null ? 0 : 1) : all;
+	const first: RenderTarget = after % 2 == 0 ? target : spare;
+	renderer.shown.at = first;
+	renderer.shown.other = after % 2 == 0 ? spare : target;
+	if (renderer.sceneColors[0].view != first.attachment) {
+		renderer.sceneColors[0] = first.asColor(LoadAction.Clear, renderer.background);
+	}
+	const toneMap: ToneMapPass | null = renderer.toneMap;
+	if (toneMap === null) { return; }
+	renderer.hdr.at = toneMap.target;
+	renderer.hdr.other = renderer.hdrSpare;
+	if (renderer.effectsAt(EffectStep.BeforeToneMap) > 0) {
+		renderer.hdrSpare.resize(target.width, target.height);
+	}
 }
 
 function requireOutlineState(renderer: ForwardRenderer): void {
@@ -161,7 +176,7 @@ export function prepareFrame(
 		return Result.err(ForwardError.ClusterViewSize);
 	}
 	const _begun = try beginScene(renderer, items, camera, lights, culls);
-	prepareTargets(renderer, camera, width, height);
+	prepareTargets(renderer, camera, width, height, outline !== null);
 	const shadowStart: float64 = stepClock();
 	const _casters: int32 = drawShadowPass(renderer.core, items, camera, lights);
 	const _shadowed: float64 = endStep(STEP_SHADOW_PASS, shadowStart);
@@ -169,7 +184,7 @@ export function prepareFrame(
 	const fxaa: FxaaPass | null = renderer.fxaa;
 	if (fxaa !== null) {
 		if (fxaa.sampler.handle == 0) { fxaa.adoptContext(); }
-		fxaa.draw(renderer.core, renderer.aliased, renderer.colorTarget);
+		fxaa.draw(renderer.core, renderer.shown.at, renderer.colorTarget);
 	}
 	if (renderer.keepsSeen) {
 		const depth: RenderTarget = outline !== null ? outline.depth : renderer.depthTarget;
@@ -209,8 +224,10 @@ function prepareTargets(
 	camera: Readonly<Span<float32>>,
 	width: int32,
 	height: int32,
+	outlined: boolean,
 ): void {
 	resizeTargets(renderer, width, height);
+	placeColours(renderer, outlined);
 	const toneMap: ToneMapPass | null = renderer.toneMap;
 	if (toneMap === null) {
 		renderer.sceneColors[0].clear = shownBackground(renderer.core, renderer.background);
@@ -229,6 +246,13 @@ function prepareTargets(
 	if (toneMap !== null) { toneMap.prepare(renderer.core, renderer.sampler.asHandle()); }
 }
 
+function effectsReadDepth(renderer: ForwardRenderer): boolean {
+	for (let i = 0; i < renderer.effects.length; i++) {
+		if (readsDepth(renderer.effects[i].program)) { return true; }
+	}
+	return false;
+}
+
 function drawFrame(
 	renderer: ForwardRenderer,
 	outline: ForwardOutlinePass | null,
@@ -238,7 +262,7 @@ function drawFrame(
 ): void {
 	const core: Renderer = renderer.core;
 	const lookedThrough: boolean = outline === null && looksThrough(core, items);
-	const keepsDepth: boolean = renderer.keepsSeen || core.phaseCount(Phase.Decal) +
+	const keepsDepth: boolean = renderer.keepsSeen || effectsReadDepth(renderer) || core.phaseCount(Phase.Decal) +
 		core.phaseCount(Phase.DecalAfterToneMap) + core.phaseCount(Phase.BeforeToneMap) +
 		core.phaseCount(Phase.AfterToneMap) + core.phaseCount(Phase.Overlay) > 0;
 	renderer.sceneDepth.store = keepsDepth || core.softParticles || lookedThrough ?
@@ -251,12 +275,11 @@ function drawFrame(
 	const toneMap: ToneMapPass | null = renderer.toneMap;
 	if (toneMap === null) {
 		drawSceneLists(renderer, items, renderer.sceneColors,
-			lookedThrough ? renderer.drawnTarget() : null);
+			lookedThrough ? renderer.shown.at : null);
 	} else {
 		drawSceneLists(renderer, items, renderer.hdrColors, lookedThrough ? toneMap.target : null);
 	}
-	drawTail(renderer, items, renderer.decalColors, renderer.toneMapColors,
-		renderer.toneMappedColors, renderer.toneDepth, renderer.depthTarget.asTexture());
+	drawTail(renderer, items, renderer.toneDepth, renderer.depthTarget.asTexture());
 }
 
 // The last prepared frame's depth and camera, for a particle system that collides with what was

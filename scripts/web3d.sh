@@ -34,7 +34,7 @@ VOID_DIR_SHADOW_CASE=17,VOID_DIR_SHADOW_CASE=16&VOID_DIR_SHADOW_PCF5=1
 VOID_LIGHT_SHADOW_CASE=1&VOID_LIGHT_SHADOW_PCF=1
 	meshLod:VOID_MESH_LOD_INDEX32=1,VOID_MESH_LOD_OUTLINE=1,\
 VOID_MESH_LOD_INDEX32=1&VOID_MESH_LOD_OUTLINE=1
-	specularTexture:- forwardSpecular:- meshInstances:- skinJoints:- doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:- pictureMask:- externalImageCopy:- imageLoad:- gltfLoad:- mipFrame:- anisotropy:- fxaaForward:VOID_FXAA_CASE=1,VOID_FXAA_CASE=2 blockFrame:- blockImage:- gltfBlocks:- gltfOffFrame:- pictureOffFrame:- physicalMaterials:- particleGpuTarget:- particleCapture:-"
+	specularTexture:- forwardSpecular:- meshInstances:- skinJoints:- doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:- pictureMask:- externalImageCopy:- imageLoad:- gltfLoad:- mipFrame:- anisotropy:- fxaaForward:VOID_FXAA_CASE=1,VOID_FXAA_CASE=2 appEffects:VOID_EFFECTS_HDR=1 blockFrame:- blockImage:- gltfBlocks:- gltfOffFrame:- pictureOffFrame:- physicalMaterials:- particleGpuTarget:- particleCapture:-"
 WGPU_CHECKS="externalImageCopy imageLoad gltfLoad mipFrame blockFrame blockImage gltfBlocks gltfOffFrame skinJoints physicalMaterials particleGpuTarget"
 # name:file, a file a check fetches from beside its page.
 WEB_FILES="imageLoad:tests/fixtures/png/alpha2x2.png

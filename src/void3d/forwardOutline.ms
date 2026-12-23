@@ -272,13 +272,14 @@ export function prepare(
 	blend: float32,
 	zeroToOne: boolean,
 	pointSampler: uint32,
+	lit: uint32,
 ): void {
 	pass.writeSettings(context, settings, blend, zeroToOne);
 	context.materials[pass.maskMaterial.index].texture0 = pass.normal.asTexture();
 	context.materials[pass.maskMaterial.index].texture1 = pass.depth.asTexture();
 	context.materials[pass.maskMaterial.index].sampler0 = pointSampler;
 	context.materials[pass.maskMaterial.index].sampler1 = pointSampler;
-	context.materials[pass.mixMaterial.index].texture0 = pass.lit.asTexture();
+	context.materials[pass.mixMaterial.index].texture0 = lit;
 	context.materials[pass.mixMaterial.index].texture1 = settings.pixelWidth == 2.0 ?
 		pass.mask.asTexture() : pass.width.asTexture();
 	context.materials[pass.widthMaterial.index].texture0 = pass.mask.asTexture();

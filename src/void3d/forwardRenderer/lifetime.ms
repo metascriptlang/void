@@ -19,6 +19,7 @@ import {
 } from "../screenFx";
 import { SkyPass, closeSky } from "../sky";
 import { FxaaPass } from "../fxaa";
+import { coloursBetween } from "../screenEffect";
 import { ForwardOutlineSettings, ForwardOutlinePass } from "../forwardOutline";
 import { ToneMapPass, TONE_MAP_PASS_BLOCKS } from "../toneMap";
 import { Renderer, RendererError, closeRenderer, sceneDepthFormat } from "../renderer";
@@ -95,10 +96,13 @@ function make(
 		context, Program.Copy, screenState().withBlendMode(BlendMode.AlphaAdd), NO_UNIFORMS, MAKE,
 	);
 	const toneMap: ToneMapPass | null = hdr ? ToneMapPass.reserve(context) : null;
+	const colorTarget: RenderTarget = RenderTarget.unallocated(PixelFormat.Rgba8, true);
+	const spare: RenderTarget = RenderTarget.unallocated(PixelFormat.Rgba8, true);
+	const hdrSpare: RenderTarget = RenderTarget.unallocated(PixelFormat.Rgba16f, true);
 	let made: ForwardRenderer = {
 		core: core.value,
 		background: background,
-		colorTarget: RenderTarget.unallocated(PixelFormat.Rgba8, true),
+		colorTarget: colorTarget,
 		depthTarget: RenderTarget.unallocated(sceneDepthFormat(stencil), true),
 		sampler: { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: 0 },
 		linearSampler: { filter: FilterMode.Linear, wrap: Wrap.Clamp, handle: 0 },
@@ -108,10 +112,6 @@ function make(
 		sceneDepth: NO_DEPTH,
 		toneDepth: NO_DEPTH,
 		blendedDepth: NO_DEPTH,
-		decalColors: new Array(1),
-		toneMappedColors: new Array(1),
-		outlineLitColors: new Array(1),
-		outlineToneColors: new Array(1),
 		copyMaterial: copy,
 		overMaterial: over,
 		outlineBlend: 0.0,
@@ -123,10 +123,12 @@ function make(
 		seen: noSceneDepth(),
 		toneMap: toneMap,
 		hdrColors: new Array(1),
-		toneMapColors: new Array(1),
 		fxaa: null,
-		aliased: RenderTarget.unallocated(PixelFormat.Rgba8, true),
-		attached: false,
+		effects: [],
+		shown: coloursBetween(colorTarget, spare),
+		hdr: coloursBetween(toneMap === null ? hdrSpare : toneMap.target, hdrSpare),
+		spare: spare,
+		hdrSpare: hdrSpare,
 		targetEpoch: 0,
 		closed: false,
 	};
@@ -143,7 +145,8 @@ export function closeForward(renderer: ForwardRenderer): void {
 	}
 	renderer.colorTarget.close();
 	renderer.depthTarget.close();
-	renderer.aliased.close();
+	renderer.spare.close();
+	renderer.hdrSpare.close();
 	renderer.softDepth.close();
 	closeDepthCopy(renderer.softDepthCopy);
 	renderer.sampler = renderer.sampler.released();

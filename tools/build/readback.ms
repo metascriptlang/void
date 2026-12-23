@@ -515,6 +515,14 @@ const CHECKS: Check[] = [
 			refused(["it does not draw the first frame"], ["VOID_FXAA_CONTROL=2"]),
 		],
 	},
+	{
+		name: "appEffects",
+		runs: [
+			...passes("app effects:", [["VOID_EFFECTS_HDR=0"], ["VOID_EFFECTS_HDR=1"]]),
+			refused(["the object is red, not green"], ["VOID_EFFECTS_CONTROL=1"]),
+			refused(["the object is cyan, not blue"], ["VOID_EFFECTS_CONTROL=2"]),
+		],
+	},
 	{ name: "meshLod", runs: meshLod() },
 	{
 		name: "gltfLevels",

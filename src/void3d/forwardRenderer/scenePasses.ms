@@ -8,7 +8,10 @@ import { Renderer, drawPhase } from "../renderer";
 import { sceneCopier } from "../sceneCopyHook";
 import { TextureId } from "../texture";
 import { drawSceneDepthCopy } from "../shadowCopy";
-import { ForwardRenderer, FORWARD_LAYOUT, FAR_DEPTH, sceneLayout, screenTriangle } from "./state";
+import { keptColors } from "../screenEffect";
+import {
+	ForwardRenderer, FORWARD_LAYOUT, FAR_DEPTH, litColours, sceneLayout, screenTriangle,
+} from "./state";
 
 const NO_COLORS: Vec<ColorAttachment> = [];
 const SOFT_DEPTH_LAYOUT: TargetLayout = { ...FORWARD_LAYOUT, color0: PixelFormat.None };
@@ -35,7 +38,7 @@ export function drawSceneLists(
 		endPass();
 		if (core.softParticles) { depthView = copySoftDepth(renderer, renderer.depthTarget); }
 		if (behind !== null) { takeBehind(renderer, behind); }
-		beginPass(renderer.decalColors, renderer.blendedDepth);
+		beginPass(renderer.litColours().keptColors(), renderer.blendedDepth);
 	}
 	drawPhase(core, Phase.Alpha, items, layout, depthView);
 	drawPhase(core, Phase.Additive, items, layout, depthView);

@@ -46,7 +46,7 @@ export function drawPost(renderer: PixelArtRenderer): void {
 export function drawToneMap(renderer: PixelArtRenderer): void {
 	const toneMap: ToneMapPass | null = renderer.toneMap;
 	if (toneMap === null) { unreachable; }
-	toneMap.draw(renderer.core, renderer.toneMapColors);
+	toneMap.draw(renderer.core, toneMap.target, renderer.toneMapColors);
 }
 
 export function drawToScreen(renderer: PixelArtRenderer): void {

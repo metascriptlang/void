@@ -11,6 +11,7 @@ import { MaterialId } from "../draw";
 import { ScaledCopy } from "../screenFx";
 import { SkyPass } from "../sky";
 import { FxaaPass } from "../fxaa";
+import { EffectStep, FrameColours, ScreenEffect } from "../screenEffect";
 import {
 	ForwardOutlineSettings,
 	ForwardOutlinePass,
@@ -37,10 +38,6 @@ export interface ForwardRenderer {
 	toneDepth: DepthAttachment;
 	// The same, loaded for the Alpha and Additive lists of a frame with soft particles.
 	blendedDepth: DepthAttachment;
-	decalColors: Vec<ColorAttachment>;
-	toneMappedColors: Vec<ColorAttachment>;
-	outlineLitColors: Vec<ColorAttachment>;
-	outlineToneColors: Vec<ColorAttachment>;
 	copyMaterial: MaterialId;
 	overMaterial: MaterialId;
 	outlineBlend: float32;
@@ -55,12 +52,16 @@ export interface ForwardRenderer {
 	// An HDR preset's target and tone map; null for an LDR one.
 	toneMap: ToneMapPass | null;
 	hdrColors: Vec<ColorAttachment>;
-	toneMapColors: Vec<ColorAttachment>;
-	// FXAA when setFxaa turned it on, and the frame it reads: `colorTarget` then gets its result.
+	// FXAA when setFxaa turned it on, the frame's last pass.
 	fxaa: FxaaPass | null;
-	aliased: RenderTarget;
-	// Whether the attachments above are of the targets the next frame draws into.
-	attached: boolean;
+	effects: Vec<ScreenEffect>;
+	// The encoded colour and, in an HDR preset, the lit one, as the passes after the scene hand
+	// them on. `spare` and `hdrSpare` are their second targets, allocated with the first pass that
+	// needs one.
+	shown: FrameColours;
+	hdr: FrameColours;
+	spare: RenderTarget;
+	hdrSpare: RenderTarget;
 	// How many times the colour and depth targets were made: the first prepare, a new size or a
 	// new GPU context each add one. A caller holding the target's view (a void2d tile of
 	// `colorTarget`) renews it when this differs from the value it saw, in place of a poll of
@@ -199,9 +200,23 @@ export function fromCore(error: RendererError): ForwardError {
 	};
 }
 
-// The target a frame's last pass before FXAA draws into.
-export function drawnTarget(this renderer: ForwardRenderer): RenderTarget {
-	return renderer.fxaa === null ? renderer.colorTarget : renderer.aliased;
+export function effectsAt(this renderer: ForwardRenderer, step: EffectStep): int32 {
+	let count: int32 = 0;
+	for (const effect of renderer.effects) { if (effect.step == step) { count++; } }
+	return count;
+}
+
+// The passes that hand the encoded colour on, each to the other of its two targets.
+export function shownPasses(this renderer: ForwardRenderer): int32 {
+	const smoothed: int32 = renderer.fxaa === null ? 0 : 1;
+	const before: int32 =
+		renderer.toneMap === null ? renderer.effectsAt(EffectStep.BeforeToneMap) : 0;
+	return smoothed + before + renderer.effectsAt(EffectStep.AfterToneMap);
+}
+
+// The colour the BeforeToneMap step is drawn over.
+export function litColours(this renderer: ForwardRenderer): FrameColours {
+	return renderer.toneMap === null ? renderer.shown : renderer.hdr;
 }
 
 export function screenTriangle(renderer: ForwardRenderer): uint32 {

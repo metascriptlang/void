@@ -3,6 +3,7 @@ import { DrawContext } from "../draw";
 import { BloomSettings } from "../bloom";
 import { SkyMode } from "../sky";
 import { FxaaPass } from "../fxaa";
+import { EffectStep, ScreenEffect, effectRefusal } from "../screenEffect";
 import { PixelFormat } from "../../gpu/door";
 import { RenderTarget } from "../../gpu/target";
 import {
@@ -11,7 +12,7 @@ import {
 	FORWARD_OUTLINE_BLOCKS,
 } from "../forwardOutline";
 import { setPresetBloom } from "../toneMap";
-import { ForwardRenderer, stopOnClosed } from "./state";
+import { ForwardRenderer, effectsAt, shownPasses, stopOnClosed } from "./state";
 import { fits } from "../uniformPool";
 
 // The clear colour of the next frame, as `background` at create.
@@ -55,11 +56,56 @@ export function setFxaa(renderer: ForwardRenderer, on: boolean): void {
 		renderer.fxaa = FxaaPass.reserve(context);
 	} else {
 		pass.close(context, "setFxaa");
-		renderer.aliased.close();
-		renderer.aliased = RenderTarget.unallocated(PixelFormat.Rgba8, true);
 		renderer.fxaa = null;
+		releaseSpares(renderer);
 	}
-	renderer.attached = false;
+	renderer.core.changed = true;
+}
+
+function releaseSpares(renderer: ForwardRenderer): void {
+	if (renderer.shownPasses() == 0) {
+		renderer.spare.close();
+		renderer.spare = RenderTarget.unallocated(PixelFormat.Rgba8, true);
+	}
+	if (renderer.toneMap === null || renderer.effectsAt(EffectStep.BeforeToneMap) == 0) {
+		renderer.hdrSpare.close();
+		renderer.hdrSpare = RenderTarget.unallocated(PixelFormat.Rgba16f, true);
+	}
+}
+
+function stopOnEffect(at: int32, why: string): void {
+	console.log(`void3d: effect ${at}'s program ${why} (src/void3d/screenEffect.ms)`);
+	unreachable;
+}
+
+// The app's own full-screen passes, each step's in the order given, in place of those set before;
+// `[]` draws none and releases their targets.
+export function setEffects(renderer: ForwardRenderer, effects: Readonly<Span<ScreenEffect>>): void {
+	if (renderer.closed) { stopOnClosed("setEffects"); }
+	let kept: Vec<ScreenEffect> = [];
+	for (let i = 0; i < effects.length; i++) {
+		const why = effectRefusal(effects[i].program, effects[i].params.length as int32);
+		if (why !== null) { stopOnEffect(i, why); }
+		kept.push({ ...effects[i], params: [...effects[i].params] });
+	}
+	renderer.effects = move kept;
+	releaseSpares(renderer);
+	renderer.core.changed = true;
+}
+
+// The parameters of effect `at` of those setEffects was given, for one that changes every frame.
+export function writeEffect(
+	renderer: ForwardRenderer, at: int32, params: Readonly<Span<float32>>,
+): void {
+	if (renderer.closed) { stopOnClosed("writeEffect"); }
+	if (at < 0 || at >= renderer.effects.length) {
+		console.log(`void3d: writeEffect ${at} of ${renderer.effects.length} effects`);
+		unreachable;
+	}
+	if (params.length != renderer.effects[at].params.length) {
+		stopOnEffect(at, `takes ${renderer.effects[at].params.length} floats and is given ${params.length}`);
+	}
+	for (let i = 0; i < params.length; i++) { renderer.effects[at].params[i] = params[i]; }
 	renderer.core.changed = true;
 }
 
