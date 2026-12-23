@@ -1,10 +1,11 @@
 // A dylib for DYLD_INSERT_LIBRARIES that times a process's first frames the same way whichever engine drew them
 // (docs/VOID2D.md row C1). For each of the first 240 drawables it prints, to stderr,
-//   present k=<n> ms=<ms> work=<vertices>
+//   present k=<n> ms=<ms> work=<vertices> at=<s> shown=<s>
 // ms runs from the process's start to the moment the frame was on the screen (MTLDrawable presentedTime), less the time
 // this file's own constructor took. work is the vertices of every draw since the frame before, indices and instances
 // counted, so a reader can tell a frame that shows the scene from a cleared one drawn while pipelines still compile:
-// firstPresent.py takes the first frame at 90% of the steady count.
+// firstPresent.py takes the first frame at 90% of the steady count. at and shown are when the app presented the frame
+// and when the display showed it, on CACurrentMediaTime's clock; gpuiParity/latency.py reads them. FP_FRAMES raises 240.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
@@ -14,7 +15,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 
-enum { FRAMES = 240 };
+static long s_frames = 240;
 static _Atomic long s_work;
 static _Atomic int s_frame;
 static double s_startHost;
@@ -27,9 +28,10 @@ static void took(id drawable) {
 	const int k = atomic_fetch_add(&s_frame, 1);
 	const long work = atomic_exchange(&s_work, 0);
 	objc_setAssociatedObject(drawable, &s_frameKey, @(k + 1), OBJC_ASSOCIATION_RETAIN);
-	if (k >= FRAMES) return;
+	if (k >= s_frames) return;
+	const double at = CACurrentMediaTime();
 	[(id<MTLDrawable>)drawable addPresentedHandler:^(id<MTLDrawable> done) {
-		if (done.presentedTime > 0.0) fprintf(stderr, "present k=%d ms=%.2f work=%ld\n", k, (done.presentedTime - s_startHost) * 1000.0 - s_ownMs, work);
+		if (done.presentedTime > 0.0) fprintf(stderr, "present k=%d ms=%.2f work=%ld at=%.6f shown=%.6f\n", k, (done.presentedTime - s_startHost) * 1000.0 - s_ownMs, work, at, done.presentedTime);
 	}];
 }
 static id probeNext(id self, SEL cmd) {
@@ -55,6 +57,8 @@ static IMP swap(Class of, SEL name, IMP to) {
 
 __attribute__((constructor)) static void probeLoad(void) {
 	const double entered = CACurrentMediaTime();
+	const char *frames = getenv("FP_FRAMES");
+	if (frames) s_frames = atol(frames);
 	struct proc_bsdinfo info;
 	struct timeval now;
 	proc_pidinfo(getpid(), PROC_PIDTBSDINFO, 0, &info, sizeof info);

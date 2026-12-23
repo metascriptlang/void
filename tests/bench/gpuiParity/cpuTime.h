@@ -7,3 +7,5 @@ uint64_t processCpuNs(void);
    system picks: the same frame read 1 ms and 3 ms in one run on an M1 Max. Instructions do not. */
 uint64_t processCycles(void);
 uint64_t processInstructions(void);
+/* Now on the clock MTLDrawable's presentedTime uses, in seconds; 0 off macOS. */
+double hostSeconds(void);

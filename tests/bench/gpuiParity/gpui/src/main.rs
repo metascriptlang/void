@@ -51,6 +51,16 @@ mod counters {
     }
     // CLOCK_PROCESS_CPUTIME_ID on macOS: own-process CPU time (user+system, all threads), ns.
     const CLOCK_PROCESS_CPUTIME_ID: i32 = 12;
+    const CLOCK_UPTIME_RAW: i32 = 8;
+
+    /// Now on the clock MTLDrawable's presentedTime uses, in seconds.
+    pub fn host_seconds() -> f64 {
+        let mut ts = [0_i64; 2];
+        if unsafe { clock_gettime(CLOCK_UPTIME_RAW, &mut ts) } != 0 {
+            super::fail(format!("clock_gettime: {}", std::io::Error::last_os_error()));
+        }
+        ts[0] as f64 + ts[1] as f64 / 1e9
+    }
 
     pub fn process_cpu_ns() -> u64 {
         let mut ts = [0_i64; 2];
@@ -79,6 +89,8 @@ mod counters {
         fn GetProcessTimes(process: *mut c_void, created: *mut u64, exited: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
     }
 
+    pub fn host_seconds() -> f64 { 0.0 }
+
     pub fn process_cpu_ns() -> u64 {
         let (mut created, mut exited, mut kernel, mut user) = (0, 0, 0, 0);
         if unsafe { GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user) } == 0 {
@@ -95,7 +107,7 @@ mod counters {
         (cycles, 0)
     }
 }
-use counters::{process_counters, process_cpu_ns};
+use counters::{host_seconds, process_counters, process_cpu_ns};
 
 struct Row {
     line: ShapedLine,
@@ -354,7 +366,7 @@ impl Render for Scene {
 
 struct Tag {
     phase: &'static str, within: usize, step: usize,
-    mutation_ns: u128, started: Instant, cpu_ns: u64, counters: (u64, u64),
+    mutation_ns: u128, started: Instant, edited: f64, cpu_ns: u64, counters: (u64, u64),
     draw: Option<FrameTiming>, deferred: usize,
 }
 struct Controller {
@@ -366,6 +378,11 @@ struct Controller {
     capture_phase: Option<String>,
     phase_list: Vec<&'static str>,
     resize_ticks: usize,
+    /// GPUI_BENCH_LATENCY prints when each edit was made, for latency.py.
+    latency: bool,
+    /// GPUI_BENCH_EVERY=6 edits and draws on every sixth display frame and leaves the others alone, as typing does.
+    every: usize,
+    display_frames: usize,
 }
 
 impl Controller {
@@ -415,6 +432,7 @@ impl Controller {
                 self.data.borrow().kind, tag.phase, tag.within - WARM, cpu);
             println!("CPU_CYCLES_WITH_HARNESS {} {} {} {} {}", self.data.borrow().kind, tag.phase, tag.within - WARM,
                 cycles - tag.counters.0, instructions - tag.counters.1);
+            if self.latency { println!("EDIT {} {} {} {:.7}", self.data.borrow().kind, tag.phase, tag.within - WARM, tag.edited); }
             if tag.deferred > 0 { println!("DEFERRED {} {} {} {}", self.data.borrow().kind, tag.phase, tag.within - WARM, tag.deferred); }
         }
         if tag.within == WARM + MEASURED - 1 {
@@ -440,6 +458,12 @@ impl Controller {
             window.on_next_frame(move |window, cx| entity.update(cx, |this, cx| this.tick(window, cx)));
             return;
         }
+        self.display_frames += 1;
+        if self.display_frames % self.every != 0 {
+            let entity = cx.entity();
+            window.on_next_frame(move |window, cx| entity.update(cx, |this, cx| this.tick(window, cx)));
+            return;
+        }
         if self.frame > 0 && self.frame % (WARM + MEASURED) == 0 {
             let completed = self.phases()[self.frame / (WARM + MEASURED) - 1];
             if self.capture_phase.as_deref() == Some(completed) {
@@ -456,12 +480,13 @@ impl Controller {
         let within = self.frame % (WARM + MEASURED);
         let counters = process_counters();
         let cpu_ns = process_cpu_ns();
+        let edited = host_seconds();
         let started = Instant::now();
         let changed = self.data.borrow_mut().mutate(phase, within, self.frame, window);
         if changed { self.scene.update(cx, |_, cx| cx.notify()); }
         self.pending = Some(Tag {
             phase, within, step: self.frame,
-            mutation_ns: started.elapsed().as_nanos(), started, cpu_ns, counters, draw: None, deferred: 0,
+            mutation_ns: started.elapsed().as_nanos(), started, edited, cpu_ns, counters, draw: None, deferred: 0,
         });
         self.frame += 1;
         cx.notify();
@@ -555,7 +580,8 @@ fn main() {
             println!("MODE validateEveryMutation={} initialGlyphIdentityChecks=always", data.validate);
             let data = Rc::new(RefCell::new(data));
             let scene = cx.new(|_| Scene { data: data.clone() });
-            let root = cx.new(|_| Controller { scene, data, collector: FrameTimingCollector::new(), frame: 0, pending: None, capture_phase, phase_list, resize_ticks: 0 });
+            let root = cx.new(|_| Controller { scene, data, collector: FrameTimingCollector::new(), frame: 0, pending: None, capture_phase, phase_list, resize_ticks: 0, latency: optional_env("GPUI_BENCH_LATENCY").is_some(),
+                every: optional_env("GPUI_BENCH_EVERY").map_or(1, |n| n.parse().unwrap_or_else(|_| fail("GPUI_BENCH_EVERY"))), display_frames: 0 });
             let entity = root.clone();
             window.on_next_frame(move |window, cx| entity.update(cx, |this, cx| this.tick(window, cx)));
             root

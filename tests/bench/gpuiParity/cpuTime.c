@@ -1,5 +1,8 @@
 #include "cpuTime.h"
 #include <time.h>
+#ifndef __APPLE__
+double hostSeconds(void) { return 0.0; }
+#endif
 uint64_t processCpuNs(void) {
 	struct timespec ts;
 	if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) != 0) return 0;
@@ -18,6 +21,7 @@ static struct rusage_info_v4 processUsage(void) {
 
 uint64_t processCycles(void) { return processUsage().ri_cycles; }
 uint64_t processInstructions(void) { return processUsage().ri_instructions; }
+double hostSeconds(void) { return (double)clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1e9; }
 #elif defined(_WIN32)
 #include <windows.h>
 

@@ -12,7 +12,7 @@ import { FontId, DEFAULT_FONT, addFont } from "../../../src/void2d/font";
 import { TextRun, UnderlineStyle } from "../../../src/void2d/textLayout";
 import { BorderWidths, BoxStyle, CornerRadii, castShadow } from "../../../src/void2d/boxStyle";
 import { glyphRasterizations, glyphRefusals } from "../../../src/void2d/labelText";
-import { processCpuNs, processCycles, processInstructions } from "./cpuTime.h";
+import { hostSeconds, processCpuNs, processCycles, processInstructions } from "./cpuTime.h";
 
 @include("../../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -23,6 +23,11 @@ const WARMUP: int32 = 20;
 const MEASURED: int32 = 120;
 const LINE: string = "let total = compute(alpha, beta) + table[index] * 3; // editor 0123456789";
 const INK: Color = rgba(0.9, 0.9, 0.95, 1.0);
+// VOID_BENCH_LATENCY=1 prints when each edit was made, for latency.py.
+const latency: boolean = !env.get("VOID_BENCH_LATENCY").equals("");
+// VOID_BENCH_EVERY=6 edits and draws on every sixth display frame and leaves the others alone, as typing does.
+const every: int32 = parseInt(env.get("VOID_BENCH_EVERY").equals("") ? "1" : env.get("VOID_BENCH_EVERY")) as int32;
+let displayFrames: int32 = 0;
 let kind: string = "";
 let fontName: string = "";
 let benchFont: FontId = DEFAULT_FONT;
@@ -209,6 +214,8 @@ function mutate(): void {
 }
 
 function frame(): void {
+	displayFrames += 1;
+	if (displayFrames % every != 0) { return; }
 	const cpu: uint64 = processCpuNs();
 	const cycles: uint64 = processCycles();
 	const instructions: uint64 = processInstructions();
@@ -242,6 +249,7 @@ function frame(): void {
 	const started: float64 = performance.now();
 	const interval: float64 = previousStart == 0.0 ? 0.0 : started - previousStart;
 	previousStart = started;
+	const edited: float64 = hostSeconds();
 	mutate();
 	const painted: float64 = performance.now();
 	(scene as Scene2D).present();
@@ -253,6 +261,9 @@ function frame(): void {
 			` ${ended - painted} ${ended - started} ${uploadBytes()} ${drawCallCount()}` +
 			` ${glyphRasterizations() - beforeRaster} ${glyphUploadBytes()}` +
 			` ${recordedUiInstanceCount()} ${interval}`);
+	}
+	if (within >= WARMUP && latency) {
+		console.log(`EDIT ${kind} ${phases[phase]} ${within - WARMUP} ${edited}`);
 	}
 	if (within == WARMUP + MEASURED - 1) {
 		console.log(`PHASE_DONE ${kind} ${phases[phase]}`);
