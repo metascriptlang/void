@@ -228,6 +228,59 @@ function pipelineWords(descriptor: GPURenderPipelineDescriptor, topology: int32)
 	return words;
 }
 
+function inputElements(
+	ref words: int32[INPUT_ELEMENT_WORDS * GPU_MAX_VERTEX_ATTRIBUTES],
+	shader: ShaderNative,
+	descriptor: GPURenderPipelineDescriptor,
+): int32 {
+	let count: int32 = 0;
+	for (let b: int32 = 0; b < GPU_MAX_VERTEX_BUFFERS; b++) {
+		const buffer = descriptor.vertex.buffers[b];
+		const stepMode: string | null = buffer.stepMode;
+		if (stepMode != null && stepMode != "vertex" && stepMode != "instance") { stopOnMember("vertex.buffers stepMode", stepMode); }
+		for (const attribute of buffer.attributes) {
+			const format = attribute.format;
+			if (format == null) { continue; }
+			if (count == GPU_MAX_VERTEX_ATTRIBUTES) { stop(`pipeline ${labelOf(descriptor.label)} has over ${GPU_MAX_VERTEX_ATTRIBUTES} vertex attributes`); }
+			const e = count * INPUT_ELEMENT_WORDS;
+			words[e] = semanticIndexOf(shader, attribute.shaderLocation);
+			words[e + 1] = vertexFormatNative(VERTEX_FORMATS, format, "vertex attribute format", "d3d12");
+			words[e + 2] = b;
+			words[e + 3] = attribute.offset;
+			words[e + 4] = stepMode == "instance" ? 1 : 0;
+			count += 1;
+		}
+	}
+	return count;
+}
+
+function colorTargets(
+	ref words: int32[TARGET_WORDS * GPU_MAX_COLOR_ATTACHMENTS],
+	descriptor: GPURenderPipelineDescriptor,
+): int32 {
+	let count: int32 = 0;
+	for (let i: int32 = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
+		const target = descriptor.fragment.targets[i];
+		const format = target.format;
+		if (format == null) { continue; }
+		const color: GPUBlendComponent = target.blend.color;
+		const alpha: GPUBlendComponent = target.blend.alpha;
+		const t = count * TARGET_WORDS;
+		words[t] = i;
+		words[t + 1] = target.blendEnabled ? 1 : 0;
+		words[t + 2] = blendFactor(color.srcFactor, false, "blend.color.srcFactor");
+		words[t + 3] = destinationFactor(color.dstFactor, false, "blend.color.dstFactor");
+		words[t + 4] = blendOperationNative(BLEND_OPERATIONS, color.operation ?? "", "blend.color.operation", "d3d12");
+		words[t + 5] = blendFactor(alpha.srcFactor, true, "blend.alpha.srcFactor");
+		words[t + 6] = destinationFactor(alpha.dstFactor, true, "blend.alpha.dstFactor");
+		words[t + 7] = blendOperationNative(BLEND_OPERATIONS, alpha.operation ?? "", "blend.alpha.operation", "d3d12");
+		words[t + 8] = colorWriteBits(target.writeMask);
+		words[t + 9] = formatInfo(format, `fragment.targets[${i}].format`).renderTarget;
+		count += 1;
+	}
+	return count;
+}
+
 export function createRenderPipeline(
 	ref pipelines: Vec<PipelineNative>,
 	device: uint64,
@@ -239,47 +292,13 @@ export function createRenderPipeline(
 	checkedRenderModule(shader.compute);
 	const topology = topologyIndex(descriptor.primitive.topology, "primitive.topology", "d3d12");
 	let native: PipelineNative = { state: 0, topology: TOPOLOGIES[topology] };
-	let elements: int32[INPUT_ELEMENT_WORDS * GPU_MAX_VERTEX_ATTRIBUTES] = [0];
-	let count: int32 = 0;
 	for (let b: int32 = 0; b < GPU_MAX_VERTEX_BUFFERS; b++) {
-		const buffer = descriptor.vertex.buffers[b];
-		const stepMode: string | null = buffer.stepMode;
-		if (stepMode != null && stepMode != "vertex" && stepMode != "instance") { stopOnMember("vertex.buffers stepMode", stepMode); }
-		native.strides[b] = buffer.arrayStride;
-		for (const attribute of buffer.attributes) {
-			const format = attribute.format;
-			if (format == null) { continue; }
-			if (count == GPU_MAX_VERTEX_ATTRIBUTES) { stop(`pipeline ${labelOf(descriptor.label)} has over ${GPU_MAX_VERTEX_ATTRIBUTES} vertex attributes`); }
-			const e = count * INPUT_ELEMENT_WORDS;
-			elements[e] = semanticIndexOf(shader, attribute.shaderLocation);
-			elements[e + 1] = vertexFormatNative(VERTEX_FORMATS, format, "vertex attribute format", "d3d12");
-			elements[e + 2] = b;
-			elements[e + 3] = attribute.offset;
-			elements[e + 4] = stepMode == "instance" ? 1 : 0;
-			count += 1;
-		}
+		native.strides[b] = descriptor.vertex.buffers[b].arrayStride;
 	}
+	let elements: int32[INPUT_ELEMENT_WORDS * GPU_MAX_VERTEX_ATTRIBUTES] = [0];
+	const elementCount = inputElements(elements, shader, descriptor);
 	let targets: int32[TARGET_WORDS * GPU_MAX_COLOR_ATTACHMENTS] = [0];
-	let targetCount: int32 = 0;
-	for (let i: int32 = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
-		const target = descriptor.fragment.targets[i];
-		const format = target.format;
-		if (format == null) { continue; }
-		const color: GPUBlendComponent = target.blend.color;
-		const alpha: GPUBlendComponent = target.blend.alpha;
-		const t = targetCount * TARGET_WORDS;
-		targets[t] = i;
-		targets[t + 1] = target.blendEnabled ? 1 : 0;
-		targets[t + 2] = blendFactor(color.srcFactor, false, "blend.color.srcFactor");
-		targets[t + 3] = destinationFactor(color.dstFactor, false, "blend.color.dstFactor");
-		targets[t + 4] = blendOperationNative(BLEND_OPERATIONS, color.operation ?? "", "blend.color.operation", "d3d12");
-		targets[t + 5] = blendFactor(alpha.srcFactor, true, "blend.alpha.srcFactor");
-		targets[t + 6] = destinationFactor(alpha.dstFactor, true, "blend.alpha.dstFactor");
-		targets[t + 7] = blendOperationNative(BLEND_OPERATIONS, alpha.operation ?? "", "blend.alpha.operation", "d3d12");
-		targets[t + 8] = colorWriteBits(target.writeMask);
-		targets[t + 9] = formatInfo(format, `fragment.targets[${i}].format`).renderTarget;
-		targetCount += 1;
-	}
+	const targetCount = colorTargets(targets, descriptor);
 	const words = pipelineWords(descriptor, topology);
 	let state: uint64 = 0;
 	try checkedFor(dx12RenderPipelineCreate(
@@ -290,7 +309,7 @@ export function createRenderPipeline(
 		shader.pixel[0],
 		shader.pixel.length as uint64,
 		elements[0],
-		count as uint32,
+		elementCount as uint32,
 		targets[0],
 		targetCount as uint32,
 		words[0],
