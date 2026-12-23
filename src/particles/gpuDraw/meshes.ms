@@ -124,16 +124,18 @@ export function writeMeshesGpu(
 	beginComputePass();
 	const listed = ordered(order, sim, view);
 	for (let m = 0; m < (streams.length as int32); m++) {
-		const params: MeshParams = {
+		const params: MeshParams[1] = [{
 			shape: vec4f(sim.stride as float32, listed.counter as float32, m as float32, streams[m].indices as float32),
 			toX: view.toWorld.x, toY: view.toWorld.y, toZ: view.toWorld.z,
 			bounds: vec4f(streams[m].bounds.x, streams[m].bounds.y, streams[m].bounds.z, 0.0),
 			...rows,
-		};
-		bindKernel(simMeshesProgram, [
-			sim.columnsBuffer(), listed.slots, listed.counters, streams[m].stream.instances, streams[m].stream.record, sim.seedsBuffer(),
-		][0..6]);
-		applyComputeUniformsOf(0, [params][0..1]);
+		}];
+		const storage: uint32[6] = [
+			sim.columnsBuffer(), listed.slots, listed.counters, streams[m].stream.instances,
+			streams[m].stream.record, sim.seedsBuffer(),
+		];
+		bindKernel(simMeshesProgram, storage[0..6]);
+		applyComputeUniformsOf(0, params[0..1]);
 		computeDispatchIndirect(sim.aliveArgs(), ALIVE_ARGS_OFFSET);
 	}
 	endComputePass();
