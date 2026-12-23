@@ -9,7 +9,7 @@ import { picture } from "../void2d/picture";
 import { setAntialias } from "../void2d/graphics";
 import { FillRule } from "../void2d/fillTessellator";
 import { rgba } from "../void2d/types";
-import { meshTriArea } from "./helpers";
+import { drawnColumn, meshTriArea } from "./helpers";
 
 // Each case strokes a path whose covered area has a closed form, and reads the area the nonzero
 // fill of the stroke outline covers, so a cap, join or dash that is missing, doubled or misplaced
@@ -41,7 +41,7 @@ function areaOf(p: Picture): float32 {
 	frameEnd();
 	s.clearChanges();
 	const m: GraphicsMesh = node.scene.meshes[node.scene.payloads[node.id.index]];
-	return meshTriArea(m.mesh);
+	return meshTriArea(drawnColumn(m.mesh, m.indices, 8));
 }
 
 function near(got: float32, want: float32, slack: float32, what: string): boolean {

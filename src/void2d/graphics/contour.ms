@@ -1,9 +1,10 @@
 import { GraphicsMesh } from "../node";
 import { Vec2, Color, vec2 } from "../types";
-import { FRINGE_HALF_WIDTH } from "../draw";
 import { sqrtf } from "../../math/mat4";
 import { FillRule, FillTessellation, tessellateFill } from "../fillTessellator";
-import { UvMap, NO_NORMAL, Corner, plainVtx, edgeVtx, fringeQuad } from "./mesh";
+import {
+	UvMap, NO_NORMAL, Corner, Rim, bodyVtx, fringeQuad, plainVtx, rimOf, unstored,
+} from "./mesh";
 import { ResolvedFill, fillBoundary } from "./boundary";
 
 export const DEGENERATE_LEN: float32 = 0.0001;
@@ -93,7 +94,8 @@ export function contourFill(
 	const total: int32 = loopEnds[(loopEnds.length as int32) - 1];
 	if (total < 3) { return; }
 	if (!n.antialias) {
-		for (const k of tris) { plainVtx(n, counted, pts[k], map, color); }
+		const slots: int32[] = unstored(pts.length as int32);
+		for (const k of tris) { plainVtx(n, counted, slots, k, pts[k], map, color); }
 		return;
 	}
 	const outward: float32 = outwardSign(pts[0..loopEnds[0]]);
@@ -110,13 +112,11 @@ export function contourFill(
 		}
 	}
 	const edgeLimits: float32[] = edgeHalfWidths(pts, loopEnds, edgeNormals, rule);
-	const corners: Corner[] = cornersOf(pts, loopEnds, edgeNormals, edgeLimits);
-	for (const k of tris) {
-		edgeVtx(n, counted, corners[k], map, color, -FRINGE_HALF_WIDTH);
-	}
+	const rim: Rim = rimOf(cornersOf(pts, loopEnds, edgeNormals, edgeLimits));
+	for (const k of tris) { bodyVtx(n, counted, rim, k, map, color); }
 	for (let i: int32 = 0; i < total; i++) {
 		if (isNormal(edgeNormals[i])) {
-			fringeQuad(n, counted, corners[i], corners[nextOf[i]], map, color);
+			fringeQuad(n, counted, rim, i, rim, nextOf[i], map, color);
 		}
 	}
 }
@@ -197,7 +197,10 @@ export function outlineFill(
 	if ((loopEnds.length as int32) == 0 || loopEnds[(loopEnds.length as int32) - 1] < 3) { return; }
 	const fill: FillTessellation = tessellateFill(pts, loopEnds, rule);
 	if (!n.antialias) {
-		for (const v of fill.triangles) { plainVtx(n, counted, fill.positions[v], map, color); }
+		const slots: int32[] = unstored(fill.positions.length as int32);
+		for (const v of fill.triangles) {
+			plainVtx(n, counted, slots, v, fill.positions[v], map, color);
+		}
 		return;
 	}
 	const resolved: ResolvedFill = fillBoundary(fill);

@@ -65,6 +65,7 @@ export function refinePicture(s: Scene2D, i: int32): void {
 	m.flatScale = scale;
 	m.mesh = [];
 	m.edges = [];
+	m.indices = [];
 	m.fringed = false;
 	m.records = [];
 	m.ramps = [];

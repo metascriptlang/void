@@ -1127,8 +1127,7 @@ function packColor(c: Color): uint32 {
 		((packChannel(c.a) as uint32) << 24);
 }
 
-// Append one vertex to the frame's stream and answer nothing — the caller already knows
-// where it landed, because it asked for the offset before it started.
+// Append one vertex to the frame's stream and answer where it was written, for repeatVertex.
 export function pushVertex(
 	x: float32,
 	y: float32,
@@ -1138,11 +1137,22 @@ export function pushVertex(
 	g: float32,
 	b: float32,
 	a: float32,
-): void {
-	const base: int32 = vertexSlot() * VERTEX_FLOATS;
+): int32 {
+	const slot: int32 = vertexSlot();
+	const base: int32 = slot * VERTEX_FLOATS;
 	growTo(activeContext.vertices, base + VERTEX_FLOATS);
 	const record: float32[8] = [x, y, u, v, r, g, b, a];
 	copyFloats(activeContext.vertices, base, record, 0, VERTEX_FLOATS);
+	activeContext.vertexTotal = activeContext.vertexTotal + 1;
+	return slot;
+}
+
+export function repeatVertex(slot: int32): void {
+	const base: int32 = vertexSlot() * VERTEX_FLOATS;
+	growTo(activeContext.vertices, base + VERTEX_FLOATS);
+	copyFloats(
+		activeContext.vertices, base, activeContext.vertices, slot * VERTEX_FLOATS, VERTEX_FLOATS,
+	);
 	activeContext.vertexTotal = activeContext.vertexTotal + 1;
 }
 

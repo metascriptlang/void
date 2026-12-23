@@ -91,7 +91,6 @@ import {
 	clearHomography,
 	projecting,
 	imageQuadUV,
-	drawMesh,
 	drawMeshRange,
 	setEffect,
 	setGradientEffect,
@@ -204,8 +203,8 @@ import {
 import { GradientSpace } from "./gradient";
 import { axisAligned, snapEdge, snapOffset, snapBoxEdges, snapStroke } from "./snap";
 import {
-	GraphicsOpKind, GRAPHICS_OP_FLOATS, GFX_OP_KIND, GFX_OP_VERTEX_OFFSET,
-	GFX_OP_VERTEX_COUNT, GFX_OP_SPACE, GFX_OP_DITHER, GFX_OP_MIDDLE,
+	GraphicsOpKind, GRAPHICS_OP_FLOATS, GFX_OP_KIND, GFX_OP_INDEX_OFFSET,
+	GFX_OP_INDEX_COUNT, GFX_OP_SPACE, GFX_OP_DITHER, GFX_OP_MIDDLE,
 	GFX_OP_COLOR0, GFX_OP_COLOR1, GFX_OP_COLOR2, GFX_OP_PARAMS,
 } from "./graphics";
 import { NO_IMAGE_STYLE, imageStyles, fitImage } from "./imageStyle";
@@ -541,7 +540,7 @@ function meshBounds(s: Scene2D, i: int32): void {
 	}
 	if (xMin > xMax) { xMin = 0.0; xMax = 0.0; yMin = 0.0; yMax = 0.0; }
 	s.bounds[i] = { xMin: xMin, yMin: yMin, xMax: xMax, yMax: yMax };
-	m.vertexCount = (m.mesh.length as int32) / 8;
+	m.vertexCount = m.indices.length as int32;
 	m.stale = false;
 }
 
@@ -1491,22 +1490,23 @@ function emitNode(
 			const ops: float32[] = geometry.records;
 			const opTotal: int32 = ops.length as int32;
 			if (opTotal == 0) {
-				drawMesh(geometry.mesh, geometry.edges, geometry.source.view(),
-					geometry.alphaPremultiplied, blend, world, rgba(1.0, 1.0, 1.0, 1.0), na);
+				drawMeshRange(
+					geometry.mesh, geometry.edges, geometry.indices, 0,
+					geometry.indices.length as int32, geometry.source.view(),
+					geometry.alphaPremultiplied, blend, world, na);
 			} else {
 				const stride: int32 = GRAPHICS_OP_FLOATS;
 				for (let oi: int32 = 0; oi + stride <= opTotal; oi += stride) {
 					const kind: int32 = ops[oi + GFX_OP_KIND] as int32;
-					const offset: int32 = ops[oi + GFX_OP_VERTEX_OFFSET] as int32;
-					const count: int32 = ops[oi + GFX_OP_VERTEX_COUNT] as int32;
+					const offset: int32 = ops[oi + GFX_OP_INDEX_OFFSET] as int32;
+					const count: int32 = ops[oi + GFX_OP_INDEX_COUNT] as int32;
 					if (kind == GraphicsOpKind.Mesh as int32) {
 						setEffect(
 							s.colorMatrixOf(i), s.paints[i].colorAdd, s.paints[i].colorKey,
 						);
 						drawMeshRange(
-							geometry.mesh, geometry.edges, offset, count, geometry.source.view(),
-							geometry.alphaPremultiplied, blend, world,
-							rgba(1.0, 1.0, 1.0, 1.0), na);
+							geometry.mesh, geometry.edges, geometry.indices, offset, count,
+							geometry.source.view(), geometry.alphaPremultiplied, blend, world, na);
 					} else {
 						const c0: Color = rgba(
 							ops[oi + GFX_OP_COLOR0], ops[oi + GFX_OP_COLOR0 + 1],
@@ -1526,8 +1526,8 @@ function emitNode(
 							ops[oi + GFX_OP_PARAMS + 2], ops[oi + GFX_OP_PARAMS + 3],
 							c0, c1, c2, geometry.ramps[rampAt..rampAt + rampFloats(kind)]);
 						drawMeshRange(
-							geometry.mesh, geometry.edges, offset, count, 0, false, blend, world,
-							rgba(1.0, 1.0, 1.0, 1.0), na);
+							geometry.mesh, geometry.edges, geometry.indices, offset, count, 0, false,
+							blend, world, na);
 					}
 				}
 			}

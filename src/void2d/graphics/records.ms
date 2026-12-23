@@ -14,8 +14,8 @@ export enum GraphicsOpKind {
 
 export const GRAPHICS_OP_FLOATS: int32 = 24;
 export const GFX_OP_KIND: int32 = 0;
-export const GFX_OP_VERTEX_OFFSET: int32 = 1;
-export const GFX_OP_VERTEX_COUNT: int32 = 2;
+export const GFX_OP_INDEX_OFFSET: int32 = 1;
+export const GFX_OP_INDEX_COUNT: int32 = 2;
 export const GFX_OP_SPACE: int32 = 3;
 export const GFX_OP_DITHER: int32 = 4;
 export const GFX_OP_MIDDLE: int32 = 5;
@@ -24,24 +24,23 @@ export const GFX_OP_COLOR1: int32 = 12;
 export const GFX_OP_COLOR2: int32 = 16;
 export const GFX_OP_PARAMS: int32 = 20;
 
-export function beginMeshVertex(n: GraphicsMesh): int32 {
+export function countMeshIndex(n: GraphicsMesh): void {
 	const total: int32 = n.records.length as int32;
 	let base: int32 = total - GRAPHICS_OP_FLOATS;
 	if (base < 0 || (n.records[base + GFX_OP_KIND] as int32) != (GraphicsOpKind.Mesh as int32)) {
 		base = total;
 		for (let i: int32 = 0; i < GRAPHICS_OP_FLOATS; i++) { n.records.push(0.0 as float32); }
 		n.records[base + GFX_OP_KIND] = (GraphicsOpKind.Mesh as int32) as float32;
-		n.records[base + GFX_OP_VERTEX_OFFSET] = ((n.mesh.length as int32) / 8) as float32;
+		n.records[base + GFX_OP_INDEX_OFFSET] = n.indices.length as float32;
 	}
-	n.records[base + GFX_OP_VERTEX_COUNT] = n.records[base + GFX_OP_VERTEX_COUNT] + 1.0;
-	return base;
+	n.records[base + GFX_OP_INDEX_COUNT] = n.records[base + GFX_OP_INDEX_COUNT] + 1.0;
 }
 
 export function appendOp(
 	n: GraphicsMesh,
 	kind: GraphicsOpKind,
-	vertexOffset: int32,
-	vertexCount: int32,
+	indexOffset: int32,
+	indexCount: int32,
 	space: GradientSpace,
 	dither: boolean,
 	middle: float32,
@@ -56,8 +55,8 @@ export function appendOp(
 	const base: int32 = n.records.length as int32;
 	for (let i: int32 = 0; i < GRAPHICS_OP_FLOATS; i++) { n.records.push(0.0 as float32); }
 	n.records[base + GFX_OP_KIND] = (kind as int32) as float32;
-	n.records[base + GFX_OP_VERTEX_OFFSET] = vertexOffset as float32;
-	n.records[base + GFX_OP_VERTEX_COUNT] = vertexCount as float32;
+	n.records[base + GFX_OP_INDEX_OFFSET] = indexOffset as float32;
+	n.records[base + GFX_OP_INDEX_COUNT] = indexCount as float32;
 	n.records[base + GFX_OP_SPACE] = (space as int32) as float32;
 	n.records[base + GFX_OP_DITHER] = dither ? 1.0 : 0.0;
 	n.records[base + GFX_OP_MIDDLE] = middle;

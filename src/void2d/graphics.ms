@@ -1,11 +1,11 @@
 // Void 2D Graphics — h2d.Graphics-style vector drawing as a retained local-space mesh.
-// Each vertex is x/y, u/v and rgba; an operation list preserves fill order while selecting
-// texture, gradient or pattern state for contiguous vertex ranges.
+// Each vertex is x/y, u/v and rgba and is stored once; an operation list preserves fill order while
+// selecting texture, gradient or pattern state for contiguous ranges of the triangles' indices.
 // fillPolygon fills any outline under a fill rule (lyon sweep); strokePoly uses miter joins with a
 // bevel-style clamp at sharp angles (correct for any alpha — no overlapping geometry).
 
 export {
-	GraphicsOpKind, GRAPHICS_OP_FLOATS, GFX_OP_KIND, GFX_OP_VERTEX_OFFSET, GFX_OP_VERTEX_COUNT,
+	GraphicsOpKind, GRAPHICS_OP_FLOATS, GFX_OP_KIND, GFX_OP_INDEX_OFFSET, GFX_OP_INDEX_COUNT,
 	GFX_OP_SPACE, GFX_OP_DITHER, GFX_OP_MIDDLE, GFX_OP_COLOR0, GFX_OP_COLOR1, GFX_OP_COLOR2,
 	GFX_OP_PARAMS,
 } from "./graphics/records";

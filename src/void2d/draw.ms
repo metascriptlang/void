@@ -43,7 +43,7 @@ import {
 	uiInstanceCount, pushUiInstance, pushUiInstancePart, recordUiDraw,
 	resetContext, commandCount, targetCommandCount, effectCount, vertexCount, drawCommandCount,
 	targetDepth, renderTargetScaleNow, beginTargetList, endTargetList,
-	pushVertex as pushVertexRaw, pushEffect, pushGradientEffect, recordProjectiveDraw, recordClip,
+	pushVertex as pushVertexRaw, repeatVertex, pushEffect, pushGradientEffect, recordProjectiveDraw, recordClip,
 	recordBlur, commandHomography,
 	Pipeline, NO_CLIP, Clip, MaskClip, NO_MASK_CLIP, NO_MASK, PaintIndex, pushMaskClip, maskClipAt,
 	RoundClip, NO_ROUND_CLIP, EMPTY_CLIP, instanceClipped, restateClip, scissorFormsDiffer,
@@ -182,9 +182,9 @@ export function preparePipelines(modes: Readonly<Span<BlendMode>>): void {
 function pushVertex(
 	x: float32, y: float32, u: float32, v: float32,
 	r: float32, g: float32, b: float32, a: float32,
-): void {
+): int32 {
 	const ctx: DrawContext2D = currentContext();
-	pushVertexRaw(x - ctx.originX, y - ctx.originY, u, v, r, g, b, a);
+	return pushVertexRaw(x - ctx.originX, y - ctx.originY, u, v, r, g, b, a);
 }
 
 
@@ -1579,69 +1579,64 @@ function edgeMove(
 	return { x: x, y: y, coverage: coverage };
 }
 
+// Where each vertex of the range being drawn was written, by its distance from the range's first one.
+const written: int32[] = [];
+
 export function drawMeshRange(
 	mesh: float32[],
 	edges: float32[],
-	vertexOffset: int32,
-	vertexTotal: int32,
+	indices: int32[],
+	indexOffset: int32,
+	indexCount: int32,
 	view: uint32,
 	premultiplied: boolean,
 	blend: BlendMode,
-	m: Transform2D,
-	tint: Color,
+	world: Transform2D,
 	alpha: float32,
 ): void {
-	const first: int32 = vertexOffset * VERTEX_FLOATS;
-	let upto: int32 = first + vertexTotal * VERTEX_FLOATS;
-	if (first < 0 || first >= (mesh.length as int32)) { return; }
-	if (upto > (mesh.length as int32)) { upto = mesh.length as int32; }
+	const upto: int32 = indexOffset + indexCount;
+	if (indexCount <= 0 || upto > (indices.length as int32)) { return; }
 	useRun(Pipeline.Vertex, view == 0 ? void2dWhiteView() : view, premultiplied, blend);
-	const det: float32 = m.a * m.d - m.b * m.c;
+	const det: float32 = world.a * world.d - world.b * world.c;
 	const scale: float32 = currentRenderScale();
 	const extrudes: boolean = (edges.length as int32) > 0 && scale > 0.0 &&
 		(det > EDGE_PARALLEL || det < -EDGE_PARALLEL);
 	const inverseDet: float32 = extrudes ? 1.0 / det : 0.0;
 	const worldPerDevice: float32 = extrudes ? 1.0 / scale : 0.0;
-	for (let i: int32 = first; i + VERTEX_FLOATS <= upto; i = i + VERTEX_FLOATS) {
+	const first: int32 = indices[indexOffset];
+	written.length = 0;
+	for (let k: int32 = indexOffset; k < upto; k++) {
+		const at: int32 = indices[k] - first;
+		if (at < (written.length as int32)) {
+			repeatVertex(written[at]);
+			continue;
+		}
+		const i: int32 = indices[k] * VERTEX_FLOATS;
 		let lx: float32 = mesh[i];
 		let ly: float32 = mesh[i + 1];
 		let u: float32 = mesh[i + 2];
 		let v: float32 = mesh[i + 3];
 		let coverage: float32 = 1.0;
-		const e: int32 = (i / VERTEX_FLOATS) * EDGE_FLOATS;
+		const e: int32 = indices[k] * EDGE_FLOATS;
 		if (extrudes && edges[e + EDGE_SHIFT] != 0.0) {
-			const moved: EdgeMove = edgeMove(edges, e, m, inverseDet, worldPerDevice);
+			const moved: EdgeMove = edgeMove(edges, e, world, inverseDet, worldPerDevice);
 			lx = lx + moved.x;
 			ly = ly + moved.y;
 			u = u + edges[e + EDGE_UV] * moved.x + edges[e + EDGE_UV + 1] * moved.y;
 			v = v + edges[e + EDGE_UV + 2] * moved.x + edges[e + EDGE_UV + 3] * moved.y;
 			coverage = moved.coverage;
 		}
-		pushVertex(
-			m.a * lx + m.c * ly + m.tx,
-			m.b * lx + m.d * ly + m.ty,
+		written.push(pushVertex(
+			world.a * lx + world.c * ly + world.tx,
+			world.b * lx + world.d * ly + world.ty,
 			u,
 			v,
-			mesh[i + 4] * tint.r,
-			mesh[i + 5] * tint.g,
-			mesh[i + 6] * tint.b,
-			mesh[i + 7] * tint.a * alpha * coverage,
-		);
+			mesh[i + 4],
+			mesh[i + 5],
+			mesh[i + 6],
+			mesh[i + 7] * alpha * coverage,
+		));
 	}
-}
-
-export function drawMesh(
-	mesh: float32[],
-	edges: float32[],
-	view: uint32,
-	premultiplied: boolean,
-	blend: BlendMode,
-	m: Transform2D,
-	tint: Color,
-	alpha: float32,
-): void {
-	drawMeshRange(mesh, edges, 0, (mesh.length as int32) / VERTEX_FLOATS,
-		view, premultiplied, blend, m, tint, alpha);
 }
 
 // ===== arbitrary-corner quads (for rotated/affine nodes; a=TL b=TR c=BR d=BL) =====

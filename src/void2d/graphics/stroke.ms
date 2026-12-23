@@ -1,8 +1,9 @@
 import { NodeRef, GraphicsMesh } from "../node";
 import { Vec2, Color, vec2 } from "../types";
-import { FRINGE_HALF_WIDTH } from "../draw";
 import { sqrtf } from "../../math/mat4";
-import { meshOf, NO_UV, NO_NORMAL, Corner, tri, edgeVtx, fringeQuad } from "./mesh";
+import {
+	meshOf, NO_UV, NO_NORMAL, Corner, Rim, bodyVtx, fringeQuad, plainVtx, rimOf,
+} from "./mesh";
 import { DEGENERATE_LEN, segNormal } from "./contour";
 import { rectPoints } from "./points";
 
@@ -87,6 +88,11 @@ function strokeCorners(
 	}
 }
 
+function strokeVtx(n: GraphicsMesh, rim: Rim, k: int32, color: Color): void {
+	if (n.antialias) { bodyVtx(n, true, rim, k, NO_UV, color); }
+	else { plainVtx(n, true, rim.inner, k, rim.corners[k].p, NO_UV, color); }
+}
+
 export function strokePoly(
 	this g: NodeRef,
 	pts: Vec2[],
@@ -97,38 +103,30 @@ export function strokePoly(
 	const target: GraphicsMesh = meshOf(g, "strokePoly");
 	const m: int32 = pts.length as int32;
 	if (m < 2) { return g; }
-	const left: Corner[] = [];
-	const right: Corner[] = [];
-	strokeCorners(pts, width * 0.5, closed, left, right);
+	const leftCorners: Corner[] = [];
+	const rightCorners: Corner[] = [];
+	strokeCorners(pts, width * 0.5, closed, leftCorners, rightCorners);
+	const left: Rim = rimOf(leftCorners);
+	const right: Rim = rimOf(rightCorners);
 	const segs: int32 = closed ? m : (m - 1);
-	if (!target.antialias) {
-		for (let s: int32 = 0; s < segs; s++) {
-			const a: int32 = s;
-			const b: int32 = (s + 1) % m;
-			tri(target, left[a].p, right[a].p, right[b].p, color);
-			tri(target, left[a].p, right[b].p, left[b].p, color);
-		}
-		return g;
+	for (let a: int32 = 0; a < segs; a++) {
+		const b: int32 = (a + 1) % m;
+		strokeVtx(target, left, a, color);
+		strokeVtx(target, right, a, color);
+		strokeVtx(target, right, b, color);
+		strokeVtx(target, left, a, color);
+		strokeVtx(target, right, b, color);
+		strokeVtx(target, left, b, color);
 	}
-	for (let s: int32 = 0; s < segs; s++) {
-		const a: int32 = s;
-		const b: int32 = (s + 1) % m;
-		edgeVtx(target, true, left[a], NO_UV, color, -FRINGE_HALF_WIDTH);
-		edgeVtx(target, true, right[a], NO_UV, color, -FRINGE_HALF_WIDTH);
-		edgeVtx(target, true, right[b], NO_UV, color, -FRINGE_HALF_WIDTH);
-		edgeVtx(target, true, left[a], NO_UV, color, -FRINGE_HALF_WIDTH);
-		edgeVtx(target, true, right[b], NO_UV, color, -FRINGE_HALF_WIDTH);
-		edgeVtx(target, true, left[b], NO_UV, color, -FRINGE_HALF_WIDTH);
-	}
-	for (let s: int32 = 0; s < segs; s++) {
-		const a: int32 = s;
-		const b: int32 = (s + 1) % m;
-		fringeQuad(target, true, left[a], left[b], NO_UV, color);
-		fringeQuad(target, true, right[b], right[a], NO_UV, color);
+	if (!target.antialias) { return g; }
+	for (let a: int32 = 0; a < segs; a++) {
+		const b: int32 = (a + 1) % m;
+		fringeQuad(target, true, left, a, left, b, NO_UV, color);
+		fringeQuad(target, true, right, b, right, a, NO_UV, color);
 	}
 	if (!closed) {
-		fringeQuad(target, true, right[0], left[0], NO_UV, color);
-		fringeQuad(target, true, left[m - 1], right[m - 1], NO_UV, color);
+		fringeQuad(target, true, right, 0, left, 0, NO_UV, color);
+		fringeQuad(target, true, left, m - 1, right, m - 1, NO_UV, color);
 	}
 	return g;
 }

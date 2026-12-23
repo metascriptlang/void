@@ -223,9 +223,12 @@ export struct AnimFrames {
 	ended: boolean;
 }
 
+// `mesh` holds x y u v r g b a and `edges` EDGE_FLOATS for each vertex, stored where a triangle first names it;
+// `indices` names three a triangle, as h2d.Graphics keeps its content.
 export interface GraphicsMesh {
 	mesh: float32[];
 	edges: float32[];
+	indices: int32[];
 	antialias: boolean;
 	fringed: boolean;
 	vertexCount: int32;
@@ -1392,7 +1395,7 @@ export function dropPictureMask(m: GraphicsMesh): void {
 
 export function graphics(this s: Scene2D): NodeRef {
 	const row: GraphicsMesh = {
-		mesh: [], edges: [], antialias: true, fringed: false, vertexCount: 0, records: [], ramps: [],
+		mesh: [], edges: [], indices: [], antialias: true, fringed: false, vertexCount: 0, records: [], ramps: [],
 		source: WHITE_SOURCE, alphaPremultiplied: false, stale: true,
 		picture: null, pictureWidth: 0.0, pictureHeight: 0.0, flatScale: 0.0,
 		meshed: false, drawnFrame: -1, stillFrames: PICTURE_SETTLED_FRAMES, maskTile: -1,
@@ -1554,6 +1557,7 @@ export function clear(this n: NodeRef): NodeRef {
 	}
 	s.meshes[p].mesh = [];
 	s.meshes[p].edges = [];
+	s.meshes[p].indices = [];
 	s.meshes[p].fringed = false;
 	s.meshes[p].records = [];
 	s.meshes[p].ramps = [];
@@ -2407,6 +2411,8 @@ function releasePayload(this s: Scene2D, i: int32): void {
 		},
 		DrawKind.Graphics => {
 			s.meshes[payload].mesh = [];
+			s.meshes[payload].edges = [];
+			s.meshes[payload].indices = [];
 			s.meshes[payload].records = [];
 			s.meshes[payload].ramps = [];
 			dropPictureMask(s.meshes[payload]);

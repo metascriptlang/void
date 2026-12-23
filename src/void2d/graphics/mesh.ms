@@ -1,7 +1,7 @@
 import { NodeRef, GraphicsMesh, DrawKind, Changed } from "../node";
 import { Vec2, Color, vec2, rgba } from "../types";
 import { EDGE_FLOATS, FRINGE_HALF_WIDTH } from "../draw";
-import { beginMeshVertex } from "./records";
+import { countMeshIndex } from "./records";
 
 export const NO_NORMAL: Vec2 = vec2(0.0, 0.0);
 
@@ -24,60 +24,68 @@ export struct Corner {
 	limitAfter: float32;
 }
 
-function pushMeshVertex(
-	n: GraphicsMesh,
-	x: float32,
-	y: float32,
-	u: float32,
-	v: float32,
-	c: Color,
-): void {
-	n.mesh.push(x);
-	n.mesh.push(y);
-	n.mesh.push(u);
-	n.mesh.push(v);
+function storeVertex(n: GraphicsMesh, p: Vec2, map: UvMap, c: Color): int32 {
+	const index: int32 = (n.mesh.length as int32) / 8;
+	n.mesh.push(p.x);
+	n.mesh.push(p.y);
+	n.mesh.push(map.ux * p.x + map.uy * p.y + map.uc);
+	n.mesh.push(map.vx * p.x + map.vy * p.y + map.vc);
 	n.mesh.push(c.r);
 	n.mesh.push(c.g);
 	n.mesh.push(c.b);
 	n.mesh.push(c.a);
 	n.stale = true;
+	return index;
 }
 
-function rawVtx(n: GraphicsMesh, x: float32, y: float32, u: float32, v: float32, c: Color): void {
-	pushMeshVertex(n, x, y, u, v, c);
+function nameVertex(n: GraphicsMesh, counted: boolean, index: int32): void {
+	if (counted) { countMeshIndex(n); }
+	n.indices.push(index);
+}
+
+function storePlainVertex(n: GraphicsMesh, p: Vec2, map: UvMap, c: Color): int32 {
+	const index: int32 = storeVertex(n, p, map, c);
 	for (let k: int32 = 0; k < EDGE_FLOATS; k++) { n.edges.push(0.0 as float32); }
+	return index;
 }
 
 export function vtx(
 	n: GraphicsMesh, x: float32, y: float32, u: float32, v: float32, c: Color,
 ): void {
-	beginMeshVertex(n);
-	rawVtx(n, x, y, u, v, c);
-}
-export function tri(n: GraphicsMesh, a: Vec2, b: Vec2, c: Vec2, color: Color): void {
-	vtx(n, a.x, a.y, 0.0, 0.0, color);
-	vtx(n, b.x, b.y, 0.0, 0.0, color);
-	vtx(n, c.x, c.y, 0.0, 0.0, color);
+	nameVertex(n, true, storePlainVertex(n, vec2(x, y), { ...NO_UV, uc: u, vc: v }, c));
 }
 
-function mapU(map: UvMap, p: Vec2): float32 { return map.ux * p.x + map.uy * p.y + map.uc; }
-function mapV(map: UvMap, p: Vec2): float32 { return map.vx * p.x + map.vy * p.y + map.vc; }
-
-export function plainVtx(n: GraphicsMesh, counted: boolean, p: Vec2, map: UvMap, c: Color): void {
-	if (counted) { beginMeshVertex(n); }
-	rawVtx(n, p.x, p.y, mapU(map, p), mapV(map, p), c);
+// Which stored vertex each of `count` points became, -1 until a triangle names it.
+export function unstored(count: int32): int32[] {
+	const slots: int32[] = [];
+	for (let k: int32 = 0; k < count; k++) { slots.push(-1); }
+	return slots;
 }
 
-export function edgeVtx(
-	n: GraphicsMesh,
-	counted: boolean,
-	corner: Corner,
-	map: UvMap,
-	c: Color,
-	shift: float32,
+export function plainVtx(
+	n: GraphicsMesh, counted: boolean, slots: int32[], k: int32, p: Vec2, map: UvMap, c: Color,
 ): void {
-	if (counted) { beginMeshVertex(n); }
-	pushMeshVertex(n, corner.p.x, corner.p.y, mapU(map, corner.p), mapV(map, corner.p), c);
+	if (slots[k] < 0) { slots[k] = storePlainVertex(n, p, map, c); }
+	nameVertex(n, counted, slots[k]);
+}
+
+// One outline's corners and the vertices stored for them: `inner` in the fill's colour half a device
+// pixel inside the edge, `outer` clear and as far outside.
+export interface Rim {
+	corners: Corner[];
+	inner: int32[];
+	outer: int32[];
+}
+
+export function rimOf(corners: Corner[]): Rim {
+	const count: int32 = corners.length as int32;
+	return { corners: corners, inner: unstored(count), outer: unstored(count) };
+}
+
+function storeEdgeVertex(
+	n: GraphicsMesh, corner: Corner, map: UvMap, c: Color, shift: float32,
+): int32 {
+	const index: int32 = storeVertex(n, corner.p, map, c);
 	n.edges.push(corner.before.x);
 	n.edges.push(corner.before.y);
 	n.edges.push(corner.after.x);
@@ -90,25 +98,39 @@ export function edgeVtx(
 	n.edges.push(map.vx);
 	n.edges.push(map.vy);
 	n.fringed = true;
+	return index;
 }
 
-function transparent(c: Color): Color { return rgba(c.r, c.g, c.b, 0.0); }
+export function bodyVtx(
+	n: GraphicsMesh, counted: boolean, rim: Rim, k: int32, map: UvMap, c: Color,
+): void {
+	if (rim.inner[k] < 0) {
+		rim.inner[k] = storeEdgeVertex(n, rim.corners[k], map, c, -FRINGE_HALF_WIDTH);
+	}
+	nameVertex(n, counted, rim.inner[k]);
+}
+
+function clearVtx(
+	n: GraphicsMesh, counted: boolean, rim: Rim, k: int32, map: UvMap, c: Color,
+): void {
+	if (rim.outer[k] < 0) {
+		rim.outer[k] = storeEdgeVertex(
+			n, rim.corners[k], map, rgba(c.r, c.g, c.b, 0.0), FRINGE_HALF_WIDTH,
+		);
+	}
+	nameVertex(n, counted, rim.outer[k]);
+}
 
 export function fringeQuad(
-	n: GraphicsMesh,
-	counted: boolean,
-	a: Corner,
-	b: Corner,
-	map: UvMap,
+	n: GraphicsMesh, counted: boolean, from: Rim, a: int32, to: Rim, b: int32, map: UvMap,
 	color: Color,
 ): void {
-	const clear: Color = transparent(color);
-	edgeVtx(n, counted, a, map, color, -FRINGE_HALF_WIDTH);
-	edgeVtx(n, counted, a, map, clear, FRINGE_HALF_WIDTH);
-	edgeVtx(n, counted, b, map, color, -FRINGE_HALF_WIDTH);
-	edgeVtx(n, counted, a, map, clear, FRINGE_HALF_WIDTH);
-	edgeVtx(n, counted, b, map, clear, FRINGE_HALF_WIDTH);
-	edgeVtx(n, counted, b, map, color, -FRINGE_HALF_WIDTH);
+	bodyVtx(n, counted, from, a, map, color);
+	clearVtx(n, counted, from, a, map, color);
+	bodyVtx(n, counted, to, b, map, color);
+	clearVtx(n, counted, from, a, map, color);
+	clearVtx(n, counted, to, b, map, color);
+	bodyVtx(n, counted, to, b, map, color);
 }
 
 export function meshOf(g: NodeRef, call: string): GraphicsMesh {

@@ -86,3 +86,14 @@ export function meshHasVertUV(
 	}
 	return false;
 }
+
+// A shape's vertices as its triangles draw them, `width` floats each.
+export function drawnColumn(
+	column: Readonly<Span<float32>>, indices: Readonly<Span<int32>>, width: int32,
+): float32[] {
+	const out: float32[] = [];
+	for (const at of indices) {
+		for (let k: int32 = 0; k < width; k++) { out.push(column[at * width + k]); }
+	}
+	return out;
+}

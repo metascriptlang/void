@@ -97,7 +97,7 @@ const FRAME: [string, string][] = [
 	[
 		"displayList",
 		"resetContext growTo pushUiInstance pushUiInstancePart pushClippedUi " +
-			"pushSpriteInstance pushVertex recordProjectiveDraw " +
+			"pushSpriteInstance pushVertex repeatVertex recordProjectiveDraw " +
 			"recordUiDraw recordSpriteDraw startCommand pushEffect recordClip " +
 			"putSpriteInstance layLanes lanesReorderable laneSourceHolding",
 	],

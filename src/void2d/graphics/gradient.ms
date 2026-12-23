@@ -15,13 +15,13 @@ export function fillContoursRampInto(
 	target: GraphicsMesh, pts: Vec2[], loopEnds: int32[], rule: FillRule, map: UvMap,
 	kind: GraphicsOpKind, count: int32, focal: Vec2, ramp: Readonly<Span<float32>>,
 ): void {
-	const start: int32 = (target.mesh.length as int32) / 8;
+	const start: int32 = target.indices.length as int32;
 	outlineFill(target, false, pts, loopEnds, rule, map, white);
-	const vertices: int32 = (target.mesh.length as int32) / 8 - start;
-	if (vertices == 0) { return; }
+	const named: int32 = target.indices.length as int32 - start;
+	if (named == 0) { return; }
 	const rampIndex: int32 = (target.ramps.length as int32) / GRADIENT_RAMP_FLOATS;
 	for (const f of ramp) { target.ramps.push(f); }
-	appendOp(target, kind, start, vertices, GradientSpace.Srgb, true, -1.0, white, white, white,
+	appendOp(target, kind, start, named, GradientSpace.Srgb, true, -1.0, white, white, white,
 		count as float32, focal.x, focal.y, rampIndex as float32);
 }
 
@@ -53,9 +53,9 @@ export function fillGradientPolygonStops(
 	if (span > DEGENERATE_LEN) {
 		map = { ux: ax / span, uy: ay / span, uc: -minP / span, vx: 0.0, vy: 0.0, vc: 0.0 };
 	}
-	const start: int32 = (target.mesh.length as int32) / 8;
+	const start: int32 = target.indices.length as int32;
 	outlineFill(target, false, pts, [m], rule, map, white);
-	const count: int32 = (target.mesh.length as int32) / 8 - start;
+	const count: int32 = target.indices.length as int32 - start;
 	if (count > 0) {
 		appendOp(target, GraphicsOpKind.LinearGradient, start, count, space, true, middle,
 			c0, cMiddle, c1, 0.0, 0.0, 0.0, 0.0);
@@ -143,10 +143,10 @@ export function fillRadialGradientStops(
 	if (r <= 0.0) { return g; }
 	const seg: int32 = circleSegs(r);
 	const map: UvMap = { ux: 1.0 / r, uy: 0.0, uc: -cx / r, vx: 0.0, vy: 1.0 / r, vc: -cy / r };
-	const start: int32 = (target.mesh.length as int32) / 8;
+	const start: int32 = target.indices.length as int32;
 	contourFill(target, false, ellipsePoints(cx, cy, r, r, seg), [seg], fanTris(seg), map, white,
 		EdgeLimit.Convex);
-	const count: int32 = (target.mesh.length as int32) / 8 - start;
+	const count: int32 = target.indices.length as int32 - start;
 	appendOp(target, GraphicsOpKind.RadialGradient, start, count, space, true, middle,
 		c0, cMiddle, c1, 0.0, 0.0, 0.0, 0.0);
 	return g;
@@ -188,10 +188,10 @@ function fillPatternRect(
 ): NodeRef {
 	const target: GraphicsMesh = meshOf(g, "fillPatternRect");
 	const map: UvMap = { ux: 1.0, uy: 0.0, uc: -x, vx: 0.0, vy: 1.0, vc: -y };
-	const start: int32 = (target.mesh.length as int32) / 8;
+	const start: int32 = target.indices.length as int32;
 	contourFill(target, false, rectPoints(x, y, w, h), [4], RECT_TRIS, map, white,
 		EdgeLimit.Parallel);
-	const count: int32 = (target.mesh.length as int32) / 8 - start;
+	const count: int32 = target.indices.length as int32 - start;
 	appendOp(target, kind, start, count, GradientSpace.Srgb, false, -1.0,
 		c0, c1, c1, p0, p1, 0.0, 0.0);
 	return g;

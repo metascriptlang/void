@@ -13,7 +13,7 @@ import {
 import { GRADIENT_RAMP_FLOATS } from "../void2d/displayList";
 import { FillRule } from "../void2d/fillTessellator";
 import { Color, Transform2D, rgba } from "../void2d/types";
-import { meshTriArea } from "./helpers";
+import { drawnColumn, meshTriArea } from "./helpers";
 
 const KAPPA: float32 = 0.5522847;
 const RED = rgba(1.0, 0.0, 0.0, 1.0);
@@ -88,7 +88,7 @@ test "a line after close starts its subpath at the closed one's start" {
 // two thirds of tolerance times the perimeter.
 function coversDisc(n: NodeRef, radius: float32, tolerance: float32): boolean {
 	const ideal: float32 = 3.1415927 * radius * radius;
-	const area: float32 = meshTriArea(geometry(n).mesh);
+	const area: float32 = meshTriArea(drawnColumn(geometry(n).mesh, geometry(n).indices, 8));
 	return area <= ideal * 1.001 && area >= ideal - 0.667 * tolerance * 6.2831853 * radius;
 }
 
@@ -171,7 +171,7 @@ test "a linear gradient fill carries its user-space coordinate through both matr
 	assert m.records[GFX_OP_PARAMS] == 3.0 && m.records[GFX_OP_PARAMS + 3] == 0.0;
 	assert (m.ramps.length as int32) == GRADIENT_RAMP_FLOATS;
 	assert m.ramps[1] == 0.6 && m.ramps[16] == 1.0 && m.ramps[16 + 7] == 0.5 && m.ramps[16 + 10] == 1.0;
-	assert (m.mesh.length as int32) >= 6 * 8;
+	assert (m.indices.length as int32) >= 6;
 	for (let v: int32 = 0; v + 8 <= (m.mesh.length as int32); v += 8) {
 		assert near(m.mesh[v + 2], (m.mesh[v] - 11.0) / 20.0);
 		assert m.mesh[v + 3] == 0.0;
