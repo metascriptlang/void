@@ -25,6 +25,7 @@ import {
 	GPUAdapterInfo,
 	GPUBindGroup,
 	GPUBindGroupDescriptor,
+	GPUBackend,
 	GPUBindGroupEntry,
 	GPUBlendComponent,
 	GPUBuffer,
@@ -1406,17 +1407,12 @@ export function shutdown(): void {
 }
 
 export function adapterInfo(): GPUAdapterInfo {
-	when (webgl2 || android || (linux && voidGles3)) {
-		return {
-			backend: "gles3", originTopLeft: true, device: deviceName,
-			isFallbackAdapter: rendersOnCpu,
-		};
-	} else {
-		return {
-			backend: "glcore", originTopLeft: true, device: deviceName,
-			isFallbackAdapter: rendersOnCpu,
-		};
-	}
+	return {
+		backend: PROFILE,
+		originTopLeft: true,
+		device: deviceName,
+		isFallbackAdapter: rendersOnCpu,
+	};
 }
 
 export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void {
@@ -2108,7 +2104,8 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) { slot.blends[i] = defaultBlend(); }
 	describeAttributes(s, descriptor, slot);
 	describePrimitive(descriptor, slot);
-	slot.unclippedDepth = unclippedDepthOf(descriptor);
+	slot.unclippedDepth = descriptor.primitive.unclippedDepth;
+	checkUnclippedDepth(slot.unclippedDepth);
 	slot.wireframe = descriptor.primitive.polygonMode == "line";
 	describeDepthStencil(descriptor, slot);
 	describeBlend(descriptor, slot);
@@ -2122,14 +2119,6 @@ function describePrimitive(descriptor: GPURenderPipelineDescriptor, ref slot: Pi
 	slot.primitive = primitiveMode(descriptor.primitive.topology);
 	const strip = slot.primitive == GL_LINE_STRIP || slot.primitive == GL_TRIANGLE_STRIP;
 	slot.stripRestart = strip;
-}
-
-function unclippedDepthOf(descriptor: GPURenderPipelineDescriptor): boolean {
-	const unclipped = descriptor.primitive.unclippedDepth;
-	when (webgl2 || android || (linux && voidGles3)) {
-		if (unclipped) { stop("primitive.unclippedDepth needs GL_DEPTH_CLAMP, which GLES3 and WebGL2 lack"); }
-	}
-	return unclipped;
 }
 
 function describeDepthStencil(descriptor: GPURenderPipelineDescriptor, ref slot: PipelineSlot): void {
@@ -2809,8 +2798,13 @@ function applyBlendAll(next: BlendState, current: BlendState): void {
 }
 
 when (webgl2 || android || (linux && voidGles3)) {
+	const PROFILE: GPUBackend = "gles3";
 	const COMPUTE_CONTEXT_VERSION = 310;
 	const DEBUG_CONTEXT_VERSION = 320;
+
+	function contextNameOf(version: int32): string {
+		when (webgl2) { return "WebGL2"; } else { return `GLES context version ${version}`; }
+	}
 
 	function checkContext(version: int32): void {
 		if (version < 300) { stop(`the current context is GLES ${version}; the GLES3 backend needs 300`); }
@@ -2819,8 +2813,9 @@ when (webgl2 || android || (linux && voidGles3)) {
 	function multisampleTarget(): int32 { return GL_RENDERBUFFER; }
 
 	// Dawn PhysicalDeviceGL.cpp:204-265; ETC2 is core in ES 3.0, and WebGL2 names it an extension.
-	function compressionFeatureBits(): uint32 {
+	function profileFeatureBits(): uint32 {
 		let bits: uint32 = 0;
+		if (oglHasExtension("OES_texture_float_linear") != 0) { bits |= featureBit("float32-filterable"); }
 		if ((extensionOn("WEBGL_compressed_texture_s3tc") || extensionOn("EXT_texture_compression_s3tc")) &&
 			extensionOn("EXT_texture_compression_rgtc") && extensionOn("EXT_texture_compression_bptc")) {
 			bits |= featureBit("texture-compression-bc");
@@ -2836,20 +2831,15 @@ when (webgl2 || android || (linux && voidGles3)) {
 		return bits;
 	}
 
-	function floatFeatureBits(): uint32 {
-		if (oglHasExtension("OES_texture_float_linear") != 0) { return featureBit("float32-filterable"); }
-		return 0;
-	}
-
 	@inline function lacksColorBufferFloat(info: FormatInfo): boolean { return info.needsColorBufferFloat; }
 
 	@inline function resetDesktopState(): void {}
 
-	@inline function depthClipFeatureBits(): uint32 { return 0; }
+	function checkUnclippedDepth(on: boolean): void {
+		if (on) { stop("primitive.unclippedDepth needs GL_DEPTH_CLAMP, which GLES3 and WebGL2 lack"); }
+	}
 
 	@inline function setDepthClamp(on: boolean): void {}
-
-	@inline function polygonModeFeatureBits(): uint32 { return 0; }
 
 	function setPolygonLine(on: boolean): void {
 		if (on) { stop("primitive.polygonMode 'line' needs glPolygonMode, which GLES3 and WebGL2 lack"); }
@@ -2923,8 +2913,11 @@ when (webgl2 || android || (linux && voidGles3)) {
 		if (i == 0) { oglColorMask(mask); }
 	}
 } else {
+	const PROFILE: GPUBackend = "glcore";
 	const COMPUTE_CONTEXT_VERSION = 430;
 	const DEBUG_CONTEXT_VERSION = 430;
+
+	function contextNameOf(version: int32): string { return `GL context version ${version}`; }
 
 	function checkContext(version: int32): void {
 		if (version < 430) { stop(`the current context is GL ${version}; the GL backend needs 430`); }
@@ -2936,15 +2929,13 @@ when (webgl2 || android || (linux && voidGles3)) {
 	function multisampleTarget(): int32 { return GL_TEXTURE_2D_MULTISAMPLE; }
 
 	// RGTC is core in GL 3.0 and BPTC in 4.2.
-	function compressionFeatureBits(): uint32 {
-		let bits: uint32 = 0;
+	function profileFeatureBits(): uint32 {
+		let bits = featureBit("float32-filterable") | featureBit("float32-blendable") |
+			featureBit("rg11b10ufloat-renderable") | featureBit("depth-clip-control") |
+			featureBit("polygon-mode-line");
 		if (extensionOn("EXT_texture_compression_s3tc")) { bits |= featureBit("texture-compression-bc"); }
 		if (extensionOn("KHR_texture_compression_astc_ldr")) { bits |= featureBit("texture-compression-astc"); }
 		return bits;
-	}
-
-	function floatFeatureBits(): uint32 {
-		return featureBit("float32-filterable") | featureBit("float32-blendable") | featureBit("rg11b10ufloat-renderable");
 	}
 
 	@inline function lacksColorBufferFloat(info: FormatInfo): boolean { return false; }
@@ -2956,13 +2947,11 @@ when (webgl2 || android || (linux && voidGles3)) {
 		oglPolygonMode(GL_FILL);
 	}
 
-	function depthClipFeatureBits(): uint32 { return featureBit("depth-clip-control"); }
+	@inline function checkUnclippedDepth(on: boolean): void {}
 
 	function setDepthClamp(on: boolean): void {
 		if (on) { oglEnable(GL_DEPTH_CLAMP); } else { oglDisable(GL_DEPTH_CLAMP); }
 	}
-
-	function polygonModeFeatureBits(): uint32 { return featureBit("polygon-mode-line"); }
 
 	function setPolygonLine(on: boolean): void { oglPolygonMode(on ? GL_LINE : GL_FILL); }
 
@@ -3458,24 +3447,14 @@ export function endComputePass(): void {
 	resetComputeBound();
 }
 
-function contextName(): string {
-	when (webgl2) {
-		return "WebGL2";
-	} else when (android || (linux && voidGles3)) {
-		return `GLES context version ${contextVersion}`;
-	} else {
-		return `GL context version ${contextVersion}`;
-	}
-}
-
 @noinline function stopOnRenderStorage(binding: GPUShaderBinding): void {
 	const reads = binding.visibility;
 	let refusal = "";
 	if ((reads & (GPUShaderStage.VERTEX as int32)) != 0) {
-		refusal = stageStorageRefusal(binding.binding, "vertex", vertexStorageBlocks, contextName());
+		refusal = stageStorageRefusal(binding.binding, "vertex", vertexStorageBlocks, contextNameOf(contextVersion));
 	}
 	if (refusal == "" && (reads & (GPUShaderStage.FRAGMENT as int32)) != 0) {
-		refusal = stageStorageRefusal(binding.binding, "fragment", fragmentStorageBlocks, contextName());
+		refusal = stageStorageRefusal(binding.binding, "fragment", fragmentStorageBlocks, contextNameOf(contextVersion));
 	}
 	if (refusal != "") { stop(refusal); }
 }
@@ -3554,12 +3533,8 @@ function setSamplerAnisotropy(native: uint32, maxAnisotropy: int32): void {
 let deviceFeatures: GPUSupportedFeatures = { bits: 0 };
 
 function readFeatures(): void {
-	let bits: uint32 = 0;
+	let bits = profileFeatureBits();
 	if (timerSupported) { bits |= featureBit("timestamp-query"); }
-	bits |= floatFeatureBits();
-	bits |= depthClipFeatureBits();
-	bits |= polygonModeFeatureBits();
-	bits |= compressionFeatureBits();
 	if (computeSupported) { bits |= indirectFeatureBits(); }
 	deviceFeatures = { bits: bits };
 }
