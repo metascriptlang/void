@@ -18,9 +18,9 @@ import {
 	faceAt,
 	state,
 } from "../state";
-import { needSlots } from "../spans";
+import { needSlots, putBox } from "../spans";
 import { validFace } from "../faces/lookup";
-import { pageKindName, tileOutside, validPage } from "../pages/table";
+import { holdsBox, holdsKind, validPage } from "../pages/table";
 import { rgbaTexelAt, writeRgbaTile } from "../pages/texels";
 import { colourOf } from "./faces";
 import { colourLayerBox, colourLayerRasterize, layersOf, newLayers } from "./layers";
@@ -40,9 +40,7 @@ export function void2dGlyphColourBox(
 	box: Span<int32>,
 ): void {
 	needSlots("void2dGlyphColourBox", box.length as int64, 6);
-	for (let i: int32 = 0; i < 6; i++) {
-		box[i] = 0;
-	}
+	box[0 .. 6].fill(0);
 	if (void2dGlyphColourFace(face) == 0) {
 		return;
 	}
@@ -70,10 +68,7 @@ export function void2dGlyphColourBox(
 		const layered = colourLayerBox(f, glyph, sizePx);
 		status = layered.status;
 		if (status == COLOUR_PRESENT) {
-			box[0] = layered.box.x0;
-			box[1] = layered.box.y0;
-			box[2] = layered.box.x1;
-			box[3] = layered.box.y1;
+			putBox(box, layered.box);
 		}
 	}
 	box[4] = status;
@@ -140,16 +135,10 @@ export function void2dGlyphColourRasterize(
 		return COLOUR_RASTER_BAD_HANDLE;
 	}
 	const p = state.pages[page];
-	if (p.kind != PAGE_RGBA) {
-		console.error(
-			`void2d: a colour tile was aimed at a ${pageKindName(p.kind)} page`,
-		);
+	if (!p.holdsKind(PAGE_RGBA, "a", "colour")) {
 		return COLOUR_RASTER_WRONG_PAGE_KIND;
 	}
-	if (tileOutside(p, x, y, w, h)) {
-		console.error(
-			`void2d: colour tile ${w}x${h} at (${x},${y}) falls outside its ${p.size} page`,
-		);
+	if (!p.holdsBox("colour", x, y, w, h)) {
 		return COLOUR_RASTER_OUTSIDE_PAGE;
 	}
 	const f = faceAt(face);

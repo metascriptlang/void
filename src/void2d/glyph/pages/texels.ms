@@ -9,7 +9,7 @@ import {
 	PAGE_RGBA,
 	state,
 } from "../state";
-import { markDirtyBox, pageKindName, tileOutside, validPage } from "./table";
+import { holdsBox, holdsKind, markDirtyBox, pageKindName, validPage } from "./table";
 
 export function void2dGlyphPageTexel(page: int32, x: int32, y: int32): int32 {
 	if (!validPage(page)) {
@@ -102,16 +102,10 @@ when (voidColourEmoji) {
 			return BLIT_BAD_HANDLE;
 		}
 		const p = state.pages[page];
-		if (p.kind != PAGE_RGBA) {
-			console.error(
-				`void2d: an Rgba tile was aimed at a ${pageKindName(p.kind)} page`,
-			);
+		if (!p.holdsKind(PAGE_RGBA, "an", "Rgba")) {
 			return BLIT_WRONG_PAGE_KIND;
 		}
-		if (tileOutside(p, x, y, w, h)) {
-			console.error(
-				`void2d: Rgba tile ${w}x${h} at (${x},${y}) falls outside its ${p.size} page`,
-			);
+		if (!p.holdsBox("Rgba", x, y, w, h)) {
 			return BLIT_OUTSIDE_PAGE;
 		}
 		writeRgbaTile(p, x, y, w, h, texels, stride);
@@ -139,16 +133,10 @@ export function void2dGlyphPageBlitMask(
 		return BLIT_BAD_HANDLE;
 	}
 	const p = state.pages[page];
-	if (p.kind != PAGE_MASK && p.kind != PAGE_COVERAGE) {
-		console.error(
-			`void2d: a mask tile was aimed at a ${pageKindName(p.kind)} page`,
-		);
+	if (p.kind != PAGE_COVERAGE && !p.holdsKind(PAGE_MASK, "a", "mask")) {
 		return BLIT_WRONG_PAGE_KIND;
 	}
-	if (tileOutside(p, x, y, w, h)) {
-		console.error(
-			`void2d: mask tile ${w}x${h} at (${x},${y}) falls outside its ${p.size} page`,
-		);
+	if (!p.holdsBox("mask", x, y, w, h)) {
 		return BLIT_OUTSIDE_PAGE;
 	}
 	for (let row: int32 = 0; row < h; row++) {

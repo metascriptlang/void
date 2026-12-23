@@ -4,13 +4,14 @@ import {
 	COVERAGE_RASTER_BOX_MISMATCH,
 	COVERAGE_RASTER_OUTSIDE_PAGE,
 	COVERAGE_RASTER_WRONG_PAGE_KIND,
+	GlyphPage,
 	PAGE_COVERAGE,
 	faceAt,
 	state,
 } from "../state";
 import { glyphShape, isSynthetic, validFace, void2dGlyphScale } from "../faces/lookup";
 import { shapeBox } from "../outline";
-import { markDirtyBox, pageKindName, tileOutside, validPage } from "./table";
+import { holdsBox, holdsKind, markDirtyBox, validPage } from "./table";
 
 when (voidSprites) {
 	import { spriteInk } from "../faces/sprites";
@@ -19,6 +20,135 @@ when (voidSprites) {
 when (js || (c && (macos || ios || emcc))) {
 	import { void2dGlyphTileBox } from "../faces/boxes";
 	import { platformFill } from "../platform";
+	import { PlatformHandle } from "../platformHandle";
+}
+
+struct Tile {
+	face: int32;
+	glyph: int32;
+	sizePx: float32;
+	shiftX: float32;
+	page: GlyphPage;
+	at: int32;
+	w: int32;
+	h: int32;
+}
+
+when (voidSprites) {
+	function fillSprite(this tile: Tile): boolean {
+		const w = tile.w;
+		const h = tile.h;
+		const page = tile.page;
+		const ink = spriteInk(tile.face, tile.glyph, tile.sizePx);
+		if (
+			ink == null ||
+			ink.box.x1 - ink.box.x0 != w ||
+			ink.box.y1 - ink.box.y0 != h
+		) {
+			console.error(
+				`void2d: sprite tile ${w}x${h} does not match glyph ${tile.glyph}'s ink box`,
+			);
+			return false;
+		}
+		for (let row: int32 = 0; row < h; row++) {
+			for (let col: int32 = 0; col < w; col++) {
+				page.texels[tile.at + row * page.size + col] =
+					ink.pixels[ink.origin + row * ink.stride + col];
+			}
+		}
+		return true;
+	}
+}
+
+when (js || (c && (macos || ios || emcc))) {
+	function fillPlatform(this tile: Tile, platform: PlatformHandle): boolean {
+		const f = faceAt(tile.face);
+		const texels = tile.page.texels;
+		let box: Vec<int32> = [0, 0, 0, 0];
+		void2dGlyphTileBox(tile.face, tile.glyph, tile.sizePx, tile.shiftX, box);
+		const filled =
+			box[2] - box[0] == tile.w &&
+			box[3] - box[1] == tile.h &&
+			platformFill(
+				platform,
+				tile.glyph,
+				tile.sizePx,
+				tile.shiftX,
+				f.skew,
+				f.emboldenUnits * void2dGlyphScale(tile.face, tile.sizePx),
+				box[0],
+				box[1],
+				texels[tile.at .. texels.length],
+				tile.w,
+				tile.h,
+				tile.page.size,
+			);
+		if (!filled) {
+			console.error(
+				`void2d: platform tile ${tile.w}x${tile.h} does not match ` +
+					`glyph ${tile.glyph}'s ink box`,
+			);
+		}
+		return filled;
+	}
+}
+
+function fillSynthetic(this tile: Tile, scale: float32): void {
+	const vertices = glyphShape(faceAt(tile.face), tile.glyph);
+	if (vertices.length == 0) {
+		return;
+	}
+	const box = shapeBox(vertices, scale, tile.shiftX);
+	const texels = tile.page.texels;
+	rasterize(
+		texels[tile.at .. texels.length],
+		tile.w,
+		tile.h,
+		tile.page.size,
+		0.35,
+		vertices,
+		scale,
+		scale,
+		tile.shiftX,
+		0.0,
+		box.x0,
+		box.y0,
+		true,
+	);
+}
+
+function draw(this tile: Tile): boolean {
+	const f = faceAt(tile.face);
+	when (voidSprites) {
+		if (f.sprite) {
+			return tile.fillSprite();
+		}
+	}
+	when (js || (c && (macos || ios || emcc))) {
+		const platform = f.platform;
+		if (platform != null) {
+			return tile.fillPlatform(platform);
+		}
+	}
+	const scale = void2dGlyphScale(tile.face, tile.sizePx);
+	if (isSynthetic(f)) {
+		tile.fillSynthetic(scale);
+		return true;
+	}
+	const texels = tile.page.texels;
+	makeGlyphBitmapSubpixel(
+		f.info,
+		texels[tile.at .. texels.length],
+		tile.w,
+		tile.h,
+		tile.page.size,
+		scale,
+		scale,
+		tile.shiftX,
+		0.0,
+		tile.glyph,
+	);
+	return true;
 }
 
 export function void2dGlyphRasterize(
@@ -36,110 +166,16 @@ export function void2dGlyphRasterize(
 		return COVERAGE_RASTER_BAD_HANDLE;
 	}
 	const p = state.pages[page];
-	if (p.kind != PAGE_COVERAGE) {
-		console.error(
-			`void2d: a coverage tile was aimed at a ${pageKindName(p.kind)} page`,
-		);
+	if (!p.holdsKind(PAGE_COVERAGE, "a", "coverage")) {
 		return COVERAGE_RASTER_WRONG_PAGE_KIND;
 	}
-	if (tileOutside(p, x, y, w, h)) {
-		console.error(
-			`void2d: glyph tile ${w}x${h} at (${x},${y}) falls outside its ${p.size} page`,
-		);
+	if (!p.holdsBox("glyph", x, y, w, h)) {
 		return COVERAGE_RASTER_OUTSIDE_PAGE;
 	}
-	const scale = void2dGlyphScale(face, sizePx);
-	const f = faceAt(face);
 	const at: int32 = y * p.size + x;
-	let handled: boolean = false;
-	when (voidSprites) {
-		if (f.sprite) {
-			handled = true;
-			const ink = spriteInk(face, glyph, sizePx);
-			if (
-				ink == null ||
-				ink.box.x1 - ink.box.x0 != w ||
-				ink.box.y1 - ink.box.y0 != h
-			) {
-				console.error(
-					`void2d: sprite tile ${w}x${h} does not match glyph ${glyph}'s ink box`,
-				);
-				return COVERAGE_RASTER_BOX_MISMATCH;
-			}
-			for (let row: int32 = 0; row < h; row++) {
-				for (let col: int32 = 0; col < w; col++) {
-					p.texels[at + row * p.size + col] =
-						ink.pixels[ink.origin + row * ink.stride + col];
-				}
-			}
-		}
-	}
-	when (js || (c && (macos || ios || emcc))) {
-		const platform = f.platform;
-		if (!handled && platform != null) {
-			handled = true;
-			let box: Vec<int32> = [0, 0, 0, 0];
-			void2dGlyphTileBox(face, glyph, sizePx, shiftX, box);
-			if (
-				box[2] - box[0] != w ||
-				box[3] - box[1] != h ||
-				!platformFill(
-					platform,
-					glyph,
-					sizePx,
-					shiftX,
-					f.skew,
-					f.emboldenUnits * scale,
-					box[0],
-					box[1],
-					p.texels[at .. p.texels.length],
-					w,
-					h,
-					p.size,
-				)
-			) {
-				console.error(
-					`void2d: platform tile ${w}x${h} does not match glyph ${glyph}'s ink box`,
-				);
-				return COVERAGE_RASTER_BOX_MISMATCH;
-			}
-		}
-	}
-	if (!handled) {
-		if (isSynthetic(f)) {
-			const vertices = glyphShape(f, glyph);
-			const box = shapeBox(vertices, scale, shiftX);
-			if (vertices.length > 0) {
-				rasterize(
-					p.texels[at .. p.texels.length],
-					w,
-					h,
-					p.size,
-					0.35,
-					vertices,
-					scale,
-					scale,
-					shiftX,
-					0.0,
-					box.x0,
-					box.y0,
-					true,
-				);
-			}
-		} else {
-			makeGlyphBitmapSubpixel(
-				f.info,
-				p.texels[at .. p.texels.length],
-				w,
-				h,
-				p.size,
-				scale,
-				scale,
-				shiftX,
-				0.0,
-				glyph,
-			);
-		}
+	const tile: Tile = { face, glyph, sizePx, shiftX, page: p, at, w, h };
+	if (!tile.draw()) {
+		return COVERAGE_RASTER_BOX_MISMATCH;
 	}
 	markDirtyBox(p, x, y, w, h);
 	return 0;

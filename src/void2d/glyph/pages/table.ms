@@ -47,19 +47,21 @@ function markDirtyWhole(p: GlyphPage): void {
 	markDirtyBox(p, 0, 0, p.size, p.size);
 }
 
+function hasSlot(page: int32): boolean {
+	return page >= 0 && page < (state.pages.length as int32);
+}
+
 export function validPage(page: int32): boolean {
-	if (page < 0 || page >= (state.pages.length as int32)) {
-		return false;
-	}
-	if (!state.pages[page].live) {
-		return releasedPage(page);
-	}
-	return true;
+	return hasSlot(page) && (state.pages[page].live || releasedPage(page));
 }
 
 export function pageKindName(kind: int32): string {
 	return match (kind) {
-		0 => "Coverage",1 => "Sdf",2 => "Rgba",3 => "Mask",_ => "unknown",
+		PAGE_COVERAGE => "Coverage",
+		PAGE_SDF => "Sdf",
+		PAGE_RGBA => "Rgba",
+		PAGE_MASK => "Mask",
+		_ => "unknown",
 	};
 }
 
@@ -147,12 +149,7 @@ export function void2dGlyphPageRelease(page: int32): int32 {
 }
 
 export function void2dGlyphPageGeneration(page: int32): uint32 {
-	if (
-		page < 0 || page >= (state.pages.length as int32) || !state.pages[page].live
-	) {
-		return 0;
-	}
-	return state.pages[page].generation;
+	return hasSlot(page) && state.pages[page].live ? state.pages[page].generation : 0;
 }
 
 export function void2dGlyphPageLiveCount(): int32 {
@@ -186,13 +183,17 @@ export function void2dGlyphPageClear(page: int32): void {
 		return;
 	}
 	const p = state.pages[page];
-	for (let i: int32 = 0; i < (p.texels.length as int32); i++) {
-		p.texels[i] = 0;
-	}
+	p.texels.fill(0);
 	markDirtyWhole(p);
 }
 
-export function void2dGlyphPageClearBox(page: int32, x: int32, y: int32, w: int32, h: int32): void {
+export function void2dGlyphPageClearBox(
+	page: int32,
+	x: int32,
+	y: int32,
+	w: int32,
+	h: int32,
+): void {
 	if (!validPage(page)) {
 		return;
 	}
@@ -204,9 +205,7 @@ export function void2dGlyphPageClearBox(page: int32, x: int32, y: int32, w: int3
 	const bytes: int32 = texelBytes(p.kind);
 	for (let row: int32 = y; row < y + h; row++) {
 		const start: int32 = (row * p.size + x) * bytes;
-		for (let i: int32 = start; i < start + w * bytes; i++) {
-			p.texels[i] = 0;
-		}
+		p.texels[start .. start + w * bytes].fill(0);
 	}
 	markDirtyBox(p, x, y, w, h);
 }
@@ -219,6 +218,38 @@ export function tileOutside(
 	h: int32,
 ): boolean {
 	return x < 0 || y < 0 || x + w > p.size || y + h > p.size;
+}
+
+export function holdsKind(
+	this p: GlyphPage,
+	kind: int32,
+	article: string,
+	tile: string,
+): boolean {
+	if (p.kind == kind) {
+		return true;
+	}
+	console.error(
+		`void2d: ${article} ${tile} tile was aimed at a ${pageKindName(p.kind)} page`,
+	);
+	return false;
+}
+
+export function holdsBox(
+	this p: GlyphPage,
+	tile: string,
+	x: int32,
+	y: int32,
+	w: int32,
+	h: int32,
+): boolean {
+	if (!tileOutside(p, x, y, w, h)) {
+		return true;
+	}
+	console.error(
+		`void2d: ${tile} tile ${w}x${h} at (${x},${y}) falls outside its ${p.size} page`,
+	);
+	return false;
 }
 
 export function void2dGlyphPageTakeUpload(page: int32): int32 {
