@@ -9,6 +9,7 @@
 #define OGL_GLES 1
 #include <GLES3/gl3.h>
 #if defined(__EMSCRIPTEN__)
+#include <emscripten/html5_webgl.h>
 void glGetBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, void *data);
 #elif defined(__ANDROID__) && __ANDROID_API__ >= 24
 #include <GLES3/gl32.h>
@@ -984,7 +985,14 @@ int64_t oglGetInteger64(int32_t name) {
 }
 
 const char *oglRenderer(void) {
-	const char *renderer = (const char *)glGetString(GL_RENDERER);
+	GLenum name = GL_RENDERER;
+#if defined(__EMSCRIPTEN__)
+	// GL_RENDERER is the browser's name for itself. The card's is behind an extension emscripten leaves off
+	// (wgpu-hal gles/adapter.rs:202-218 @4fb3cca).
+	const GLenum unmaskedRenderer = 0x9246;
+	if (emscripten_webgl_enable_extension(emscripten_webgl_get_current_context(), "WEBGL_debug_renderer_info")) name = unmaskedRenderer;
+#endif
+	const char *renderer = (const char *)glGetString(name);
 	return renderer != NULL ? renderer : "";
 }
 
