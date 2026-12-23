@@ -1414,7 +1414,9 @@ export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void 
 			slot.names[s] = name;
 			cacheStoreBuffer(slot.target);
 			cacheBindBuffer(slot.target, name);
-			oglBufferData(slot.target, descriptor.size, mapRead ? GL_STREAM_READ : (writable || storage || resolve ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW));
+			// Keep a kernel's buffer STATIC, as Dawn makes every buffer (BufferGL.cpp:81-87 @da6952f30): DYNAMIC took
+			// 1M particles from 5.0 to 35 ms a frame on a Radeon RX Vega (d87, 2026-12-23).
+			oglBufferData(slot.target, descriptor.size, mapRead ? GL_STREAM_READ : (!storage && (writable || resolve) ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW));
 			cacheRestoreBuffer(slot.target);
 			nameObject(GL_BUFFER, name, descriptor.label);
 		}
