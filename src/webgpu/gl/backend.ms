@@ -581,7 +581,6 @@ struct SamplerSlot {
 
 struct UniformBinding {
 	binding: int32;
-	size: int32;
 	location: int32;
 	count: int32;
 }
@@ -598,10 +597,8 @@ struct TexturePair {
 struct ResourceBinding {
 	binding: int32;
 	kind: BindingKind;
-	writable: boolean;
 	nativeSlot: int32;
 	access: int32;
-	storageFormat: GPUTextureFormat | null;
 }
 
 struct ShaderSlot {
@@ -1935,7 +1932,7 @@ function addBinding(this ref slot: ShaderSlot, binding: GPUShaderBinding, label:
 function addUniform(this ref slot: ShaderSlot, binding: GPUShaderBinding): void {
 	const size = binding.size;
 	if (size % 16 != 0) { stop(`uniform binding ${binding.binding} needs a block size in whole vec4s, not ${size}`); }
-	slot.uniforms[slot.uniformCount] = { binding: binding.binding, size: size, location: -1, count: size / 16 };
+	slot.uniforms[slot.uniformCount] = { binding: binding.binding, location: -1, count: size / 16 };
 	slot.uniformCount += 1;
 }
 
@@ -1950,7 +1947,7 @@ function addStorage(this ref slot: ShaderSlot, binding: GPUShaderBinding, kind: 
 			stop(`shader bindings ${slot.resources[r].binding} and ${binding.binding} share binding point ${nativeSlot}`);
 		}
 	}
-	let resource: ResourceBinding = { binding: binding.binding, kind: kind, writable: writable, nativeSlot: nativeSlot };
+	let resource: ResourceBinding = { binding: binding.binding, kind: kind, nativeSlot: nativeSlot };
 	if (kind == BindingKind.StorageTexture) {
 		const accessName: string = binding.storageAccess ?? "";
 		resource.access = match (accessName) {
@@ -1958,7 +1955,6 @@ function addStorage(this ref slot: ShaderSlot, binding: GPUShaderBinding, kind: 
 			"read-write" => GL_READ_WRITE,
 			_ => GL_READ_ONLY,
 		};
-		resource.storageFormat = binding.storageFormat;
 	}
 	slot.storageCount += 1;
 	if (writable) { slot.writes = true; }
