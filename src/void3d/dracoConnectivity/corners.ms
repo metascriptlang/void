@@ -40,18 +40,25 @@ export class DracoCorners {
 		this.oppositeOf = filled(corners, NONE);
 	}
 
+	@inline
 	next(corner: int32): int32 { return after(corner); }
 
+	@inline
 	previous(corner: int32): int32 { return before(corner); }
 
+	@inline
 	opposite(corner: int32): int32 { return corner < 0 ? NONE : this.oppositeOf[corner]; }
 
+	@inline
 	vertex(corner: int32): int32 { return corner < 0 ? NONE : this.vertexOf[corner]; }
 
+	@inline
 	left(vertex: int32): int32 { return vertex < 0 ? NONE : this.leftMost[vertex]; }
 
+	@inline
 	swingLeft(corner: int32): int32 { return after(this.opposite(after(corner))); }
 
+	@inline
 	swingRight(corner: int32): int32 { return before(this.opposite(before(corner))); }
 
 	// Whether each corner has its vertex; a broken mesh may leave one that no swing reached.

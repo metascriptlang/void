@@ -101,99 +101,130 @@ export class DracoTriangles {
 	// The triangles from the symbols, the last one the encoder wrote first; answers the number of
 	// vertices, or -1.
 	private connect(traversal: Traversal, symbols: int32, compact: boolean): int32 {
-		const table = this.table;
-		const vertexOf = table.vertexOf;
-		const leftMost = table.leftMost;
-		const most = this.onHole.length as int32;
 		const active: int32[] = [];
 		const splitActive: Map<int32, int32> = new Map<int32, int32>();
 		const merged: int32[] = [];
-		let faces: int32 = 0;
 		for (let index: int32 = 0; index < symbols; index++) {
-			const corner = 3 * faces;
-			faces++;
+			const corner = 3 * index;
 			const symbol = traversal.symbol();
-			let mayInterrupt = false;
-			if (symbol == TOPOLOGY_E) {
-				if ((leftMost.length as int32) + 3 > most) { return NONE; }
-				for (let i: int32 = 0; i < 3; i++) {
-					vertexOf[corner + i] = leftMost.length as int32;
-					leftMost.push(corner + i);
-				}
-				active.push(corner);
-				mayInterrupt = true;
-			} else if (active.length == 0) {
-				return NONE;
-			} else if (symbol == TOPOLOGY_C) {
-				const a = active[active.length - 1];
-				const middle = table.vertex(after(a));
-				const b = after(table.left(middle));
-				if (!this.open2(a, b)) { return NONE; }
-				const beforeA = table.vertex(before(a));
-				const afterB = table.vertex(after(b));
-				if (middle == beforeA || middle == afterB) { return NONE; }
-				this.join(a, corner + 1);
-				this.join(b, corner + 2);
-				vertexOf[corner] = middle;
-				vertexOf[corner + 1] = afterB;
-				vertexOf[corner + 2] = beforeA;
-				leftMost[beforeA] = corner + 2;
-				this.onHole[middle] = false;
-				active[active.length - 1] = corner;
-			} else if (symbol == TOPOLOGY_R || symbol == TOPOLOGY_L) {
-				const a = active[active.length - 1];
-				if (table.oppositeOf[a] >= 0 || (leftMost.length as int32) + 1 > most) { return NONE; }
-				const right = symbol == TOPOLOGY_R;
-				const across = right ? corner + 2 : corner + 1;
-				const cornerLeft = right ? corner + 1 : corner;
-				const cornerRight = right ? corner : corner + 2;
-				this.join(across, a);
-				vertexOf[across] = leftMost.length as int32;
-				leftMost.push(across);
-				const beforeA = table.vertex(before(a));
-				vertexOf[cornerRight] = beforeA;
-				leftMost[beforeA] = cornerRight;
-				vertexOf[cornerLeft] = table.vertex(after(a));
-				active[active.length - 1] = corner;
-				mayInterrupt = true;
-			} else if (symbol == TOPOLOGY_S) {
-				const b = active[active.length - 1];
-				active.pop();
-				const resumed = splitActive.get(index);
-				if (resumed !== null) { active.push(resumed); }
-				if (active.length == 0) { return NONE; }
-				const a = active[active.length - 1];
-				if (!this.open2(a, b)) { return NONE; }
-				this.join(a, corner + 2);
-				this.join(b, corner + 1);
-				const kept = table.vertex(before(a));
-				vertexOf[corner] = kept;
-				vertexOf[corner + 1] = table.vertex(after(a));
-				const beforeB = table.vertex(before(b));
-				vertexOf[corner + 2] = beforeB;
-				leftMost[beforeB] = corner + 2;
-				const first = after(b);
-				const gone = table.vertex(first);
-				traversal.merge(kept, gone);
-				leftMost[kept] = leftMost[gone];
-				let moved = first;
-				while (moved >= 0) {
-					vertexOf[moved] = kept;
-					moved = table.swingLeft(moved);
-					if (moved == first) { return NONE; }
-				}
-				leftMost[gone] = NONE;
-				if (compact) { merged.push(gone); }
-				active[active.length - 1] = corner;
-			} else {
-				return NONE;
-			}
+			const placed = match (symbol) {
+				TOPOLOGY_E => this.startPart(corner, active),
+				TOPOLOGY_C => this.closeVertex(corner, active),
+				TOPOLOGY_R | TOPOLOGY_L => this.addVertex(corner, active, symbol == TOPOLOGY_R),
+				TOPOLOGY_S => this.joinParts(
+					corner, active, splitActive.get(index), traversal, compact ? merged : null,
+				),
+				_ => false,
+			};
+			if (!placed) { return NONE; }
 			const top = active[active.length - 1];
-			traversal.reached(table, top);
+			traversal.reached(this.table, top);
+			const mayInterrupt = symbol != TOPOLOGY_C && symbol != TOPOLOGY_S;
 			if (mayInterrupt && !this.resume(symbols, index, top, splitActive)) { return NONE; }
 		}
-		if (!this.close(traversal, active, faces)) { return NONE; }
+		if (!this.close(traversal, active, symbols)) { return NONE; }
 		return this.fillGaps(merged);
+	}
+
+	// TOPOLOGY_E: a triangle of three new vertices.
+	private startPart(corner: int32, active: int32[]): boolean {
+		const vertexOf = this.table.vertexOf;
+		const leftMost = this.table.leftMost;
+		if ((leftMost.length as int32) + 3 > (this.onHole.length as int32)) { return false; }
+		for (let i: int32 = 0; i < 3; i++) {
+			vertexOf[corner + i] = leftMost.length as int32;
+			leftMost.push(corner + i);
+		}
+		active.push(corner);
+		return true;
+	}
+
+	// TOPOLOGY_C: the triangle that closes the fan around the vertex after the active corner.
+	private closeVertex(corner: int32, active: int32[]): boolean {
+		if (active.length == 0) { return false; }
+		const table = this.table;
+		const vertexOf = table.vertexOf;
+		const a = active[active.length - 1];
+		const middle = table.vertex(after(a));
+		const b = after(table.left(middle));
+		if (!this.open2(a, b)) { return false; }
+		const beforeA = table.vertex(before(a));
+		const afterB = table.vertex(after(b));
+		if (middle == beforeA || middle == afterB) { return false; }
+		this.join(a, corner + 1);
+		this.join(b, corner + 2);
+		vertexOf[corner] = middle;
+		vertexOf[corner + 1] = afterB;
+		vertexOf[corner + 2] = beforeA;
+		table.leftMost[beforeA] = corner + 2;
+		this.onHole[middle] = false;
+		active[active.length - 1] = corner;
+		return true;
+	}
+
+	// TOPOLOGY_R and TOPOLOGY_L: a triangle of one new vertex, on the right or the left.
+	private addVertex(corner: int32, active: int32[], right: boolean): boolean {
+		if (active.length == 0) { return false; }
+		const table = this.table;
+		const vertexOf = table.vertexOf;
+		const leftMost = table.leftMost;
+		const a = active[active.length - 1];
+		if (table.oppositeOf[a] >= 0 ||
+			(leftMost.length as int32) + 1 > (this.onHole.length as int32)) {
+			return false;
+		}
+		const across = right ? corner + 2 : corner + 1;
+		const cornerLeft = right ? corner + 1 : corner;
+		const cornerRight = right ? corner : corner + 2;
+		this.join(across, a);
+		vertexOf[across] = leftMost.length as int32;
+		leftMost.push(across);
+		const beforeA = table.vertex(before(a));
+		vertexOf[cornerRight] = beforeA;
+		leftMost[beforeA] = cornerRight;
+		vertexOf[cornerLeft] = table.vertex(after(a));
+		active[active.length - 1] = corner;
+		return true;
+	}
+
+	// TOPOLOGY_S: the triangle that joins the active part to the one before it, or to `resumed`; the
+	// vertex the two shared is one again and goes to `merged`.
+	private joinParts(
+		corner: int32, active: int32[], resumed: int32 | null, traversal: Traversal,
+		merged: int32[] | null,
+	): boolean {
+		if (active.length == 0) { return false; }
+		const table = this.table;
+		const vertexOf = table.vertexOf;
+		const leftMost = table.leftMost;
+		const b = active[active.length - 1];
+		active.pop();
+		if (resumed !== null) { active.push(resumed); }
+		if (active.length == 0) { return false; }
+		const a = active[active.length - 1];
+		if (!this.open2(a, b)) { return false; }
+		this.join(a, corner + 2);
+		this.join(b, corner + 1);
+		const kept = table.vertex(before(a));
+		vertexOf[corner] = kept;
+		vertexOf[corner + 1] = table.vertex(after(a));
+		const beforeB = table.vertex(before(b));
+		vertexOf[corner + 2] = beforeB;
+		leftMost[beforeB] = corner + 2;
+		const first = after(b);
+		const gone = table.vertex(first);
+		traversal.merge(kept, gone);
+		leftMost[kept] = leftMost[gone];
+		let moved = first;
+		while (moved >= 0) {
+			vertexOf[moved] = kept;
+			moved = table.swingLeft(moved);
+			if (moved == first) { return false; }
+		}
+		leftMost[gone] = NONE;
+		if (merged !== null) { merged.push(gone); }
+		active[active.length - 1] = corner;
+		return true;
 	}
 
 	// Remembers where a later S symbol picks up, for the splits that happened at this one.
