@@ -1,6 +1,6 @@
-import { kbGetLookup, kbGetLookupList, kbUnpackLookup } from "../access";
+import { KbUnpackedLookup, kbGetLookup, kbGetLookupList, kbUnpackLookup } from "../access";
 import { KB_BLOB_TABLE_ID_GDEF, KB_BLOB_TABLE_ID_GPOS, kbBlobTableData, kbU16 } from "../blob";
-import { KbShapeConfig } from "../config";
+import { KbSequentialLookup, KbShapeConfig } from "../config";
 import { kbDoSingleAdjustment } from "../gpos";
 import {
 	KbScratch,
@@ -12,71 +12,65 @@ import {
 	kbFreeGlyphBucket,
 	kbSortGlyphBucket,
 } from "../scratch";
-import { currentFeatureStageIndex, rebucketTouchedGlyphs } from "./stage";
+import { currentStageLookups, rebucketTouchedGlyphs } from "./stage";
+
+function adjustAt(
+	s: KbScratch,
+	m: Readonly<Span<uint8>>,
+	lookupList: int64,
+	packedLookup: int64,
+	lookup: Readonly<KbUnpackedLookup>,
+	sequentialLookup: Readonly<KbSequentialLookup>,
+	glyph: int32,
+): void {
+	for (let subtableIndex: int64 = 0; subtableIndex < lookup.subtableCount; subtableIndex++) {
+		const subtable = packedLookup + m.kbU16(lookup.subtableOffsets + subtableIndex * 2);
+		const adjusted = kbDoSingleAdjustment(
+			s,
+			lookupList,
+			sequentialLookup.lookupIndex as int64,
+			subtableIndex,
+			lookup,
+			subtable,
+			glyph,
+			0,
+			sequentialLookup.skipFlags,
+		);
+		if (adjusted) {
+			return;
+		}
+	}
+}
 
 export function kbGposFeatures(
 	s: KbScratch,
-	m: Span<uint8>,
+	m: Readonly<Span<uint8>>,
 	config: KbShapeConfig,
 ): void {
-	const gpos = m.kbBlobTableData(KB_BLOB_TABLE_ID_GPOS);
 	const gdef = m.kbBlobTableData(KB_BLOB_TABLE_ID_GDEF);
-	const lookupList = kbGetLookupList(m, gpos);
+	const lookupList = kbGetLookupList(m, m.kbBlobTableData(KB_BLOB_TABLE_ID_GPOS));
 
-	const stageIndex = currentFeatureStageIndex(s);
-	const first = config.featureStageFirstLookupIndices[stageIndex] as int32;
-	const onePastLast = config.featureStageFirstLookupIndices[stageIndex +
-		1] as int32;
-	for (let sequentialLookupIndex = first; sequentialLookupIndex <
-	onePastLast; sequentialLookupIndex++) {
-		const sequentialLookup = config.sequentialLookups[sequentialLookupIndex];
-		const lookupIndex = sequentialLookup.lookupIndex as int32;
-		const skipFlags = sequentialLookup.skipFlags;
-
-		if (kbBucketLength(s, sequentialLookupIndex) != 0) {
-			const packedLookup = kbGetLookup(m, lookupList, lookupIndex as int64);
+	const lookups = currentStageLookups(s, config);
+	for (let index = lookups.first; index < lookups.onePastLast; index++) {
+		if (kbBucketLength(s, index) != 0) {
+			const sequentialLookup = config.sequentialLookups[index];
+			const packedLookup = kbGetLookup(m, lookupList, sequentialLookup.lookupIndex);
 			const lookup = kbUnpackLookup(m, gdef, packedLookup);
-
 			if (m.kbU16(packedLookup) >= 2) {
-				kbSortGlyphBucket(s, sequentialLookupIndex);
+				kbSortGlyphBucket(s, index);
 			}
 
-			const count = kbBucketLength(s, sequentialLookupIndex);
+			const count = kbBucketLength(s, index);
 			for (let entryIndex = 0; entryIndex < count; entryIndex++) {
-				const entry = kbBucketEntry(s, sequentialLookupIndex, entryIndex);
-
+				const entry = kbBucketEntry(s, index, entryIndex);
 				if (kbBucketedGlyphIsValid(entry)) {
-					const glyph = entry.glyph;
-					kbBeginLookupApplication(s, glyph);
-
-					for (let subtableIndex = 0; subtableIndex <
-					lookup.subtableCount; subtableIndex++) {
-						const subtableOffset =
-							lookup.subtableOffsets + (subtableIndex as int64) * 2;
-						const subtable = packedLookup + m.kbU16(subtableOffset);
-						if (
-							kbDoSingleAdjustment(
-								s,
-								lookupList,
-								lookupIndex as int64,
-								subtableIndex as int64,
-								lookup,
-								subtable,
-								glyph,
-								0,
-								skipFlags,
-							)
-						) {
-							break;
-						}
-					}
-
-					const end = kbEndLookupApplication(s);
-					rebucketTouchedGlyphs(s, glyph, end, sequentialLookupIndex);
+					kbBeginLookupApplication(s, entry.glyph);
+					adjustAt(s, m, lookupList, packedLookup, lookup, sequentialLookup, entry.glyph);
+					rebucketTouchedGlyphs(s, entry.glyph, kbEndLookupApplication(s), index);
 				}
 			}
 		}
 
-		kbFreeGlyphBucket(s, sequentialLookupIndex);
+		kbFreeGlyphBucket(s, index);
 	}
 }

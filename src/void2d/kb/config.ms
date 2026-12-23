@@ -1,6 +1,12 @@
 import { KbFont } from "./font";
 import { KbGlyph, kbZeroGlyph } from "./glyph";
-import { KB_OP_LIST_DEFAULT, KbOpList } from "./shapeTables";
+import {
+	KB_OP_LIST_DEFAULT,
+	KB_SHAPER_ARABIC,
+	KB_SHAPER_DEFAULT,
+	KB_SHAPER_HEBREW,
+	KbOpList,
+} from "./shapeTables";
 
 export struct KbFeatureOverride {
 	tag: uint32;
@@ -75,4 +81,12 @@ export class KbShapeConfig {
 	constructor(font: KbFont) {
 		this.font = font;
 	}
+}
+
+export function kbShaperClearsMarkAdvancesInPostGposFixup(shaper: uint32): boolean {
+	return (
+		shaper == KB_SHAPER_ARABIC ||
+		shaper == KB_SHAPER_DEFAULT ||
+		shaper == KB_SHAPER_HEBREW
+	);
 }

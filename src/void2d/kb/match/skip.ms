@@ -1,13 +1,11 @@
 import { KbUnpackedLookup, kbCoverGlyph } from "../access";
 import { kbBoundsFail, kbU16 } from "../blob";
-import { KB_GLYPH_CLASS_MARK, KB_GLYPH_SENTINEL } from "../glyph";
+import { KB_GLYPH_CLASS_MARK, KB_GLYPH_SENTINEL, kbIsDefaultIgnorable } from "../glyph";
 import { KbScratch } from "../scratch";
 import {
-	KB_GLYPH_FLAG_GENERATED_BY_GSUB,
 	KB_SKIP_FLAG_DEFAULT_IGNORABLES_NOT_SKIPPED_BY_GSUB,
 	KB_SKIP_FLAG_ZWJ,
 	KB_SKIP_FLAG_ZWNJ,
-	KB_UNICODE_FLAG_DEFAULT_IGNORABLE,
 } from "../shapeTables";
 
 export const KB_LOOKUP_FLAG_RIGHT_TO_LEFT: int32 = 1 << 0;
@@ -48,44 +46,35 @@ export function kbGlyphPassesLookupFilter(
 	glyph: int32,
 	lookup: KbUnpackedLookup,
 ): boolean {
-	let result = true;
-	const classValue = s.storage.glyphs[glyph].classValue as int32;
-
-	if (classValue != 0) {
-		if (classValue > 31) {
-			throw kbBoundsFail(
-				"glyph class too large for the lookup flag shift",
-				classValue as int64,
-			);
-		}
-		if ((lookup.flags & (1 << classValue)) != 0) {
-			result = false;
-		}
+	const glyphs = s.storage.glyphs;
+	const classValue = glyphs[glyph].classValue as int32;
+	if (classValue > 31) {
+		throw kbBoundsFail(
+			"glyph class too large for the lookup flag shift",
+			classValue as int64,
+		);
+	}
+	if (classValue != 0 && (lookup.flags & (1 << classValue)) != 0) {
+		return false;
+	}
+	if (classValue != KB_GLYPH_CLASS_MARK) {
+		return true;
 	}
 
-	if (result && classValue == KB_GLYPH_CLASS_MARK) {
-		if ((lookup.flags & KB_LOOKUP_FLAG_MARK_ATTACHMENT_CLASS_FILTER) != 0) {
-			const desiredMarkAttachmentClass = lookup.flags >> 8;
-			if (
-				(s.storage.glyphs[glyph].markAttachmentClass as int32) !=
-				desiredMarkAttachmentClass
-			) {
-				result = false;
-			}
-		}
-
-		if (result && lookup.markFilteringSet != 0) {
-			const cover = kbCoverGlyph(
-				s.font.blob[0 .. s.font.blob.length],
-				lookup.markFilteringSet,
-				s.storage.glyphs[glyph].id as int32,
-			);
-			if (!cover.valid) {
-				result = false;
-			}
-		}
+	if (
+		(lookup.flags & KB_LOOKUP_FLAG_MARK_ATTACHMENT_CLASS_FILTER) != 0 &&
+		(glyphs[glyph].markAttachmentClass as int32) != lookup.flags >> 8
+	) {
+		return false;
 	}
-	return result;
+	return (
+		lookup.markFilteringSet == 0 ||
+		kbCoverGlyph(
+			s.font.blob[0 .. s.font.blob.length],
+			lookup.markFilteringSet,
+			glyphs[glyph].id as int32,
+		).valid
+	);
 }
 
 export function kbSkipGlyph(
@@ -94,32 +83,23 @@ export function kbSkipGlyph(
 	lookup: KbUnpackedLookup,
 	skipFlags: uint32,
 ): boolean {
-	let result = false;
 	if (!kbGlyphPassesLookupFilter(s, glyph, lookup)) {
-		result = true;
-	} else {
-		const skipDefaultIgnorable =
-			(s.storage.glyphs[glyph].flags & KB_GLYPH_FLAG_GENERATED_BY_GSUB) == 0 &&
-			(s.storage.glyphs[glyph].unicodeFlags & KB_UNICODE_FLAG_DEFAULT_IGNORABLE) != 0;
-		if (skipDefaultIgnorable) {
-			const codepoint = s.storage.glyphs[glyph].codepoint;
-			if (codepoint >= 0xE0020 && codepoint <= 0xE007F) {
-				result =
-					(skipFlags & KB_SKIP_FLAG_DEFAULT_IGNORABLES_NOT_SKIPPED_BY_GSUB) !=
-					0;
-			} else {
-				result = match (codepoint) {
-					0x34F | 0x180B | 0x180C | 0x180D | 0x180F => (skipFlags &
-						KB_SKIP_FLAG_DEFAULT_IGNORABLES_NOT_SKIPPED_BY_GSUB) !=
-						0,
-					0x200C => (skipFlags & KB_SKIP_FLAG_ZWNJ) != 0,
-					0x200D => (skipFlags & KB_SKIP_FLAG_ZWJ) != 0,
-					_ => true,
-				};
-			}
-		}
+		return true;
 	}
-	return result;
+	if (!kbIsDefaultIgnorable(s.storage.glyphs, glyph)) {
+		return false;
+	}
+	const codepoint = s.storage.glyphs[glyph].codepoint;
+	const skippedOnlyWith: uint32 = match (codepoint) {
+		0x34F | 0x180B | 0x180C | 0x180D | 0x180F =>
+			KB_SKIP_FLAG_DEFAULT_IGNORABLES_NOT_SKIPPED_BY_GSUB,
+		0x200C => KB_SKIP_FLAG_ZWNJ,
+		0x200D => KB_SKIP_FLAG_ZWJ,
+		_ => codepoint >= 0xE0020 && codepoint <= 0xE007F
+			? KB_SKIP_FLAG_DEFAULT_IGNORABLES_NOT_SKIPPED_BY_GSUB
+			: 0,
+	};
+	return skippedOnlyWith == 0 || (skipFlags & skippedOnlyWith) != 0;
 }
 
 export function kbNextGlyph(

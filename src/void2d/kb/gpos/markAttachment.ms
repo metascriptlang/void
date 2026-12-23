@@ -5,6 +5,7 @@ import {
 	kbGetMarkInfo,
 } from "../access";
 import { kbBoundsFail, kbU16 } from "../blob";
+import { kbShaperClearsMarkAdvancesInPostGposFixup } from "../config";
 import {
 	KB_GLYPH_CLASS_BASE,
 	KB_GLYPH_CLASS_COMPONENT,
@@ -22,9 +23,6 @@ import {
 	KB_GLYPH_FLAG_MULTIPLE_SUBSTITUTION,
 	KB_GLYPH_FLAG_NO_BREAK,
 	KB_GLYPH_FLAG_USED_IN_GPOS,
-	KB_SHAPER_ARABIC,
-	KB_SHAPER_DEFAULT,
-	KB_SHAPER_HEBREW,
 } from "../shapeTables";
 import { KbGposStep } from "./step";
 
@@ -39,14 +37,6 @@ struct KbMarkParent {
 	glyph: int32;
 	advanceSinceX: int32;
 	advanceSinceY: int32;
-}
-
-function shaperClearsMarkAdvancesInPostGposFixup(shaper: uint32): boolean {
-	return (
-		shaper == KB_SHAPER_ARABIC ||
-		shaper == KB_SHAPER_DEFAULT ||
-		shaper == KB_SHAPER_HEBREW
-	);
 }
 
 function classBit(classValue: int32): int32 {
@@ -124,7 +114,7 @@ function findMarkBase(
 	const glyphs = s.storage.glyphs;
 	const toMark = step.lookup.type == 6;
 	const baseClasses = toMark ? MARK_CLASS_BITS : BASE_CLASS_BITS;
-	const countMarkAdvances = !shaperClearsMarkAdvancesInPostGposFixup(s.shaper);
+	const countMarkAdvances = !kbShaperClearsMarkAdvancesInPostGposFixup(s.shaper);
 	let found: KbMarkParent = { glyph: KB_GLYPH_SENTINEL, advanceSinceX: 0, advanceSinceY: 0 };
 
 	let prevGlyph = glyphs[step.glyph].prev;

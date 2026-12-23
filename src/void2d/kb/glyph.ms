@@ -18,6 +18,7 @@ import {
 } from "./unicode";
 import { KbFont, kbCodepointToGlyphId } from "./font";
 import {
+	KB_GLYPH_FLAG_GENERATED_BY_GSUB,
 	KB_UNICODE_FLAG_DEFAULT_IGNORABLE,
 	KB_UNICODE_FLAG_NON_SPACING_MARK,
 } from "./shapeTables";
@@ -331,4 +332,11 @@ export function kbClearActiveGlyphs(storage: KbGlyphStorage): void {
 	}
 	storage.glyphs[KB_GLYPH_SENTINEL].prev = KB_GLYPH_SENTINEL;
 	storage.glyphs[KB_GLYPH_SENTINEL].next = KB_GLYPH_SENTINEL;
+}
+
+@inline export function kbIsDefaultIgnorable(glyphs: KbGlyph[], glyph: int32): boolean {
+	return (
+		(glyphs[glyph].flags & KB_GLYPH_FLAG_GENERATED_BY_GSUB) == 0 &&
+		(glyphs[glyph].unicodeFlags & KB_UNICODE_FLAG_DEFAULT_IGNORABLE) != 0
+	);
 }
