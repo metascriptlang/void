@@ -1,0 +1,108 @@
+import {
+	DOOR_BUFFER_VERTEX, DOOR_BUFFER_INDEX, PixelFormat, doorOriginTopLeft, doorMakeTexture,
+	doorMakeTextureView, doorMakeSampler,
+} from "../../gpu/doorGpu.ms";
+import { SAMPLER_COUNT, CMD_SHADER } from "../commandFields";
+import { PROGRAMS_2D, BLEND_MODES, shaderPipelineSlot } from "../displayList";
+import { zeroWords } from "../zeros";
+import { Vec2f } from "../../shader/std";
+import { SPRITE_CORNERS } from "../shader2d";
+import { fail, field } from "./command";
+import { makeStaticBuffer } from "./buffers";
+
+export const RGBA8: int32 = PixelFormat.Rgba8 as int32;
+const SAMPLER_NEAREST: int32 = 0;
+const SAMPLER_LINEAR: int32 = 1;
+const SAMPLER_CLAMP: int32 = 0;
+const SAMPLER_REPEAT: int32 = 1;
+
+function cornerFloats(corners: Readonly<Span<Vec2f>>): float32[] {
+	const out: float32[] = [];
+	for (const c of corners) {
+		out.push(c.x);
+		out.push(c.y);
+	}
+	return out;
+}
+
+// TL TR BR BL, drawn as two triangles by index, as Bevy draws a sprite (bevy_sprite
+// render/mod.rs `draw_indexed(0..6, 0, range)`): four vertex invocations per instance, not six.
+const UNIT_QUAD: float32[] = cornerFloats([
+	SPRITE_CORNERS[0], SPRITE_CORNERS[1], SPRITE_CORNERS[2], SPRITE_CORNERS[5],
+]);
+const UNIT_QUAD_INDICES: uint16[] = [0, 1, 2, 0, 2, 3];
+const FULLSCREEN_QUAD: float32[] = [
+	-1.0, -1.0, 0.0, 0.0, 1.0, -1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0,
+	-1.0, -1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, -1.0, 1.0, 0.0, 1.0,
+];
+const WHITE_TEXEL: uint8[] = [255, 255, 255, 255];
+
+// What the batcher makes once on a device and every replay binds.
+class DeviceResources {
+	originTopLeft: boolean = false;
+	unitQuad: uint32 = 0;
+	unitQuadIndices: uint32 = 0;
+	fsQuad: uint32 = 0;
+	whiteView: uint32 = 0;
+	samplers: uint32[] = zeroWords(SAMPLER_COUNT);
+	pipelines: uint32[] = zeroWords(PROGRAMS_2D * 2 * BLEND_MODES);
+}
+
+export const device: DeviceResources = new DeviceResources();
+
+export function void2dWhiteView(): uint32 { return device.whiteView; }
+
+export function void2dSetPipeline(slot: int32, pipeline: uint32): void {
+	if (slot < 0) { fail(`void2d: no pipeline slot ${slot}`); }
+	while ((device.pipelines.length as int32) <= slot) { device.pipelines.push(0); }
+	device.pipelines[slot] = pipeline;
+}
+
+export function pipelineAt(shader: int32, program: int32, target: int32, blend: int32): uint32 {
+	const inRange: boolean = shader >= 0 && program >= 0 && program < PROGRAMS_2D &&
+		target >= 0 && target <= 1 && blend >= 0 && blend < BLEND_MODES;
+	const slot: int32 = inRange ? shaderPipelineSlot(shader, program, target, blend) : -1;
+	const made: boolean = inRange && slot < (device.pipelines.length as int32);
+	const id: uint32 = made ? device.pipelines[slot] : 0;
+	if (id == 0) {
+		fail(
+			`void2d: replay reached shader ${shader} program ${program}, ` +
+			`${target != 0 ? "offscreen" : "screen"} target, blend ${blend}, which flushTargets ` +
+			"did not prepare",
+		);
+	}
+	return id;
+}
+
+export function commandPipeline(
+	cmd: Readonly<Span<float32>>, program: int32, rt: boolean, blend: int32,
+): uint32 {
+	return pipelineAt(field(cmd, CMD_SHADER), program, rt ? 1 : 0, blend);
+}
+
+export function makeDeviceResources(): void {
+	device.originTopLeft = doorOriginTopLeft() != 0;
+	device.unitQuad = makeStaticBuffer(DOOR_BUFFER_VERTEX, UNIT_QUAD, "unit quad");
+	device.unitQuadIndices = makeStaticBuffer(DOOR_BUFFER_INDEX, UNIT_QUAD_INDICES, "unit quad index");
+	device.fsQuad = makeStaticBuffer(DOOR_BUFFER_VERTEX, FULLSCREEN_QUAD, "fullscreen quad");
+	device.whiteView = doorMakeTextureView(doorMakeTexture(1, 1, RGBA8, WHITE_TEXEL));
+	for (let i: int32 = 0; i < SAMPLER_COUNT; i++) {
+		const smooth: boolean = (i & 2) != 0;
+		const wrap: boolean = (i & 1) != 0;
+		device.samplers[i] = doorMakeSampler(
+			smooth ? SAMPLER_LINEAR : SAMPLER_NEAREST, wrap ? SAMPLER_REPEAT : SAMPLER_CLAMP,
+		);
+	}
+}
+
+export function forgetPipelines(): void {
+	for (let i: int32 = 0; i < (device.pipelines.length as int32); i++) { device.pipelines[i] = 0; }
+}
+
+export function forgetDeviceResources(): void {
+	device.unitQuad = 0;
+	device.unitQuadIndices = 0;
+	device.fsQuad = 0;
+	device.whiteView = 0;
+	for (let i: int32 = 0; i < SAMPLER_COUNT; i++) { device.samplers[i] = 0; }
+}
