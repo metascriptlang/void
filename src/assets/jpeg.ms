@@ -113,6 +113,11 @@ class Plane {
 	off: int32 = 0;
 }
 
+@inline
+function sample(this p: Plane, i: int32): int32 {
+	return p.buf[p.off + i] as int32;
+}
+
 class Resample {
 	kind: Resampler = Resampler.One;
 	line0: int32 = 0;
@@ -249,16 +254,27 @@ function growBuffer(this j: JpegDecoder): void {
 	} while (j.codeBits <= 24);
 }
 
+// The bits a code of at most FAST_BITS starts with.
+@inline
+function peekFast(this j: JpegDecoder): int32 {
+	return ((j.codeBuffer >> ((32 - FAST_BITS) as uint32)) & ((FAST_SIZE - 1) as uint32)) as int32;
+}
+
+@inline
+function drop(this j: JpegDecoder, n: int32): void {
+	j.codeBuffer = j.codeBuffer << (n as uint32);
+	j.codeBits -= n;
+}
+
 // A Huffman value from the bitstream, -1 on a code that is not in the table.
 function huffDecode(this j: JpegDecoder, h: Huffman): int32 {
 	if (j.codeBits < 16) { j.growBuffer(); }
-	let c = ((j.codeBuffer >> ((32 - FAST_BITS) as uint32)) & ((FAST_SIZE - 1) as uint32)) as int32;
+	let c = j.peekFast();
 	let k = h.fast[c] as int32;
 	if (k < 255) {
 		const s = h.size[k] as int32;
 		if (s > j.codeBits) { return -1; }
-		j.codeBuffer = j.codeBuffer << (s as uint32);
-		j.codeBits -= s;
+		j.drop(s);
 		return h.values[k] as int32;
 	}
 	const temp: uint32 = j.codeBuffer >> 16;
@@ -271,8 +287,7 @@ function huffDecode(this j: JpegDecoder, h: Huffman): int32 {
 	if (k > j.codeBits) { return -1; }
 	c = (((j.codeBuffer >> ((32 - k) as uint32)) & BMASK[k]) as int32) + h.delta[k];
 	if (c < 0 || c >= 256) { return -1; }
-	j.codeBits -= k;
-	j.codeBuffer = j.codeBuffer << (k as uint32);
+	j.drop(k);
 	return h.values[c] as int32;
 }
 
@@ -328,14 +343,13 @@ function decodeBlock(
 	let k: int32 = 1;
 	do {
 		if (j.codeBits < 16) { j.growBuffer(); }
-		const c = ((j.codeBuffer >> ((32 - FAST_BITS) as uint32)) & ((FAST_SIZE - 1) as uint32)) as int32;
+		const c = j.peekFast();
 		let r = j.fastAc[fac + c];
 		if (r != 0) {
 			k += (r >> 4) & 15;
 			const s = r & 15;
 			if (s > j.codeBits) { return Result.err("bad huffman code"); }
-			j.codeBuffer = j.codeBuffer << (s as uint32);
-			j.codeBits -= s;
+			j.drop(s);
 			const zig = DEZIGZAG[k];
 			k++;
 			data[dataOff + zig] = wrapShort((r >> 8) * j.dequant[dq + zig]);
@@ -396,104 +410,113 @@ function refine(this j: JpegDecoder, data: int32[], at: int32, bit: int32): void
 	}
 }
 
+function decodeAcFirst(
+	this j: JpegDecoder, data: int32[], dataOff: int32, hac: Huffman, fac: int32,
+): Result<void, string> {
+	const shift = j.succLow;
+
+	if (j.eobRun != 0) {
+		j.eobRun--;
+		return Result.ok(null);
+	}
+
+	let k = j.specStart;
+	do {
+		if (j.codeBits < 16) { j.growBuffer(); }
+		const c = j.peekFast();
+		let r = j.fastAc[fac + c];
+		if (r != 0) {
+			k += (r >> 4) & 15;
+			const s = r & 15;
+			if (s > j.codeBits) { return Result.err("bad huffman code"); }
+			j.drop(s);
+			const zig = DEZIGZAG[k];
+			k++;
+			data[dataOff + zig] = wrapShort((r >> 8) * (1 << shift));
+		} else {
+			const rs = j.huffDecode(hac);
+			if (rs < 0) { return Result.err("bad huffman code"); }
+			const s = rs & 15;
+			r = rs >> 4;
+			if (s == 0) {
+				if (r < 15) {
+					j.eobRun = 1 << r;
+					if (r != 0) { j.eobRun += j.getBits(r); }
+					j.eobRun--;
+					break;
+				}
+				k += 16;
+			} else {
+				k += r;
+				const zig = DEZIGZAG[k];
+				k++;
+				data[dataOff + zig] = wrapShort(j.extendReceive(s) * (1 << shift));
+			}
+		}
+	} while (k <= j.specEnd);
+	return Result.ok(null);
+}
+
+function decodeAcRefined(
+	this j: JpegDecoder, data: int32[], dataOff: int32, hac: Huffman,
+): Result<void, string> {
+	const bit = 1 << j.succLow;
+
+	if (j.eobRun != 0) {
+		j.eobRun--;
+		for (let k = j.specStart; k <= j.specEnd; k++) {
+			const at = dataOff + DEZIGZAG[k];
+			if (data[at] != 0) { j.refine(data, at, bit); }
+		}
+	} else {
+		let k = j.specStart;
+		do {
+			let s: int32;
+			let r: int32;
+			const rs = j.huffDecode(hac);
+			if (rs < 0) { return Result.err("bad huffman code"); }
+			s = rs & 15;
+			r = rs >> 4;
+			if (s == 0) {
+				if (r < 15) {
+					j.eobRun = (1 << r) - 1;
+					if (r != 0) { j.eobRun += j.getBits(r); }
+					r = 64;
+				}
+			} else {
+				if (s != 1) { return Result.err("bad huffman code"); }
+				if (j.getBit()) {
+					s = bit;
+				} else {
+					s = -bit;
+				}
+			}
+
+			while (k <= j.specEnd) {
+				const at = dataOff + DEZIGZAG[k];
+				k++;
+				if (data[at] != 0) {
+					j.refine(data, at, bit);
+				} else {
+					if (r == 0) {
+						data[at] = wrapShort(s);
+						break;
+					}
+					r--;
+				}
+			}
+		} while (k <= j.specEnd);
+	}
+	return Result.ok(null);
+}
+
 function decodeBlockProgAc(
 	this j: JpegDecoder, data: int32[], dataOff: int32, hac: Huffman, fac: int32,
 ): Result<void, string> {
 	if (j.specStart == 0) { return Result.err("can't merge dc and ac"); }
-
-	if (j.succHigh == 0) {
-		const shift = j.succLow;
-
-		if (j.eobRun != 0) {
-			j.eobRun--;
-			return Result.ok(null);
-		}
-
-		let k = j.specStart;
-		do {
-			if (j.codeBits < 16) { j.growBuffer(); }
-			const c = ((j.codeBuffer >> ((32 - FAST_BITS) as uint32)) & ((FAST_SIZE - 1) as uint32)) as int32;
-			let r = j.fastAc[fac + c];
-			if (r != 0) {
-				k += (r >> 4) & 15;
-				const s = r & 15;
-				if (s > j.codeBits) { return Result.err("bad huffman code"); }
-				j.codeBuffer = j.codeBuffer << (s as uint32);
-				j.codeBits -= s;
-				const zig = DEZIGZAG[k];
-				k++;
-				data[dataOff + zig] = wrapShort((r >> 8) * (1 << shift));
-			} else {
-				const rs = j.huffDecode(hac);
-				if (rs < 0) { return Result.err("bad huffman code"); }
-				const s = rs & 15;
-				r = rs >> 4;
-				if (s == 0) {
-					if (r < 15) {
-						j.eobRun = 1 << r;
-						if (r != 0) { j.eobRun += j.getBits(r); }
-						j.eobRun--;
-						break;
-					}
-					k += 16;
-				} else {
-					k += r;
-					const zig = DEZIGZAG[k];
-					k++;
-					data[dataOff + zig] = wrapShort(j.extendReceive(s) * (1 << shift));
-				}
-			}
-		} while (k <= j.specEnd);
-	} else {
-		const bit = 1 << j.succLow;
-
-		if (j.eobRun != 0) {
-			j.eobRun--;
-			for (let k = j.specStart; k <= j.specEnd; k++) {
-				const at = dataOff + DEZIGZAG[k];
-				if (data[at] != 0) { j.refine(data, at, bit); }
-			}
-		} else {
-			let k = j.specStart;
-			do {
-				let s: int32;
-				let r: int32;
-				const rs = j.huffDecode(hac);
-				if (rs < 0) { return Result.err("bad huffman code"); }
-				s = rs & 15;
-				r = rs >> 4;
-				if (s == 0) {
-					if (r < 15) {
-						j.eobRun = (1 << r) - 1;
-						if (r != 0) { j.eobRun += j.getBits(r); }
-						r = 64;
-					}
-				} else {
-					if (s != 1) { return Result.err("bad huffman code"); }
-					if (j.getBit()) {
-						s = bit;
-					} else {
-						s = -bit;
-					}
-				}
-
-				while (k <= j.specEnd) {
-					const at = dataOff + DEZIGZAG[k];
-					k++;
-					if (data[at] != 0) {
-						j.refine(data, at, bit);
-					} else {
-						if (r == 0) {
-							data[at] = wrapShort(s);
-							break;
-						}
-						r--;
-					}
-				}
-			} while (k <= j.specEnd);
-		}
-	}
-	return Result.ok(null);
+	return j.succHigh == 0
+		? j.decodeAcFirst(data, dataOff, hac, fac)
+		: j.decodeAcRefined(data, dataOff, hac);
 }
 
 // Arithmetic shift right of a wrapped int.
@@ -645,90 +668,59 @@ function mcuDone(this j: JpegDecoder): boolean {
 	return false;
 }
 
-function parseEntropyCodedData(this j: JpegDecoder): Result<void, string> {
-	j.jpegReset();
+// One block of component `n`, `bx` blocks along and `by` down: into its samples, or for a
+// progressive picture into its coefficients. A scan of several components holds no AC.
+function decodeComponentBlock(
+	this j: JpegDecoder, n: int32, bx: int32, by: int32,
+): Result<void, string> {
+	const comp = j.comps[n];
+	const ha = comp.ha;
 	if (!j.progressive) {
-		if (j.scanN == 1) {
-			const data = j.block;
-			const n = j.order[0];
-			const comp = j.comps[n];
-			const w = (comp.x + 7) >> 3;
-			const h = (comp.y + 7) >> 3;
-			for (let y: int32 = 0; y < h; y++) {
-				for (let x: int32 = 0; x < w; x++) {
-					const ha = comp.ha;
-					try j.decodeBlock(
-						data, 0, j.huffDc[comp.hd], j.huffAc[ha], ha * FAST_SIZE, n, comp.tq * 64,
-					);
-					j.idctBlock(comp.data, comp.w2 * y * 8 + x * 8, comp.w2, data, 0);
-					if (j.mcuDone()) { return Result.ok(null); }
-				}
+		const data = j.block;
+		try j.decodeBlock(
+			data, 0, j.huffDc[comp.hd], j.huffAc[ha], ha * FAST_SIZE, n, comp.tq * 64,
+		);
+		j.idctBlock(comp.data, comp.w2 * by * 8 + bx * 8, comp.w2, data, 0);
+		return Result.ok(null);
+	}
+	const at = 64 * (bx + by * comp.coeffW);
+	return j.specStart == 0 || j.scanN > 1
+		? j.decodeBlockProgDc(comp.coeff, at, j.huffDc[comp.hd], n)
+		: j.decodeBlockProgAc(comp.coeff, at, j.huffAc[ha], ha * FAST_SIZE);
+}
+
+// The blocks of every component of the scan in one MCU.
+function decodeMcu(this j: JpegDecoder, x: int32, y: int32): Result<void, string> {
+	for (let k: int32 = 0; k < j.scanN; k++) {
+		const n = j.order[k];
+		const comp = j.comps[n];
+		for (let cy: int32 = 0; cy < comp.v; cy++) {
+			for (let cx: int32 = 0; cx < comp.h; cx++) {
+				try j.decodeComponentBlock(n, x * comp.h + cx, y * comp.v + cy);
 			}
-			return Result.ok(null);
-		} else {
-			const data = j.block;
-			for (let y: int32 = 0; y < j.imgMcuY; y++) {
-				for (let x: int32 = 0; x < j.imgMcuX; x++) {
-					for (let k: int32 = 0; k < j.scanN; k++) {
-						const n = j.order[k];
-						const comp = j.comps[n];
-						for (let cy: int32 = 0; cy < comp.v; cy++) {
-							for (let cx: int32 = 0; cx < comp.h; cx++) {
-								const x2 = (x * comp.h + cx) * 8;
-								const y2 = (y * comp.v + cy) * 8;
-								const ha = comp.ha;
-								try j.decodeBlock(
-									data, 0, j.huffDc[comp.hd], j.huffAc[ha], ha * FAST_SIZE, n, comp.tq * 64,
-								);
-								j.idctBlock(comp.data, comp.w2 * y2 + x2, comp.w2, data, 0);
-							}
-						}
-					}
-					if (j.mcuDone()) { return Result.ok(null); }
-				}
-			}
-			return Result.ok(null);
-		}
-	} else {
-		if (j.scanN == 1) {
-			const n = j.order[0];
-			const comp = j.comps[n];
-			const w = (comp.x + 7) >> 3;
-			const h = (comp.y + 7) >> 3;
-			for (let y: int32 = 0; y < h; y++) {
-				for (let x: int32 = 0; x < w; x++) {
-					const at = 64 * (x + y * comp.coeffW);
-					if (j.specStart == 0) {
-						try j.decodeBlockProgDc(comp.coeff, at, j.huffDc[comp.hd], n);
-					} else {
-						const ha = comp.ha;
-						try j.decodeBlockProgAc(comp.coeff, at, j.huffAc[ha], ha * FAST_SIZE);
-					}
-					if (j.mcuDone()) { return Result.ok(null); }
-				}
-			}
-			return Result.ok(null);
-		} else {
-			for (let y: int32 = 0; y < j.imgMcuY; y++) {
-				for (let x: int32 = 0; x < j.imgMcuX; x++) {
-					for (let k: int32 = 0; k < j.scanN; k++) {
-						const n = j.order[k];
-						const comp = j.comps[n];
-						for (let cy: int32 = 0; cy < comp.v; cy++) {
-							for (let cx: int32 = 0; cx < comp.h; cx++) {
-								const x2 = x * comp.h + cx;
-								const y2 = y * comp.v + cy;
-								const at = 64 * (x2 + y2 * comp.coeffW);
-								try j.decodeBlockProgDc(comp.coeff, at, j.huffDc[comp.hd], n);
-							}
-						}
-					}
-					if (j.mcuDone()) { return Result.ok(null); }
-				}
-			}
-			return Result.ok(null);
 		}
 	}
+	return Result.ok(null);
+}
+
+// A scan of one component goes block by block, without the padding that whole MCUs have.
+function parseEntropyCodedData(this j: JpegDecoder): Result<void, string> {
+	j.jpegReset();
+	const one = j.scanN == 1;
+	const n = j.order[0];
+	const across = one ? (j.comps[n].x + 7) >> 3 : j.imgMcuX;
+	const down = one ? (j.comps[n].y + 7) >> 3 : j.imgMcuY;
+	for (let y: int32 = 0; y < down; y++) {
+		for (let x: int32 = 0; x < across; x++) {
+			if (one) {
+				try j.decodeComponentBlock(n, x, y);
+			} else {
+				try j.decodeMcu(x, y);
+			}
+			if (j.mcuDone()) { return Result.ok(null); }
+		}
+	}
+	return Result.ok(null);
 }
 
 // The progressive coefficients, dequantized and inverse transformed.
@@ -1077,13 +1069,13 @@ function resampleGeneric(out: uint8[], input: uint8[], inOff: int32, w: int32, h
 
 // A reduced-precision YCbCr-to-RGB, so the SIMD and scalar kernels agree.
 function ycbcrToRgbRow(
-	out: uint8[], outOff: int32, y: Plane, cb: Plane, cr: Plane, count: int32, step: int32,
+	out: Span<uint8>, y: Plane, cb: Plane, cr: Plane, count: int32, step: int32,
 ): void {
-	let o: int32 = outOff;
+	let o: int32 = 0;
 	for (let i: int32 = 0; i < count; i++) {
-		const yFixed = ((y.buf[y.off + i] as int32) << 20) + (1 << 19);
-		const crv = (cr.buf[cr.off + i] as int32) - 128;
-		const cbv = (cb.buf[cb.off + i] as int32) - 128;
+		const yFixed = (y.sample(i) << 20) + (1 << 19);
+		const crv = cr.sample(i) - 128;
+		const cbv = cb.sample(i) - 128;
 		let r = yFixed + crv * 1470208;
 		let g = yFixed + (crv * -748800) + ((cbv * -360960) & -65536);
 		let b = yFixed + cbv * 1858048;
@@ -1096,7 +1088,7 @@ function ycbcrToRgbRow(
 		out[o] = r as uint8;
 		out[o + 1] = g as uint8;
 		out[o + 2] = b as uint8;
-		if (o + 3 < out.length) { out[o + 3] = 255; }
+		if (step == 4) { out[o + 3] = 255; }
 		o += step;
 	}
 }
@@ -1142,143 +1134,108 @@ function resampleRow(this j: JpegDecoder, k: int32, r: Resample, plane: Plane): 
 	}
 }
 
+// How the components of a picture make its colours; the Adobe segment tells the two of four apart.
+enum Colours {
+	Grey,
+	Rgb,
+	Ycc,
+	Cmyk,
+	Ycck,
+}
+
+function coloursOf(this j: JpegDecoder): Colours {
+	if (j.imgN == 1) { return Colours.Grey; }
+	if (j.imgN == 4) {
+		return match (j.app14ColorTransform) {
+			0 => Colours.Cmyk,
+			2 => Colours.Ycck,
+			_ => Colours.Ycc,
+		};
+	}
+	return j.rgb == 3 || (j.app14ColorTransform == 0 && !j.jfif) ? Colours.Rgb : Colours.Ycc;
+}
+
+// A row of texels of `n` channels, 3 or 4.
+function colourRow(
+	out: Span<uint8>, colours: Colours, rows: Plane[], width: int32, n: int32,
+): void {
+	if (colours == Colours.Ycc || colours == Colours.Ycck) {
+		ycbcrToRgbRow(out, rows[0], rows[1], rows[2], width, n);
+		if (colours == Colours.Ycc) { return; }
+	}
+	for (let i: int32 = 0; i < width; i++) {
+		const o = i * n;
+		for (let c: int32 = 0; c < 3; c++) {
+			const value: int32 = match (colours) {
+				Colours.Cmyk => blinn8x8(rows[c].sample(i), rows[3].sample(i)),
+				Colours.Ycck => blinn8x8(255 - (out[o + c] as int32), rows[3].sample(i)),
+				Colours.Grey => rows[0].sample(i),
+				_ => rows[c].sample(i),
+			};
+			out[o + c] = value as uint8;
+		}
+		if (n == 4) { out[o + 3] = 255; }
+	}
+}
+
+function lumaAt(colours: Colours, rows: Plane[], i: int32): int32 {
+	const first = rows[0].sample(i);
+	return match (colours) {
+		Colours.Rgb => computeY(first, rows[1].sample(i), rows[2].sample(i)),
+		Colours.Cmyk => {
+			const k = rows[3].sample(i);
+			const green = blinn8x8(rows[1].sample(i), k);
+			computeY(blinn8x8(first, k), green, blinn8x8(rows[2].sample(i), k))
+		},
+		Colours.Ycck => blinn8x8(255 - first, rows[3].sample(i)),
+		_ => first,
+	};
+}
+
+// A row of grey, or of grey and alpha when `n` is 2.
+function lumaRow(out: Span<uint8>, colours: Colours, rows: Plane[], width: int32, n: int32): void {
+	for (let i: int32 = 0; i < width; i++) {
+		out[i * n] = lumaAt(colours, rows, i) as uint8;
+		if (n == 2) { out[i * 2 + 1] = 255; }
+	}
+}
+
+function resamplerOf(this j: JpegDecoder, comp: Component): Resample {
+	const r = new Resample();
+	r.hs = j.imgHMax / comp.h;
+	r.vs = j.imgVMax / comp.v;
+	r.ystep = r.vs >> 1;
+	r.wLores = (j.imgX + r.hs - 1) / r.hs;
+	r.kind = pickResampler(r.hs, r.vs);
+	return r;
+}
+
 function loadJpegImage(this j: JpegDecoder, reqComp: int32): Result<JpegImage, string> {
 	j.imgN = 0;
-
 	if (reqComp < 0 || reqComp > 4) { return Result.err("bad req_comp"); }
-
 	try j.decodeJpegImage();
 
 	const n = reqComp != 0 ? reqComp : j.imgN >= 3 ? 3 : 1;
-
-	const isRgb = j.imgN == 3 && (j.rgb == 3 || (j.app14ColorTransform == 0 && !j.jfif));
-
-	const decodeN = j.imgN == 3 && n < 3 && !isRgb ? 1 : j.imgN;
-
-	if (decodeN <= 0) { return Result.err(""); }
-
-	const res: Resample[] = [new Resample(), new Resample(), new Resample(), new Resample()];
-	const coutput: Plane[] = [new Plane(), new Plane(), new Plane(), new Plane()];
-
+	const colours = j.coloursOf();
+	const decodeN = j.imgN == 3 && n < 3 && colours == Colours.Ycc ? 1 : j.imgN;
+	const resamplers: Resample[] = [];
+	const rows: Plane[] = [];
 	for (let k: int32 = 0; k < decodeN; k++) {
-		const comp = j.comps[k];
-		const r = res[k];
-		comp.linebuf = zeros8(j.imgX + 3);
-		r.hs = j.imgHMax / comp.h;
-		r.vs = j.imgVMax / comp.v;
-		r.ystep = r.vs >> 1;
-		r.wLores = (j.imgX + r.hs - 1) / r.hs;
-		r.ypos = 0;
-		r.line0 = 0;
-		r.line1 = 0;
-		r.kind = pickResampler(r.hs, r.vs);
+		j.comps[k].linebuf = zeros8(j.imgX + 3);
+		resamplers.push(j.resamplerOf(j.comps[k]));
+		rows.push(new Plane());
 	}
 
 	if (!mad3Valid(n, j.imgX, j.imgY, 1)) { return Result.err("outofmem"); }
-	let output: uint8[] = zeros8(n * j.imgX * j.imgY);
-
-	for (let row: int32 = 0; row < j.imgY; row++) {
-		let o: int32 = n * j.imgX * row;
-		for (let k: int32 = 0; k < decodeN; k++) { j.resampleRow(k, res[k], coutput[k]); }
+	const rowBytes = n * j.imgX;
+	let output: uint8[] = zeros8(rowBytes * j.imgY);
+	for (let y: int32 = 0; y < j.imgY; y++) {
+		for (let k: int32 = 0; k < decodeN; k++) { j.resampleRow(k, resamplers[k], rows[k]); }
+		const out: Span<uint8> = output[y * rowBytes..(y + 1) * rowBytes];
 		if (n >= 3) {
-			const y = coutput[0];
-			if (j.imgN == 3) {
-				if (isRgb) {
-					for (let i: int32 = 0; i < j.imgX; i++) {
-						output[o] = y.buf[y.off + i];
-						output[o + 1] = coutput[1].buf[coutput[1].off + i];
-						output[o + 2] = coutput[2].buf[coutput[2].off + i];
-						if (o + 3 < output.length) { output[o + 3] = 255; }
-						o += n;
-					}
-				} else {
-					ycbcrToRgbRow(output, o, y, coutput[1], coutput[2], j.imgX, n);
-				}
-			} else if (j.imgN == 4) {
-				if (j.app14ColorTransform == 0) {
-					for (let i: int32 = 0; i < j.imgX; i++) {
-						const m = coutput[3].buf[coutput[3].off + i] as int32;
-						output[o] = blinn8x8(coutput[0].buf[coutput[0].off + i] as int32, m) as uint8;
-						output[o + 1] = blinn8x8(coutput[1].buf[coutput[1].off + i] as int32, m) as uint8;
-						output[o + 2] = blinn8x8(coutput[2].buf[coutput[2].off + i] as int32, m) as uint8;
-						if (o + 3 < output.length) { output[o + 3] = 255; }
-						o += n;
-					}
-				} else if (j.app14ColorTransform == 2) {
-					ycbcrToRgbRow(output, o, y, coutput[1], coutput[2], j.imgX, n);
-					for (let i: int32 = 0; i < j.imgX; i++) {
-						const m = coutput[3].buf[coutput[3].off + i] as int32;
-						output[o] = blinn8x8(255 - (output[o] as int32), m) as uint8;
-						output[o + 1] = blinn8x8(255 - (output[o + 1] as int32), m) as uint8;
-						output[o + 2] = blinn8x8(255 - (output[o + 2] as int32), m) as uint8;
-						o += n;
-					}
-				} else {
-					ycbcrToRgbRow(output, o, y, coutput[1], coutput[2], j.imgX, n);
-				}
-			} else {
-				for (let i: int32 = 0; i < j.imgX; i++) {
-					const value = y.buf[y.off + i];
-					output[o] = value;
-					output[o + 1] = value;
-					output[o + 2] = value;
-					if (o + 3 < output.length) { output[o + 3] = 255; }
-					o += n;
-				}
-			}
+			colourRow(out, colours, rows, j.imgX, n);
 		} else {
-			if (isRgb) {
-				if (n == 1) {
-					for (let i: int32 = 0; i < j.imgX; i++) {
-						output[o] = computeY(
-							coutput[0].buf[coutput[0].off + i] as int32,
-							coutput[1].buf[coutput[1].off + i] as int32,
-							coutput[2].buf[coutput[2].off + i] as int32,
-						) as uint8;
-						o++;
-					}
-				} else {
-					for (let i: int32 = 0; i < j.imgX; i++) {
-						output[o] = computeY(
-							coutput[0].buf[coutput[0].off + i] as int32,
-							coutput[1].buf[coutput[1].off + i] as int32,
-							coutput[2].buf[coutput[2].off + i] as int32,
-						) as uint8;
-						output[o + 1] = 255;
-						o += 2;
-					}
-				}
-			} else if (j.imgN == 4 && j.app14ColorTransform == 0) {
-				for (let i: int32 = 0; i < j.imgX; i++) {
-					const m = coutput[3].buf[coutput[3].off + i] as int32;
-					const r = blinn8x8(coutput[0].buf[coutput[0].off + i] as int32, m);
-					const g = blinn8x8(coutput[1].buf[coutput[1].off + i] as int32, m);
-					const b = blinn8x8(coutput[2].buf[coutput[2].off + i] as int32, m);
-					output[o] = computeY(r, g, b) as uint8;
-					if (o + 1 < output.length) { output[o + 1] = 255; }
-					o += n;
-				}
-			} else if (j.imgN == 4 && j.app14ColorTransform == 2) {
-				for (let i: int32 = 0; i < j.imgX; i++) {
-					output[o] = blinn8x8(
-						255 - (coutput[0].buf[coutput[0].off + i] as int32),
-						coutput[3].buf[coutput[3].off + i] as int32,
-					) as uint8;
-					if (o + 1 < output.length) { output[o + 1] = 255; }
-					o += n;
-				}
-			} else {
-				const y = coutput[0];
-				if (n == 1) {
-					for (let i: int32 = 0; i < j.imgX; i++) { output[o + i] = y.buf[y.off + i]; }
-				} else {
-					for (let i: int32 = 0; i < j.imgX; i++) {
-						output[o] = y.buf[y.off + i];
-						output[o + 1] = 255;
-						o += 2;
-					}
-				}
-			}
+			lumaRow(out, colours, rows, j.imgX, n);
 		}
 	}
 	return Result.ok({
