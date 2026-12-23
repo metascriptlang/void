@@ -5830,8 +5830,10 @@ the current CPU data. It is exercised through `morphSceneCheck`; no GPU readback
 
 **Direct PBR, maps, skinned, emissive.** `shader3d.ms` `pbrDirect` is Heaps' `Direct` for one light
 (`Lighting.hx:125-145`): Cook-Torrance GGX with Schlick-GGX visibility and the exp2 Fresnel
-(`BRDF.hx:40-63`), F0 = mix(0.04, albedo, metalness) (`PropsImport.hx:74`), the indirect diffuse
-half with a flat ambient (`Lighting.hx:78-99`), occlusion on the ambient only because Heaps'
+(`BRDF.hx:40-63`), F0 = mix(0.04, albedo, metalness) (`PropsImport.hx:74`), the flat ambient as
+Heaps' `Indirect` under an environment of one colour (`Lighting.hx:78-99`, `pbrIndirectLight`), so a
+metal reflects it, as Bevy's (`pbr_ambient.wesl:8-28`) and three.js's do
+(`lights_pars_begin.glsl.js:193-216` @61de141), occlusion on the ambient only because Heaps'
 `pbrOcclusionFactor` defaults to 0 (`Light.hx:10`). `pbrResponse.ms` is its CPU oracle. glTF maps
 are read as glTF stores them (roughness G, metalness B, occlusion R, linear), not as Heaps'
 `PropsTexture.hx:28-34` packs them. A texel's roughness is floored at 0.089 as Bevy's
@@ -5929,7 +5931,7 @@ a few dozen.
   occlusion`. Heaps' `irrLut` is replaced by Bevy's analytic split sum (`pbr_lighting.wesl:527-538`,
   `splitSum`), so no LUT texture is baked or bound. Heaps rotates about its up axis z; void3d's is y,
   and the panorama's longitude and latitude are read with the same swap. A pbr key with power 0
-  takes the flat-ambient branch unchanged, so frames without an environment draw as before.
+  is lit by the flat ambient through the same sum.
 - **Bake, Bevy.** `generate.rs` and `environment_filter.wesl`: the source cube gets a full mip chain
   (each mip from the one above through a scratch cube, because sokol refuses to sample an image
   that is a pass attachment), every sample reads the mip whose texel covers the sample's solid
