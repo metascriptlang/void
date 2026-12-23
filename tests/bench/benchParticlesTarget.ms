@@ -144,6 +144,8 @@ const MODULES: boolean = env.get("BENCH_MODULES") == "1";
 // BENCH_SYSTEMS=1 adds the many-systems rows to the counts BENCH_TARGET names.
 // BENCH_CPU=0 leaves the CPU arm out, for counts it takes minutes over.
 const CPU_ARM: boolean = env.get("BENCH_CPU") != "0";
+// BENCH_DRAW=0 leaves the GPU target's draw out, so its frame is the step.
+const DRAWS: boolean = env.get("BENCH_DRAW") != "0";
 
 function rowsOf(a: ParticleSystemAsset): SimCurves {
 	const compiled = compileCurves(a);
@@ -378,7 +380,7 @@ function sweep(name: string, systems: int32, live: int32): void {
 		for (let n = 0; n < FRAMES; n++) {
 			const started = performance.now();
 			stepAll(gpus);
-			drawGpu(gpus);
+			if (DRAWS) { drawGpu(gpus); }
 			const encoded = performance.now();
 			finish(sync);
 			gpuEncode.push(encoded - started);
