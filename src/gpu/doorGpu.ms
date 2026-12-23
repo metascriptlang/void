@@ -2127,44 +2127,46 @@ export function doorApplyStorageBindings(
 		bindStats.bindCalls++;
 	}
 	applied.words[DOOR_BINDING_INDEX_BUFFER] = indexBuffer;
-	const record = pipelines[current];
+	const textureMask = pipelines[current].textureMask;
+	const samplerMask = pipelines[current].samplerMask;
+	const storageMask = pipelines[current].storageMask;
 	let sameResources = applied.valid;
 	for (let i = 0; sameResources && i < VIEW_SLOTS; i++) {
 		const at = DOOR_BINDING_VIEW + i;
-		const read = (pipelines[current].textureMask & ((1 as uint32) << (i as uint32))) != 0;
+		const read = (textureMask & ((1 as uint32) << (i as uint32))) != 0;
 		if (read && bindings[at] != applied.words[at]) { sameResources = false; }
 	}
 	for (let i = 0; sameResources && i < SAMPLER_SLOTS; i++) {
 		const at = DOOR_BINDING_SAMPLER + i;
-		const read = (pipelines[current].samplerMask & ((1 as uint32) << (i as uint32))) != 0;
+		const read = (samplerMask & ((1 as uint32) << (i as uint32))) != 0;
 		if (read && bindings[at] != applied.words[at]) { sameResources = false; }
 	}
-	if (record.textureMask == 0 && record.samplerMask == 0 && record.storageMask == 0) {
+	if (textureMask == 0 && samplerMask == 0 && storageMask == 0) {
 		applied.valid = true;
 		return;
 	}
 	for (let i = 0; sameResources && i < VIEW_SLOTS; i++) {
-		if ((record.storageMask & ((1 as uint32) << (i as uint32))) == 0) { continue; }
+		if ((storageMask & ((1 as uint32) << (i as uint32))) == 0) { continue; }
 		sameResources = i < (storage.length as int32) && storage[i].buffer != 0 &&
 			storage[i] == applied.storage[i];
 	}
 	if (sameResources) { return; }
-	let key: BindKey = { pipeline: record.pipeline.id, storage: record.storageMask };
+	let key: BindKey = { pipeline: pipelines[current].pipeline.id, storage: storageMask };
 	for (let i = 0; i < VIEW_SLOTS; i++) {
-		if ((record.textureMask & ((1 as uint32) << (i as uint32))) != 0) {
+		if ((textureMask & ((1 as uint32) << (i as uint32))) != 0) {
 			key.views[i] = bindings[DOOR_BINDING_VIEW + i];
 		}
 	}
 	for (let i = 0; i < SAMPLER_SLOTS; i++) {
-		if ((pipelines[current].samplerMask & ((1 as uint32) << (i as uint32))) != 0) {
+		if ((samplerMask & ((1 as uint32) << (i as uint32))) != 0) {
 			key.samplers[i] = bindings[DOOR_BINDING_SAMPLER + i];
 		}
 	}
 	for (let i = 0; i < VIEW_SLOTS; i++) {
-		if ((record.storageMask & ((1 as uint32) << (i as uint32))) == 0) { continue; }
+		if ((storageMask & ((1 as uint32) << (i as uint32))) == 0) { continue; }
 		if (i >= (storage.length as int32) || storage[i].buffer == 0) {
 			stop(`applyBindings holds no buffer for the storage slot ${i} pipeline ` +
-				`${record.pipeline.id} reads`);
+				`${pipelines[current].pipeline.id} reads`);
 		}
 		key.views[i] = storage[i].buffer;
 		key.offsets[i] = storage[i].offset;
