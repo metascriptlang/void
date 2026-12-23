@@ -34,19 +34,7 @@ export function featureSetup(device: GPUDevice): void {
 // Whether a device is set up to answer hasFeature.
 export function hasDevice(): boolean { return current.id != 0; }
 
-export function featureName(feature: Feature): string {
-	return match (feature) {
-		Feature.Compute => "Compute",
-		Feature.StorageBuffers => "StorageBuffers",
-		Feature.TimestampQuery => "TimestampQuery",
-		Feature.VertexStorage => "VertexStorage",
-		Feature.Float32Filterable => "Float32Filterable",
-		Feature.DepthClipControl => "DepthClipControl",
-		Feature.PolygonModeLine => "PolygonModeLine",
-		Feature.TextureCompressionBc => "TextureCompressionBc",
-		Feature.TextureCompressionEtc2Astc => "TextureCompressionEtc2Astc",
-	};
-}
+export function featureName(feature: Feature): string { return feature.toString(); }
 
 export function featureOn(
 	feature: Feature, limits: GPUSupportedLimits, features: GPUSupportedFeatures,
@@ -66,7 +54,7 @@ export function featureOn(
 }
 
 export function hasFeature(feature: Feature): boolean {
-	if (current.id == 0) { stop("hasFeature " + featureName(feature) + " with no device set up"); }
+	if (current.id == 0) { stop(`hasFeature ${featureName(feature)} with no device set up`); }
 	return featureOn(feature, current.limits(), current.features());
 }
 
@@ -90,8 +78,7 @@ export function largestStorageBinding(): int64 {
 }
 
 export function featureRefusal(feature: Feature, call: string): string {
-	return call + " needs the " + featureName(feature) +
-		" feature, which this device does not have";
+	return `${call} needs the ${featureName(feature)} feature, which this device does not have`;
 }
 
 export function requireFeature(feature: Feature, call: string): void {
