@@ -165,6 +165,43 @@ export function oglReadScreenRectUncached(
 	return read ? 1 : 0;
 }
 
+function copyReadTexels(
+	target: int32,
+	level: int32,
+	x: int32,
+	y: int32,
+	layer: int32,
+	sourceX: int32,
+	sourceY: int32,
+	width: int32,
+	height: int32,
+): void {
+	if (target == GL_TEXTURE_2D || target == GL_TEXTURE_CUBE_MAP) {
+		context.copyTexSubImage2D(
+			faceOf(target, layer),
+			level,
+			x,
+			y,
+			sourceX,
+			sourceY,
+			width,
+			height,
+		);
+	} else {
+		context.copyTexSubImage3D(
+			target,
+			level,
+			x,
+			y,
+			layer,
+			sourceX,
+			sourceY,
+			width,
+			height,
+		);
+	}
+}
+
 export function oglCopyTexels(
 	readFramebuffer: uint32,
 	source: uint32,
@@ -208,30 +245,17 @@ export function oglCopyTexels(
 					GL_COLOR_ATTACHMENT0,
 				);
 			}
-			if (destinationTarget == GL_TEXTURE_2D || destinationTarget == GL_TEXTURE_CUBE_MAP) {
-				context.copyTexSubImage2D(
-					faceOf(destinationTarget, destinationLayer + i),
-					destinationLevel,
-					destinationX,
-					destinationY,
-					sourceX,
-					sourceY,
-					width,
-					height,
-				);
-			} else {
-				context.copyTexSubImage3D(
-					destinationTarget,
-					destinationLevel,
-					destinationX,
-					destinationY,
-					destinationLayer + i,
-					sourceX,
-					sourceY,
-					width,
-					height,
-				);
-			}
+			copyReadTexels(
+				destinationTarget,
+				destinationLevel,
+				destinationX,
+				destinationY,
+				destinationLayer + i,
+				sourceX,
+				sourceY,
+				width,
+				height,
+			);
 			if (context.getError() != GL_NO_ERROR) {
 				result = -1;
 			}
