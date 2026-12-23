@@ -44,28 +44,58 @@ fn optional_env(name: &str) -> Option<String> {
     }
 }
 
-unsafe extern "C" {
-    fn clock_gettime(clock: i32, ts: *mut [i64; 2]) -> i32;
-}
-// CLOCK_PROCESS_CPUTIME_ID on macOS: own-process CPU time (user+system, all threads), ns.
-const CLOCK_PROCESS_CPUTIME_ID: i32 = 12;
-
-fn process_cpu_ns() -> u64 {
-    let mut ts = [0_i64; 2];
-    if unsafe { clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &mut ts) } != 0 {
-        fail(format!("clock_gettime: {}", std::io::Error::last_os_error()));
+#[cfg(not(windows))]
+mod counters {
+    unsafe extern "C" {
+        fn clock_gettime(clock: i32, ts: *mut [i64; 2]) -> i32;
     }
-    ts[0] as u64 * 1_000_000_000 + ts[1] as u64
+    // CLOCK_PROCESS_CPUTIME_ID on macOS: own-process CPU time (user+system, all threads), ns.
+    const CLOCK_PROCESS_CPUTIME_ID: i32 = 12;
+
+    pub fn process_cpu_ns() -> u64 {
+        let mut ts = [0_i64; 2];
+        if unsafe { clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &mut ts) } != 0 {
+            super::fail(format!("clock_gettime: {}", std::io::Error::last_os_error()));
+        }
+        ts[0] as u64 * 1_000_000_000 + ts[1] as u64
+    }
+
+    /// This process's core cycles and instructions so far; what they are for: ../../cpuTime.h.
+    pub fn process_counters() -> (u64, u64) {
+        let mut usage: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
+        if unsafe { libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V4, (&raw mut usage).cast()) } != 0 {
+            super::fail(format!("proc_pid_rusage: {}", std::io::Error::last_os_error()));
+        }
+        (usage.ri_cycles, usage.ri_instructions)
+    }
 }
 
-/// This process's core cycles and instructions so far; what they are for: ../../cpuTime.h.
-fn process_counters() -> (u64, u64) {
-    let mut usage: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
-    if unsafe { libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V4, (&raw mut usage).cast()) } != 0 {
-        fail(format!("proc_pid_rusage: {}", std::io::Error::last_os_error()));
+#[cfg(windows)]
+mod counters {
+    use std::ffi::c_void;
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn QueryProcessCycleTime(process: *mut c_void, cycles: *mut u64) -> i32;
+        fn GetProcessTimes(process: *mut c_void, created: *mut u64, exited: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
     }
-    (usage.ri_cycles, usage.ri_instructions)
+
+    pub fn process_cpu_ns() -> u64 {
+        let (mut created, mut exited, mut kernel, mut user) = (0, 0, 0, 0);
+        if unsafe { GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user) } == 0 {
+            super::fail(format!("GetProcessTimes: {}", std::io::Error::last_os_error()));
+        }
+        (kernel + user) * 100
+    }
+
+    pub fn process_counters() -> (u64, u64) {
+        let mut cycles = 0;
+        if unsafe { QueryProcessCycleTime(GetCurrentProcess(), &mut cycles) } == 0 {
+            super::fail(format!("QueryProcessCycleTime: {}", std::io::Error::last_os_error()));
+        }
+        (cycles, 0)
+    }
 }
+use counters::{process_counters, process_cpu_ns};
 
 struct Row {
     line: ShapedLine,
@@ -335,6 +365,7 @@ struct Controller {
     pending: Option<Tag>,
     capture_phase: Option<String>,
     phase_list: Vec<&'static str>,
+    resize_ticks: usize,
 }
 
 impl Controller {
@@ -393,8 +424,16 @@ impl Controller {
     }
 
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if window.scale_factor() != 1.0 || window.viewport_size() != size(px(WIDTH), px(HEIGHT)) {
-            fail("requires1280x720 client viewport and physical DPI1");
+        let wanted = size(px(WIDTH), px(HEIGHT));
+        if window.scale_factor() != 1.0 { fail("requires physical DPI1"); }
+        // GPUI's window bounds hold the border Windows draws, so the viewport opens 2px short of them there.
+        if window.viewport_size() != wanted {
+            if self.frame > 0 || self.resize_ticks == 30 { fail(format!("viewport {:?}, not 1280x720", window.viewport_size())); }
+            if self.resize_ticks == 0 { window.resize(wanted); }
+            self.resize_ticks += 1;
+            let entity = cx.entity();
+            window.on_next_frame(move |window, cx| entity.update(cx, |this, cx| this.tick(window, cx)));
+            return;
         }
         if !self.collect(window) {
             let entity = cx.entity();
@@ -516,7 +555,7 @@ fn main() {
             println!("MODE validateEveryMutation={} initialGlyphIdentityChecks=always", data.validate);
             let data = Rc::new(RefCell::new(data));
             let scene = cx.new(|_| Scene { data: data.clone() });
-            let root = cx.new(|_| Controller { scene, data, collector: FrameTimingCollector::new(), frame: 0, pending: None, capture_phase, phase_list });
+            let root = cx.new(|_| Controller { scene, data, collector: FrameTimingCollector::new(), frame: 0, pending: None, capture_phase, phase_list, resize_ticks: 0 });
             let entity = root.clone();
             window.on_next_frame(move |window, cx| entity.update(cx, |this, cx| this.tick(window, cx)));
             root

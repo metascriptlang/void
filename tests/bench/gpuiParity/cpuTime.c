@@ -18,6 +18,15 @@ static struct rusage_info_v4 processUsage(void) {
 
 uint64_t processCycles(void) { return processUsage().ri_cycles; }
 uint64_t processInstructions(void) { return processUsage().ri_instructions; }
+#elif defined(_WIN32)
+#include <windows.h>
+
+uint64_t processCycles(void) {
+	ULONG64 cycles = 0;
+	QueryProcessCycleTime(GetCurrentProcess(), &cycles);
+	return cycles;
+}
+uint64_t processInstructions(void) { return 0; }
 #else
 uint64_t processCycles(void) { return 0; }
 uint64_t processInstructions(void) { return 0; }
