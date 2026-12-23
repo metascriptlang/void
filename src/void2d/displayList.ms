@@ -80,7 +80,7 @@ import {
 export * from "./commandFields";
 import { InstanceMode, UI_PARAM_MODE, UiInstance, packChannel } from "./instance";
 import { floatBits, floatOfBits } from "./floatBits";
-import { copyFloats, copyWords } from "./wordCopy";
+import { copyFloats, copyWords, floatsMatch } from "./wordCopy";
 import { scissorMin, scissorMax } from "./coverage";
 import {
 	UI_STRIDE, SPRITE_STRIDE,
@@ -1818,10 +1818,7 @@ export function spriteRunsJoin(cmds: Readonly<Span<float32>>, a: int32, b: int32
 }
 
 function fieldsEqual(cmds: Readonly<Span<float32>>, a: int32, b: int32, from: int32, to: int32): boolean {
-	for (let f: int32 = from; f < to; f++) {
-		if (cmds[a + f] != cmds[b + f]) { return false; }
-	}
-	return true;
+	return floatsMatch(cmds, a + from, cmds, b + from, to - from);
 }
 
 // Wants the spriteMulti pipeline of every joined pair, on its recorded target or on `target`

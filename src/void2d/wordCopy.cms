@@ -1,9 +1,10 @@
 @include("string.h");
 extern function memmove(to: Ptr<void>, from: Readonly<Ptr<void>>, size: int64): Ptr<void>;
+extern function memcmp(a: Readonly<Ptr<void>>, b: Readonly<Ptr<void>>, size: int64): int32;
 
 function checkRange(length: int32, at: int32, count: int32): void {
 	if (at < 0 || count < 0 || at > length - count) {
-		console.log(`void2d: a copy of ${count} lanes at ${at} leaves a stream of ${length}`);
+		console.log(`void2d: a run of ${count} lanes at ${at} leaves a stream of ${length}`);
 		unreachable;
 	}
 }
@@ -24,4 +25,16 @@ export function copyFloats(
 	checkRange(from.length as int32, start, count);
 	if (count == 0) { return; }
 	memmove((to as Ptr<float32>) + at, (from as Readonly<Ptr<float32>>) + start, (count as int64) * 4);
+}
+
+// By bits, so a NaN matches itself and 0 does not match -0.
+export function floatsMatch(
+	a: Readonly<Span<float32>>, at: int32, b: Readonly<Span<float32>>, start: int32, count: int32,
+): boolean {
+	checkRange(a.length as int32, at, count);
+	checkRange(b.length as int32, start, count);
+	if (count == 0) { return true; }
+	return memcmp(
+		(a as Readonly<Ptr<float32>>) + at, (b as Readonly<Ptr<float32>>) + start, (count as int64) * 4,
+	) == 0;
 }

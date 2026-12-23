@@ -1,3 +1,5 @@
+import { floatBits } from "./floatBits";
+
 export function copyWords(
 	to: Span<uint32>, at: int32, from: Readonly<Span<uint32>>, start: int32, count: int32,
 ): void {
@@ -8,4 +10,13 @@ export function copyFloats(
 	to: Span<float32>, at: int32, from: Readonly<Span<float32>>, start: int32, count: int32,
 ): void {
 	for (let i: int32 = 0; i < count; i++) { to[at + i] = from[start + i]; }
+}
+
+export function floatsMatch(
+	a: Readonly<Span<float32>>, at: int32, b: Readonly<Span<float32>>, start: int32, count: int32,
+): boolean {
+	for (let i: int32 = 0; i < count; i++) {
+		if (floatBits(a[at + i]) != floatBits(b[start + i])) { return false; }
+	}
+	return true;
 }
