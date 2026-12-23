@@ -82,7 +82,7 @@ function litBindings(specular: Vec4f, texel: Vec3f): LitBindings {
 
 function shaded(key: LitKey, specular: Vec4f, texel: Vec3f): Vec4f {
 	return litTexturedFs({
-		worldPosition: vec3f(0.5, 0.5, 0.5), worldNormal: vec3f(0.0, 1.0, 0.0),
+		worldPosition: vec3f(0.5, 0.5, 0.5), worldNormal: vec3f(0.0, 0.0, 1.0),
 		surfaceUv: vec2f(0.5, 0.5), baseColor: BASE, frontFacing: true,
 	}, litBindings(specular, texel), key).color;
 }
