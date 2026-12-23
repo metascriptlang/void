@@ -55,12 +55,18 @@ export function bindingFields(b: GPUShaderBinding): BindingField[] {
 	out.push(numberField("nativeSlot", b.nativeSlot));
 	if (name !== null) { out.push(textField("nativeName", name)); }
 	out.push(numberField("textureBinding", b.textureBinding));
-	if (kind == "storage-buffer" && bufferType != "") { out.push(textField("bufferType", bufferType)); }
+	if (kind == "storage-buffer" && bufferType != "") {
+		out.push(textField("bufferType", bufferType));
+	}
 	if ((texture || storageTexture) && viewDimension != "" && viewDimension != "2d") {
 		out.push(textField("viewDimension", viewDimension));
 	}
-	if (b.multisampled) { out.push({ key: "multisampled", form: "flag", text: "true", number: 0 }); }
-	if (storageTexture && storageAccess != "") { out.push(textField("storageAccess", storageAccess)); }
+	if (b.multisampled) {
+		out.push({ key: "multisampled", form: "flag", text: "true", number: 0 });
+	}
+	if (storageTexture && storageAccess != "") {
+		out.push(textField("storageAccess", storageAccess));
+	}
 	if (storageFormat != null) { out.push(textField("storageFormat", storageFormat)); }
 	return out;
 }
@@ -77,7 +83,8 @@ export function attributeSource(r: Reflection): string[] {
 		const baseType = a.baseType;
 		return "{ location: " + String(a.location) +
 			(name !== null ? ", nativeName: " + quotedSource(name) : "") + ", semanticIndex: " +
-			String(a.semanticIndex) + (baseType !== null ? ", baseType: " + quotedSource(baseType) : "") + " }";
+			String(a.semanticIndex) +
+			(baseType !== null ? ", baseType: " + quotedSource(baseType) : "") + " }";
 	});
 }
 

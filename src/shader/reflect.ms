@@ -234,7 +234,8 @@ function attributeBaseType(io: ShaderIo): Result<GPUVertexBaseType, string> {
 		ScalarKind.F32 => Result.ok("float" as GPUVertexBaseType),
 		ScalarKind.U32 => Result.ok("uint" as GPUVertexBaseType),
 		ScalarKind.I32 => Result.ok("sint" as GPUVertexBaseType),
-		ScalarKind.Bool => Result.err("vertex input '" + io.name + "' is bool, which no vertex format feeds"),
+		ScalarKind.Bool => Result.err("vertex input '" + io.name +
+			"' is bool, which no vertex format feeds"),
 	};
 }
 

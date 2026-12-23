@@ -1,4 +1,8 @@
-import { GPUShaderAttribute, GPUShaderBinding, GPUShaderModuleDescriptor } from "../webgpu/types.ms";
+import {
+	GPUShaderAttribute,
+	GPUShaderBinding,
+	GPUShaderModuleDescriptor,
+} from "../webgpu/types.ms";
 import { shaderBytecodeFromBase64 } from "./dxbc.ms";
 
 export const ROW_READS_VERTEX_INDEX: int32 = 1;
@@ -34,8 +38,12 @@ export function tableDescriptor(
 	};
 	if (rows[at] != ROW_ABSENT) { out.vertexCode = texts[rows[at]]; }
 	if (rows[at + 1] != ROW_ABSENT) { out.fragmentCode = texts[rows[at + 1]]; }
-	if (rows[at + 2] != ROW_ABSENT) { out.vertexBytecode = shaderBytecodeFromBase64(blobs[rows[at + 2]]); }
-	if (rows[at + 3] != ROW_ABSENT) { out.fragmentBytecode = shaderBytecodeFromBase64(blobs[rows[at + 3]]); }
+	if (rows[at + 2] != ROW_ABSENT) {
+		out.vertexBytecode = shaderBytecodeFromBase64(blobs[rows[at + 2]]);
+	}
+	if (rows[at + 3] != ROW_ABSENT) {
+		out.fragmentBytecode = shaderBytecodeFromBase64(blobs[rows[at + 3]]);
+	}
 	at += 5;
 	const bindingCount: int32 = rows[at];
 	for (let i = 0; i < bindingCount; i++) { out.bindings.push(bindings[rows[at + 1 + i]]); }

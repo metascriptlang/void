@@ -16,8 +16,8 @@ export function claimScratch(fresh: string, key: string): string {
 	}
 }
 
-// The first build to finish wins, as in Zig: the bytes of one key are the same, and on Windows a file
-// that is replaced refuses the build reading it, as one that is read refuses its replacement.
+// The first build to finish wins, as in Zig: the bytes of one key are the same, and on Windows a
+// file that is replaced refuses the build reading it, as one that is read refuses its replacement.
 export function publish(finished: string, cached: string): boolean {
 	return exists(cached) || rename(finished, cached).ok || exists(cached);
 }
@@ -60,14 +60,16 @@ const READ_TURNS: int32 = 1000;
 // reader while they do. The bytes stay the same, so it reads again.
 export function readPublished(cached: string): Result<Buffer, IoError> {
 	let read = readFileBytes(cached);
-	for (let turn = 1; turn < READ_TURNS && !read.ok && read.error.kind == IoErrorKind.PermissionDenied; turn++) {
+	for (let turn = 1; turn < READ_TURNS && !read.ok &&
+		read.error.kind == IoErrorKind.PermissionDenied; turn++) {
 		read = readFileBytes(cached);
 	}
 	return read;
 }
 
 // Moves a refused source out of the scratch directory, to the one path every build of `key` names.
-export function keepRefused(scratch: string, source: string, kept: string, message: string): string {
+export function keepRefused(scratch: string, source: string, kept: string, message: string):
+	string {
 	const moved = publish(source, kept);
 	const _scratch = removeAll(scratch);
 	return moved ? message.replaceAll(source, kept) : message;

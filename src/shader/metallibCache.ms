@@ -9,13 +9,17 @@ import { StageBlob, claimScratch, heldBlob, keepRefused, publishBlob } from "./c
 // has fails newLibraryWithData.
 export function metalFlags(language: string): string[] {
 	if (language == "metal_macos") {
-		return ["macosx", "-std=macos-metal2.4", "-mmacosx-version-min=12.0", "-fmetal-math-mode=relaxed"];
+		return ["macosx", "-std=macos-metal2.4", "-mmacosx-version-min=12.0",
+			"-fmetal-math-mode=relaxed"];
 	}
 	if (language == "metal_ios") {
-		return ["iphoneos", "-std=ios-metal2.4", "-miphoneos-version-min=15.0", "-fmetal-math-mode=relaxed"];
+		return ["iphoneos", "-std=ios-metal2.4", "-miphoneos-version-min=15.0",
+			"-fmetal-math-mode=relaxed"];
 	}
-	if (language == "spirv" || language == "wgsl" || language == "glsl300es" || language == "glsl430" ||
-		language == "hlsl5") { return []; }
+	if (language == "spirv" || language == "wgsl" || language == "glsl300es" ||
+		language == "glsl430" || language == "hlsl5") {
+		return [];
+	}
 	console.error("no Metal flags decision for " + language);
 	unreachable;
 }

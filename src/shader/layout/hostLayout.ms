@@ -123,9 +123,9 @@ export function uniformBlockLayout(m: ShaderModule, resourceIndex: int32):
 	}
 	const layout = structLayoutOf(m, r.type.structIndex, LayoutRule.Std140);
 	if (layout.size > MAX_UNIFORM_BLOCK_BYTES) {
-		return Result.err(owner + " is " + String(layout.size) + " bytes; a uniform buffer binding " +
-			"holds at most " + String(MAX_UNIFORM_BLOCK_BYTES) + " bytes (WebGPU's default, " +
-			"D3D11's 4096 vec4s)");
+		return Result.err(owner + " is " + String(layout.size) + " bytes; a uniform buffer " +
+			"binding holds at most " + String(MAX_UNIFORM_BLOCK_BYTES) + " bytes (WebGPU's " +
+			"default, D3D11's 4096 vec4s)");
 	}
 	return Result.ok(layout);
 }

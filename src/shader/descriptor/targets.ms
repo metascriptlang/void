@@ -32,7 +32,11 @@ export function targetArms(): TargetArm[] {
 		},
 		{ language: "metal_ios", target: ShaderTarget.Msl, anyOfAll: [["ios"]] },
 		{ language: "metal_macos", target: ShaderTarget.Msl, anyOfAll: [["macos"]] },
-		{ language: "glsl430", target: ShaderTarget.Glsl430, anyOfAll: [["voidGlCore"], ["linux"]] },
+		{
+			language: "glsl430",
+			target: ShaderTarget.Glsl430,
+			anyOfAll: [["voidGlCore"], ["linux"]],
+		},
 		{ language: "hlsl5", target: ShaderTarget.Hlsl5, anyOfAll: [["windows"]] },
 	];
 }
