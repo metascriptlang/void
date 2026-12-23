@@ -9,21 +9,23 @@ when (webgl2 && !js) {
 		oglEnableVertexAttribArray, oglGetBufferDataUncached, oglLinkFeedbackProgram, oglLog, oglTexParameteri, oglTexStorage, oglTexSubImage,
 		oglUniform1i, oglUniform4fv, oglUniformLocation, oglUseProgram, oglVertexAttribPointer,
 	} from "./gl.h";
+	import {
+		GL_ARRAY_BUFFER,
+		GL_DYNAMIC_COPY,
+		GL_FLOAT,
+		GL_FRAGMENT_SHADER,
+		GL_NEAREST,
+		GL_RGBA,
+		GL_RGBA32F,
+		GL_TEXTURE_2D,
+		GL_TEXTURE_MAG_FILTER,
+		GL_TEXTURE_MIN_FILTER,
+		GL_VERTEX_SHADER,
+	} from "./constants";
 	import { bufferNameOf, restoreAfterCapture, unpackTightly } from "./backend.ms";
 	import { GPUBuffer, GPUShaderModuleDescriptor, labelText, stop } from "../types.ms";
 	import { Vec4f } from "../../shader/std";
 
-	const GL_VERTEX_SHADER = 0x8B31;
-	const GL_FRAGMENT_SHADER = 0x8B30;
-	const GL_ARRAY_BUFFER = 0x8892;
-	const GL_DYNAMIC_COPY = 0x88EA;
-	const GL_TEXTURE_2D = 0x0DE1;
-	const GL_TEXTURE_MIN_FILTER = 0x2801;
-	const GL_TEXTURE_MAG_FILTER = 0x2800;
-	const GL_NEAREST = 0x2600;
-	const GL_RGBA32F = 0x8814;
-	const GL_RGBA = 0x1908;
-	const GL_FLOAT = 0x1406;
 	const CAPTURE_BLOCKS: int32 = 2;
 
 	export struct CaptureProgram {
