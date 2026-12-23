@@ -1399,16 +1399,18 @@ test "an asked pipeline is compiled into the device's cache on another thread, a
 	assert validationErrorsAfterClose(device) == 0;
 }
 
-test "pipelines still waiting are given up when a shader module goes, and none is compiled after the device" {
+test "pipelines still compiling are given up when a shader module goes, and none is compiled after the device" {
 	const device = openDevice();
 	const doomed = flatShader(device);
 	const kept = flatShader(device);
 	let tickets: int32[] = [];
 	for (let i = 0; i < 4; i++) { tickets.push(device.askRenderPipeline(flatDescriptor(i % 2 == 0 ? doomed : kept, 1))); }
+	device.startAskedPipelines();
 	doomed.destroy();
 	for (const ticket of tickets) { assert !device.renderPipelineWaits(ticket); }
 	const _made = device.createRenderPipeline(flatDescriptor(kept, 1));
 	const _late = device.askRenderPipeline(flatDescriptor(kept, 4));
+	device.startAskedPipelines();
 	assert validationErrorsAfterClose(device) == 0;
 	for (let i = 0; i < 20; i++) { await sleepAsync(1); }
 }
