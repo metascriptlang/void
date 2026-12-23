@@ -597,7 +597,9 @@ export const layers = step({
 });
 
 function opensWindow(source: string): boolean {
-	return source.includes("voidRun") || source.includes("viewCreate(");
+	return ["voidRun", "viewCreate(", "openSurface("].some(
+		(call: string): boolean => source.includes(call),
+	);
 }
 
 function stopsOf(pattern: string): BuildNode[] {
@@ -695,8 +697,15 @@ function onDevice(name: string, define: string): BuildNode {
 	if (define !== "") {
 		argv.push(define);
 	}
-	argv.push(path(`src/test/${name}.ms`));
-	return command(argv, `test ${name} on this system's device`);
+	const file = path(`src/test/${name}.ms`);
+	argv.push(file);
+	const run = command(argv, `test ${name} on this system's device`);
+	if (opensWindow(text(file))) {
+		for (const node of display) {
+			run.deps.push(node);
+		}
+	}
+	return run;
 }
 
 const DEVICE_TESTS: string[][] =
