@@ -1,5 +1,6 @@
 import { Vec2, vec2 } from "../types";
 import { sinf, cosf } from "../../math/mat4";
+import { cubicAt, quadAt } from "../stroke/curve";
 
 export const TAU: float32 = 6.2831853;
 const CIRCLE_MAX_SEG: int32 = 64;
@@ -66,11 +67,7 @@ export function quadBezier(a: Vec2, ctrl: Vec2, b: Vec2, segments: int32): Vec2[
 	if (seg < 1) { seg = 1; }
 	const pts: Vec2[] = [];
 	for (let i: int32 = 0; i <= seg; i++) {
-		const t: float32 = (i as float32) / (seg as float32);
-		const u: float32 = 1.0 - t;
-		const x: float32 = u * u * a.x + 2.0 * u * t * ctrl.x + t * t * b.x;
-		const y: float32 = u * u * a.y + 2.0 * u * t * ctrl.y + t * t * b.y;
-		pts.push(vec2(x, y));
+		pts.push(quadAt(a, ctrl, b, (i as float32) / (seg as float32)));
 	}
 	return pts;
 }
@@ -81,13 +78,7 @@ export function cubicBezier(a: Vec2, c1: Vec2, c2: Vec2, b: Vec2, segments: int3
 	if (seg < 1) { seg = 1; }
 	const pts: Vec2[] = [];
 	for (let i: int32 = 0; i <= seg; i++) {
-		const t: float32 = (i as float32) / (seg as float32);
-		const u: float32 = 1.0 - t;
-		const x: float32 = u * u * u * a.x + 3.0 * u * u * t * c1.x + 3.0 * u * t * t * c2.x +
-			t * t * t * b.x;
-		const y: float32 = u * u * u * a.y + 3.0 * u * u * t * c1.y + 3.0 * u * t * t * c2.y +
-			t * t * t * b.y;
-		pts.push(vec2(x, y));
+		pts.push(cubicAt(a, c1, c2, b, (i as float32) / (seg as float32)));
 	}
 	return pts;
 }

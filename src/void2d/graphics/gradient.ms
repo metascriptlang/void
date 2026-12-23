@@ -1,5 +1,5 @@
 import { NodeRef, GraphicsMesh } from "../node";
-import { Vec2, Color, vec2, rgba } from "../types";
+import { Vec2, Color, rgba } from "../types";
 import { GradientSpace } from "../gradient";
 import { GRADIENT_RAMP_FLOATS } from "../displayList";
 import { sinf, cosf } from "../../math/mat4";
@@ -94,8 +94,7 @@ export function fillGradientRect(
 	c1: Color,
 	angle: float32,
 ): NodeRef {
-	const pts: Vec2[] = [vec2(x, y), vec2(x + w, y), vec2(x + w, y + h), vec2(x, y + h)];
-	return g.fillGradientPolygon(pts, c0, c1, angle);
+	return g.fillGradientPolygon(rectPoints(x, y, w, h), c0, c1, angle);
 }
 
 export function fillGradientRectOklab(
@@ -108,8 +107,7 @@ export function fillGradientRectOklab(
 	c1: Color,
 	angle: float32,
 ): NodeRef {
-	const pts: Vec2[] = [vec2(x, y), vec2(x + w, y), vec2(x + w, y + h), vec2(x, y + h)];
-	return g.fillGradientPolygonStops(pts, c0, c1, c1, -1.0, angle, GradientSpace.Oklab);
+	return g.fillGradientPolygonOklab(rectPoints(x, y, w, h), c0, c1, angle);
 }
 
 export function fillGradientRectStops(
@@ -125,8 +123,9 @@ export function fillGradientRectStops(
 	angle: float32,
 	space: GradientSpace,
 ): NodeRef {
-	const pts: Vec2[] = [vec2(x, y), vec2(x + w, y), vec2(x + w, y + h), vec2(x, y + h)];
-	return g.fillGradientPolygonStops(pts, c0, cMiddle, c1, middle, angle, space);
+	return g.fillGradientPolygonStops(
+		rectPoints(x, y, w, h), c0, cMiddle, c1, middle, angle, space,
+	);
 }
 
 export function fillRadialGradientStops(

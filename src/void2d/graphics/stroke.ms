@@ -4,6 +4,7 @@ import { FRINGE_HALF_WIDTH } from "../draw";
 import { sqrtf } from "../../math/mat4";
 import { meshOf, NO_UV, NO_NORMAL, Corner, tri, edgeVtx, fringeQuad } from "./mesh";
 import { DEGENERATE_LEN, segNormal } from "./contour";
+import { rectPoints } from "./points";
 
 const MITER_LIMIT: float32 = 4.0;
 
@@ -29,20 +30,11 @@ export function strokeLine(
 
 function negated(v: Vec2): Vec2 { return vec2(-v.x, -v.y); }
 
-export function strokePoly(
-	this g: NodeRef,
-	pts: Vec2[],
-	width: float32,
-	color: Color,
-	closed: boolean,
-): NodeRef {
-	const target: GraphicsMesh = meshOf(g, "strokePoly");
+// The outer corners of each vertex: butt at open ends, miter (clamped) at joints.
+function strokeCorners(
+	pts: Vec2[], hw: float32, closed: boolean, left: Corner[], right: Corner[],
+): void {
 	const m: int32 = pts.length as int32;
-	if (m < 2) { return g; }
-	const hw: float32 = width * 0.5;
-	// per-vertex outer offsets: butt at open ends, miter (clamped) at joints.
-	const left: Corner[] = [];
-	const right: Corner[] = [];
 	for (let i: int32 = 0; i < m; i++) {
 		const hasPrev: boolean = closed || i > 0;
 		const hasNext: boolean = closed || i < m - 1;
@@ -93,6 +85,21 @@ export function strokePoly(
 			limitBefore: limitBefore, limitAfter: limitAfter,
 		});
 	}
+}
+
+export function strokePoly(
+	this g: NodeRef,
+	pts: Vec2[],
+	width: float32,
+	color: Color,
+	closed: boolean,
+): NodeRef {
+	const target: GraphicsMesh = meshOf(g, "strokePoly");
+	const m: int32 = pts.length as int32;
+	if (m < 2) { return g; }
+	const left: Corner[] = [];
+	const right: Corner[] = [];
+	strokeCorners(pts, width * 0.5, closed, left, right);
 	const segs: int32 = closed ? m : (m - 1);
 	if (!target.antialias) {
 		for (let s: int32 = 0; s < segs; s++) {
@@ -135,6 +142,5 @@ export function strokeRect(
 	width: float32,
 	color: Color,
 ): NodeRef {
-	const pts: Vec2[] = [vec2(x, y), vec2(x + w, y), vec2(x + w, y + h), vec2(x, y + h)];
-	return g.strokePoly(pts, width, color, true);
+	return g.strokePoly(rectPoints(x, y, w, h), width, color, true);
 }
