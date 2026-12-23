@@ -10,7 +10,7 @@ import {
 } from "../types.ms";
 import { hasFlag } from "../types/flags.ms";
 import { checkedTextureWrite } from "../validate/copy.ms";
-import { TextureRecord, ViewRecord, record, textureRecords } from "../pool.ms";
+import { TextureRecord, ViewRecord, textureRecords } from "../pool.ms";
 import { formatInfo, viewDimensionOf } from "./conv";
 import { stop, stopOnMember } from "./stop";
 

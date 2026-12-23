@@ -13,7 +13,7 @@ import {
 	checkedWriteTexture,
 	markBufferWritten,
 } from "../validate.ms";
-import { bufferRecords, slotIndex } from "../pool.ms";
+import { bufferRecords } from "../pool.ms";
 import { useDevice } from "./deviceThread";
 
 @inline export function writeBuffer<T>(

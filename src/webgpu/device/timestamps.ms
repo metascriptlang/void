@@ -1,26 +1,10 @@
 import * as backend from "./backend";
-import {
-	GPUBindGroupDescriptor,
-	GPUBuffer,
-	GPUBufferUsage,
-	GPUCommandEncoder,
-	GPUComputePipeline,
-	GPUDevice,
-	GPU_RESOURCE_GROUP,
-	timestampScaleOf,
-} from "../types.ms";
-import { destroy, storedBindGroup } from "./bindGroup";
-import { createBuffer } from "./buffer";
-import {
-	beginComputePass,
-	dispatchWorkgroups,
-	end,
-	setBindGroup,
-	setPipeline,
-} from "./computePass";
-import { createComputePipeline, getBindGroupLayout } from "./pipeline";
-import { writeBuffer } from "./queue";
-import { createShaderModule } from "./shader";
+import { GPUBuffer, GPUCommandEncoder, GPUDevice } from "../types.ms";
+import "./buffer";
+import "./computePass";
+import "./pipeline";
+import "./queue";
+import "./shader";
 
 when (
 	!voidDummy &&
@@ -28,6 +12,14 @@ when (
 	(voidVulkan || (android && !voidGles3) || (windows && !voidGlCore))
 ) {
 	import { timestampsToNanosecondsShaderModule } from "../timestampModules.ms";
+	import {
+		GPUBindGroupDescriptor,
+		GPUBufferUsage,
+		GPUComputePipeline,
+		GPU_RESOURCE_GROUP,
+		timestampScaleOf,
+	} from "../types.ms";
+	import { storedBindGroup } from "./bindGroup";
 }
 
 let requested: GPUDevice = { id: 0, queue: { id: 0 } };

@@ -14,9 +14,16 @@ import {
 	checkedResolveQueries,
 	markBufferUsed,
 } from "../validate.ms";
-import { allocate, free, querySetRecords, record, store } from "../pool.ms";
+import { allocate, free, querySetRecords, store } from "../pool.ms";
 import { useDevice } from "./deviceThread";
-import { convertTimestamps } from "./timestamps";
+
+when (
+	!voidDummy &&
+	!js &&
+	(voidVulkan || (android && !voidGles3) || (windows && !voidGlCore))
+) {
+	import { convertTimestamps } from "./timestamps";
+}
 
 @inline export function createQuerySet(
 	this self: GPUDevice,
