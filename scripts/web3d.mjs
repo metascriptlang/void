@@ -20,7 +20,7 @@ const browser = spawn(chrome, [
 ], { stdio: 'ignore' });
 
 async function waitForBrowser() {
-	for (let i = 0; i < 100; i++) {
+	for (let waited = 0; waited < runTimeoutMs; waited += 100) {
 		try {
 			if ((await fetch(`http://127.0.0.1:${port}/json/version`)).ok) return;
 		} catch {}
