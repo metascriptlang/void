@@ -1,9 +1,9 @@
 import { vulkanDescriptorSetWrite } from "../vulkan.h";
-import { recordingSerial } from "../queue";
 import { LAYOUT_GENERAL, LAYOUT_SHADER_READ_ONLY, samplingStages } from "../conv";
 import { NO_SET, SetAllocation, allocateSet, deallocateSet } from "../descriptor";
+import { recordingSerial } from "../queue";
+import { ResourceError, checked } from "../status";
 import { VulkanResources } from "../resources";
-import { ResourceError, VULKAN_OK, failure } from "../status";
 import {
 	BindingKind,
 	GPUBindGroupDescriptor,
@@ -139,16 +139,17 @@ export function createBindGroup(
 			native.accessCount += 1;
 		}
 	}
-	try writtenSet(r, setLayout, native.allocation, words, handles, offsets, ranges);
+	native.allocation = try writtenSet(r, setLayout, words, handles, offsets, ranges);
 	let rotates = false;
 	for (const slice of slices) { rotates = rotates || slice != 0; }
 	if (rotates) {
 		for (let i = 0; i < offsets.length; i++) { offsets[i] += slices[i]; }
-		const second = writtenSet(r, setLayout, native.rotated, words, handles, offsets, ranges);
+		const second = writtenSet(r, setLayout, words, handles, offsets, ranges);
 		if (!second.ok) {
 			deallocateSet(r.descriptors, native.allocation, recordingSerial(r.commandQueue));
-			return second;
+			return Result.err(second.error);
 		}
+		native.rotated = second.value;
 	}
 	put(p.bindGroups, id, native);
 	return Result.ok(null);
@@ -158,27 +159,25 @@ export function createBindGroup(
 function writtenSet(
 	ref r: VulkanResources,
 	setLayout: int32,
-	ref allocation: SetAllocation,
 	words: Readonly<Span<uint32>>,
 	handles: Readonly<Span<uint64>>,
 	offsets: Readonly<Span<uint64>>,
 	ranges: Readonly<Span<uint64>>,
-): Result<void, ResourceError> {
-	const allocated = allocateSet(r.descriptors, setLayout, allocation);
-	if (allocated != VULKAN_OK) { return Result.err(failure(allocated)); }
-	const written = vulkanDescriptorSetWrite(
+): Result<SetAllocation, ResourceError> {
+	const allocation = try allocateSet(r.descriptors, setLayout);
+	const written = checked(vulkanDescriptorSetWrite(
 		allocation.set,
 		words[0],
 		handles[0],
 		offsets[0],
 		ranges[0],
 		handles.length as uint32,
-	);
-	if (written != VULKAN_OK) {
+	));
+	if (!written.ok) {
 		deallocateSet(r.descriptors, allocation, recordingSerial(r.commandQueue));
-		return Result.err(failure(written));
+		return Result.err(written.error);
 	}
-	return Result.ok(null);
+	return Result.ok(allocation);
 }
 
 export function destroyBindGroup(ref p: VulkanPipelines, ref r: VulkanResources, id: uint32): void {

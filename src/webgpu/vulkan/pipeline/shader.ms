@@ -8,9 +8,9 @@ import {
 	shaderStages,
 } from "../conv";
 import { pipelineLayoutFor, setLayoutIndex } from "../descriptor";
-import { NO_ALLOCATION, RetiredKind, VulkanResources, retire } from "../resources";
-import { ResourceError, VULKAN_OK, checked, failure } from "../status";
+import { ResourceError, checked } from "../status";
 import { giveUpPipelines } from "../warmPipelines";
+import { NO_ALLOCATION, RetiredKind, VulkanResources, retire } from "../resources";
 import {
 	BindingKind,
 	GPUShaderBinding,
@@ -141,17 +141,13 @@ export function createShaderModule(
 	}
 	sortedBindings(shader);
 	for (let g = 0; g < GROUPS; g++) {
-		const key = setKey(shader, g);
-		const status = setLayoutIndex(r.descriptors, key, shader.sets[g]);
-		if (status != VULKAN_OK) { return Result.err(failure(status)); }
+		shader.sets[g] = try setLayoutIndex(r.descriptors, setKey(shader, g));
 	}
-	const layout = pipelineLayoutFor(
+	shader.layout = try pipelineLayoutFor(
 		r.descriptors,
 		r.descriptors.setLayoutNative(shader.sets[GPU_UNIFORM_GROUP]),
 		r.descriptors.setLayoutNative(shader.sets[GPU_RESOURCE_GROUP]),
-		shader.layout,
 	);
-	if (layout != VULKAN_OK) { return Result.err(failure(layout)); }
 	if (compute) {
 		shader.computeEntry = entryName(descriptor.computeEntryPoint);
 		shader.vertexOrCompute = try module(

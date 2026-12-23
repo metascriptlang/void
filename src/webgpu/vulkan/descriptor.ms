@@ -7,7 +7,7 @@ import {
 	vulkanSetLayoutCreate,
 	vulkanSetLayoutDestroy,
 } from "./vulkan.h";
-import { VULKAN_OK } from "./status";
+import { ResourceError, checked } from "./status";
 
 const MAX_DESCRIPTORS_PER_POOL: int32 = 512;
 const MAX_SET_BINDINGS: int32 = 32;
@@ -93,20 +93,19 @@ function poolSizes(key: Readonly<Span<uint32>>, ref sizes: Vec<uint32>): int32 {
 // `key` holds SET_LAYOUT_ENTRY_WORDS words per binding (binding, descriptor type, stages) in
 // binding order; a layout with the same key is shared, so pipelines built from equal shader
 // layouts take each other's sets.
-export function setLayoutIndex(ref cache: DescriptorCache, key: Readonly<Span<uint32>>, ref index: int32): int32 {
+export function setLayoutIndex(
+	ref cache: DescriptorCache,
+	key: Readonly<Span<uint32>>,
+): Result<int32, ResourceError> {
 	for (let i = 0; i < cache.layouts.length; i++) {
-		if (sameKey(cache.layouts[i].key, key)) {
-			index = i;
-			return VULKAN_OK;
-		}
+		if (sameKey(cache.layouts[i].key, key)) { return Result.ok(i); }
 	}
 	const count = key.length / SET_LAYOUT_ENTRY_WORDS;
 	if (count > MAX_SET_BINDINGS) { refuseBindings(count); }
 	let words: uint32[MAX_SET_BINDINGS * SET_LAYOUT_ENTRY_WORDS] = [0];
 	for (let i = 0; i < key.length; i++) { words[i] = key[i]; }
 	let native: uint64 = 0;
-	const status = vulkanSetLayoutCreate(words[0], count as uint32, native);
-	if (status != VULKAN_OK) { return status; }
+	try checked(vulkanSetLayoutCreate(words[0], count as uint32, native));
 	let sizes: Vec<uint32> = [];
 	const maxSets = poolSizes(key, sizes);
 	let copied: Vec<uint32> = [];
@@ -120,8 +119,7 @@ export function setLayoutIndex(ref cache: DescriptorCache, key: Readonly<Span<ui
 		available: [],
 		pending: [],
 	});
-	index = cache.layouts.length - 1;
-	return VULKAN_OK;
+	return Result.ok(cache.layouts.length - 1);
 }
 
 @noinline function refuseBindings(count: int32): never {
@@ -137,32 +135,32 @@ export function setLayoutEmpty(this cache: DescriptorCache, index: int32): boole
 	return cache.layouts[index].key.length == 0;
 }
 
-export function pipelineLayoutFor(ref cache: DescriptorCache, first: uint64, second: uint64, ref native: uint64): int32 {
+export function pipelineLayoutFor(
+	ref cache: DescriptorCache,
+	first: uint64,
+	second: uint64,
+): Result<uint64, ResourceError> {
 	for (const layout of cache.pipelineLayouts) {
-		if (layout.first == first && layout.second == second) {
-			native = layout.native;
-			return VULKAN_OK;
-		}
+		if (layout.first == first && layout.second == second) { return Result.ok(layout.native); }
 	}
 	const sets: uint64[2] = [first, second];
-	const status = vulkanPipelineLayoutCreate(sets[0], 2, native);
-	if (status != VULKAN_OK) { return status; }
+	let native: uint64 = 0;
+	try checked(vulkanPipelineLayoutCreate(sets[0], 2, native));
 	cache.pipelineLayouts.push({ first: first, second: second, native: native });
-	return VULKAN_OK;
+	return Result.ok(native);
 }
 
-function growPool(ref layout: SetLayout): int32 {
+function growPool(ref layout: SetLayout): Result<void, ResourceError> {
 	let words: uint32[MAX_POOL_SIZES * 2] = [0];
 	for (let i = 0; i < layout.sizes.length; i++) { words[i] = layout.sizes[i]; }
 	let native: uint64 = 0;
-	const status = vulkanDescriptorPoolCreate(
+	try checked(vulkanDescriptorPoolCreate(
 		words[0],
 		(layout.sizes.length / 2) as uint32,
 		layout.maxSets as uint32,
 		layout.native,
 		native,
-	);
-	if (status != VULKAN_OK) { return status; }
+	));
 	let sets: Vec<uint64> = [];
 	let freeSets: Vec<int32> = [];
 	for (let i = 0; i < layout.maxSets; i++) {
@@ -171,7 +169,7 @@ function growPool(ref layout: SetLayout): int32 {
 	}
 	layout.available.push(layout.pools.length);
 	layout.pools.push({ native: native, sets: sets, freeSets: freeSets });
-	return VULKAN_OK;
+	return Result.ok(null);
 }
 
 function takeSet(ref layout: SetLayout, index: int32): SetAllocation {
@@ -182,17 +180,16 @@ function takeSet(ref layout: SetLayout, index: int32): SetAllocation {
 	return { set: layout.pools[pool].sets[set], layout: index, pool: pool, index: set };
 }
 
-export function allocateSet(ref cache: DescriptorCache, layout: int32, ref allocation: SetAllocation): int32 {
+export function allocateSet(
+	ref cache: DescriptorCache,
+	layout: int32,
+): Result<SetAllocation, ResourceError> {
 	if (cache.setLayoutEmpty(layout)) {
 		console.log("webgpu vulkan: a set of an empty layout is never allocated: an empty group is not bound");
 		unreachable;
 	}
-	if (cache.layouts[layout].available.length == 0) {
-		const status = growPool(cache.layouts[layout]);
-		if (status != VULKAN_OK) { return status; }
-	}
-	allocation = takeSet(cache.layouts[layout], layout);
-	return VULKAN_OK;
+	if (cache.layouts[layout].available.length == 0) { try growPool(cache.layouts[layout]); }
+	return Result.ok(takeSet(cache.layouts[layout], layout));
 }
 
 // A command buffer can read a bound set until its submission completes, so the set returns to
