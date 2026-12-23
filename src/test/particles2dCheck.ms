@@ -10,7 +10,8 @@ import { NodeRef, Scene2D, TileCell } from "../void2d/node";
 import { cellMatrix } from "../void2d/render";
 import "../void2d/scene";
 import { Tile, Transform2D, rgba, tile, identity2d, trs2d, vec2 } from "../void2d/types";
-import { ParticleEmitter2D, Particles2DErrorKind, particles, play, update } from "../void2d/particles2d";
+import { ParticleEmitter2D, Particles2DErrorKind, particles, play, setParticleBlend, update } from "../void2d/particles2d";
+import { BlendMode } from "../gpu/state";
 import { approx, fakeTexture } from "./helpers";
 
 function fresh(): Scene2D { return Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0)); }
@@ -57,6 +58,33 @@ test "a particle draws as one centred cell of its size and colour where the emit
 	assert approx(c.scaleX * c.tile.w, 4.0) && approx(c.scaleY * c.tile.h, 4.0);
 	assert approx(c.tile.dx, -8.0) && approx(c.tile.dy, -8.0);
 	assert approx(c.color.r, 1.0) && approx(c.color.g, 0.5) && approx(c.color.b, 0.25);
+}
+
+test "systems of one blend share a tile group, and the runs draw in the effect's order" {
+	const s = fresh();
+	const t = tile(fakeTexture(5), 16.0, 16.0);
+	const made = s.particles({ systems: [single(), single(), single()] }, [t, t, t], 3);
+	assert made.ok;
+	let e: ParticleEmitter2D = made.value;
+	e.play(at(0.0, 0.0));
+	assert e.update(1.0 / 60.0, at(0.0, 0.0), VIEW).ok;
+	assert e.node.count() == 3 && e.runNodes.length == 1;
+	e.setParticleBlend(1, BlendMode.Add);
+	assert e.update(1.0 / 60.0, at(0.0, 0.0), VIEW).ok;
+	assert e.runNodes.length == 3;
+	for (let r = 0; r < 3; r++) {
+		assert e.runNodes[r].count() == 1;
+		assert s.paints[e.runNodes[r].id.index].blend == (r == 1 ? BlendMode.Add : BlendMode.Alpha);
+	}
+	assert s.children[e.node.id.index][0] == e.runNodes[1].id.index;
+	assert s.children[e.node.id.index][1] == e.runNodes[2].id.index;
+	e.setParticleBlend(0, BlendMode.Add);
+	assert e.update(1.0 / 60.0, at(0.0, 0.0), VIEW).ok;
+	assert e.node.count() == 2 && e.runNodes[1].count() == 1 && e.runNodes[2].count() == 0;
+	e.setParticleBlend(0, BlendMode.Alpha);
+	e.setParticleBlend(1, BlendMode.Alpha);
+	assert e.update(1.0 / 60.0, at(0.0, 0.0), VIEW).ok;
+	assert e.node.count() == 3 && e.runNodes[1].count() == 0;
 }
 
 test "gravity pulls a particle down the screen and +x speed moves it right" {

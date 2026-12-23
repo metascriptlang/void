@@ -13,6 +13,7 @@ import {
 	COLOR_B, COLOR_A, FRAME, DRAW_FLIP_U, DRAW_FLIP_V,
 } from "../particles/system";
 import { TrailChains, TrailVertex, buildTrails } from "../particles/trail";
+import { BlendMode } from "../gpu/state";
 import { Scene2D, NodeRef, TileCell } from "./node";
 import { fillTexTriangles } from "./graphics";
 import { Tile, Transform2D, Vec2, Color, rgba, vec2, whiteTile, identity2d } from "./types";
@@ -48,6 +49,11 @@ export struct ParticleEmitter2D {
 	// Per system: its sheet frames, each centred on the particle.
 	frames: Vec<Vec<Tile>>;
 	cells: TileCell[];
+	blends: Vec<BlendMode>;
+	// Neighbouring systems of one blend draw into one TileGroup: run r holds the systems before
+	// runEnds[r]. Run 0 is `node` and the later ones its children, so they share its frame.
+	runNodes: Vec<NodeRef>;
+	runEnds: Vec<int32>;
 	// Holds the trail nodes, then the particles' node: attach it to draw the effect.
 	root: NodeRef;
 	// Per system with trails: its Graphics node and the tile its trails sample.
@@ -132,7 +138,10 @@ export function particles(
 	}
 	const node: NodeRef = s.tileGroup();
 	root.addChild(node);
+	let blends: Vec<BlendMode> = [];
+	for (let k = 0; k < (effect.systems.length as int32); k++) { blends.push(BlendMode.Alpha); }
 	return Result.ok({
+		blends: blends, runNodes: [node], runEnds: [effect.systems.length as int32],
 		effect: made.value, node: node, frames: frames, cells: [], root: root,
 		trailSystems: trailSystems, trailNodes: trailNodes, trailTiles: trailTiles,
 		chains: TrailChains.create(), points: [], uvs: [], colors: [],
@@ -150,6 +159,33 @@ export function setTrailTile(this ref e: ParticleEmitter2D, system: int32, t: Ti
 	}
 	console.log(`void2d: setTrailTile asked of system ${system}, which has no Trails module`);
 	unreachable;
+}
+
+// h2d.ParticleGroup.blendMode: how system `system`'s particles blend, Alpha until this says so. The
+// systems keep the effect's order. Its trails keep their own nodes' blend.
+export function setParticleBlend(this ref e: ParticleEmitter2D, system: int32, blend: BlendMode): void {
+	if (system < 0 || system >= (e.blends.length as int32)) {
+		console.log(`void2d: setParticleBlend asked of system ${system}; the effect has ${e.blends.length}`);
+		unreachable;
+	}
+	if (e.blends[system] == blend) { return; }
+	e.blends[system] = blend;
+	e.runEnds.length = 0;
+	const count: int32 = e.blends.length as int32;
+	for (let k = 1; k <= count; k++) {
+		if (k < count && e.blends[k] == e.blends[k - 1]) { continue; }
+		const run: int32 = e.runEnds.length as int32;
+		if (run == (e.runNodes.length as int32)) {
+			const added: NodeRef = e.node.scene.tileGroup();
+			e.node.addChild(added);
+			e.runNodes.push(added);
+		}
+		e.runNodes[run].setBlend(e.blends[k - 1]);
+		e.runEnds.push(k);
+	}
+	for (let r: int32 = e.runEnds.length as int32; r < (e.runNodes.length as int32); r++) {
+		e.runNodes[r].clear();
+	}
 }
 
 export function play(this ref e: ParticleEmitter2D, emitter: Transform2D): void {
@@ -192,7 +228,13 @@ function redraw(this ref e: ParticleEmitter2D, emitter: Transform2D, viewportWid
 	e.cells.length = 0;
 	const nodeTurned: float32 = nodeTurn(e.node);
 	const emitterTurned: float32 = Math.atan2(emitter.b as float64, emitter.a as float64) as float32;
+	let run: int32 = 0;
 	for (let k = 0; k < (e.effect.systems.length as int32); k++) {
+		if (k == e.runEnds[run]) {
+			e.runNodes[run].setTiles(e.cells);
+			e.cells.length = 0;
+			run = run + 1;
+		}
 		const sys: ParticleSystem = e.effect.systems[k];
 		if (sys.asset.renderer.renderMode == RenderMode.None) { continue; }
 		const cap: int32 = sys.stride;
@@ -312,7 +354,7 @@ function redraw(this ref e: ParticleEmitter2D, emitter: Transform2D, viewportWid
 			});
 		}
 	}
-	e.node.setTiles(e.cells);
+	e.runNodes[run].setTiles(e.cells);
 	for (let k = 0; k < (e.trailSystems.length as int32); k++) { e.redrawTrails(k); }
 }
 
