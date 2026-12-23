@@ -2,7 +2,7 @@ when (emcc || js) {
 	import { browserFace, glyphIndex } from "../face";
 	import { FontId } from "../textStyle";
 	import { adjustedScale } from "./fallbacks";
-	import { LOAD_FAILED, askedStyle, askedWeight, fontEntry, fontFace } from "./registry";
+	import { LOAD_FAILED, askedStyle, askedWeight, fontFace, fontSizeAdjust } from "./registry";
 	import { CodepointFace, FontStyle } from "./types";
 
 	export const BROWSER_SLOT: int32 = -2;
@@ -20,9 +20,8 @@ when (emcc || js) {
 		for (let i: int32 = 0; i < (browserFallbacks.length as int32); i++) {
 			if (browserFallbacks[i].font == font) { return i; }
 		}
-		const entry = fontEntry(font);
-		const italic: string = entry.askedStyle() == FontStyle.Italic ? "italic " : "";
-		const face = browserFace(`${italic}${entry.askedWeight()}`, BROWSER_FAMILY);
+		const italic: string = askedStyle(font) == FontStyle.Italic ? "italic " : "";
+		const face = browserFace(`${italic}${askedWeight(font)}`, BROWSER_FAMILY);
 		if (!face.ok) {
 			console.log(
 				`void2d: the browser's ${BROWSER_FAMILY} face did not open ` +
@@ -33,7 +32,7 @@ when (emcc || js) {
 			browserFallbacks.push({
 				font,
 				face: face.value,
-				scale: adjustedScale(fontFace(font), face.value, entry.sizeAdjust),
+				scale: adjustedScale(fontFace(font), face.value, fontSizeAdjust(font)),
 			});
 		}
 		return (browserFallbacks.length as int32) - 1;

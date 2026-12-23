@@ -2,7 +2,7 @@ import { faceHeights, platformFacesBuilt } from "../face";
 import { FontId } from "../textStyle";
 import { osOpens, styledAt } from "./faces";
 import { coversAtPath, drawableAt, hasColour, presentationOfPath, summaryAtPath } from "./files";
-import { LOAD_FAILED, NOT_LOADED, fontEntry, fontFace } from "./registry";
+import { LOAD_FAILED, NOT_LOADED, fontFace, fontSizeAdjust } from "./registry";
 import { forgetResolutions } from "./resolutions";
 import { Presentation, SizeAdjust } from "./types";
 
@@ -76,7 +76,7 @@ function loadFallback(index: int32): void {
 	const primary: int32 = fontFace(font);
 	const emoji: boolean = presentationOfPath(path, collectionIndex) == Presentation.Emoji;
 	fallbacks[index].scale =
-		emoji ? 1.0 : adjustedScale(primary, face.value, fontEntry(font).sizeAdjust);
+		emoji ? 1.0 : adjustedScale(primary, face.value, fontSizeAdjust(font));
 }
 
 export function fallbackFace(index: int32): int32 {

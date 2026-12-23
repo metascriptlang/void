@@ -2,7 +2,7 @@ import { FontId } from "../textStyle";
 import { osOpens } from "./faces";
 import { PRIMARY_SLOT, fallbackOf, fallbackUsable } from "./fallbacks";
 import { coversAtPath, drawableAt, presentationOfPath } from "./files";
-import { askedStyle, askedWeight, fontEntry } from "./registry";
+import { askedStyle, askedWeight } from "./registry";
 import { forgetResolutions } from "./resolutions";
 import { FaceCandidate, FaceResolver, FontStyle, Presentation } from "./types";
 
@@ -24,8 +24,7 @@ export function faceDiscoveryAsks(): int32 {
 	return discoveryAsks;
 }
 
-function answersFor(candidate: FaceCandidate, codepoint: int32, want: Presentation): boolean {
-	const { path, index } = candidate;
+function answersFor(path: string, index: int32, codepoint: int32, want: Presentation): boolean {
 	return drawableAt(path, index) && coversAtPath(path, index, codepoint) &&
 		presentationOfPath(path, index) == want && osOpens(path, index);
 }
@@ -33,18 +32,20 @@ function answersFor(candidate: FaceCandidate, codepoint: int32, want: Presentati
 function discoveredFace(font: FontId, codepoint: int32, want: Presentation): int32 {
 	const resolver = faceResolver;
 	if (resolver === null) { return NO_DISCOVERY; }
-	const entry = fontEntry(font);
-	const weight: int32 = entry.askedWeight();
-	const style: FontStyle = entry.askedStyle();
+	const weight: int32 = askedWeight(font);
+	const style: FontStyle = askedStyle(font);
 	const key: uint64 = ((weight as uint64) << 32) | (((style as int32) as uint64) << 28) |
 		(((want as int32) as uint64) << 24) | (codepoint as uint64);
 	const hit = discovered.get(key);
 	if (hit !== null) { return hit; }
 	discoveryAsks = discoveryAsks + 1;
+	const candidates = resolver({ codepoint, presentation: want, weight, style });
 	let chosen: int32 = NO_DISCOVERY;
-	for (const answer of resolver({ codepoint, presentation: want, weight, style })) {
-		if (answersFor(answer, codepoint, want)) {
-			discoveries.push(answer);
+	for (let i: int32 = 0; i < (candidates.length as int32); i++) {
+		const path: string = candidates[i].path;
+		const index: int32 = candidates[i].index;
+		if (answersFor(path, index, codepoint, want)) {
+			discoveries.push({ path, index });
 			chosen = (discoveries.length as int32) - 1;
 			break;
 		}

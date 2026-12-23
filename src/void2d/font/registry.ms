@@ -170,16 +170,22 @@ function fontIndex(font: FontId): int32 {
 	return index;
 }
 
-export function fontEntry(font: FontId): FontEntry {
-	return fonts[fontIndex(font)];
+export function fontPath(font: FontId): string {
+	return fonts[fontIndex(font)].path;
 }
 
-export function askedWeight(this entry: FontEntry): int32 {
-	return entry.described ? entry.description.weight : REGULAR_WEIGHT;
+export function fontSizeAdjust(font: FontId): SizeAdjust {
+	return fonts[fontIndex(font)].sizeAdjust;
 }
 
-export function askedStyle(this entry: FontEntry): FontStyle {
-	return entry.described ? entry.description.style : FontStyle.Normal;
+export function askedWeight(font: FontId): int32 {
+	const index: int32 = fontIndex(font);
+	return fonts[index].described ? fonts[index].description.weight : REGULAR_WEIGHT;
+}
+
+export function askedStyle(font: FontId): FontStyle {
+	const index: int32 = fontIndex(font);
+	return fonts[index].described ? fonts[index].description.style : FontStyle.Normal;
 }
 
 export function isFontFace(face: int32): boolean {

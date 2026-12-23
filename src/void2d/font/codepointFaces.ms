@@ -10,7 +10,7 @@ import {
 	firstAnsweringFallback,
 } from "./fallbacks";
 import { presentationOfPath } from "./files";
-import { fontEntry, fontFace } from "./registry";
+import { fontFace, fontPath } from "./registry";
 import { forgetResolved, rememberSlot, resolutionKey, resolvedSlot } from "./resolutions";
 import { CodepointFace, Presentation } from "./types";
 
@@ -39,7 +39,7 @@ function primaryAnswers(
 ): boolean {
 	if (glyphIndex(fontFace(font), codepoint) == 0) { return false; }
 	if (mode == Presentation.Default) { return true; }
-	return presentationOfPath(fontEntry(font).path) == want;
+	return presentationOfPath(fontPath(font)) == want;
 }
 
 function chooseSlot(font: FontId, codepoint: int32, mode: Presentation): int32 {
