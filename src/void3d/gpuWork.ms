@@ -43,8 +43,8 @@ export function takeUpload(
 	ref updates: Vec<MeshInput>,
 	ref slots: Vec<InputSlot>,
 ): boolean {
-	while ((updates.length as int32) > 0) { updates.pop(); }
-	while ((slots.length as int32) > 0) { slots.pop(); }
+	updates.shrink(0);
+	slots.shrink(0);
 	const whole: boolean = (table.changed.length as float64) >
 		(table.inputs.length as float64) * SPARSE_UPLOAD_SHARE;
 	for (const slot of table.changed) {
@@ -54,7 +54,7 @@ export function takeUpload(
 			slots.push({ slot: slot as uint32 });
 		}
 	}
-	while ((table.changed.length as int32) > 0) { table.changed.pop(); }
+	table.changed.shrink(0);
 	return whole;
 }
 
@@ -84,8 +84,8 @@ export function viewWorkOf(
 	ref work: Vec<CullWork>,
 	ref runs: Vec<CullRun>,
 ): void {
-	while ((work.length as int32) > 0) { work.pop(); }
-	while ((runs.length as int32) > 0) { runs.pop(); }
+	work.shrink(0);
+	runs.shrink(0);
 	let runStart: int32 = -1;
 	for (const index of order) {
 		if (items[index].lodCulled) { continue; }

@@ -95,9 +95,9 @@ export function sameBatchBins(this culls: ItemCulls, first: int32, bin: int32): 
 }
 
 export function clearItemCulls(this culls: ItemCulls): void {
-	while ((culls.rows.length as int32) > 0) { culls.rows.pop(); }
-	while ((culls.spheres.length as int32) > 0) { culls.spheres.pop(); }
-	while ((culls.lods.length as int32) > 0) { culls.lods.pop(); }
+	culls.rows.shrink(0);
+	culls.spheres.shrink(0);
+	culls.lods.shrink(0);
 	for (let i = 0; i < (culls.bounds.length as int32); i++) { culls.bounds[i] = Bounds3D.empty(); }
 	for (let i = 0; i < (culls.pairs.length as int32); i++) { culls.pairs[i].rows = 0; }
 	culls.itemChecks = 0;

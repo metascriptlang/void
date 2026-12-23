@@ -226,7 +226,7 @@ function keepListedRecords(
 	while ((frame.keptIndex.length as int32) < count) { frame.keptIndex.push(NOT_KEPT); }
 	for (let i = 0; i < count; i++) { frame.keptIndex[i] = NOT_KEPT; }
 	for (const listed of assignment.lightIndices) { frame.keptIndex[listed] = 0; }
-	while ((frame.keptRecords.length as int32) > 0) { const _dropped = frame.keptRecords.pop(); }
+	frame.keptRecords.shrink(0);
 	for (let i = 0; i < count; i++) {
 		if (frame.keptIndex[i] == NOT_KEPT) { continue; }
 		frame.keptIndex[i] = frame.keptRecords.length as int32;
@@ -263,7 +263,7 @@ export function assignFrame(
 	const count: int32 = counted.value;
 	const bottom: float32 = rowsFromBottom ? 1.0 : 0.0;
 	if (count == 0) {
-		while ((frame.keptRecords.length as int32) > 0) { const _dropped = frame.keptRecords.pop(); }
+		frame.keptRecords.shrink(0);
 		writeQuad(block, LIGHT_CLUSTER_GRID, 1.0, 1.0, 1.0, EMPTY_GRID_SLICES_LINEARLY);
 		writeQuad(block, LIGHT_CLUSTER_FACTORS, 0.0, 0.0, 0.0, 0.0);
 		writeQuad(block, LIGHT_CLUSTER_VIEW, 0.0, 0.0, 0.0, 0.0);

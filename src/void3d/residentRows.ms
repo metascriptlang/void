@@ -39,7 +39,7 @@ export function releaseResidentRows(resident: ResidentRows): void {
 // `ranges`; false when they are past SPARSE_UPLOAD_SHARE of the rows and the whole table goes up
 // instead. Either way the changed set starts empty again.
 export function takeRowRanges(culls: ItemCulls, count: int32, ref ranges: Vec<int32>): boolean {
-	while ((ranges.length as int32) > 0) { ranges.pop(); }
+	ranges.shrink(0);
 	const sparse: boolean = (culls.changed.length as float64) <=
 		(count as float64) * SPARSE_UPLOAD_SHARE;
 	for (const slot of culls.changed) {
@@ -53,7 +53,7 @@ export function takeRowRanges(culls: ItemCulls, count: int32, ref ranges: Vec<in
 			ranges.push(1);
 		}
 	}
-	while ((culls.changed.length as int32) > 0) { culls.changed.pop(); }
+	culls.changed.shrink(0);
 	return sparse;
 }
 
