@@ -1,9 +1,13 @@
 import {
 	GPUBlendComponent,
+	GPUColorTargetState,
 	GPUComputePipelineDescriptor,
+	GPUDepthStencilState,
 	GPURenderPipeline,
 	GPURenderPipelineDescriptor,
 	GPUStencilFaceState,
+	GPUVertexAttribute,
+	GPUVertexBufferLayout,
 	GPU_MAX_COLOR_ATTACHMENTS,
 	GPU_MAX_VERTEX_ATTRIBUTES,
 	GPU_MAX_VERTEX_BUFFERS,
@@ -56,7 +60,7 @@ import {
 
 export const VERTEX_BUFFER_BASE = 23;
 
-struct PipelineSlot {
+export struct PipelineSlot {
 	shader: uint32;
 	state: Ptr<MtlPipelineImpl>;
 	computeState: Ptr<MtlComputePipelineImpl>;
@@ -67,8 +71,8 @@ struct PipelineSlot {
 	depthBias: float32;
 	depthBiasSlope: float32;
 	depthBiasClamp: float32;
-	depthClamp: int32;
-	wireframe: int32;
+	depthClamp: boolean;
+	wireframe: boolean;
 	primitive: MTLPrimitiveType;
 	strides: int32[2];
 }
@@ -99,24 +103,49 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 		depthPixel = info.pixel;
 		if (info.stencil) { stencilPixel = info.pixel; }
 	}
-	const sampleCount = descriptor.multisample.count;
-	slot.state = mtlNewPipeline(device, shaders[s].vertex, shaders[s].fragment, depthPixel as int32, stencilPixel as int32, sampleCount);
+	slot.state = mtlNewPipeline(
+		device,
+		shaders[s].vertex,
+		shaders[s].fragment,
+		depthPixel as int32,
+		stencilPixel as int32,
+		descriptor.multisample.count,
+	);
 	if (slot.state == null) {
 		const log: string = mtlErrorLog() as string;
-		stop(`newRenderPipelineStateWithDescriptor failed for ${labelOf(descriptor.label)}:\n${log}`);
+		stop(
+			`newRenderPipelineStateWithDescriptor failed for ${labelOf(descriptor.label)}:\n${log}`,
+		);
 	}
-	const stencil = stencilPixel != MTLPixelFormat.Invalid;
-	const front: GPUStencilFaceState = descriptor.depthStencil.stencilFront;
-	const back: GPUStencilFaceState = descriptor.depthStencil.stencilBack;
-	const readMask = stencilMask(descriptor.depthStencil.stencilReadMask);
-	const writeMask = stencilMask(descriptor.depthStencil.stencilWriteMask);
-	slot.depth = mtlNewDepthState(
+	slot.depth = newDepthState(descriptor, stencilPixel != MTLPixelFormat.Invalid);
+	slot.depthBias = descriptor.depthStencil.depthBias as float32;
+	slot.depthBiasSlope = descriptor.depthStencil.depthBiasSlopeScale;
+	slot.depthBiasClamp = descriptor.depthStencil.depthBiasClamp;
+	slot.primitive = primitiveType(descriptor.primitive.topology);
+	slot.cullMode = cullMode(descriptor.primitive.cullMode ?? "none");
+	slot.winding = winding(descriptor.primitive.frontFace ?? "ccw");
+	slot.depthClamp = descriptor.primitive.unclippedDepth;
+	slot.wireframe = descriptor.primitive.polygonMode == "line";
+	put(pipelines, id, slot);
+}
+
+function newDepthState(
+	descriptor: GPURenderPipelineDescriptor,
+	stencil: boolean,
+): Ptr<MtlDepthStateImpl> {
+	const state: Borrow<GPUDepthStencilState> = descriptor.depthStencil;
+	const front: Borrow<GPUStencilFaceState> = state.stencilFront;
+	const back: Borrow<GPUStencilFaceState> = state.stencilBack;
+	const compare = state.format == null
+		? MTLCompareFunction.Always
+		: compareFunction(state.depthCompare, "depthStencil.depthCompare");
+	const native = mtlNewDepthState(
 		device,
-		(depthFormat == null ? MTLCompareFunction.Always : compareFunction(descriptor.depthStencil.depthCompare, "depthStencil.depthCompare")) as int32,
-		depthFormat != null && descriptor.depthStencil.depthWriteEnabled ? 1 : 0,
+		compare as int32,
+		state.format != null && state.depthWriteEnabled ? 1 : 0,
 		stencil ? 1 : 0,
-		readMask,
-		writeMask,
+		stencilMask(state.stencilReadMask),
+		stencilMask(state.stencilWriteMask),
 		stencilOperation(front.failOp ?? "", "depthStencil.stencilFront.failOp") as int32,
 		stencilOperation(front.depthFailOp ?? "", "depthStencil.stencilFront.depthFailOp") as int32,
 		stencilOperation(front.passOp ?? "", "depthStencil.stencilFront.passOp") as int32,
@@ -126,16 +155,10 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 		stencilOperation(back.passOp ?? "", "depthStencil.stencilBack.passOp") as int32,
 		compareFunction(back.compare, "depthStencil.stencilBack.compare") as int32,
 	);
-	if (slot.depth == null) { stop(`newDepthStencilStateWithDescriptor failed for ${labelOf(descriptor.label)}`); }
-	slot.depthBias = descriptor.depthStencil.depthBias as float32;
-	slot.depthBiasSlope = descriptor.depthStencil.depthBiasSlopeScale;
-	slot.depthBiasClamp = descriptor.depthStencil.depthBiasClamp;
-	slot.primitive = primitiveType(descriptor.primitive.topology);
-	slot.cullMode = cullMode(descriptor.primitive.cullMode ?? "none");
-	slot.winding = winding(descriptor.primitive.frontFace ?? "ccw");
-	slot.depthClamp = descriptor.primitive.unclippedDepth ? 1 : 0;
-	slot.wireframe = descriptor.primitive.polygonMode == "line" ? 1 : 0;
-	put(pipelines, id, slot);
+	if (native == null) {
+		stop(`newDepthStencilStateWithDescriptor failed for ${labelOf(descriptor.label)}`);
+	}
+	return native;
 }
 
 function checkAttribute(shader: int32, location: int32): void {
@@ -145,22 +168,32 @@ function checkAttribute(shader: int32, location: int32): void {
 	stopOnMember("vertex attribute shaderLocation (absent from the shader reflection)", `${location}`);
 }
 
-function describeVertexLayout(shader: int32, descriptor: GPURenderPipelineDescriptor, ref slot: PipelineSlot): void {
+function describeVertexLayout(
+	shader: int32,
+	descriptor: GPURenderPipelineDescriptor,
+	ref slot: PipelineSlot,
+): void {
 	for (let b = 0; b < GPU_MAX_VERTEX_BUFFERS; b++) {
-		const stepMode: string | null = descriptor.vertex.buffers[b].stepMode;
+		const layout: Borrow<GPUVertexBufferLayout> = descriptor.vertex.buffers[b];
+		const stepMode: string | null = layout.stepMode;
 		if (stepMode != null && stepMode != "vertex" && stepMode != "instance") {
 			stopOnMember("vertex.buffers stepMode", stepMode);
 		}
 		let used = false;
 		for (let a = 0; a < GPU_MAX_VERTEX_ATTRIBUTES; a++) {
-			const format = descriptor.vertex.buffers[b].attributes[a].format;
+			const attribute: Borrow<GPUVertexAttribute> = layout.attributes[a];
+			const format = attribute.format;
 			if (format == null) { continue; }
-			const location = descriptor.vertex.buffers[b].attributes[a].shaderLocation;
-			checkAttribute(shader, location);
-			mtlPipelineAttribute(location, vertexFormat(format) as int32, descriptor.vertex.buffers[b].attributes[a].offset, VERTEX_BUFFER_BASE + b);
+			checkAttribute(shader, attribute.shaderLocation);
+			mtlPipelineAttribute(
+				attribute.shaderLocation,
+				vertexFormat(format) as int32,
+				attribute.offset,
+				VERTEX_BUFFER_BASE + b,
+			);
 			used = true;
 		}
-		const stride = descriptor.vertex.buffers[b].arrayStride;
+		const stride = layout.arrayStride;
 		if (used || stride != 0) {
 			if (stride <= 0) { stop(`vertex.buffers[${b}] has attributes and no arrayStride`); }
 			mtlPipelineLayout(VERTEX_BUFFER_BASE + b, stride, stepMode == "instance" ? 1 : 0);
@@ -171,22 +204,23 @@ function describeVertexLayout(shader: int32, descriptor: GPURenderPipelineDescri
 
 function describeColorTargets(descriptor: GPURenderPipelineDescriptor): void {
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
-		const format = descriptor.fragment.targets[i].format;
+		const target: Borrow<GPUColorTargetState> = descriptor.fragment.targets[i];
+		const format = target.format;
 		if (format == null) { continue; }
 		const info = formatInfo(format, `fragment.targets[${i}].format`);
-		const color: GPUBlendComponent = descriptor.fragment.targets[i].blend.color;
-		const alpha: GPUBlendComponent = descriptor.fragment.targets[i].blend.alpha;
+		const color: Borrow<GPUBlendComponent> = target.blend.color;
+		const alpha: Borrow<GPUBlendComponent> = target.blend.alpha;
 		mtlPipelineColor(
 			i,
 			info.pixel as int32,
-			descriptor.fragment.targets[i].blendEnabled ? 1 : 0,
+			target.blendEnabled ? 1 : 0,
 			blendFactor(color.srcFactor, "blend.color.srcFactor") as int32,
 			destinationFactor(color.dstFactor, "blend.color.dstFactor") as int32,
 			blendOperation(color.operation ?? "", "blend.color.operation") as int32,
 			blendFactor(alpha.srcFactor, "blend.alpha.srcFactor") as int32,
 			destinationFactor(alpha.dstFactor, "blend.alpha.dstFactor") as int32,
 			blendOperation(alpha.operation ?? "", "blend.alpha.operation") as int32,
-			colorWriteMask(descriptor.fragment.targets[i].writeMask),
+			colorWriteMask(target.writeMask),
 		);
 	}
 }

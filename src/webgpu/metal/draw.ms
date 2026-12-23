@@ -20,7 +20,7 @@ import { bindGroups } from "./bindGroup";
 import { bound, invalidateBindings } from "./bound";
 import { liveBuffer } from "./buffer";
 import { encoder } from "./frame";
-import { VERTEX_BUFFER_BASE, pipelines } from "./pipeline";
+import { PipelineSlot, VERTEX_BUFFER_BASE, pipelines } from "./pipeline";
 import { samplers } from "./sampler";
 import { shaders } from "./shader";
 import {
@@ -83,15 +83,27 @@ export function multiDrawIndexedIndirect(buffer: GPUBuffer, offset: int64, drawC
 }
 
 function flush(): void {
-	if (bound.appliedPipeline != boundFacts.pipeline) { applyPipeline(); }
+	if (bound.appliedPipeline != boundFacts.pipeline) {
+		applyPipeline(pipelines[slotOf(boundFacts.pipeline)]);
+	}
 	if (bound.vertexDirty) { applyVertexBuffers(); }
 	if (bound.resourcesDirty) { applyResources(); }
 	if (bound.uniformsDirty) { applyUniforms(); }
 }
 
-function applyPipeline(): void {
-	const p = slotOf(boundFacts.pipeline);
-	mtlSetPipeline(encoder, pipelines[p].state, pipelines[p].depth, pipelines[p].cullMode as int32, pipelines[p].winding as int32, pipelines[p].depthBias, pipelines[p].depthBiasSlope, pipelines[p].depthBiasClamp, pipelines[p].depthClamp, pipelines[p].wireframe);
+function applyPipeline(pipeline: PipelineSlot): void {
+	mtlSetPipeline(
+		encoder,
+		pipeline.state,
+		pipeline.depth,
+		pipeline.cullMode as int32,
+		pipeline.winding as int32,
+		pipeline.depthBias,
+		pipeline.depthBiasSlope,
+		pipeline.depthBiasClamp,
+		pipeline.depthClamp ? 1 : 0,
+		pipeline.wireframe ? 1 : 0,
+	);
 	bound.appliedPipeline = boundFacts.pipeline;
 	invalidateBindings();
 }
