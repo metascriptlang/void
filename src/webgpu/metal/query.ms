@@ -31,26 +31,30 @@ export let querySets: Vec<QuerySetSlot> = [{}];
 export function createQuerySet(id: uint32, descriptor: GPUQuerySetDescriptor): void {
 	const kind: string = descriptor.type ?? "";
 	const timestamp = kind == "timestamp";
-	let slot: QuerySetSlot = {
-		samples: NO_SAMPLE_BUFFER,
-		visibility: NO_BUFFER,
-	};
-	if (timestamp) {
-		slot.samples = mtlNewSampleBuffer(device, descriptor.count, labelText(descriptor.label));
-		if (slot.samples == null) {
-			stopWithLog(
-				`newCounterSampleBufferWithDescriptor failed for ${labelOf(descriptor.label)}`,
-			);
-		}
-	} else {
-		const bytes = (descriptor.count as int64) * QUERY_BYTES;
-		slot.visibility = mtlNewMappableBuffer(device, bytes, 0);
-		if (slot.visibility == null) {
-			stop(`newBufferWithLength failed for ${labelOf(descriptor.label)}`);
-		}
-		mtlSetLabel(slot.visibility as Ptr<void>, labelText(descriptor.label));
+	put(querySets, id, {
+		samples: timestamp ? newSamples(descriptor) : NO_SAMPLE_BUFFER,
+		visibility: timestamp ? NO_BUFFER : newVisibility(descriptor),
+	});
+}
+
+function newSamples(descriptor: GPUQuerySetDescriptor): Ptr<MtlSampleBufferImpl> {
+	const samples = mtlNewSampleBuffer(device, descriptor.count, labelText(descriptor.label));
+	if (samples == null) {
+		stopWithLog(
+			`newCounterSampleBufferWithDescriptor failed for ${labelOf(descriptor.label)}`,
+		);
 	}
-	put(querySets, id, slot);
+	return samples;
+}
+
+function newVisibility(descriptor: GPUQuerySetDescriptor): Ptr<MtlBufferImpl> {
+	const bytes = (descriptor.count as int64) * QUERY_BYTES;
+	const visibility = mtlNewMappableBuffer(device, bytes, 0);
+	if (visibility == null) {
+		stop(`newBufferWithLength failed for ${labelOf(descriptor.label)}`);
+	}
+	mtlSetLabel(visibility as Ptr<void>, labelText(descriptor.label));
+	return visibility;
 }
 
 export function destroyQuerySet(querySet: GPUQuerySet): void {
