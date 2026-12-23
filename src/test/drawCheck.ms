@@ -24,6 +24,7 @@ import {
 	addVertex,
 } from "../void3d/meshData";
 import { BILLBOARD_INSTANCE_STRIDE } from "../void3d/billboard";
+import { PARTICLE_CORNERS } from "../void3d/shader3d";
 import { added } from "./drawHelpers";
 import { Material, Phase, NO_UNIFORMS, UniformBlock, rawView } from "../void3d/material";
 import {
@@ -47,6 +48,7 @@ import {
 	stillBound,
 	takeListRows,
 } from "../void3d/draw";
+import { QUAD_INDICES } from "../void3d/draw/gpuMesh";
 
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 const UP: Vec3 = { x: 0.0, y: 1.0, z: 0.0 };
@@ -377,4 +379,14 @@ test "each draw of a staged list takes the rows after the draws before it" {
 	assert context.takeListRows(3) == 256 + row;
 	assert context.takeListRows(2) == 256 + 4 * row;
 	assert context.listCursor == 6 && context.listNext == 3;
+}
+
+test "a quad a kernel writes names each of its four corners once and draws the two triangles of the six" {
+	let named = new Set<uint16>();
+	for (let i = 0; i < QUAD_VERTEX_COUNT; i++) {
+		const drawn = PARTICLE_CORNERS[QUAD_INDICES[i] as int32];
+		assert drawn.x == PARTICLE_CORNERS[i].x && drawn.y == PARTICLE_CORNERS[i].y;
+		named.add(QUAD_INDICES[i]);
+	}
+	assert named.size == 4;
 }

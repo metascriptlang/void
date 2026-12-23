@@ -93,7 +93,8 @@ export const EXTERNAL_GENERATION: int32 = -1;
 
 // The vertices a quad layout draws per instance: PARTICLE_CORNERS in shader3d.ms.
 export const QUAD_VERTEX_COUNT: int32 = 6;
-export const QUAD_INDICES: uint16[QUAD_VERTEX_COUNT] = [0, 1, 2, 3, 4, 5];
+// The same corners with the two its triangles share named once, so a GPU shades four vertices a quad.
+export const QUAD_INDICES: uint16[QUAD_VERTEX_COUNT] = [0, 1, 2, 0, 2, 5];
 
 export function fullscreen(
 	this typeof GpuMesh,
