@@ -363,7 +363,8 @@ read from the log.
    Then `msc check tests/integration/backendContract.ms` (a 2D program and the particles) for every
    backend the host does not run (D3D12, GL on Windows, Linux and Android, Metal on iOS, both web
    builds, the dummy), so a function one backend lacks is red on any host rather than on the first
-   machine that builds it.
+   machine that builds it. `src/webgpu/js/` is not among them: `targetCheck.ms` above is what
+   compiles it, so a change to the calls of `device.ms` runs both.
 2. The demo entry builds and runs, then the integration programs, each with its named misuse
    runs; `mixedFrame` with its controls and both registration orders. Then the backend checks of
    the host: `webgpuD3d12Check` and the door checks (`doorZeroHandleCheck`, `doorComputeCheck`,
