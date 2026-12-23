@@ -1759,10 +1759,12 @@ function writeBlocks<T>(
 }
 
 function viewDimensionName(dimension: ViewDimension): string {
-	if (dimension == ViewDimension.TwoD) { return "2d"; }
-	if (dimension == ViewDimension.TwoDArray) { return "2d-array"; }
-	if (dimension == ViewDimension.Cube) { return "cube"; }
-	return "3d";
+	return match (dimension) {
+		ViewDimension.TwoD => "2d",
+		ViewDimension.TwoDArray => "2d-array",
+		ViewDimension.Cube => "cube",
+		ViewDimension.ThreeD => "3d",
+	};
 }
 
 function viewDimensionOf(name: string): ViewDimension {
@@ -1787,11 +1789,15 @@ export function createView(view: ViewRecord, descriptor: GPUTextureViewDescripto
 	});
 }
 
+function coversLayers(this view: ViewRecord, texture: TextureRecord): boolean {
+	return view.baseLayer == 0 && view.layerCount == texture.layers;
+}
+
 @noinline function checkSampledView(binding: int32, v: int32): void {
 	const t = textureRecords.slotIndex(viewRecords.slots[v].texture);
 	const target = textures[t].target;
 	const dimension = views[v].dimension;
-	const whole = viewRecords.slots[v].baseLayer == 0 && viewRecords.slots[v].layerCount == textureRecords.slots[t].layers;
+	const whole = viewRecords.slots[v].coversLayers(textureRecords.slots[t]);
 	if (target == GL_TEXTURE_3D && dimension == ViewDimension.ThreeD) { return; }
 	if (target == GL_TEXTURE_CUBE_MAP && dimension == ViewDimension.Cube) { return; }
 	if (target == GL_TEXTURE_2D_ARRAY && dimension == ViewDimension.TwoDArray && whole) { return; }
@@ -2251,19 +2257,21 @@ export function createBindGroup(id: uint32, descriptor: GPUBindGroupDescriptor):
 	put(bindGroups, id, slot);
 }
 
-function resourceOf(shader: int32, group: int32, binding: int32, kind: BindingKind): int32 {
-	for (let r = 0; r < shaders[shader].resourceCount; r++) {
-		const resource = shaders[shader].resources[r];
-		if (addressesBinding(group, binding, resource.binding, resource.kind) && resource.kind == kind) { return r; }
+function samplesTexture(this shader: ShaderSlot, group: int32, binding: int32): boolean {
+	for (let r = 0; r < shader.resourceCount; r++) {
+		const resource: Borrow<ResourceBinding> = shader.resources[r];
+		if (resource.kind == BindingKind.Texture && addressesBinding(group, binding, resource.binding, resource.kind)) {
+			return true;
+		}
 	}
-	return -1;
+	return false;
 }
 
 @noinline function checkStorageView(entry: GPUBindGroupEntry, v: int32): void {
 	const t = textureRecords.slotIndex(viewRecords.slots[v].texture);
 	const dimension = views[v].dimension;
-	const whole = dimension == ViewDimension.ThreeD || (viewRecords.slots[v].baseLayer == 0 && viewRecords.slots[v].layerCount == textureRecords.slots[t].layers);
-	if (dimension != ViewDimension.TwoD && !whole) {
+	if (dimension == ViewDimension.TwoD || dimension == ViewDimension.ThreeD) { return; }
+	if (!viewRecords.slots[v].coversLayers(textureRecords.slots[t])) {
 		stop(`bind group entry ${entry.binding}: a ${viewDimensionName(dimension)} storage view must cover the whole GPUTexture on gl, because glBindImageTexture binds one layer or all of them`);
 	}
 }
@@ -2271,7 +2279,7 @@ function resourceOf(shader: int32, group: int32, binding: int32, kind: BindingKi
 @noinline function checkEntryView(shader: int32, group: int32, entry: GPUBindGroupEntry): void {
 	if (entry.textureView.id == 0) { return; }
 	const v = viewRecords.slotIndex(entry.textureView.id);
-	if (resourceOf(shader, group, entry.binding, BindingKind.Texture) >= 0) {
+	if (shaders[shader].samplesTexture(group, entry.binding)) {
 		checkSampledView(entry.binding, v);
 	} else {
 		checkStorageView(entry, v);
