@@ -1136,14 +1136,8 @@ export function pushVertex(
 ): void {
 	const base: int32 = vertexSlot() * VERTEX_FLOATS;
 	growTo(activeContext.vertices, base + VERTEX_FLOATS);
-	activeContext.vertices[base] = x;
-	activeContext.vertices[base + 1] = y;
-	activeContext.vertices[base + 2] = u;
-	activeContext.vertices[base + 3] = v;
-	activeContext.vertices[base + 4] = r;
-	activeContext.vertices[base + 5] = g;
-	activeContext.vertices[base + 6] = b;
-	activeContext.vertices[base + 7] = a;
+	const record: float32[8] = [x, y, u, v, r, g, b, a];
+	copyFloats(activeContext.vertices, base, record, 0, VERTEX_FLOATS);
 	activeContext.vertexTotal = activeContext.vertexTotal + 1;
 }
 
@@ -1229,23 +1223,10 @@ export function putSpriteInstance(
 	u0: float32, v0: float32, u1: float32, v1: float32,
 	color: Color,
 ): void {
-	const base: int32 = index * REC_SPRITE_FLOATS;
-	activeContext.spriteInstances[base + REC_SPRITE_AFFINE] = a;
-	activeContext.spriteInstances[base + REC_SPRITE_AFFINE + 1] = b;
-	activeContext.spriteInstances[base + REC_SPRITE_AFFINE + 2] = c;
-	activeContext.spriteInstances[base + REC_SPRITE_AFFINE + 3] = d;
-	activeContext.spriteInstances[base + REC_SPRITE_ORIGIN_SIZE] = tx;
-	activeContext.spriteInstances[base + REC_SPRITE_ORIGIN_SIZE + 1] = ty;
-	activeContext.spriteInstances[base + REC_SPRITE_ORIGIN_SIZE + 2] = w;
-	activeContext.spriteInstances[base + REC_SPRITE_ORIGIN_SIZE + 3] = h;
-	activeContext.spriteInstances[base + REC_SPRITE_UV] = u0;
-	activeContext.spriteInstances[base + REC_SPRITE_UV + 1] = v0;
-	activeContext.spriteInstances[base + REC_SPRITE_UV + 2] = u1;
-	activeContext.spriteInstances[base + REC_SPRITE_UV + 3] = v1;
-	activeContext.spriteInstances[base + REC_SPRITE_COLOR] = color.r;
-	activeContext.spriteInstances[base + REC_SPRITE_COLOR + 1] = color.g;
-	activeContext.spriteInstances[base + REC_SPRITE_COLOR + 2] = color.b;
-	activeContext.spriteInstances[base + REC_SPRITE_COLOR + 3] = color.a;
+	const record: float32[REC_SPRITE_FLOATS] = [
+		a, b, c, d, tx, ty, w, h, u0, v0, u1, v1, color.r, color.g, color.b, color.a,
+	];
+	copyFloats(activeContext.spriteInstances, index * REC_SPRITE_FLOATS, record, 0, REC_SPRITE_FLOATS);
 }
 
 export function uiInstanceCount(): int32 { return activeContext.uiInstanceTotal; }
@@ -1487,40 +1468,42 @@ function scissorClipFor(pipeline: Pipeline): Clip {
 	return pipeline == Pipeline.Ui && instanceClipped(c) ? NO_CLIP : c;
 }
 
+const commandStart: float32[] = new Array(COMMAND_FLOATS);
+
 function startCommandUnder(kind: CommandKind, reason: BreakReason, clip: Clip): int32 {
 	const base: int32 = commandSlot() * COMMAND_FLOATS;
 	growTo(activeContext.commands, base + COMMAND_FLOATS);
-	for (let i: int32 = 0; i < COMMAND_FLOATS; i++) { activeContext.commands[base + i] = 0.0; }
-	activeContext.commands[base + CMD_KIND] = (kind as int32) as float32;
-	activeContext.commands[base + CMD_EFFECT] = NO_EFFECT as float32;
-	activeContext.commands[base + CMD_BREAK] = (reason as int32) as float32;
-	activeContext.commands[base + CMD_CLIP_X] = clip.x;
-	activeContext.commands[base + CMD_CLIP_Y] = clip.y;
-	activeContext.commands[base + CMD_CLIP_W] = clip.w;
-	activeContext.commands[base + CMD_CLIP_H] = clip.h;
-	activeContext.commands[base + CMD_CLIP_U_X] = clip.ux;
-	activeContext.commands[base + CMD_CLIP_U_Y] = clip.uy;
-	activeContext.commands[base + CMD_CLIP_U_MIN] = clip.uMin;
-	activeContext.commands[base + CMD_CLIP_U_MAX] = clip.uMax;
-	activeContext.commands[base + CMD_CLIP_V_X] = clip.vx;
-	activeContext.commands[base + CMD_CLIP_V_Y] = clip.vy;
-	activeContext.commands[base + CMD_CLIP_V_MIN] = clip.vMin;
-	activeContext.commands[base + CMD_CLIP_V_MAX] = clip.vMax;
+	commandStart[CMD_KIND] = (kind as int32) as float32;
+	commandStart[CMD_EFFECT] = NO_EFFECT as float32;
+	commandStart[CMD_BREAK] = (reason as int32) as float32;
+	commandStart[CMD_CLIP_X] = clip.x;
+	commandStart[CMD_CLIP_Y] = clip.y;
+	commandStart[CMD_CLIP_W] = clip.w;
+	commandStart[CMD_CLIP_H] = clip.h;
+	commandStart[CMD_CLIP_U_X] = clip.ux;
+	commandStart[CMD_CLIP_U_Y] = clip.uy;
+	commandStart[CMD_CLIP_U_MIN] = clip.uMin;
+	commandStart[CMD_CLIP_U_MAX] = clip.uMax;
+	commandStart[CMD_CLIP_V_X] = clip.vx;
+	commandStart[CMD_CLIP_V_Y] = clip.vy;
+	commandStart[CMD_CLIP_V_MIN] = clip.vMin;
+	commandStart[CMD_CLIP_V_MAX] = clip.vMax;
 	const round: RoundClip = clip.round;
-	activeContext.commands[base + CMD_CLIP_ROUND_U] = round.ux;
-	activeContext.commands[base + CMD_CLIP_ROUND_U + 1] = round.uy;
-	activeContext.commands[base + CMD_CLIP_ROUND_U + 2] = round.uOffset;
-	activeContext.commands[base + CMD_CLIP_ROUND_U + 3] = round.uHalf;
-	activeContext.commands[base + CMD_CLIP_ROUND_V] = round.vx;
-	activeContext.commands[base + CMD_CLIP_ROUND_V + 1] = round.vy;
-	activeContext.commands[base + CMD_CLIP_ROUND_V + 2] = round.vOffset;
-	activeContext.commands[base + CMD_CLIP_ROUND_V + 3] = round.vHalf;
-	activeContext.commands[base + CMD_CLIP_RADII] = round.topLeft;
-	activeContext.commands[base + CMD_CLIP_RADII + 1] = round.topRight;
-	activeContext.commands[base + CMD_CLIP_RADII + 2] = round.bottomRight;
-	activeContext.commands[base + CMD_CLIP_RADII + 3] = round.bottomLeft;
-	activeContext.commands[base + CMD_RT_MODE] = activeContext.renderTargetScale;
-	activeContext.commands[base + CMD_SCOPE] = activeContext.scopeNow as float32;
+	commandStart[CMD_CLIP_ROUND_U] = round.ux;
+	commandStart[CMD_CLIP_ROUND_U + 1] = round.uy;
+	commandStart[CMD_CLIP_ROUND_U + 2] = round.uOffset;
+	commandStart[CMD_CLIP_ROUND_U + 3] = round.uHalf;
+	commandStart[CMD_CLIP_ROUND_V] = round.vx;
+	commandStart[CMD_CLIP_ROUND_V + 1] = round.vy;
+	commandStart[CMD_CLIP_ROUND_V + 2] = round.vOffset;
+	commandStart[CMD_CLIP_ROUND_V + 3] = round.vHalf;
+	commandStart[CMD_CLIP_RADII] = round.topLeft;
+	commandStart[CMD_CLIP_RADII + 1] = round.topRight;
+	commandStart[CMD_CLIP_RADII + 2] = round.bottomRight;
+	commandStart[CMD_CLIP_RADII + 3] = round.bottomLeft;
+	commandStart[CMD_RT_MODE] = activeContext.renderTargetScale;
+	commandStart[CMD_SCOPE] = activeContext.scopeNow as float32;
+	copyFloats(activeContext.commands, base, commandStart, 0, COMMAND_FLOATS);
 	activeContext.commandTotal = activeContext.commandTotal + 1;
 	return base;
 }
