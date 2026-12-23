@@ -65,15 +65,15 @@ export function fromTranslation(this typeof Transform3D, position: Vec3): Transf
 }
 
 // The matrix a node's own transform describes, before its parent is applied.
-export function toMatrix(this t: Transform3D): Mat4 {
+@inline export function toMatrix(this t: Transform3D): Mat4 {
 	return composeTransform(t.position, t.rotation, t.scale);
 }
 
-export function endsSubtree(this flags: BitSet<NodeFlag>): boolean {
+@inline export function endsSubtree(this flags: BitSet<NodeFlag>): boolean {
 	return !flags.has(NodeFlag.Visible) ||
 		(flags.has(NodeFlag.Culled) && flags.has(NodeFlag.InheritCulled));
 }
 
-export function emitsSelf(this flags: BitSet<NodeFlag>): boolean {
+@inline export function emitsSelf(this flags: BitSet<NodeFlag>): boolean {
 	return !flags.has(NodeFlag.Culled);
 }

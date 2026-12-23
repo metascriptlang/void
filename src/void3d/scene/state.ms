@@ -90,7 +90,7 @@ export function nodeCount(this scene: Scene3D): int32 {
 }
 
 // True when `id` still names the node it was handed out for.
-export function isLive(this scene: Readonly<Scene3D>, id: NodeId3D): boolean {
+@inline export function isLive(this scene: Readonly<Scene3D>, id: NodeId3D): boolean {
 	if (scene.closed || id.scene != scene.serial) { return false; }
 	return scene.slots.isCurrent(id.index, id.generation);
 }
@@ -100,7 +100,7 @@ export function nodeIdAt(this scene: Scene3D, index: int32): NodeId3D {
 	return { scene: scene.serial, index: index, generation: scene.slots.generations[index] };
 }
 
-export function liveRow(this scene: Scene3D, id: NodeId3D, call: string): int32 {
+@inline export function liveRow(this scene: Scene3D, id: NodeId3D, call: string): int32 {
 	if (scene.isLive(id)) { return id.index; }
 	return scene.stopOnDeadId(id, call);
 }

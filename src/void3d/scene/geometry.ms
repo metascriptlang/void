@@ -18,8 +18,6 @@ export enum SceneSyncError {
 	Morph,
 }
 
-// Each frame: sync the matrices, and rebuild the list only when the structure moved. A steady
-// frame with a moving node rewrites `world` in place rather than walking the tree again.
 export function syncSceneSkinGeometry(scene: Scene3D): Result<int32, SkinGeometryError> {
 	scene.requireOpen("syncSceneSkinGeometry");
 	if (scene.skinNodes < 0) { return Result.err(SkinGeometryError.Shape); }

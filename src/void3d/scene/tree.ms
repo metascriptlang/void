@@ -6,10 +6,13 @@ import { Scene3D, nodeIdAt, liveRow, NO_RATIO_SOURCE, requireOpen, requireOwn } 
 import { markStructureChanged, markMoved, resetWorld } from "./changes";
 
 function freshNode(kind: NodeKind, payload: int32): Object3D {
-	return { kind: kind, layers: DEFAULT_LAYERS, renderOrder: 0, payload: payload, name: "", children: [] };
+	return {
+		kind: kind, layers: DEFAULT_LAYERS, renderOrder: 0, payload: payload, name: "", children: [],
+	};
 }
 
-const FRESH_FLAGS: BitSet<NodeFlag> = (0 as BitSet<NodeFlag>).incl(NodeFlag.Visible).incl(NodeFlag.PosChanged);
+const FRESH_FLAGS: BitSet<NodeFlag> =
+	(0 as BitSet<NodeFlag>).incl(NodeFlag.Visible).incl(NodeFlag.PosChanged);
 
 export function newSlot(
 	scene: Scene3D, kind: NodeKind, parent: int32, payload: int32, local: Transform3D,
@@ -137,7 +140,8 @@ export function attach(scene: Scene3D, parent: NodeId3D, node: NodeId3D): void {
 	placeNode(scene, parent, node, null, "attach");
 }
 
-// The node and its subtree leave the drawn tree without being freed, as a node addGroup made with no parent.
+// The node and its subtree leave the drawn tree without being freed, as a node addGroup made with
+// no parent.
 export function detach(scene: Scene3D, id: NodeId3D): void {
 	scene.requireOpen("detach");
 	scene.requireOwn(id, "detach");

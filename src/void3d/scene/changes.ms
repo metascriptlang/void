@@ -8,7 +8,7 @@ export function markStructureChanged(scene: Scene3D): void {
 	scene.structureRevision = scene.structureRevision + 1;
 }
 
-export function markMoved(this scene: Scene3D, row: int32): void {
+@inline export function markMoved(this scene: Scene3D, row: int32): void {
 	scene.posChanged = true;
 	scene.moved.push(row);
 }
@@ -23,7 +23,7 @@ export function markItemDirty(this scene: Scene3D, index: int32): void {
 	scene.queueItemWrite(index, ItemWrite.Whole);
 }
 
-export function queueItemWrite(this scene: Scene3D, index: int32, write: ItemWrite): void {
+@inline export function queueItemWrite(this scene: Scene3D, index: int32, write: ItemWrite): void {
 	if (scene.nodes[index].kind != NodeKind.Mesh) { return; }
 	const payload: int32 = scene.nodes[index].payload;
 	const slot: int32 = scene.meshes[payload].drawSlot;

@@ -38,6 +38,7 @@ function cullingColliderFor(this scene: Scene3D, index: int32): CullingCollider 
 	return null;
 }
 
+// What an item is culled by: the node's collider, else an instanced node's rows' bounds.
 function itemColliderFor(this scene: Scene3D, index: int32): CullingCollider | null {
 	const own: CullingCollider | null = scene.cullingColliderFor(index);
 	if (own !== null) { return own; }
@@ -141,6 +142,8 @@ function fillDrawList(
 	return items.length as int32;
 }
 
+// Each frame: sync the matrices, and rebuild the list only when the structure moved. A steady
+// frame with a moving node rewrites `world` in place rather than walking the tree again.
 export function refresh(scene: Scene3D, ref items: Vec<DrawItem>): int32 {
 	if (scene.closed) { stopOnClosed("refresh"); }
 	const updated = refreshChecked(scene, items);
