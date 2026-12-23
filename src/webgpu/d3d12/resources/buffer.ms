@@ -7,11 +7,13 @@ import {
 	dx12ResourceMap,
 	dx12ResourceUnmap,
 } from "../d3d12.h";
+import { has } from "../conv.ms";
 import { FrameRing, NativeError, checked, stop } from "../frame.ms";
 import {
 	HEAP_DEFAULT,
 	HEAP_READBACK,
 	HEAP_UPLOAD,
+	alignUp,
 	allocateBuffer,
 	releaseAfterUse,
 	releaseNow,
@@ -28,8 +30,8 @@ import {
 } from "../tracker.ms";
 import { GPUBuffer, GPUBufferDescriptor, GPUBufferUsage } from "../../types.ms";
 import { bufferRecords, put, slotOf, vacate } from "../../pool.ms";
-import { NO_TRACKING, Resources, frameBase, has } from "./state.ms";
-import { UPLOAD_ALIGNMENT, alignUp, upload } from "./upload.ms";
+import { NO_TRACKING, Resources, frameBase } from "./state.ms";
+import { UPLOAD_ALIGNMENT, upload } from "./upload.ms";
 
 const CONSTANT_BUFFER_ALIGNMENT: uint64 = 256;
 

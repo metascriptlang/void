@@ -1,4 +1,5 @@
 import { dx12TextureSrv, dx12TextureUav } from "../d3d12.h";
+import { has } from "../conv.ms";
 import { FrameRing, NativeError, checked, stop } from "../frame.ms";
 import { Resources } from "../resources.ms";
 import { GPUTextureUsage } from "../../types.ms";
@@ -11,8 +12,6 @@ const VIEW_2D_ARRAY: int32 = 1;
 const VIEW_CUBE: int32 = 2;
 const VIEW_CUBE_ARRAY: int32 = 3;
 const VIEW_3D: int32 = 4;
-
-@inline function has(flags: int32, flag: int32): boolean { return (flags & flag) != 0; }
 
 function viewDimensionOf(name: string): int32 {
 	return match (name) {

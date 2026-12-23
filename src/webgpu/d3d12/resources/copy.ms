@@ -4,8 +4,9 @@ import {
 	dx12MemoryWriteRows,
 	dx12QueryResolve,
 } from "../d3d12.h";
-import { FormatInfo, copyableFormat } from "../conv.ms";
+import { FormatInfo, copyableFormat, has } from "../conv.ms";
 import { FrameRing, NativeError, checked, stop } from "../frame.ms";
+import { alignUp } from "../memory.ms";
 import {
 	STATE_COPY_DEST,
 	STATE_COPY_SOURCE,
@@ -25,7 +26,7 @@ import {
 } from "../../types.ms";
 import { TextureRecord, bufferRecords, slotOf, textureRecords } from "../../pool.ms";
 import { copyRegion, useBuffer } from "./buffer.ms";
-import { Resources, frameBase, has } from "./state.ms";
+import { Resources, frameBase } from "./state.ms";
 import {
 	TEXTURE_DATA_PLACEMENT_ALIGNMENT,
 	footprintOf,
@@ -33,7 +34,7 @@ import {
 	subresourceOf,
 	useSubresources,
 } from "./texture.ms";
-import { alignUp, upload } from "./upload.ms";
+import { upload } from "./upload.ms";
 
 const TEXTURE_DATA_PITCH_ALIGNMENT: uint64 = 256;
 

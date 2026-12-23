@@ -1,5 +1,5 @@
 import { dx12CopyBufferTexture, dx12CopyableFootprint, dx12MemoryZero } from "../d3d12.h";
-import { FormatInfo, copyableFormat, formatInfo } from "../conv.ms";
+import { FormatInfo, copyableFormat, formatInfo, has } from "../conv.ms";
 import { FrameRing, NativeError, checked, stop } from "../frame.ms";
 import { allocateTexture, releaseAfterUse } from "../memory.ms";
 import {
@@ -12,7 +12,7 @@ import {
 } from "../tracker.ms";
 import { GPUTextureUsage, alignedToBlock } from "../../types.ms";
 import { TextureRecord, put, slotOf, textureRecords, vacate } from "../../pool.ms";
-import { NO_TARGET, Resources, TextureNative, has } from "./state.ms";
+import { NO_TARGET, Resources, TextureNative } from "./state.ms";
 import { upload } from "./upload.ms";
 
 export const TEXTURE_DATA_PLACEMENT_ALIGNMENT: uint64 = 512;

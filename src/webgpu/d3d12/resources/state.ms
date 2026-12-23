@@ -70,8 +70,6 @@ const NO_FORMAT: FormatInfo = {
 };
 export const NO_TEXTURE: TextureNative = { native: 0, placement: COMMITTED, info: NO_FORMAT, tracked: NO_TRACKING, target: NO_TARGET };
 
-@inline export function has(flags: int32, flag: int32): boolean { return (flags & flag) != 0; }
-
 export function closedResources(): Resources {
 	return { device: 0, memory: closedMemory(), tracker: newTracker(), buffers: [NO_BUFFER], textures: [NO_TEXTURE], uploads: [] };
 }

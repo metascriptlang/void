@@ -84,7 +84,7 @@ function bufferKind(heapType: int32): HeapKind | null {
 	return null;
 }
 
-function alignUp(value: uint64, alignment: uint64): uint64 {
+@inline export function alignUp(value: uint64, alignment: uint64): uint64 {
 	return (value + alignment - 1) / alignment * alignment;
 }
 

@@ -1,6 +1,6 @@
 import { dx12ResourceMap } from "../d3d12.h";
 import { NativeError, checked } from "../frame.ms";
-import { HEAP_UPLOAD, allocateBuffer, releaseNow } from "../memory.ms";
+import { HEAP_UPLOAD, alignUp, allocateBuffer, releaseNow } from "../memory.ms";
 import { STATE_GENERIC_READ } from "../tracker.ms";
 import { Resources, UploadPage } from "./state.ms";
 
@@ -13,10 +13,6 @@ struct Staged {
 	native: uint64;
 	offset: uint64;
 	pointer: uint64;
-}
-
-@inline export function alignUp(value: uint64, alignment: uint64): uint64 {
-	return (value + alignment - 1) / alignment * alignment;
 }
 
 function uploadPage(ref r: Resources, capacity: uint64): Result<UploadPage, NativeError> {

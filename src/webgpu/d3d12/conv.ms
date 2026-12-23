@@ -96,3 +96,5 @@ export function copyableFormat(info: FormatInfo): int32 {
 export function compareFunction(compare: string | null, member: string): int32 {
 	return compareNative(COMPARE_FUNCTIONS, compare, member, "d3d12");
 }
+
+@inline export function has(flags: int32, flag: int32): boolean { return (flags & flag) != 0; }
