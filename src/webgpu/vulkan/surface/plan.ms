@@ -1,4 +1,5 @@
 import { formatInfo, imageUsageBits } from "../conv";
+import { quarterTurn } from "../turn";
 import { GPUTextureFormat, stop } from "../../types.ms";
 
 export type PresentMode = "fifo" | "fifo-relaxed" | "immediate" | "mailbox";
@@ -78,12 +79,19 @@ export struct SwapchainPlan {
 }
 
 function swappedOrder(format: GPUTextureFormat): GPUTextureFormat {
-	if (format == "rgba8unorm") { return "bgra8unorm"; }
-	if (format == "bgra8unorm") { return "rgba8unorm"; }
-	if (format == "rgba8unorm-srgb") { return "bgra8unorm-srgb"; }
-	if (format == "bgra8unorm-srgb") { return "rgba8unorm-srgb"; }
 	const value: string = format;
-	stop(`GPUCanvasConfiguration.format '${value}' is not a swapchain format: use rgba8unorm, bgra8unorm or their -srgb forms`);
+	return match (value) {
+		"rgba8unorm" => "bgra8unorm",
+		"bgra8unorm" => "rgba8unorm",
+		"rgba8unorm-srgb" => "bgra8unorm-srgb",
+		"bgra8unorm-srgb" => "rgba8unorm-srgb",
+		_ => {
+			stop(
+				`GPUCanvasConfiguration.format '${value}' is not a swapchain format: use ` +
+					"rgba8unorm, bgra8unorm or their -srgb forms",
+			);
+		},
+	};
 }
 
 function listed(formats: Readonly<Span<SurfaceFormat>>, native: int32): boolean {
@@ -93,28 +101,38 @@ function listed(formats: Readonly<Span<SurfaceFormat>>, native: int32): boolean 
 	return false;
 }
 
-export function chooseFormat(formats: Readonly<Span<SurfaceFormat>>, wanted: GPUTextureFormat): GPUTextureFormat {
+export function chooseFormat(
+	formats: Readonly<Span<SurfaceFormat>>,
+	wanted: GPUTextureFormat,
+): GPUTextureFormat {
+	const member = "GPUCanvasConfiguration.format";
 	const other = swappedOrder(wanted);
-	if (listed(formats, formatInfo(wanted, 0, "GPUCanvasConfiguration.format").native)) { return wanted; }
-	if (listed(formats, formatInfo(other, 0, "GPUCanvasConfiguration.format").native)) { return other; }
+	if (listed(formats, formatInfo(wanted, 0, member).native)) { return wanted; }
+	if (listed(formats, formatInfo(other, 0, member).native)) { return other; }
 	const value: string = wanted;
-	stop(`GPUCanvasConfiguration.format '${value}' is not supported by the surface, nor is its swapped channel order`);
+	stop(
+		`${member} '${value}' is not supported by the surface, nor is its swapped channel order`,
+	);
 }
 
 function presentModeCode(mode: PresentMode): uint32 {
 	const value: string = mode;
-	const code = match (value) {
-		"immediate" => PRESENT_IMMEDIATE as int32,
-		"mailbox" => PRESENT_MAILBOX as int32,
-		"fifo-relaxed" => PRESENT_FIFO_RELAXED as int32,
-		"fifo" => PRESENT_FIFO as int32,
+	return match (value) {
+		"immediate" => PRESENT_IMMEDIATE,
+		"mailbox" => PRESENT_MAILBOX,
+		"fifo-relaxed" => PRESENT_FIFO_RELAXED,
+		"fifo" => PRESENT_FIFO,
 		_ => { stop(`present mode '${value}' is not supported`); },
 	};
-	return code as uint32;
 }
 
 export function choosePresentMode(modes: Readonly<Span<uint32>>, wanted: PresentMode): uint32 {
-	const fallbacks: uint32[4] = [PRESENT_IMMEDIATE, PRESENT_MAILBOX, PRESENT_FIFO_RELAXED, PRESENT_FIFO];
+	const fallbacks: uint32[4] = [
+		PRESENT_IMMEDIATE,
+		PRESENT_MAILBOX,
+		PRESENT_FIFO_RELAXED,
+		PRESENT_FIFO,
+	];
 	const target = presentModeCode(wanted);
 	let index: int32 = 0;
 	while (fallbacks[index] != target) { index++; }
@@ -134,70 +152,93 @@ export function chooseImageCount(caps: SurfaceCaps, presentMode: uint32): uint32
 	return count;
 }
 
-function clamp(value: uint32, low: uint32, high: uint32): uint32 {
-	return value < low ? low : (value > high ? high : value);
-}
-
 export function chooseCompositeAlpha(supported: uint32): uint32 {
-	const order: uint32[4] = [ALPHA_OPAQUE, ALPHA_PRE_MULTIPLIED, ALPHA_POST_MULTIPLIED, ALPHA_INHERIT];
-	for (let i: int32 = 0; i < 4; i++) {
-		if ((supported & order[i]) != 0) { return order[i]; }
+	const order: uint32[4] = [
+		ALPHA_OPAQUE,
+		ALPHA_PRE_MULTIPLIED,
+		ALPHA_POST_MULTIPLIED,
+		ALPHA_INHERIT,
+	];
+	for (const alpha of order) {
+		if ((supported & alpha) != 0) { return alpha; }
 	}
 	stop(`the surface supports no composite alpha mode (flags ${supported})`);
 }
 
 export function rotationDegrees(transform: uint32): int32 {
-	if (transform == TRANSFORM_ROTATE_90) { return 90; }
-	if (transform == TRANSFORM_ROTATE_180) { return 180; }
-	if (transform == TRANSFORM_ROTATE_270) { return 270; }
-	return 0;
+	return match (transform) {
+		TRANSFORM_ROTATE_90 => 90,
+		TRANSFORM_ROTATE_180 => 180,
+		TRANSFORM_ROTATE_270 => 270,
+		_ => 0,
+	};
 }
 
 function preTransformOf(caps: SurfaceCaps): uint32 {
 	const current = caps.currentTransform;
-	const turn = current == TRANSFORM_ROTATE_90 || current == TRANSFORM_ROTATE_180 || current == TRANSFORM_ROTATE_270;
-	if (turn && (caps.transforms & current) != 0) { return current; }
+	if (rotationDegrees(current) != 0 && (caps.transforms & current) != 0) { return current; }
 	if ((caps.transforms & TRANSFORM_IDENTITY) == 0) {
-		stop(`the surface supports neither its current transform ${current} as a rotation nor the identity (transforms ${caps.transforms})`);
+		stop(
+			`the surface supports neither its current transform ${current} as a rotation nor the ` +
+				`identity (transforms ${caps.transforms})`,
+		);
 	}
 	return TRANSFORM_IDENTITY;
 }
 
-export function planSwapchain(info: SurfaceInfo, config: SurfaceConfig): Result<SwapchainPlan, SurfaceError> {
+struct Extent {
+	width: uint32;
+	height: uint32;
+}
+
+function clamp(value: uint32, low: uint32, high: uint32): uint32 {
+	return value < low ? low : (value > high ? high : value);
+}
+
+function chooseExtent(caps: SurfaceCaps, width: uint32, height: uint32): Extent {
+	const fits = width >= caps.minWidth &&
+		width <= caps.maxWidth &&
+		height >= caps.minHeight &&
+		height <= caps.maxHeight;
+	if (fits) { return { width: width, height: height }; }
+	if (caps.currentWidth != UNDEFINED_EXTENT) {
+		return { width: caps.currentWidth, height: caps.currentHeight };
+	}
+	return {
+		width: clamp(width, caps.minWidth, caps.maxWidth),
+		height: clamp(height, caps.minHeight, caps.maxHeight),
+	};
+}
+
+export function planSwapchain(
+	info: SurfaceInfo,
+	config: SurfaceConfig,
+): Result<SwapchainPlan, SurfaceError> {
 	const caps = info.caps;
 	const format = chooseFormat(info.formats, config.format);
 	const usage = imageUsageBits(config.usage, false);
 	if ((usage & ~caps.usage) != 0) {
-		stop(`GPUCanvasConfiguration.usage ${config.usage} needs image usage ${usage}, beyond the surface's ${caps.usage}`);
+		stop(
+			`GPUCanvasConfiguration.usage ${config.usage} needs image usage ${usage}, beyond the ` +
+				`surface's ${caps.usage}`,
+		);
 	}
 	const preTransform = preTransformOf(caps);
-	let width = config.width as uint32;
-	let height = config.height as uint32;
-	const fits = width >= caps.minWidth && width <= caps.maxWidth && height >= caps.minHeight && height <= caps.maxHeight;
-	if (!fits && caps.currentWidth == UNDEFINED_EXTENT) {
-		width = clamp(width, caps.minWidth, caps.maxWidth);
-		height = clamp(height, caps.minHeight, caps.maxHeight);
-	} else if (!fits) {
-		width = caps.currentWidth;
-		height = caps.currentHeight;
-	}
-	if (width == 0 || height == 0) { return Result.err(SurfaceError.ZeroExtent); }
-	if (preTransform == TRANSFORM_ROTATE_90 || preTransform == TRANSFORM_ROTATE_270) {
-		const logicalWidth = width;
-		width = height;
-		height = logicalWidth;
-	}
+	const upright = chooseExtent(caps, config.width as uint32, config.height as uint32);
+	if (upright.width == 0 || upright.height == 0) { return Result.err(SurfaceError.ZeroExtent); }
+	const rotation = rotationDegrees(preTransform);
+	const sideways = quarterTurn(rotation);
 	const presentMode = choosePresentMode(info.presentModes, config.presentMode);
 	return Result.ok({
 		format: format,
 		native: formatInfo(format, 0, "GPUCanvasConfiguration.format").native,
 		colorSpace: COLOR_SPACE_SRGB_NONLINEAR,
-		width: width,
-		height: height,
+		width: sideways ? upright.height : upright.width,
+		height: sideways ? upright.width : upright.height,
 		imageCount: chooseImageCount(caps, presentMode),
 		usage: usage,
 		preTransform: preTransform,
-		rotation: rotationDegrees(preTransform),
+		rotation: rotation,
 		compositeAlpha: chooseCompositeAlpha(caps.compositeAlpha),
 		presentMode: presentMode,
 	});

@@ -63,11 +63,13 @@ export struct Swapchain {
 }
 
 function surfaceFailure(code: int32): SurfaceError {
-	if (code == VULKAN_OUT_OF_DATE) { return SurfaceError.Outdated; }
-	if (code == VULKAN_SURFACE_LOST) { return SurfaceError.Lost; }
-	return match (failure(code)) {
-		ResourceError.OutOfMemory => SurfaceError.OutOfMemory,
-		ResourceError.DeviceLost => SurfaceError.DeviceLost,
+	return match (code) {
+		VULKAN_OUT_OF_DATE => SurfaceError.Outdated,
+		VULKAN_SURFACE_LOST => SurfaceError.Lost,
+		_ => match (failure(code)) {
+			ResourceError.OutOfMemory => SurfaceError.OutOfMemory,
+			ResourceError.DeviceLost => SurfaceError.DeviceLost,
+		},
 	};
 }
 
@@ -116,19 +118,7 @@ export function newSwapchain(surface: uint64, config: SurfaceConfig): Swapchain 
 	return {
 		surface: surface,
 		config: config,
-		plan: {
-			format: config.format,
-			native: 0,
-			colorSpace: 0,
-			width: 0,
-			height: 0,
-			imageCount: 0,
-			usage: 0,
-			preTransform: 0,
-			rotation: 0,
-			compositeAlpha: 0,
-			presentMode: 0,
-		},
+		plan: { format: config.format },
 		images: [],
 		current: -1,
 	};
