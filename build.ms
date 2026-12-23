@@ -21,6 +21,7 @@ import {
 	option,
 	path,
 	project,
+	removeDirTree,
 	runArtifact,
 	step,
 	systemCommand,
@@ -1095,6 +1096,23 @@ export const gate3d = step({
 	],
 });
 
+const gateChecks = [
+	compiler,
+	elsewhere,
+	tests,
+	dummy,
+	shaders,
+	backends,
+	js,
+	raiser,
+	isolated,
+	contracts,
+];
+const cachesRemovedOnceGreen = removeDirTree(path("out/gate-cache"));
+for (const check of gateChecks) {
+	cachesRemovedOnceGreen.deps.push(check);
+}
+
 export const gate =
 	chosenTests.length > 0
 		? step({
@@ -1107,16 +1125,5 @@ export const gate =
 			})
 		: step({
 				description: "Void's gate",
-				inputs: [
-					compiler,
-					elsewhere,
-					tests,
-					dummy,
-					shaders,
-					backends,
-					js,
-					raiser,
-					isolated,
-					contracts,
-				],
+				inputs: [...gateChecks, cachesRemovedOnceGreen],
 			});
