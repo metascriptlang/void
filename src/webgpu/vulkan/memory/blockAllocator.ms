@@ -210,6 +210,24 @@ function wantsDedicated(this m: MemoryAllocator, dedication: Dedication): boolea
 	};
 }
 
+function closedSlot(this group: MemoryGroup): int32 {
+	for (let i: int32 = 0; i < group.blocks.length; i++) {
+		if (group.blocks[i].memory == 0) { return i; }
+	}
+	return -1;
+}
+
+function allocateDedicated(
+	ref m: MemoryAllocator,
+	group: int32,
+	request: MemoryRequest,
+): Result<MemoryAllocation, MemoryError> {
+	const closed = m.groups[group].closedSlot();
+	const slot = try addBlock(m, group, request.size, request.owner, true, closed);
+	const whole = try blockAllocate(m.groups[group].blocks[slot], request.size);
+	return Result.ok(m.placed(group, slot, whole, request, 1));
+}
+
 export function memoryAllocate(
 	ref m: MemoryAllocator,
 	request: MemoryRequest,
@@ -218,38 +236,41 @@ export function memoryAllocate(
 	const group = typeIndex * 2 + (request.tiling as int32);
 	const properties = m.device.types[typeIndex].properties;
 	let alignment = Math.max(request.alignment, 1 as uint64);
-	if (properties.has(MemoryProperty.HostVisible) &&
-		!properties.has(MemoryProperty.HostCoherent)) {
+	if (
+		properties.has(MemoryProperty.HostVisible) && !properties.has(MemoryProperty.HostCoherent)
+	) {
 		alignment = Math.max(alignment, m.device.nonCoherentAtomSize);
 	}
 
 	const blockSize = m.blockSizeOf(typeIndex);
 	const padded = request.size + alignment - 1;
 	if (padded > blockSize / 2 || m.wantsDedicated(request.dedication)) {
-		let free: int32 = -1;
-		for (let i: int32 = 0; i < m.groups[group].blocks.length && free < 0; i++) {
-			if (m.groups[group].blocks[i].memory == 0) { free = i; }
-		}
-		const slot = try addBlock(m, group, request.size, request.owner, true, free);
-		const whole = try blockAllocate(m.groups[group].blocks[slot], request.size);
-		return Result.ok(m.placed(group, slot, whole, request, 1));
+		return allocateDedicated(m, group, request);
 	}
 
-	let empty: int32 = -1;
 	let opened = false;
 	for (let i: int32 = 0; i < m.groups[group].blocks.length; i++) {
-		if (m.groups[group].blocks[i].memory == 0) {
-			if (empty < 0) { empty = i; }
+		if (m.groups[group].blocks[i].memory == 0 || m.groups[group].blocks[i].dedicated) {
 			continue;
 		}
-		if (m.groups[group].blocks[i].dedicated) { continue; }
 		opened = true;
 		const inBlock = blockAllocate(m.groups[group].blocks[i], padded);
 		if (inBlock.ok) { return Result.ok(m.placed(group, i, inBlock.value, request, alignment)); }
 	}
-	const slot = try addBlock(m, group, opened ? blockSize : blockSize / 2, NO_OWNER, false, empty);
+	const closed = m.groups[group].closedSlot();
+	const slot = try addBlock(m, group, opened ? blockSize : blockSize / 2, NO_OWNER, false, closed);
 	const inBlock = try blockAllocate(m.groups[group].blocks[slot], padded);
 	return Result.ok(m.placed(group, slot, inBlock, request, alignment));
+}
+
+function blockFree(ref block: MemoryBlock, node: uint32): Result<void, MemoryError> {
+	if (!block.dedicated) { return offsetFree(block.offsets, { offset: 0, node: node }); }
+	block.dedicatedAllocated = 0;
+	return Result.ok(null);
+}
+
+function empty(this block: MemoryBlock): boolean {
+	return block.dedicated ? block.dedicatedAllocated == 0 : block.offsets.allocated() == 0;
 }
 
 export function memoryFree(
@@ -258,23 +279,18 @@ export function memoryFree(
 ): Result<void, MemoryError> {
 	const group = allocation.group;
 	const slot = allocation.slot;
-	if (group < 0 || group >= m.groups.length ||
-		slot < 0 || slot >= m.groups[group].blocks.length) {
+	if (
+		group < 0 ||
+		group >= m.groups.length ||
+		slot < 0 ||
+		slot >= m.groups[group].blocks.length ||
+		m.groups[group].blocks[slot].memory != allocation.memory ||
+		allocation.memory == 0
+	) {
 		return Result.err(MemoryError.InvalidAllocation);
 	}
-	if (m.groups[group].blocks[slot].memory != allocation.memory || allocation.memory == 0) {
-		return Result.err(MemoryError.InvalidAllocation);
-	}
-	if (m.groups[group].blocks[slot].dedicated) {
-		m.groups[group].blocks[slot].dedicatedAllocated = 0;
-	} else {
-		const node: OffsetAllocation = { offset: 0, node: allocation.node };
-		const freed = try offsetFree(m.groups[group].blocks[slot].offsets, node);
-	}
-	const emptied = m.groups[group].blocks[slot].dedicated
-		? m.groups[group].blocks[slot].dedicatedAllocated == 0
-		: m.groups[group].blocks[slot].offsets.allocated() == 0;
-	if (emptied) {
+	try blockFree(m.groups[group].blocks[slot], allocation.node);
+	if (m.groups[group].blocks[slot].empty()) {
 		m.device.closeBlock(allocation.memory);
 		m.groups[group].blocks[slot] = emptyBlock();
 		m.blockCount -= 1;
