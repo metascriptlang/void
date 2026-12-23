@@ -96,6 +96,30 @@ function checkedCornerCount(
 	return cornerCount;
 }
 
+function tangentCorners<T>(
+	vertices: Readonly<Span<float32>>,
+	stride: int32,
+	indices: Readonly<Span<T>>,
+	corners: Span<float32>,
+): void {
+	const cornerCount = checkedCornerCount(
+		vertices.length as int32, stride, indices.length as int32, corners.length as int32,
+	);
+	if (cornerCount == 0) { return; }
+	const vertexCount = (vertices.length as int32) / stride;
+	let cornerVertex: Vec<int32> = new Array(cornerCount);
+	for (let c = 0; c < cornerCount; c++) {
+		const index: uint32 = indices.length > 0 ? (indices[c] as uint32) : (c as uint32);
+		if (index >= (vertexCount as uint32)) {
+			throw new Error("mikkTangents: an index is out of range");
+		}
+		cornerVertex[c] = index as int32;
+	}
+	generateTangentCorners(
+		fillAttributes(vertices, stride, cornerVertex), cornerCount / 3, corners,
+	);
+}
+
 // Writes, per triangle corner c (vertex indices[c], or c itself with no indices), the tangent
 // xyz and the negated MikkTSpace sign into corners[c * 4..]. A vertex is position 3, normal 3,
 // uv 2, then whatever else, `stride` floats apart.
@@ -105,20 +129,7 @@ export function mikkTangents(
 	indices: Readonly<Span<uint16>>,
 	corners: Span<float32>,
 ): void {
-	const cornerCount = checkedCornerCount(
-		vertices.length as int32, stride, indices.length as int32, corners.length as int32,
-	);
-	if (cornerCount == 0) { return; }
-	const vertexCount = (vertices.length as int32) / stride;
-	let cornerVertex: Vec<int32> = new Array(cornerCount);
-	for (let c = 0; c < cornerCount; c++) {
-		const vertex = indices.length > 0 ? (indices[c] as int32) : c;
-		if (vertex >= vertexCount) { throw new Error("mikkTangents: an index is out of range"); }
-		cornerVertex[c] = vertex;
-	}
-	generateTangentCorners(
-		fillAttributes(vertices, stride, cornerVertex), cornerCount / 3, corners,
-	);
+	tangentCorners(vertices, stride, indices, corners);
 }
 
 export function mikkTangents32(
@@ -127,20 +138,5 @@ export function mikkTangents32(
 	indices: Readonly<Span<uint32>>,
 	corners: Span<float32>,
 ): void {
-	const cornerCount = checkedCornerCount(
-		vertices.length as int32, stride, indices.length as int32, corners.length as int32,
-	);
-	if (cornerCount == 0) { return; }
-	const vertexCount = (vertices.length as int32) / stride;
-	let cornerVertex: Vec<int32> = new Array(cornerCount);
-	for (let c = 0; c < cornerCount; c++) {
-		const index = indices.length > 0 ? indices[c] : (c as uint32);
-		if (index >= (vertexCount as uint32)) {
-			throw new Error("mikkTangents: an index is out of range");
-		}
-		cornerVertex[c] = index as int32;
-	}
-	generateTangentCorners(
-		fillAttributes(vertices, stride, cornerVertex), cornerCount / 3, corners,
-	);
+	tangentCorners(vertices, stride, indices, corners);
 }
