@@ -13,6 +13,7 @@ import { RenderTarget, Sampler, beginScreenPass } from "../../gpu/target";
 import { DrawContext, DrawItem, closePrecompile, openPrecompile } from "../draw";
 import { writeSkyParams } from "../sky";
 import { Environment } from "../environment";
+import "../bloom";
 import { ForwardOutlinePass } from "../forwardOutline";
 import { ToneMapPass, linearBackground, shownBackground } from "../toneMap";
 import {

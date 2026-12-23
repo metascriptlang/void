@@ -5,6 +5,7 @@ import { TargetLayout, beginPass } from "../../gpu/target";
 import { DrawContext, DrawItem } from "../draw";
 import { ForwardOutlinePass, OUTLINE_SCENE_LAYOUT } from "../forwardOutline";
 import { ToneMapPass, linearBackground } from "../toneMap";
+import { shows } from "../sky";
 import { Renderer, drawPhase } from "../renderer";
 import {
 	ForwardRenderer,
