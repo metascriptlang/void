@@ -304,7 +304,7 @@ Where it differs from Heaps, and why:
   window (tests, `mapAsync`) and to several surfaces, so frames go round a serial ring, as in
   `vulkan/frame.ms` and Dawn's allocator pool (`QueueD3D12.cpp:232-276`).
 - **One shader-visible heap of each kind for the device, handed out as a ring by submit serial**
-  (`VisibleHeap`, `allocate`, `reclaim`, `switchVisible` in `d3d12/descriptor.ms`), as Dawn
+  (`VisibleHeap`, `allocate`, `reclaim`, `switchVisible` in `d3d12/descriptor/visibleHeap.ms`), as Dawn
   `da6952f30` does: `ShaderVisibleDescriptorAllocatorD3D12.cpp` (`AllocateGPUDescriptors`,
   `AllocateAndSwitchShaderVisibleHeap`, `IsAllocationStillValid`), `RingBufferAllocator.cpp`
   (`Allocate`, `Deallocate`) and `BindGroupStateTracker::Apply` in `CommandBufferD3D12.cpp`. Heaps
