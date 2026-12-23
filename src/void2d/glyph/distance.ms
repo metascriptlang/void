@@ -8,9 +8,11 @@ import {
 } from "../trueType/fontInfo";
 import { Point, tesselateCubic } from "../trueType/rasterize";
 import {
-	computeCrossingsX,
+	Crossing,
+	crossingsOfRow,
 	solveCubic,
 	squaredDistance,
+	windingAt,
 } from "../trueType/sdf";
 import { shortOf } from "./outline";
 
@@ -38,120 +40,128 @@ function sqrtF(value: float32): float32 {
 	return Math.sqrt(value as float64) as float32;
 }
 
-function pointDistance(
-	verts: Vec<Vertex>,
-	precompute: float32[],
-	scaleX: float32,
-	scaleY: float32,
-	sx: float32,
-	sy: float32,
-	hits: float32[],
-	res: float32[],
-): float32 {
-	const eps: float32 = 1.0 / 1024;
-	const eps2: float32 = eps * eps;
-	let minDist: float32 = 999999.0;
-	const xGspace: float32 = sx / scaleX;
-	const yGspace: float32 = sy / scaleY;
-	const numVerts = verts.length as int32;
-	const winding = computeCrossingsX(xGspace, yGspace, verts, hits);
-	for (let i: int32 = 0; i < numVerts; i++) {
+const EPS: float32 = 1.0 / 1024;
+const EPS2: float32 = EPS * EPS;
+const FAR: float32 = 999999.0;
+const BOUND_SLACK: float32 = 1.0 / 64;
+
+// A segment at the tile's scale, points named as stb_truetype's GetGlyphSDF names them: 0 its end, then a
+// line's start, or a curve's control point and start. The box holds the points.
+struct Edge {
+	curve: boolean;
+	x0: float32;
+	y0: float32;
+	x1: float32;
+	y1: float32;
+	x2: float32;
+	y2: float32;
+	inverse: float32;
+	left: float32;
+	top: float32;
+	right: float32;
+	bottom: float32;
+}
+
+function lineEdge(x0: float32, y0: float32, x1: float32, y1: float32, inverse: float32): Edge {
+	return {
+		curve: false, x0, y0, x1, y1, x2: x1, y2: y1, inverse,
+		left: minF(x0, x1), top: minF(y0, y1), right: maxF(x0, x1), bottom: maxF(y0, y1),
+	};
+}
+
+function curveEdge(
+	x0: float32, y0: float32, x1: float32, y1: float32, x2: float32, y2: float32,
+): Edge {
+	const bx: float32 = x0 - 2 * x1 + x2;
+	const by: float32 = y0 - 2 * y1 + y2;
+	const len2: float32 = bx * bx + by * by;
+	return {
+		curve: true, x0, y0, x1, y1, x2, y2, inverse: len2 >= EPS2 ? 1.0 / len2 : 0.0,
+		left: minF(minF(x0, x1), x2), top: minF(minF(y0, y1), y2),
+		right: maxF(maxF(x0, x1), x2), bottom: maxF(maxF(y0, y1), y2),
+	};
+}
+
+function edgesOf(verts: Vec<Vertex>, scaleX: float32, scaleY: float32): Vec<Edge> {
+	let edges: Vec<Edge> = [];
+	for (let i: int32 = 1; i < (verts.length as int32); i++) {
 		const v = verts[i];
 		const x0: float32 = (v.x as float32) * scaleX;
 		const y0: float32 = (v.y as float32) * scaleY;
-		if (v.kind == VERTEX_LINE && precompute[i] != 0.0) {
-			const x1: float32 = (verts[i - 1].x as float32) * scaleX;
-			const y1: float32 = (verts[i - 1].y as float32) * scaleY;
-			const dist2 = squaredDistance(x0, y0, sx, sy);
-			if (dist2 < minDist * minDist) {
-				minDist = sqrtF(dist2);
-			}
-			const dist: float32 =
-				absF((x1 - x0) * (y0 - sy) - (y1 - y0) * (x0 - sx)) * precompute[i];
-			if (dist < minDist) {
-				const dx: float32 = x1 - x0;
-				const dy: float32 = y1 - y0;
-				const px: float32 = x0 - sx;
-				const py: float32 = y0 - sy;
-				const t: float32 = -(px * dx + py * dy) / (dx * dx + dy * dy);
-				if (t >= 0.0 && t <= 1.0) {
-					minDist = dist;
-				}
-			}
+		const startX: float32 = (verts[i - 1].x as float32) * scaleX;
+		const startY: float32 = (verts[i - 1].y as float32) * scaleY;
+		if (v.kind == VERTEX_LINE) {
+			const length: float32 = sqrtF(squaredDistance(startX, startY, x0, y0));
+			if (length >= EPS) { edges.push(lineEdge(x0, y0, startX, startY, 1.0 / length)); }
 		} else if (v.kind == VERTEX_CURVE) {
-			const x2: float32 = (verts[i - 1].x as float32) * scaleX;
-			const y2: float32 = (verts[i - 1].y as float32) * scaleY;
-			const x1: float32 = (v.cx as float32) * scaleX;
-			const y1: float32 = (v.cy as float32) * scaleY;
-			const boxX0 = minF(minF(x0, x1), x2);
-			const boxY0 = minF(minF(y0, y1), y2);
-			const boxX1 = maxF(maxF(x0, x1), x2);
-			const boxY1 = maxF(maxF(y0, y1), y2);
-			if (
-				sx > boxX0 - minDist &&
-				sx < boxX1 + minDist &&
-				sy > boxY0 - minDist &&
-				sy < boxY1 + minDist
-			) {
-				let num: int32 = 0;
-				const ax: float32 = x1 - x0;
-				const ay: float32 = y1 - y0;
-				const bx: float32 = x0 - 2 * x1 + x2;
-				const by: float32 = y0 - 2 * y1 + y2;
-				const mx: float32 = x0 - sx;
-				const my: float32 = y0 - sy;
-				res[0] = 0;
-				res[1] = 0;
-				res[2] = 0;
-				const aInv: float32 = precompute[i];
-				if (aInv == 0.0) {
-					const a: float32 = 3 * (ax * bx + ay * by);
-					const b: float32 = 2 * (ax * ax + ay * ay) + (mx * bx + my * by);
-					const c: float32 = mx * ax + my * ay;
-					if (Math.abs(a as float64) < (eps2 as float64)) {
-						if (Math.abs(b as float64) >= (eps2 as float64)) {
-							res[num] = -c / b;
-							num += 1;
-						}
-					} else {
-						const discriminant: float32 = b * b - 4 * a * c;
-						if (discriminant < 0) {
-							num = 0;
-						} else {
-							const root: float32 = sqrtF(discriminant);
-							res[0] = (-b - root) / (2 * a);
-							res[1] = (-b + root) / (2 * a);
-							num = 2;
-						}
-					}
-				} else {
-					const b: float32 = 3 * (ax * bx + ay * by) * aInv;
-					const c: float32 =
-						(2 * (ax * ax + ay * ay) + (mx * bx + my * by)) * aInv;
-					const d: float32 = (mx * ax + my * ay) * aInv;
-					num = solveCubic(b, c, d, res);
-				}
-				let dist2 = squaredDistance(x0, y0, sx, sy);
-				if (dist2 < minDist * minDist) {
-					minDist = sqrtF(dist2);
-				}
-				for (let r: int32 = 0; r < num; r++) {
-					if (res[r] >= 0.0 && res[r] <= 1.0) {
-						const t: float32 = res[r];
-						const it: float32 = 1.0 - t;
-						const px: float32 = it * it * x0 + 2 * t * it * x1 + t * t * x2;
-						const py: float32 = it * it * y0 + 2 * t * it * y1 + t * t * y2;
-						dist2 = squaredDistance(px, py, sx, sy);
-						if (dist2 < minDist * minDist) {
-							minDist = sqrtF(dist2);
-						}
-					}
-				}
-			}
+			edges.push(curveEdge(x0, y0, (v.cx as float32) * scaleX, (v.cy as float32) * scaleY,
+				startX, startY));
 		}
 	}
-	if (winding == 0) {
-		minDist = -minDist;
+	return edges;
+}
+
+function nearerOnLine(e: Edge, sx: float32, sy: float32, bound: float32): float32 {
+	let minDist: float32 = bound;
+	const dist2 = squaredDistance(e.x0, e.y0, sx, sy);
+	if (dist2 < minDist * minDist) { minDist = sqrtF(dist2); }
+	const dx: float32 = e.x1 - e.x0;
+	const dy: float32 = e.y1 - e.y0;
+	const px: float32 = e.x0 - sx;
+	const py: float32 = e.y0 - sy;
+	const dist: float32 = absF(dx * py - dy * px) * e.inverse;
+	if (dist < minDist) {
+		const t: float32 = -(px * dx + py * dy) / (dx * dx + dy * dy);
+		if (t >= 0.0 && t <= 1.0) { minDist = dist; }
+	}
+	return minDist;
+}
+
+// The roots of the distance's derivative along the curve, into res; how many.
+function nearestOnCurve(e: Edge, sx: float32, sy: float32, res: float32[]): int32 {
+	const ax: float32 = e.x1 - e.x0;
+	const ay: float32 = e.y1 - e.y0;
+	const bx: float32 = e.x0 - 2 * e.x1 + e.x2;
+	const by: float32 = e.y0 - 2 * e.y1 + e.y2;
+	const mx: float32 = e.x0 - sx;
+	const my: float32 = e.y0 - sy;
+	if (e.inverse != 0.0) {
+		const b: float32 = 3 * (ax * bx + ay * by) * e.inverse;
+		const c: float32 = (2 * (ax * ax + ay * ay) + (mx * bx + my * by)) * e.inverse;
+		const d: float32 = (mx * ax + my * ay) * e.inverse;
+		return solveCubic(b, c, d, res);
+	}
+	const a: float32 = 3 * (ax * bx + ay * by);
+	const b: float32 = 2 * (ax * ax + ay * ay) + (mx * bx + my * by);
+	const c: float32 = mx * ax + my * ay;
+	if (absF(a) < EPS2) {
+		if (absF(b) < EPS2) { return 0; }
+		res[0] = -c / b;
+		return 1;
+	}
+	const discriminant: float32 = b * b - 4 * a * c;
+	if (discriminant < 0) { return 0; }
+	const root: float32 = sqrtF(discriminant);
+	res[0] = (-b - root) / (2 * a);
+	res[1] = (-b + root) / (2 * a);
+	return 2;
+}
+
+function nearerOnCurve(
+	e: Edge, sx: float32, sy: float32, bound: float32, res: float32[],
+): float32 {
+	let minDist: float32 = bound;
+	const roots: int32 = nearestOnCurve(e, sx, sy, res);
+	const end2 = squaredDistance(e.x0, e.y0, sx, sy);
+	if (end2 < minDist * minDist) { minDist = sqrtF(end2); }
+	for (let r: int32 = 0; r < roots; r++) {
+		const t: float32 = res[r];
+		if (t < 0.0 || t > 1.0) { continue; }
+		const it: float32 = 1.0 - t;
+		const px: float32 = it * it * e.x0 + 2 * t * it * e.x1 + t * t * e.x2;
+		const py: float32 = it * it * e.y0 + 2 * t * it * e.y1 + t * t * e.y2;
+		const dist2 = squaredDistance(px, py, sx, sy);
+		if (dist2 < minDist * minDist) { minDist = sqrtF(dist2); }
 	}
 	return minDist;
 }
@@ -166,75 +176,43 @@ export function distanceFill(
 	out: Span<uint8>,
 	stride: int32,
 ): void {
-	const scaleX: float32 = scale;
-	const scaleY: float32 = -scale;
-	const eps: float32 = 1.0 / 1024;
-	const eps2: float32 = eps * eps;
-	const numVerts = verts.length as int32;
-	const precompute: float32[] = new Array<float32>(numVerts);
+	const edges: Vec<Edge> = edgesOf(verts, scale, -scale);
+	let crossings: Vec<Crossing> = [];
 	const hits: float32[] = new Array<float32>(4);
 	const res: float32[] = new Array<float32>(3);
-	let j: int32 = numVerts - 1;
-	for (let i: int32 = 0; i < numVerts; i++) {
-		const v = verts[i];
-		match (v.kind) {
-			VERTEX_LINE => {
-				const x0: float32 = (v.x as float32) * scaleX;
-				const y0: float32 = (v.y as float32) * scaleY;
-				const x1: float32 = (verts[j].x as float32) * scaleX;
-				const y1: float32 = (verts[j].y as float32) * scaleY;
-				const dist: float32 = sqrtF(
-					(x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0),
-				);
-				precompute[i] = (dist < eps) ? 0.0 : 1.0 / dist;
-			},
-			VERTEX_CURVE => {
-				const x2: float32 = (verts[j].x as float32) * scaleX;
-				const y2: float32 = (verts[j].y as float32) * scaleY;
-				const x1: float32 = (v.cx as float32) * scaleX;
-				const y1: float32 = (v.cy as float32) * scaleY;
-				const x0: float32 = (v.x as float32) * scaleX;
-				const y0: float32 = (v.y as float32) * scaleY;
-				const bx: float32 = x0 - 2 * x1 + x2;
-				const by: float32 = y0 - 2 * y1 + y2;
-				const len2: float32 = bx * bx + by * by;
-				precompute[i] = len2 >= eps2 ? 1.0 / len2 : 0.0;
-			},
-			_ => {
-				precompute[i] = 0.0;
-			},
-		};
-		j = i;
-	}
+	// Past these distances the texel is 0 outside and 255 inside, whatever the distance is.
+	const reachOutside: float32 = (outline ? 0.5 : (SDF_EDGE as float32) / SDF_DIST_SCALE) + bias;
+	const reachInside: float32 = (outline ? 0.5 : ((255 - SDF_EDGE) as float32) / SDF_DIST_SCALE) - bias;
 	for (let y: int32 = box.y0; y < box.y1; y++) {
+		const sy: float32 = (y as float32) + 0.5;
+		crossingsOfRow(sy / -scale, verts, hits, crossings);
+		let before: float32 = FAR;
 		for (let x: int32 = box.x0; x < box.x1; x++) {
 			const sx: float32 = (x as float32) + 0.5 - shiftX;
-			const sy: float32 = (y as float32) + 0.5;
-			const minDist = pointDistance(
-				verts,
-				precompute,
-				scaleX,
-				scaleY,
-				sx,
-				sy,
-				hits,
-				res,
-			);
+			const inside: boolean = windingAt(sx / scale, crossings) != 0;
+			// No edge is farther than one pixel past the left neighbour's nearest one, so the search
+			// starts there and most curves never have their cubic solved.
+			const bound: float32 = minF(before + 1.0, inside ? reachInside : reachOutside) + BOUND_SLACK;
+			let minDist: float32 = bound;
+			if (bound > 0.0) {
+				for (const e of edges) {
+					if (sx <= e.left - minDist || sx >= e.right + minDist ||
+						sy <= e.top - minDist || sy >= e.bottom + minDist) { continue; }
+					minDist = e.curve
+						? nearerOnCurve(e, sx, sy, minDist, res) : nearerOnLine(e, sx, sy, minDist);
+				}
+			}
+			before = minDist < bound ? minDist : FAR;
+			const signed: float32 = inside ? minDist : -minDist;
 			let val: float32 = 0.0;
 			if (outline) {
-				const covered: float32 = 0.5 + minDist + bias;
-				val =
-					covered <= 0.0 ? 0.0 : covered >= 1.0 ? 255.0 : covered * 255.0 + 0.5;
+				const covered: float32 = 0.5 + signed + bias;
+				val = covered <= 0.0 ? 0.0 : covered >= 1.0 ? 255.0 : covered * 255.0 + 0.5;
 			} else {
-				val = (SDF_EDGE as float32) + SDF_DIST_SCALE * (minDist + bias);
+				val = (SDF_EDGE as float32) + SDF_DIST_SCALE * (signed + bias);
 			}
-			if (val < 0) {
-				val = 0;
-			} else if (val > 255) {
-				val = 255;
-			}
-			out[(y - box.y0) * stride + (x - box.x0)] = (truncInt(val as float64) &
-				0xFF) as uint8;
+			if (val < 0) { val = 0; } else if (val > 255) { val = 255; }
+			out[(y - box.y0) * stride + (x - box.x0)] = (truncInt(val as float64) & 0xFF) as uint8;
 		}
 	}
 }

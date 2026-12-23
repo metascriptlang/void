@@ -135,6 +135,11 @@ function lineCrossing(x: float32, y: float32, a: Vertex, b: Vertex): int32 {
 	return 0;
 }
 
+function rowInsideUnit(y: float32): float32 {
+	const yFrac: float32 = ((y as float64) % 1.0) as float32;
+	return yFrac < 0.01 ? y + 0.01 : yFrac > 0.99 ? y - 0.01 : y;
+}
+
 // stbtt__compute_crossings_x: winding of the ray from (-inf, y) to (x, y); the shape is `verts`.
 export function computeCrossingsX(
 	x: float32,
@@ -142,14 +147,8 @@ export function computeCrossingsX(
 	verts: Vec<Vertex>,
 	hits: float32[],
 ): int32 {
-	let y = yIn;
+	const y: float32 = rowInsideUnit(yIn);
 	let winding: int32 = 0;
-	const yFrac: float32 = ((y as float64) % 1.0) as float32;
-	if (yFrac < 0.01) {
-		y += 0.01;
-	} else if (yFrac > 0.99) {
-		y -= 0.01;
-	}
 	const n = verts.length as int32;
 	for (let i: int32 = 0; i < n; i++) {
 		const v = verts[i];
@@ -207,6 +206,60 @@ export function computeCrossingsX(
 			_ => {
 			},
 		};
+	}
+	return winding;
+}
+
+export struct Crossing {
+	x: float32;
+	winding: int32;
+}
+
+// Where the outline crosses the row `yIn` in glyph units, so the winding of computeCrossingsX is a sum over
+// a few numbers for each pixel of the row instead of a walk over every segment.
+export function crossingsOfRow(
+	yIn: float32,
+	verts: Vec<Vertex>,
+	hits: float32[],
+	ref into: Vec<Crossing>,
+): void {
+	into.length = 0;
+	const y: float32 = rowInsideUnit(yIn);
+	for (let i: int32 = 1; i < (verts.length as int32); i++) {
+		const v = verts[i];
+		const p = verts[i - 1];
+		if (v.kind == VERTEX_LINE) {
+			pushLineCrossing(y, p, v, into);
+		} else if (v.kind == VERTEX_CURVE) {
+			const lowest: int32 = minI(p.y as int32, minI(v.cy as int32, v.y as int32));
+			const highest: int32 = maxI(p.y as int32, maxI(v.cy as int32, v.y as int32));
+			if (y <= (lowest as float32) || y >= (highest as float32)) { continue; }
+			if ((p.x == v.cx && p.y == v.cy) || (v.cx == v.x && v.cy == v.y)) {
+				pushLineCrossing(y, p, v, into);
+				continue;
+			}
+			const count: int32 = rayIntersectBezier(
+				0.0, y, 1, 0, p.x as float32, p.y as float32, v.cx as float32, v.cy as float32,
+				v.x as float32, v.y as float32, hits,
+			);
+			if (count >= 1) { into.push({ x: hits[0], winding: hits[1] < 0 ? -1 : 1 }); }
+			if (count >= 2) { into.push({ x: hits[2], winding: hits[3] < 0 ? -1 : 1 }); }
+		}
+	}
+}
+
+function pushLineCrossing(y: float32, a: Vertex, b: Vertex, ref into: Vec<Crossing>): void {
+	const y0: float32 = a.y as float32;
+	const y1: float32 = b.y as float32;
+	if (y <= minF(y0, y1) || y >= maxF(y0, y1)) { return; }
+	const x: float32 = ((y - y0) / (y1 - y0)) * ((b.x as float32) - (a.x as float32)) + (a.x as float32);
+	into.push({ x, winding: y0 < y1 ? 1 : -1 });
+}
+
+export function windingAt(x: float32, crossings: Readonly<Span<Crossing>>): int32 {
+	let winding: int32 = 0;
+	for (const c of crossings) {
+		if (c.x < x) { winding += c.winding; }
 	}
 	return winding;
 }
