@@ -38,9 +38,14 @@ let deviceName: string = "";
 
 export function setup(environment: NativeEnvironment): GPUDevice {
 	if (environment.device !== null || environment.context !== null) {
-		stop("requestDevice opens its own ID3D12Device; NativeEnvironment.device and .context stay null");
+		stop(
+			"requestDevice opens its own ID3D12Device; " +
+				"NativeEnvironment.device and .context stay null",
+		);
 	}
-	if (device != 0) { stop("requestDevice while a D3D12 device is open; destroy that device first"); }
+	if (device != 0) {
+		stop("requestDevice while a D3D12 device is open; destroy that device first");
+	}
 	openDevice(environment.warp, environment.debug);
 	holdSamples(environment.sampleCount);
 	openSignatures();
@@ -50,7 +55,9 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 
 export function shutdown(): void {
 	deviceName = "";
-	if (surfaces.length > 0) { stop(`destroy while d3d12 surface ${surfaces[0].id} is open; close every surface first`); }
+	if (surfaces.length > 0) {
+		stop(`destroy while d3d12 surface ${surfaces[0].id} is open; close every surface first`);
+	}
 	dropSwapchain();
 	drained("destroy");
 	closeStores();

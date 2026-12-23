@@ -25,23 +25,53 @@ import { pipelines } from "./pipeline.ms";
 const DXGI_R16_UINT: int32 = 57;
 const DXGI_R32_UINT: int32 = 42;
 
-export function draw(vertexCount: int32, instanceCount: int32, firstVertex: int32, firstInstance: int32): void {
+export function draw(
+	vertexCount: int32,
+	instanceCount: int32,
+	firstVertex: int32,
+	firstInstance: int32,
+): void {
 	if (instanceCount == 0) { return; }
 	prepareDraw(false);
-	commanded(dx12Draw(ring.list, vertexCount as uint32, instanceCount as uint32, firstVertex as uint32, firstInstance as uint32));
+	commanded(dx12Draw(
+		ring.list,
+		vertexCount as uint32,
+		instanceCount as uint32,
+		firstVertex as uint32,
+		firstInstance as uint32,
+	));
 }
 
-export function drawIndexed(indexCount: int32, instanceCount: int32, firstIndex: int32, baseVertex: int32, firstInstance: int32): void {
+export function drawIndexed(
+	indexCount: int32,
+	instanceCount: int32,
+	firstIndex: int32,
+	baseVertex: int32,
+	firstInstance: int32,
+): void {
 	if (instanceCount == 0) { return; }
 	prepareDraw(true);
-	commanded(dx12DrawIndexed(ring.list, indexCount as uint32, instanceCount as uint32, firstIndex as uint32, baseVertex, firstInstance as uint32));
+	commanded(dx12DrawIndexed(
+		ring.list,
+		indexCount as uint32,
+		instanceCount as uint32,
+		firstIndex as uint32,
+		baseVertex,
+		firstInstance as uint32,
+	));
 }
 
 export function multiDrawIndexedIndirect(buffer: GPUBuffer, offset: int64, drawCount: int32): void {
 	if (drawCount == 0) { return; }
 	const used = usedBuffer(buffer.id, STATE_INDIRECT_ARGUMENT);
 	prepareDraw(true);
-	commanded(dx12ExecuteIndirect(ring.list, drawIndexedSignature, drawCount as uint32, used.native, used.base + (offset as uint64)));
+	commanded(dx12ExecuteIndirect(
+		ring.list,
+		drawIndexedSignature,
+		drawCount as uint32,
+		used.native,
+		used.base + (offset as uint64),
+	));
 }
 
 function prepareDraw(indexed: boolean): void {
@@ -58,7 +88,13 @@ function applyVertexBuffers(): void {
 		if ((slots & (1 << slot)) == 0) { continue; }
 		const used = usedBuffer(boundFacts.vertexBuffers[slot], STATE_VERTEX_AND_CONSTANT_BUFFER);
 		const offset = boundFacts.vertexOffsets[slot];
-		commanded(dx12SetVertexBuffer(ring.list, slot as uint32, used.address + (offset as uint64), (used.size - offset) as uint32, pipelines[p].strides[slot] as uint32));
+		commanded(dx12SetVertexBuffer(
+			ring.list,
+			slot as uint32,
+			used.address + (offset as uint64),
+			(used.size - offset) as uint32,
+			pipelines[p].strides[slot] as uint32,
+		));
 	}
 	pass.vertexDirty = false;
 }
@@ -66,7 +102,12 @@ function applyVertexBuffers(): void {
 function applyIndexBuffer(): void {
 	const used = usedBuffer(boundFacts.indexBuffer, STATE_INDEX_BUFFER);
 	const offset = boundFacts.indexOffset;
-	commanded(dx12SetIndexBuffer(ring.list, used.address + (offset as uint64), (used.size - offset) as uint32, indexFormat(boundFacts.indexFormat!)));
+	commanded(dx12SetIndexBuffer(
+		ring.list,
+		used.address + (offset as uint64),
+		(used.size - offset) as uint32,
+		indexFormat(boundFacts.indexFormat!),
+	));
 	pass.indexDirty = false;
 }
 

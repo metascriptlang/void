@@ -17,12 +17,20 @@ struct PassState {
 export let pass: PassState = { labeled: false };
 
 export function openPass(labeled: boolean, writes: GPUPassTimestampWrites): void {
-	if (writes.querySet.id != 0 && writes.beginningOfPassWriteIndex >= 0) { writeTimestamp(writes.querySet.id, writes.beginningOfPassWriteIndex); }
-	pass = { labeled: labeled, timestampSet: writes.querySet.id, timestampEnd: writes.endOfPassWriteIndex };
+	if (writes.querySet.id != 0 && writes.beginningOfPassWriteIndex >= 0) {
+		writeTimestamp(writes.querySet.id, writes.beginningOfPassWriteIndex);
+	}
+	pass = {
+		labeled: labeled,
+		timestampSet: writes.querySet.id,
+		timestampEnd: writes.endOfPassWriteIndex,
+	};
 }
 
 export function closePass(): void {
-	if (pass.timestampSet != 0 && pass.timestampEnd >= 0) { writeTimestamp(pass.timestampSet, pass.timestampEnd); }
+	if (pass.timestampSet != 0 && pass.timestampEnd >= 0) {
+		writeTimestamp(pass.timestampSet, pass.timestampEnd);
+	}
 	if (pass.labeled) { commanded(dx12Event(ring.list, EVENT_END, "")); }
 	pass = { labeled: false };
 }

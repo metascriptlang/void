@@ -22,21 +22,35 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 	ran("createTexture", resources.createTexture(natives, ring, texture));
 	const slot = slotOf(texture.id);
 	setLabel(natives.textures[slot].native, descriptor.label);
-	if (has(texture.usage, GPUTextureUsage.RENDER_ATTACHMENT as int32) && !texture.volume && texture.layers == 1 && texture.mipLevels == 1) {
+	if (
+		has(texture.usage, GPUTextureUsage.RENDER_ATTACHMENT as int32) &&
+		!texture.volume &&
+		texture.layers == 1 &&
+		texture.mipLevels == 1
+	) {
 		ran("createTexture", attachTexture(slot, texture.sampleCount > 1));
 	}
 }
 
 function attachTexture(slot: int32, multisampled: boolean): Result<void, NativeError> {
-	natives.textures[slot].target = try descriptor.makeAttachment(descriptors, natives.textures[slot].native, natives.textures[slot].info, multisampled);
+	natives.textures[slot].target = try descriptor.makeAttachment(
+		descriptors,
+		natives.textures[slot].native,
+		natives.textures[slot].info,
+		multisampled,
+	);
 	return Result.ok(null);
 }
 
 export function untarget(native: resources.TextureNative): void {
-	if (native.target != resources.NO_TARGET) { descriptor.freeAttachment(descriptors, native.info.depth, native.target); }
+	if (native.target != resources.NO_TARGET) {
+		descriptor.freeAttachment(descriptors, native.info.depth, native.target);
+	}
 }
 
-export function nativeTexture(texture: GPUTexture): uint64 { return natives.textures[slotOf(texture.id)].native; }
+export function nativeTexture(texture: GPUTexture): uint64 {
+	return natives.textures[slotOf(texture.id)].native;
+}
 
 export function destroyTexture(texture: GPUTexture): void {
 	untarget(natives.textures[slotOf(texture.id)]);
@@ -62,4 +76,6 @@ export function destroyView(view: GPUTextureView): void {
 	descriptor.destroyView(descriptors, ring, view.id);
 }
 
-export function viewDescriptor(view: GPUTextureView): uint64 { return descriptors.viewHandle(view.id); }
+export function viewDescriptor(view: GPUTextureView): uint64 {
+	return descriptors.viewHandle(view.id);
+}

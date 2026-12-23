@@ -34,14 +34,22 @@ export function usedBuffer(id: uint32, state: uint32): BufferUse {
 	resources.useBuffer(natives, id, b, state);
 	natives.buffers[b].lastUse = ring.recording();
 	const base = natives.buffers[b].frameBase(ring);
-	return { native: natives.buffers[b].native, address: natives.buffers[b].address + base, base: base, size: bufferRecords.slots[b].size };
+	return {
+		native: natives.buffers[b].native,
+		address: natives.buffers[b].address + base,
+		base: base,
+		size: bufferRecords.slots[b].size,
+	};
 }
 
 export function mapAsync(buffer: GPUBuffer, mode: int32, offset: int64, length: int64): void {
 	const lastUse = natives.lastUse(buffer);
 	if (lastUse > ring.submitted) {
 		if (encoding) {
-			stop(`mapAsync: GPUBuffer ${buffer.id} has work that was not submitted while a command encoder records; submit the encoder first`);
+			stop(
+				`mapAsync: GPUBuffer ${buffer.id} has work that was not submitted ` +
+					"while a command encoder records; submit the encoder first",
+			);
 		}
 		submitted("mapAsync");
 	}
@@ -57,6 +65,10 @@ export function getMappedRange(buffer: GPUBuffer, offset: int64, length: int64):
 	return read.value;
 }
 
-export function writeMappedRange<T>(buffer: GPUBuffer, offset: int64, data: Readonly<Span<T>>): void {
+export function writeMappedRange<T>(
+	buffer: GPUBuffer,
+	offset: int64,
+	data: Readonly<Span<T>>,
+): void {
 	ran("writeMappedRange", resources.writeMapped(natives, buffer, offset, data));
 }

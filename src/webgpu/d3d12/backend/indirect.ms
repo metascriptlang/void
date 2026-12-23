@@ -10,7 +10,10 @@ export let drawIndexedSignature: uint64 = 0;
 export let dispatchSignature: uint64 = 0;
 
 export function openSignatures(): void {
-	drawIndexedSignature = commandSignature(ARGUMENT_DRAW_INDEXED, GPU_DRAW_INDEXED_INDIRECT_STRIDE as uint32);
+	drawIndexedSignature = commandSignature(
+		ARGUMENT_DRAW_INDEXED,
+		GPU_DRAW_INDEXED_INDIRECT_STRIDE as uint32,
+	);
 	dispatchSignature = commandSignature(ARGUMENT_DISPATCH, DISPATCH_INDIRECT_STRIDE);
 }
 

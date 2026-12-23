@@ -87,7 +87,12 @@ function place(ref t: StateTracker, tracked: Tracked): int32 {
 	return t.resources.length as int32 - 1;
 }
 
-export function track(ref t: StateTracker, native: uint64, state: uint32, tracking: Tracking): int32 {
+export function track(
+	ref t: StateTracker,
+	native: uint64,
+	state: uint32,
+	tracking: Tracking,
+): int32 {
 	return place(t, {
 		native: native,
 		tracking: tracking,
@@ -99,7 +104,13 @@ export function track(ref t: StateTracker, native: uint64, state: uint32, tracki
 	});
 }
 
-export function trackTexture(ref t: StateTracker, native: uint64, mips: int32, layers: int32, planes: int32): int32 {
+export function trackTexture(
+	ref t: StateTracker,
+	native: uint64,
+	mips: int32,
+	layers: int32,
+	planes: int32,
+): int32 {
 	return place(t, {
 		native: native,
 		tracking: Tracking.Texture,
@@ -145,7 +156,11 @@ function moved(sub: SubState, tracking: Tracking, to: uint32): SubState {
 	if (sub.target == to) { return sub; }
 	if (sub.state == to) { return { state: to, target: to, decays: sub.decays }; }
 	if (sub.state == STATE_COMMON && sub.target == STATE_COMMON && promotes(tracking, to)) {
-		return { state: to, target: to, decays: tracking == Tracking.Buffer || to != STATE_COPY_DEST };
+		return {
+			state: to,
+			target: to,
+			decays: tracking == Tracking.Buffer || to != STATE_COPY_DEST,
+		};
 	}
 	return { state: sub.state, target: to, decays: sub.decays };
 }
@@ -246,7 +261,11 @@ export function settledAt(t: StateTracker, index: int32, state: uint32): boolean
 export function countDispatch(ref t: StateTracker): void { t.turn += 1; }
 
 function settled(sub: SubState, tracking: Tracking): SubState {
-	return { state: sub.target, target: sub.target, decays: tracking == Tracking.Texture ? false : sub.decays };
+	return {
+		state: sub.target,
+		target: sub.target,
+		decays: tracking == Tracking.Texture ? false : sub.decays,
+	};
 }
 
 function flushResource(ref tracked: Tracked): int32 {

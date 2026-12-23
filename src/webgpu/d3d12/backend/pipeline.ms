@@ -36,7 +36,17 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 	opened("createRenderPipeline");
 	const shader = shaders[slotOf(descriptor.vertex.module.id)];
 	adoptPipelineLayout(id, shader.bindings, false);
-	ran("createRenderPipeline", pipeline.createRenderPipeline(pipelines, device, layouts[slotOf(id)].signature, shader, id, descriptor));
+	ran(
+		"createRenderPipeline",
+		pipeline.createRenderPipeline(
+			pipelines,
+			device,
+			layouts[slotOf(id)].signature,
+			shader,
+			id,
+			descriptor,
+		),
+	);
 	setLabel(pipelines[slotOf(id)].state, descriptor.label);
 }
 
@@ -50,11 +60,25 @@ export function createComputePipeline(id: uint32, descriptor: GPUComputePipeline
 	opened("createComputePipeline");
 	const shader = shaders[slotOf(descriptor.compute.module.id)];
 	adoptPipelineLayout(id, shader.bindings, true);
-	ran("createComputePipeline", pipeline.createComputePipeline(pipelines, device, layouts[slotOf(id)].signature, shader, id, descriptor));
+	ran(
+		"createComputePipeline",
+		pipeline.createComputePipeline(
+			pipelines,
+			device,
+			layouts[slotOf(id)].signature,
+			shader,
+			id,
+			descriptor,
+		),
+	);
 	setLabel(pipelines[slotOf(id)].state, descriptor.label);
 }
 
-export function adoptPipelineLayout(pipeline: uint32, bindings: Readonly<Span<GPUShaderBinding>>, compute: boolean): void {
+export function adoptPipelineLayout(
+	pipeline: uint32,
+	bindings: Readonly<Span<GPUShaderBinding>>,
+	compute: boolean,
+): void {
 	opened("createPipelineLayout");
 	const layout = descriptor.createPipelineLayout(descriptors, bindings, compute);
 	if (!layout.ok) { stopOnFrame("createPipelineLayout", layout.error); }

@@ -11,4 +11,6 @@ export function destroySampler(sampler: GPUSampler): void {
 	descriptor.destroySampler(descriptors, sampler.id);
 }
 
-export function samplerDescriptor(sampler: GPUSampler): uint64 { return descriptors.samplerHandle(sampler.id); }
+export function samplerDescriptor(sampler: GPUSampler): uint64 {
+	return descriptors.samplerHandle(sampler.id);
+}

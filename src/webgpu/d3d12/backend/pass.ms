@@ -49,7 +49,11 @@ const VIEW_3D: int32 = 4;
 const CLEAR_DEPTH: int32 = 1;
 const CLEAR_STENCIL: int32 = 2;
 
-export function beginRenderPass(encoder: GPUCommandEncoder, passDescriptor: GPURenderPassDescriptor, extent: GPUExtent3D): GPURenderPassEncoder {
+export function beginRenderPass(
+	encoder: GPUCommandEncoder,
+	passDescriptor: GPURenderPassDescriptor,
+	extent: GPUExtent3D,
+): GPURenderPassEncoder {
 	openPass(passDescriptor.label != null, passDescriptor.timestampWrites);
 	let targets: uint64[GPU_MAX_COLOR_ATTACHMENTS] = [0];
 	let targetCount: int32 = 0;
@@ -66,7 +70,8 @@ export function beginRenderPass(encoder: GPUCommandEncoder, passDescriptor: GPUR
 	let depth: uint64 = 0;
 	let stencil = false;
 	if (depthAttachment.view.id != 0) {
-		stencil = natives.textures[textureRecords.slotIndex(viewRecords.record(depthAttachment.view.id).texture)].info.stencil;
+		const texture = viewRecords.record(depthAttachment.view.id).texture;
+		stencil = natives.textures[textureRecords.slotIndex(texture)].info.stencil;
 		checkStoreOp(depthAttachment.depthStoreOp, -1, "depthStoreOp");
 		if (stencil) { checkStoreOp(depthAttachment.stencilStoreOp, -1, "stencilStoreOp"); }
 		depth = attachmentTarget(depthAttachment.view.id, 0, true);
@@ -74,7 +79,12 @@ export function beginRenderPass(encoder: GPUCommandEncoder, passDescriptor: GPUR
 	commanded(flushTransitions(natives.tracker, ring.list));
 	commanded(dx12SetRenderTargets(ring.list, targets[0], targetCount as uint32, depth));
 	for (let i: int32 = 0; i < targetCount; i++) {
-		if (pass.colorViews[i] == 0 || !isClear(passDescriptor.colorAttachments[i].loadOp, i, "loadOp")) { continue; }
+		if (
+			pass.colorViews[i] == 0 ||
+			!isClear(passDescriptor.colorAttachments[i].loadOp, i, "loadOp")
+		) {
+			continue;
+		}
 		const color = passDescriptor.colorAttachments[i].clearValue;
 		commanded(dx12ClearRenderTarget(ring.list, targets[i], color.r, color.g, color.b, color.a));
 	}
@@ -86,27 +96,50 @@ export function beginRenderPass(encoder: GPUCommandEncoder, passDescriptor: GPUR
 	return { id: 1 };
 }
 
-function clearDepthStencil(target: uint64, stencil: boolean, attachment: GPURenderPassDepthStencilAttachment): void {
+function clearDepthStencil(
+	target: uint64,
+	stencil: boolean,
+	attachment: GPURenderPassDepthStencilAttachment,
+): void {
 	const clearDepth = isClear(attachment.depthLoadOp, -1, "depthLoadOp");
 	const clearStencil = stencil && isClear(attachment.stencilLoadOp, -1, "stencilLoadOp");
 	const flags = (clearDepth ? CLEAR_DEPTH : 0) | (clearStencil ? CLEAR_STENCIL : 0);
 	if (flags == 0) { return; }
-	commanded(dx12ClearDepthStencil(ring.list, target, flags, attachment.depthClearValue as float64, attachment.stencilClearValue & 0xFF));
+	commanded(dx12ClearDepthStencil(
+		ring.list,
+		target,
+		flags,
+		attachment.depthClearValue as float64,
+		attachment.stencilClearValue & 0xFF,
+	));
 }
 
 function resetDrawState(extent: GPUExtent3D): void {
-	commanded(dx12SetViewport(ring.list, 0.0, 0.0, extent.width as float64, extent.height as float64, 0.0, 1.0));
+	commanded(dx12SetViewport(
+		ring.list,
+		0.0,
+		0.0,
+		extent.width as float64,
+		extent.height as float64,
+		0.0,
+		1.0,
+	));
 	commanded(dx12SetScissorRect(ring.list, 0, 0, extent.width, extent.height));
 	commanded(dx12SetBlendFactor(ring.list, 0.0, 0.0, 0.0, 0.0));
 	commanded(dx12SetStencilReference(ring.list, 0));
 }
 
 @noinline function stopOnUnboundSwapchain(texture: uint32): never {
-	stop(`a render pass on swapchain GPUTexture ${texture} before getCurrentTexture bound a back buffer`);
+	stop(
+		`a render pass on swapchain GPUTexture ${texture} ` +
+			"before getCurrentTexture bound a back buffer",
+	);
 }
 
 function attachedNative(texture: uint32, slot: int32): resources.TextureNative {
-	const native = texture == swapchainColor && textureRecords.slots[slot].sampleCount > 1 ? canvasMsaa : natives.textures[slot];
+	const native = texture == swapchainColor && textureRecords.slots[slot].sampleCount > 1
+		? canvasMsaa
+		: natives.textures[slot];
 	if (native.native == 0) { stopOnUnboundSwapchain(texture); }
 	return native;
 }
@@ -119,15 +152,47 @@ function attachmentTarget(view: uint32, depthSlice: int32, depthStencil: boolean
 	const dimension = texture.volume ? VIEW_3D : (texture.layers > 1 ? VIEW_2D_ARRAY : VIEW_2D);
 	const layer = texture.volume ? depthSlice : record.baseLayer;
 	const multisampled = texture.sampleCount > 1 ? 1 : 0;
-	const range: SubresourceRange = { baseMip: record.baseMip, mips: 1, baseLayer: texture.volume ? 0 : record.baseLayer, layers: 1 };
-	transitionRange(natives.tracker, native.tracked, depthStencil ? STATE_DEPTH_WRITE : STATE_RENDER_TARGET, range);
-	if (native.target != resources.NO_TARGET) { return descriptors.attachmentHandle(depthStencil, native.target); }
-	const handle = depthStencil ? descriptor.depthStencilHandle(descriptors, ring) : descriptor.renderTargetHandle(descriptors, ring);
+	const range: SubresourceRange = {
+		baseMip: record.baseMip,
+		mips: 1,
+		baseLayer: texture.volume ? 0 : record.baseLayer,
+		layers: 1,
+	};
+	transitionRange(
+		natives.tracker,
+		native.tracked,
+		depthStencil ? STATE_DEPTH_WRITE : STATE_RENDER_TARGET,
+		range,
+	);
+	if (native.target != resources.NO_TARGET) {
+		return descriptors.attachmentHandle(depthStencil, native.target);
+	}
+	const handle = depthStencil
+		? descriptor.depthStencilHandle(descriptors, ring)
+		: descriptor.renderTargetHandle(descriptors, ring);
 	if (!handle.ok) { stopOnFrame("beginRenderPass", handle.error); }
 	if (depthStencil) {
-		commanded(dx12DepthStencilView(device, native.native, native.info.depthStencil, dimension, multisampled, record.baseMip as uint32, layer as uint32, handle.value));
+		commanded(dx12DepthStencilView(
+			device,
+			native.native,
+			native.info.depthStencil,
+			dimension,
+			multisampled,
+			record.baseMip as uint32,
+			layer as uint32,
+			handle.value,
+		));
 	} else {
-		commanded(dx12RenderTargetView(device, native.native, native.info.renderTarget, dimension, multisampled, record.baseMip as uint32, layer as uint32, handle.value));
+		commanded(dx12RenderTargetView(
+			device,
+			native.native,
+			native.info.renderTarget,
+			dimension,
+			multisampled,
+			record.baseMip as uint32,
+			layer as uint32,
+			handle.value,
+		));
 	}
 	return handle.value;
 }
@@ -170,7 +235,12 @@ function resolveInto(
 	targetView: ViewRecord,
 	targetTexture: TextureRecord,
 ): void {
-	transitionRange(natives.tracker, source.tracked, STATE_RESOLVE_SOURCE, resolveRange(sourceView));
+	transitionRange(
+		natives.tracker,
+		source.tracked,
+		STATE_RESOLVE_SOURCE,
+		resolveRange(sourceView),
+	);
 	transitionRange(natives.tracker, target.tracked, STATE_RESOLVE_DEST, resolveRange(targetView));
 	commanded(flushTransitions(natives.tracker, ring.list));
 	commanded(dx12ResolveSubresource(
@@ -190,12 +260,26 @@ export function endPass(): void {
 		const s = textureRecords.slotIndex(sourceView.texture);
 		const source = attachedNative(sourceView.texture, s);
 		if (sourceView.texture == swapchainColor && textureRecords.slots[s].sampleCount > 1) {
-			resolveInto(source, sourceView, textureRecords.slots[s], natives.textures[s], sourceView, textureRecords.slots[s]);
+			resolveInto(
+				source,
+				sourceView,
+				textureRecords.slots[s],
+				natives.textures[s],
+				sourceView,
+				textureRecords.slots[s],
+			);
 		}
 		if (pass.resolveViews[i] == 0) { continue; }
 		const targetView = viewRecords.record(pass.resolveViews[i]);
 		const t = textureRecords.slotIndex(targetView.texture);
-		resolveInto(source, sourceView, textureRecords.slots[s], attachedNative(targetView.texture, t), targetView, textureRecords.slots[t]);
+		resolveInto(
+			source,
+			sourceView,
+			textureRecords.slots[s],
+			attachedNative(targetView.texture, t),
+			targetView,
+			textureRecords.slots[t],
+		);
 	}
 	closePass();
 }
@@ -218,8 +302,23 @@ export function setScissorRect(x: int32, y: int32, width: int32, height: int32):
 	commanded(dx12SetScissorRect(ring.list, x, y, x + width, y + height));
 }
 
-export function setViewport(x: float32, y: float32, width: float32, height: float32, minDepth: float32, maxDepth: float32): void {
-	commanded(dx12SetViewport(ring.list, x as float64, y as float64, width as float64, height as float64, minDepth as float64, maxDepth as float64));
+export function setViewport(
+	x: float32,
+	y: float32,
+	width: float32,
+	height: float32,
+	minDepth: float32,
+	maxDepth: float32,
+): void {
+	commanded(dx12SetViewport(
+		ring.list,
+		x as float64,
+		y as float64,
+		width as float64,
+		height as float64,
+		minDepth as float64,
+		maxDepth as float64,
+	));
 }
 
 export function setBlendConstant(color: GPUColor): void {

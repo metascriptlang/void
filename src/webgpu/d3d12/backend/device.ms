@@ -38,7 +38,10 @@ export function commanded(code: int32): void {
 
 @noinline export function stopOnFrame(call: string, error: NativeError): never {
 	match (error) {
-		NativeError.DeviceRemoved => stop(`${call} lost the device, removed for 0x${(removedReason() as uint32).toString(16)}; only a removal that Present reports recovers`),
+		NativeError.DeviceRemoved => stop(
+			`${call} lost the device, removed for 0x${(removedReason() as uint32).toString(16)}; ` +
+				"only a removal that Present reports recovers",
+		),
 		NativeError.OutOfMemory => stop(`${call} ran out of memory`),
 	};
 }
@@ -76,7 +79,9 @@ export function openDevice(warp: boolean, debug: boolean): void {
 export function closeStores(): void {
 	const closed = closeFrames(ring, device);
 	ring = closedFrames();
-	if (!closed.ok && !(removed && closed.error == NativeError.DeviceRemoved)) { stopOnFrame("destroy", closed.error); }
+	if (!closed.ok && !(removed && closed.error == NativeError.DeviceRemoved)) {
+		stopOnFrame("destroy", closed.error);
+	}
 	resources.closeResources(natives);
 	descriptor.closeDescriptors(descriptors);
 }

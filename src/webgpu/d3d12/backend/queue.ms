@@ -26,13 +26,22 @@ export function submit(commandBuffer: GPUCommandBuffer): void {
 }
 
 export function submitted(call: string): void {
-	if (swapchainColor != 0 && natives.textures[slotOf(swapchainColor)].tracked != resources.NO_TRACKING) {
-		transition(natives.tracker, natives.textures[slotOf(swapchainColor)].tracked, STATE_PRESENT);
+	if (
+		swapchainColor != 0 &&
+		natives.textures[slotOf(swapchainColor)].tracked != resources.NO_TRACKING
+	) {
+		transition(
+			natives.tracker,
+			natives.textures[slotOf(swapchainColor)].tracked,
+			STATE_PRESENT,
+		);
 	}
 	const before = ring.submitted;
 	const serial = submitFrame(ring, natives.tracker);
 	if (!serial.ok) {
-		if (serial.error != NativeError.DeviceRemoved || ring.submitted == before) { stopOnFrame(call, serial.error); }
+		if (serial.error != NativeError.DeviceRemoved || ring.submitted == before) {
+			stopOnFrame(call, serial.error);
+		}
 		noteRemoved();
 	}
 	resources.resetUploads(natives, ring.slot());

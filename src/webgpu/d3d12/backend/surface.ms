@@ -53,7 +53,13 @@ function surfaceAt(id: uint32, call: string): int32 {
 	stop(`${call} at ${width}x${height}, which is not a drawable size`);
 }
 
-export function openSurface(window: uint64, composition: boolean, width: int32, height: int32, presentMode: int32): uint32 {
+export function openSurface(
+	window: uint64,
+	composition: boolean,
+	width: int32,
+	height: int32,
+	presentMode: int32,
+): uint32 {
 	if (device == 0) { stop("openSurface before requestDevice opened the D3D12 device"); }
 	if (width <= 0 || height <= 0) { stopOnExtent("openSurface", width, height); }
 	const format = natives.textures[slotOf(swapchainColor)].info.renderTarget;
@@ -62,8 +68,20 @@ export function openSurface(window: uint64, composition: boolean, width: int32, 
 		stop(`a flip swapchain cannot present the canvas format '${canvas}'`);
 	}
 	let tearing: int32 = 0;
-	if (presentMode == surface.PRESENT_MODE_IMMEDIATE) { commanded(dx12TearingSupported(adapter, tearing)); }
-	const made = surface.openSwapchain(natives.tracker, adapter, queue, window, composition, width, height, format, surface.planPresent(presentMode, tearing != 0));
+	if (presentMode == surface.PRESENT_MODE_IMMEDIATE) {
+		commanded(dx12TearingSupported(adapter, tearing));
+	}
+	const made = surface.openSwapchain(
+		natives.tracker,
+		adapter,
+		queue,
+		window,
+		composition,
+		width,
+		height,
+		format,
+		surface.planPresent(presentMode, tearing != 0),
+	);
 	if (!made.ok) { stopOnFrame("openSurface", made.error); }
 	surfaceCount += 1;
 	let chain = made.value;
@@ -75,13 +93,21 @@ export function openSurface(window: uint64, composition: boolean, width: int32, 
 	return chain.id;
 }
 
-export function surfaceWaitable(id: uint32): uint64 { return surfaces[surfaceAt(id, "surfaceWaitable")].waitable; }
+export function surfaceWaitable(id: uint32): uint64 {
+	return surfaces[surfaceAt(id, "surfaceWaitable")].waitable;
+}
 
-export function surfaceNative(id: uint32): uint64 { return surfaces[surfaceAt(id, "surfaceNative")].native; }
+export function surfaceNative(id: uint32): uint64 {
+	return surfaces[surfaceAt(id, "surfaceNative")].native;
+}
 
-export function surfaceWidth(id: uint32): int32 { return surfaces[surfaceAt(id, "surfaceWidth")].width; }
+export function surfaceWidth(id: uint32): int32 {
+	return surfaces[surfaceAt(id, "surfaceWidth")].width;
+}
 
-export function surfaceHeight(id: uint32): int32 { return surfaces[surfaceAt(id, "surfaceHeight")].height; }
+export function surfaceHeight(id: uint32): int32 {
+	return surfaces[surfaceAt(id, "surfaceHeight")].height;
+}
 
 function unbindBackBuffer(): void {
 	const color = slotOf(swapchainColor);
@@ -92,7 +118,9 @@ function unbindBackBuffer(): void {
 
 function targetBuffers(ref chain: surface.Swapchain): Result<void, NativeError> {
 	const info = natives.textures[slotOf(swapchainColor)].info;
-	for (const buffer of chain.buffers) { chain.targets.push(try descriptor.makeAttachment(descriptors, buffer, info, false)); }
+	for (const buffer of chain.buffers) {
+		chain.targets.push(try descriptor.makeAttachment(descriptors, buffer, info, false));
+	}
 	return Result.ok(null);
 }
 
@@ -107,7 +135,9 @@ function untargetBuffers(ref chain: surface.Swapchain): void {
 
 function checkSubmitted(chain: surface.Swapchain, call: string): void {
 	for (const tracked of chain.tracked) {
-		if (!settledAt(natives.tracker, tracked, STATE_PRESENT)) { stopOnUnsubmitted(call, chain.id); }
+		if (!settledAt(natives.tracker, tracked, STATE_PRESENT)) {
+			stopOnUnsubmitted(call, chain.id);
+		}
 	}
 }
 
@@ -150,18 +180,26 @@ export function closeSurface(id: uint32): void {
 
 export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	if (swapchain.resolveView !== null) {
-		stop("the backend owns the multisampled canvas and resolves it into the back buffer; NativeSwapchain.resolveView stays null");
+		stop(
+			"the backend owns the multisampled canvas and resolves it into the back buffer; " +
+				"NativeSwapchain.resolveView stays null",
+		);
 	}
 	if (swapchain.depthStencilView !== null) {
 		stop("the backend owns the swapchain depth; NativeSwapchain.depthStencilView stays null");
 	}
-	if (swapchain.renderView === null) { stop("NativeSwapchain.renderView is null; it carries the d3d12 surface id"); }
+	if (swapchain.renderView === null) {
+		stop("NativeSwapchain.renderView is null; it carries the d3d12 surface id");
+	}
 	let id: uint64 = 0;
 	commanded(dx12PointerBits(swapchain.renderView, id));
 	const at = surfaceAt(id as uint32, "getCurrentTexture");
 	const chain = surfaces[at];
 	if (!surface.fits(chain, swapchain.width, swapchain.height)) {
-		stop(`getCurrentTexture at ${swapchain.width}x${swapchain.height} on surface ${id} of ${chain.width}x${chain.height}; fit the surface first`);
+		stop(
+			`getCurrentTexture at ${swapchain.width}x${swapchain.height} on surface ${id} ` +
+				`of ${chain.width}x${chain.height}; fit the surface first`,
+		);
 	}
 	drained("getCurrentTexture");
 	const index = surface.currentBuffer(chain);
@@ -170,13 +208,17 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	if (bound != resources.NO_TRACKING && bound != chain.tracked[index]) {
 		transition(natives.tracker, bound, STATE_PRESENT);
 		if (!settledAt(natives.tracker, bound, STATE_PRESENT)) {
-			stop(`getCurrentTexture on surface ${id} while another surface's back buffer holds drawing that was not submitted`);
+			stop(
+				`getCurrentTexture on surface ${id} while another surface's back buffer ` +
+					"holds drawing that was not submitted",
+			);
 		}
 	}
 	natives.textures[color].native = chain.buffers[index];
 	natives.textures[color].tracked = chain.tracked[index];
 	natives.textures[color].target = chain.targets[index];
 	transition(natives.tracker, chain.tracked[index], STATE_RENDER_TARGET);
-	ran("getCurrentTexture", sizeCanvas(at, swapchain.width, swapchain.height, swapchain.sampleCount == 0 ? 1 : swapchain.sampleCount));
+	const samples = swapchain.sampleCount == 0 ? 1 : swapchain.sampleCount;
+	ran("getCurrentTexture", sizeCanvas(at, swapchain.width, swapchain.height, samples));
 	bindCanvas(at);
 }

@@ -47,7 +47,12 @@ export function createQuerySet(id: uint32, descriptor: GPUQuerySetDescriptor): v
 
 function makeQuerySet(timestamp: boolean, count: int32): Result<QuerySetNative, NativeError> {
 	let heap: uint64 = 0;
-	try checked(dx12QueryHeapCreate(device, timestamp ? QUERY_HEAP_TIMESTAMP : QUERY_HEAP_OCCLUSION, count as uint32, heap));
+	try checked(dx12QueryHeapCreate(
+		device,
+		timestamp ? QUERY_HEAP_TIMESTAMP : QUERY_HEAP_OCCLUSION,
+		count as uint32,
+		heap,
+	));
 	return Result.ok({ heap: heap, timestamp: timestamp });
 }
 
@@ -58,13 +63,36 @@ export function destroyQuerySet(querySet: GPUQuerySet): void {
 }
 
 export function writeTimestamp(querySet: uint32, queryIndex: int32): void {
-	commanded(dx12QueryEnd(ring.list, querySets[slotOf(querySet)].heap, QUERY_TIMESTAMP, queryIndex as uint32));
+	commanded(dx12QueryEnd(
+		ring.list,
+		querySets[slotOf(querySet)].heap,
+		QUERY_TIMESTAMP,
+		queryIndex as uint32,
+	));
 }
 
-export function resolveQuerySet(querySet: GPUQuerySet, firstQuery: int32, queryCount: int32, destination: GPUBuffer, destinationOffset: int64): void {
+export function resolveQuerySet(
+	querySet: GPUQuerySet,
+	firstQuery: int32,
+	queryCount: int32,
+	destination: GPUBuffer,
+	destinationOffset: int64,
+): void {
 	const set = querySets[slotOf(querySet.id)];
 	const kind = set.timestamp ? QUERY_TIMESTAMP : QUERY_OCCLUSION;
-	ran("resolveQuerySet", resources.resolveQueries(natives, ring, set.heap, kind, firstQuery, queryCount, destination, destinationOffset));
+	ran(
+		"resolveQuerySet",
+		resources.resolveQueries(
+			natives,
+			ring,
+			set.heap,
+			kind,
+			firstQuery,
+			queryCount,
+			destination,
+			destinationOffset,
+		),
+	);
 }
 
 export function timestampPeriod(): float32 {
@@ -74,11 +102,21 @@ export function timestampPeriod(): float32 {
 }
 
 export function beginOcclusionQuery(queryIndex: int32): void {
-	commanded(dx12QueryBegin(ring.list, querySets[slotOf(occlusionSetId())].heap, QUERY_OCCLUSION, queryIndex as uint32));
+	commanded(dx12QueryBegin(
+		ring.list,
+		querySets[slotOf(occlusionSetId())].heap,
+		QUERY_OCCLUSION,
+		queryIndex as uint32,
+	));
 }
 
 export function endOcclusionQuery(): void {
-	commanded(dx12QueryEnd(ring.list, querySets[slotOf(occlusionSetId())].heap, QUERY_OCCLUSION, occlusionQueryIndex() as uint32));
+	commanded(dx12QueryEnd(
+		ring.list,
+		querySets[slotOf(occlusionSetId())].heap,
+		QUERY_OCCLUSION,
+		occlusionQueryIndex() as uint32,
+	));
 }
 
 export function dropQuerySets(): void { querySets = [NO_QUERY_SET]; }

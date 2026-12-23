@@ -19,7 +19,10 @@ import { dispatchSignature } from "./indirect.ms";
 import { closePass, openPass } from "./passState.ms";
 import { pipelines } from "./pipeline.ms";
 
-export function beginComputePass(encoder: GPUCommandEncoder, descriptor: GPUComputePassDescriptor): GPUComputePassEncoder {
+export function beginComputePass(
+	encoder: GPUCommandEncoder,
+	descriptor: GPUComputePassDescriptor,
+): GPUComputePassEncoder {
 	openPass(descriptor.label != null, descriptor.timestampWrites);
 	descriptors.bound.signature = 0;
 	const label = descriptor.label;
@@ -48,7 +51,13 @@ export function dispatchWorkgroups(x: int32, y: int32, z: int32): void {
 export function dispatchWorkgroupsIndirect(buffer: GPUBuffer, offset: int64): void {
 	const used = usedBuffer(buffer.id, STATE_INDIRECT_ARGUMENT);
 	prepareDispatch();
-	commanded(dx12ExecuteIndirect(ring.list, dispatchSignature, 1, used.native, used.base + (offset as uint64)));
+	commanded(dx12ExecuteIndirect(
+		ring.list,
+		dispatchSignature,
+		1,
+		used.native,
+		used.base + (offset as uint64),
+	));
 	countDispatch(natives.tracker);
 }
 

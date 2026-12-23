@@ -24,8 +24,8 @@ const MAX_STAGE_SAMPLERS = 16;
 const MAX_STAGE_UNORDERED_ACCESS_VIEWS = 8;
 const MAX_ROOT_CONSTANT_BUFFERS = 8;
 const MAX_UNIFORM_BUFFER_BINDING_SIZE: int64 = 65536;
-// D3D12 documents no limit: Dawn assumes 2 GiB, and 2^28 on a Qualcomm adapter, whose raw buffers address
-// no more (PhysicalDeviceD3D12.cpp:427-435 @da6952f30, which spares Adreno 8xx).
+// D3D12 documents no limit: Dawn assumes 2 GiB, and 2^28 on a Qualcomm adapter, whose raw buffers
+// address no more (PhysicalDeviceD3D12.cpp:427-435 @da6952f30, which spares Adreno 8xx).
 const MAX_STORAGE_BUFFER_BINDING_SIZE: int64 = 2147483648;
 const QUALCOMM_STORAGE_BUFFER_BINDING_SIZE: int64 = 268435456;
 const QUALCOMM_ACPI: uint32 = 0x4D4F4351;
@@ -51,14 +51,31 @@ export function limits(): GPUSupportedLimits {
 		maxTextureDimension3D: MAX_TEXTURE_DIMENSION_3D,
 		maxTextureArrayLayers: MAX_TEXTURE_ARRAY_LAYERS,
 		maxBindGroups: GPU_RESOURCE_GROUP + 1,
-		maxSampledTexturesPerShaderStage: Math.min(MAX_STAGE_SHADER_RESOURCES, GPU_MAX_STAGE_BINDINGS),
+		maxSampledTexturesPerShaderStage: Math.min(
+			MAX_STAGE_SHADER_RESOURCES,
+			GPU_MAX_STAGE_BINDINGS,
+		),
 		maxSamplersPerShaderStage: Math.min(MAX_STAGE_SAMPLERS, GPU_MAX_STAGE_BINDINGS),
-		maxStorageBuffersPerShaderStage: Math.min(MAX_STAGE_UNORDERED_ACCESS_VIEWS, GPU_MAX_STAGE_BINDINGS),
-		maxStorageBuffersInVertexStage: Math.min(MAX_STAGE_UNORDERED_ACCESS_VIEWS, GPU_MAX_STAGE_BINDINGS),
-		maxStorageTexturesPerShaderStage: Math.min(MAX_STAGE_UNORDERED_ACCESS_VIEWS, GPU_MAX_STAGE_BINDINGS),
-		maxUniformBuffersPerShaderStage: Math.min(MAX_ROOT_CONSTANT_BUFFERS, GPU_MAX_UNIFORM_BLOCKS),
+		maxStorageBuffersPerShaderStage: Math.min(
+			MAX_STAGE_UNORDERED_ACCESS_VIEWS,
+			GPU_MAX_STAGE_BINDINGS,
+		),
+		maxStorageBuffersInVertexStage: Math.min(
+			MAX_STAGE_UNORDERED_ACCESS_VIEWS,
+			GPU_MAX_STAGE_BINDINGS,
+		),
+		maxStorageTexturesPerShaderStage: Math.min(
+			MAX_STAGE_UNORDERED_ACCESS_VIEWS,
+			GPU_MAX_STAGE_BINDINGS,
+		),
+		maxUniformBuffersPerShaderStage: Math.min(
+			MAX_ROOT_CONSTANT_BUFFERS,
+			GPU_MAX_UNIFORM_BLOCKS,
+		),
 		maxUniformBufferBindingSize: MAX_UNIFORM_BUFFER_BINDING_SIZE,
-		maxStorageBufferBindingSize: vendorId == QUALCOMM_ACPI ? QUALCOMM_STORAGE_BUFFER_BINDING_SIZE : MAX_STORAGE_BUFFER_BINDING_SIZE,
+		maxStorageBufferBindingSize: vendorId == QUALCOMM_ACPI
+			? QUALCOMM_STORAGE_BUFFER_BINDING_SIZE
+			: MAX_STORAGE_BUFFER_BINDING_SIZE,
 		maxVertexBuffers: GPU_MAX_VERTEX_BUFFERS,
 		maxVertexAttributes: GPU_MAX_VERTEX_ATTRIBUTES,
 		maxColorAttachments: GPU_MAX_COLOR_ATTACHMENTS,
@@ -82,7 +99,9 @@ function formatSupport(format: int32): uint32 {
 
 export function formatRenderable(format: GPUTextureFormat): boolean {
 	const info = formatInfo(format, "formatRenderable format");
-	if (info.depth) { return (formatSupport(info.depthStencil) & FORMAT_SUPPORT1_DEPTH_STENCIL) != 0; }
+	if (info.depth) {
+		return (formatSupport(info.depthStencil) & FORMAT_SUPPORT1_DEPTH_STENCIL) != 0;
+	}
 	return (formatSupport(info.renderTarget) & FORMAT_SUPPORT1_RENDER_TARGET) != 0;
 }
 
@@ -94,11 +113,19 @@ export function features(): GPUSupportedFeatures {
 	opened("features");
 	let bits: uint32 = 0;
 	let frequency: uint64 = 0;
-	if (dx12TimestampFrequency(queue, frequency) == DX12_OK) { bits |= featureBit("timestamp-query"); }
-	const float32 = sampledSupport("r32float") & sampledSupport("rg32float") & sampledSupport("rgba32float");
-	if ((float32 & FORMAT_SUPPORT1_SHADER_SAMPLE) != 0) { bits |= featureBit("float32-filterable"); }
+	if (dx12TimestampFrequency(queue, frequency) == DX12_OK) {
+		bits |= featureBit("timestamp-query");
+	}
+	const float32 = sampledSupport("r32float") &
+		sampledSupport("rg32float") &
+		sampledSupport("rgba32float");
+	if ((float32 & FORMAT_SUPPORT1_SHADER_SAMPLE) != 0) {
+		bits |= featureBit("float32-filterable");
+	}
 	if ((float32 & FORMAT_SUPPORT1_BLENDABLE) != 0) { bits |= featureBit("float32-blendable"); }
-	if ((sampledSupport("rg11b10ufloat") & FORMAT_SUPPORT1_RENDER_TARGET) != 0) { bits |= featureBit("rg11b10ufloat-renderable"); }
+	if ((sampledSupport("rg11b10ufloat") & FORMAT_SUPPORT1_RENDER_TARGET) != 0) {
+		bits |= featureBit("rg11b10ufloat-renderable");
+	}
 	bits |= featureBit("indirect-first-instance");
 	bits |= featureBit("depth-clip-control");
 	bits |= featureBit("polygon-mode-line");
