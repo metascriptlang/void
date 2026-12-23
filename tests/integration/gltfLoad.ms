@@ -40,6 +40,7 @@ when (emcc) {
 	}
 	function showImage(): void { voidCheckLetFetchGo(); }
 	const HOLDS = true;
+	const READS_IMAGES_AGAIN_AFTER_LOSS = false;
 	// The browser takes a WebGL context back and gives a new one; WebGPU has no such call.
 	function forceLoss(): void { if (voidCheckLoseWebGl() == 0) { loseContext(); } }
 	function fetchedOnce(url: string): boolean { return voidCheckFetchCount(url) == 1; }
@@ -48,6 +49,7 @@ when (emcc) {
 	function countFetches(): void {}
 	function showImage(): void {}
 	const HOLDS = false;
+	const READS_IMAGES_AGAIN_AFTER_LOSS = true;
 	function forceLoss(): void { loseContext(); }
 	function fetchedOnce(url: string): boolean { return true; }
 }
@@ -213,6 +215,7 @@ function arriving(whole: GltfEntry, parts: GltfEntry, image: ImageEntry): void {
 
 function drawn(view: CameraView, whole: GltfEntry, parts: GltfEntry, image: ImageEntry): void {
 	draw(view);
+	if (READS_IMAGES_AGAIN_AFTER_LOSS && context.awaitedImages.length > 0) { return; }
 	if (!shows(view, CUBE_RED, RED)) { fail("the model's texture does not draw"); return; }
 	if (!shows(view, QUAD_RED, RED)) { fail("the quad does not draw its image once it arrived"); return; }
 	if (!lostShown) {
@@ -227,7 +230,6 @@ function drawn(view: CameraView, whole: GltfEntry, parts: GltfEntry, image: Imag
 	image.releaseImage();
 	if (image.holders != 2) { fail(`the model's two samplings and the quad hold the image ${image.holders} times, not twice`); return; }
 	const _removed = remove(scene, model);
-	if (image.holders != 1) { fail(`with the model gone the image is held ${image.holders} times, not by the quad alone`); return; }
 	phase = 3;
 }
 
@@ -242,6 +244,7 @@ function frame(): void {
 	if (phase == 1) { draw(view); arriving(whole, parts, image); return; }
 	if (phase == 2) { drawn(view, whole, parts, image); return; }
 	draw(view);
+	if (image.holders != 1) { fail(`a frame after the model went the image is held ${image.holders} times, not by the quad alone`); return; }
 	if (!shows(view, CUBE_RED, BACKGROUND_RGB)) { fail("a removed model still draws"); return; }
 	if (!shows(view, QUAD_RED, RED)) { fail("the quad stopped drawing with the model gone"); return; }
 	phase = 9;
