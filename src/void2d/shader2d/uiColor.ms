@@ -86,6 +86,20 @@ function withEffect(b: UiBindings, p: Vec4f, keyTexel: Vec3f): Vec4f {
 	return vec4f(s.xyz * s.w, s.w);
 }
 
+// A picture cut from a sheet samples no further than the centres of its first and last texels, as GPUI's
+// tiles do (shaders.wgsl:1496 @a923622), so enlarged or turned it takes nothing from the picture beside it.
+// The bounds are the tile's, not the part an ObjectFit shows. An empty tile is a colour glyph, which the
+// atlas keeps a clear texel around.
+function insideTile(uv: Vec2f, tile: Vec4f, texels: Vec2f): Vec2f {
+	if (tile.x == tile.z) {
+		return uv;
+	}
+	const low = min(tile.xy, tile.zw);
+	const high = max(tile.xy, tile.zw);
+	const edge = min(vec2f(0.5) / texels, (high - low) * 0.5);
+	return clamp(uv, low + edge, high - edge);
+}
+
 // GPUI's background_color (shaders.wgsl:443 @a923622) in local units: vParams0.y the fill kind
 // (1 linear, 2 slash, 3 checker), vParams0.z the space plus 2 for dither, vFill and vExtra the two
 // colours, already Oklab for an Oklab gradient (uiVs). Pattern edges ramp over aa, where GPUI's
@@ -157,7 +171,9 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 		const radii = clamp(input.vBorders, vec4f(0.0), vec4f(min(half.x, half.y)));
 		const coverage = coverageFromDistance(
 			roundedRectDistance(p, half, cornerRadius(p, radii)), aa);
-		let texel = textureSample(b.uiTex, b.uiSmp, input.vUvAa.xy);
+		let texel = textureSample(b.uiTex, b.uiSmp,
+			insideTile(input.vUvAa.xy, vec4f(input.vParams0, input.vParams1.z),
+				vec2f(textureDimensions(b.uiTex, 0))));
 		const keyTexel = input.vParams1.y > 0.5 && texel.w > 0.0 ? texel.xyz / texel.w : texel.xyz;
 		if (input.vParams1.x > 0.5) {
 			const gray = dot(texel.xyz, vec3f(0.2126, 0.7152, 0.0722));

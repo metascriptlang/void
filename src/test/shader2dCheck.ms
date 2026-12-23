@@ -25,6 +25,7 @@ import {
 	sdfCoverage,
 	shadowCoverage,
 	spriteFs,
+	UiBindings,
 	UiInput,
 	UiVaryings,
 	uiColor,
@@ -104,11 +105,11 @@ test "the 4x4 Bayer threshold is gradient.ms's, floored at negative pixels as GL
 }
 
 function uiAt(mode: float32): Vec4f {
-	const out = uiVaryings(mode, vec2f(0.0, 0.0), 0.0);
+	const out = uiVaryings(mode, vec2f(0.0, 0.0));
 	return vec4f(out.vRadii.x, out.vUvAa.z, out.vLocalHalf.x, out.clipDistance.x);
 }
 
-function uiVaryings(mode: float32, corner: Vec2f, flipV: float32): UiVaryings {
+function uiVaryings(mode: float32, corner: Vec2f): UiVaryings {
 	return uiVs({
 		corner,
 		iAffine: vec4f(2.0, 0.0, 0.0, 2.0),
@@ -123,7 +124,7 @@ function uiVaryings(mode: float32, corner: Vec2f, flipV: float32): UiVaryings {
 		iClipRect: vec4f(8.0, 0.0, 100.0, 100.0),
 	}, {
 		ui_params: {
-			viewport: vec4f(100.0, 100.0, flipV, 1.0),
+			viewport: vec4f(100.0, 100.0, 0.0, 1.0),
 			clipU: vec4f(0.0),
 			clipV: vec4f(0.0),
 			clipRoundU: vec4f(0.0),
@@ -143,14 +144,11 @@ test "an app's shader reads 0 to 1 over a box and the texture's rect over an ima
 	const centre = vec2f(0.5, 0.5);
 	const quarter = vec2f(0.5, 0.21428571);
 	for (const mode of [0.0, 1.0, 4.0]) {
-		for (const flipV of [0.0, 1.0]) {
-			assert uiVaryings(mode as float32, centre, flipV as float32).vUvAa.xy == centre;
-			assert near(uiVaryings(mode as float32, quarter, flipV as float32).vUvAa.y, 0.16666667);
-		}
+		assert uiVaryings(mode as float32, centre).vUvAa.xy == centre;
+		assert near(uiVaryings(mode as float32, quarter).vUvAa.y, 0.16666667);
 	}
 	for (const mode of [2.0, 3.0]) {
-		assert uiVaryings(mode as float32, centre, 0.0).vUvAa.xy == vec2f(2.0, 3.0);
-		assert uiVaryings(mode as float32, centre, 1.0).vUvAa.xy == vec2f(2.0, -2.0);
+		assert uiVaryings(mode as float32, centre).vUvAa.xy == vec2f(2.0, 3.0);
 	}
 }
 
@@ -457,9 +455,13 @@ function boxColorAt(v: UiVaryings, p: Vec2f, pixel: Vec2f): Vec4f {
 		clipCorners: vec4f(0.0),
 		vPixel: pixel,
 	};
-	return uiColor(input, {
-		uiTex: filled(1, 1, vec4f(1.0)),
-		uiSmp: { nearest: true, wrap: Wrap.Clamp },
+	return uiColor(input, uiBindings(filled(1, 1, vec4f(1.0)), true));
+}
+
+function uiBindings(uiTex: Texture2d, nearest: boolean): UiBindings {
+	return {
+		uiTex,
+		uiSmp: { nearest, wrap: Wrap.Clamp },
 		ui_fx: {
 			gammaRatios: vec4f(0.0),
 			textParams: vec4f(0.0),
@@ -468,7 +470,48 @@ function boxColorAt(v: UiVaryings, p: Vec2f, pixel: Vec2f): Vec4f {
 			colorKey: vec4f(0.0),
 			effectParams: vec4f(0.0),
 		},
-	});
+	};
+}
+
+function pictureColor(tile: Vec4f, uv: Vec2f): Vec4f {
+	const red: float32[] = [1.0, 0.0, 0.0, 1.0];
+	const green: float32[] = [0.0, 1.0, 0.0, 1.0];
+	const sheet: Texture2d = { width: 4, height: 1, texels: [...red, ...red, ...green, ...green] };
+	return uiColor({
+		vLocalHalf: vec4f(0.0, 0.0, 10.0, 10.0),
+		vUvAa: vec4f(uv, 1.0, 3.0),
+		vRadii: vec4f(0.0),
+		vBorders: vec4f(0.0),
+		vParams0: tile.xyz,
+		vParams1: vec4f(0.0, 0.0, tile.w, 0.0),
+		vFill: vec4f(1.0),
+		vBorder: vec4f(0.0),
+		vExtra: vec4f(0.0),
+		clipDistance: vec4f(1.0),
+		clipRound: vec4f(0.0),
+		clipCorners: vec4f(0.0),
+		vPixel: vec2f(0.0),
+	}, uiBindings(sheet, false));
+}
+
+test "a styled picture cut from a sheet takes nothing from the picture beside it, mirrored too" {
+	const red = vec4f(1.0, 0.0, 0.0, 1.0);
+	const green = vec4f(0.0, 1.0, 0.0, 1.0);
+	for (const u of [0.0, 0.25, 0.49, 0.5, 0.52]) {
+		assert near(pictureColor(vec4f(0.0, 0.0, 0.5, 1.0), vec2f(u as float32, 0.5)), red);
+		assert near(pictureColor(vec4f(0.5, 0.0, 0.0, 1.0), vec2f(u as float32, 0.5)), red);
+	}
+	assert near(pictureColor(vec4f(0.5, 0.0, 1.0, 1.0), vec2f(0.5, 0.5)), green);
+	assert near(pictureColor(vec4f(0.0, 0.0, 1.0, 1.0), vec2f(0.5, 0.5)), vec4f(0.5, 0.5, 0.0, 1.0));
+}
+
+test "a colour glyph's instance names no tile and samples where its corners say" {
+	assert near(pictureColor(vec4f(0.0), vec2f(0.5, 0.5)), vec4f(0.5, 0.5, 0.0, 1.0));
+}
+
+test "a styled picture thinner than a texel samples its middle" {
+	const thin = vec4f(0.45, 0.0, 0.55, 1.0);
+	assert near(pictureColor(thin, vec2f(0.45, 0.5)), pictureColor(thin, vec2f(0.55, 0.5)));
 }
 
 test "a box with no corner, border, dash, gradient or shadow shades as the full box path does" {

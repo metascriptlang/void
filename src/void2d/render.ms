@@ -1122,7 +1122,8 @@ function emitStyledImage(
 			style.radii.topLeft, style.radii.topRight,
 			style.radii.bottomRight, style.radii.bottomLeft,
 		],
-		params1: [style.grayscale ? 1.0 : 0.0, t.alphaPremultiplied ? 1.0 : 0.0, 0.0, 0.0],
+		params: [t.u0, t.v0, t.u1],
+		params1: [style.grayscale ? 1.0 : 0.0, t.alphaPremultiplied ? 1.0 : 0.0, t.v1, 0.0],
 	});
 	return true;
 }

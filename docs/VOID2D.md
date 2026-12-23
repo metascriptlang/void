@@ -820,7 +820,10 @@ T1 pins range order and effect payloads; T2 pins sRGB, Oklab, radial, multi-stop
 dither, slash and checker output, including an affine Oklab/sRGB comparison at DPI 1.25.
 The image slice activates mode 3 only for styled `Sprite` and `Anim` nodes; unstyled sprites stay
 on the 64-byte flat pipeline and therefore keep guardrail 8. A payload-indexed side table owns
-per-corner radii, Rec.709 grayscale and the five GPUI `ObjectFit` choices. Fit is CPU arithmetic;
+per-corner radii, Rec.709 grayscale and the five GPUI `ObjectFit` choices. A styled picture
+samples between the centres of its tile's first and last texels, as GPUI's tiles do, so one cut from
+a sheet and enlarged or turned takes nothing from the picture beside it; a bare sprite mixes that
+picture in at its edge, as h2d's does. Fit is CPU arithmetic;
 `Cover` crops UVs to the visible centre while the other modes change or clip the destination
 bounds. T0 pins all fit branches and side-table reuse, T1 pins the image instance lanes, and T2
 pins all five fits, an affine translucent four-radius image, and original/grayscale output.
@@ -3609,7 +3612,8 @@ target once, at build, and void2d draws that target as a sprite. It is the first
 runs void3d on WebGL2. The WebGL2 capture is byte-identical to the D3D11 golden. With the GL row
 flip removed from the sprite path in `batcher.c` (control), the row fails on WebGL2, as do the
 four other rows that sample a target through a sprite. So `sampledTarget` reads a void3d target
-upright on GL, as finding 5 argued from `blit.ms`.
+upright on GL, as finding 5 argued from `blit.ms`. Since 2026-12-24 the GL device keeps the first row
+of every texture at the top (docs/GPU.md), and void2d turns nothing.
 
 ### Door closure (2026-10-01)
 
