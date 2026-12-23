@@ -15,6 +15,7 @@ export struct Vec3 {
 	z: float32;
 }
 
+import { absf, atan2f, cosf, sinf, sqrtf } from "./scalar";
 import { Vec4 } from "./vec4";
 export { Vec4 } from "./vec4";
 
@@ -31,12 +32,6 @@ export struct Quat {
 	z: float32;
 	w: float32;
 }
-
-function sine(a: float32): float32 { return Math.sin(a) as float32; }
-function cosine(a: float32): float32 { return Math.cos(a) as float32; }
-function squareRoot(a: float32): float32 { return Math.sqrt(a) as float32; }
-function absolute(a: float32): float32 { return a < 0.0 ? -a : a; }
-function arcTangent(y: float32, x: float32): float32 { return Math.atan2(y, x) as float32; }
 
 // ---- Vec3 (h3d.Vector) ----
 
@@ -71,7 +66,7 @@ function arcTangent(y: float32, x: float32): float32 { return Math.atan2(y, x) a
 }
 
 @inline export function length(this a: Vec3): float32 {
-	return squareRoot(a.lengthSquared());
+	return sqrtf(a.lengthSquared());
 }
 
 // h3d.Vector.normalized: a zero vector stays zero.
@@ -80,7 +75,7 @@ function arcTangent(y: float32, x: float32): float32 { return Math.atan2(y, x) a
 	if (lengthSquared < EPSILON) {
 		return { x: 0.0, y: 0.0, z: 0.0 };
 	}
-	return a.scaled(1.0 / squareRoot(lengthSquared));
+	return a.scaled(1.0 / sqrtf(lengthSquared));
 }
 
 @inline export function lerp(this a: Vec3, b: Vec3, k: float32): Vec3 {
@@ -161,31 +156,31 @@ export function scaling(x: float32, y: float32, z: float32): Mat4 {
 }
 
 export function rotationX(angle: float32): Mat4 {
-	const c: float32 = cosine(angle);
-	const s: float32 = sine(angle);
+	const c: float32 = cosf(angle);
+	const s: float32 = sinf(angle);
 	return { ...identity(), m22: c, m23: s, m32: -s, m33: c };
 }
 
 export function rotationY(angle: float32): Mat4 {
-	const c: float32 = cosine(angle);
-	const s: float32 = sine(angle);
+	const c: float32 = cosf(angle);
+	const s: float32 = sinf(angle);
 	return { ...identity(), m11: c, m13: -s, m31: s, m33: c };
 }
 
 export function rotationZ(angle: float32): Mat4 {
-	const c: float32 = cosine(angle);
-	const s: float32 = sine(angle);
+	const c: float32 = cosf(angle);
+	const s: float32 = sinf(angle);
 	return { ...identity(), m11: c, m12: s, m21: -s, m22: c };
 }
 
 // h3d.Matrix.initRotation: Euler angles, X then Y then Z.
 export function rotationEuler(x: float32, y: float32, z: float32): Mat4 {
-	const cx: float32 = cosine(x);
-	const sx: float32 = sine(x);
-	const cy: float32 = cosine(y);
-	const sy: float32 = sine(y);
-	const cz: float32 = cosine(z);
-	const sz: float32 = sine(z);
+	const cx: float32 = cosf(x);
+	const sx: float32 = sinf(x);
+	const cy: float32 = cosf(y);
+	const sy: float32 = sinf(y);
+	const cz: float32 = cosf(z);
+	const sz: float32 = sinf(z);
 	const cxsy: float32 = cx * sy;
 	const sxsy: float32 = sx * sy;
 	return {
@@ -268,8 +263,8 @@ const SQRT_ONE_THIRD: float32 = 0.57735026918962576;
 
 export function colorHueShifted(this m: Mat4, hue: float32): Mat4 {
 	if (hue == 0.0) { return m; }
-	const c: float32 = cosine(-hue);
-	const s: float32 = sine(-hue) * SQRT_ONE_THIRD;
+	const c: float32 = cosf(-hue);
+	const s: float32 = sinf(-hue) * SQRT_ONE_THIRD;
 	const shared: float32 = (1.0 - c) / 3.0;
 	const rotation: Mat4 = {
 		m11: c + shared, m12: shared - s, m13: shared + s, m14: 0.0,
@@ -380,8 +375,8 @@ export function hslToRgb(
 	let wrapped: float32 = hue % TAU;
 	if (wrapped < 0.0) { wrapped += TAU; }
 	const sextant: float32 = wrapped * 3.0 / PI;
-	const chroma: float32 = (1.0 - absolute(2.0 * lightness - 1.0)) * saturation;
-	const middle: float32 = chroma * (1.0 - absolute(sextant % 2.0 - 1.0));
+	const chroma: float32 = (1.0 - absf(2.0 * lightness - 1.0)) * saturation;
+	const middle: float32 = chroma * (1.0 - absf(sextant % 2.0 - 1.0));
 	const rgb: Vec3 = match (sextant as int32) {
 		0 => vec3(chroma, middle, 0.0),
 		1 => vec3(middle, chroma, 0.0),
@@ -639,19 +634,19 @@ const GIMBAL_COSINE: float32 = 0.01;
 // with the smaller angles. Near gimbal lock z is 0 and x carries the turn.
 export function eulerAngles(this m: Mat4): Vec3 {
 	const r: Mat4 = m.unscaledRotation(m.signedScale());
-	const cosineY: float32 = squareRoot(r.m11 * r.m11 + r.m12 * r.m12);
+	const cosineY: float32 = sqrtf(r.m11 * r.m11 + r.m12 * r.m12);
 	if (cosineY <= GIMBAL_COSINE) {
-		return vec3(arcTangent(-r.m32, r.m22), arcTangent(-r.m13, cosineY), 0.0);
+		return vec3(atan2f(-r.m32, r.m22), atan2f(-r.m13, cosineY), 0.0);
 	}
 	const first: Vec3 = vec3(
-		arcTangent(r.m23, r.m33),
-		arcTangent(-r.m13, cosineY),
-		arcTangent(r.m12, r.m11),
+		atan2f(r.m23, r.m33),
+		atan2f(-r.m13, cosineY),
+		atan2f(r.m12, r.m11),
 	);
 	const second: Vec3 = vec3(
-		arcTangent(-r.m23, -r.m33),
-		arcTangent(-r.m13, -cosineY),
-		arcTangent(-r.m12, -r.m11),
+		atan2f(-r.m23, -r.m33),
+		atan2f(-r.m13, -cosineY),
+		atan2f(-r.m12, -r.m11),
 	);
 	return first.lengthSquared() < second.lengthSquared() ? first : second;
 }
@@ -703,20 +698,20 @@ export function identityQuat(): Quat {
 
 // h3d.Quat.initRotateAxis: the axis does not need to be normalized.
 export function axisAngle(axis: Vec3, angle: float32): Quat {
-	const s: float32 = sine(angle * 0.5);
-	const c: float32 = cosine(angle * 0.5);
+	const s: float32 = sinf(angle * 0.5);
+	const c: float32 = cosf(angle * 0.5);
 	const q: Quat = { x: axis.x * s, y: axis.y * s, z: axis.z * s, w: c * axis.length() };
 	return q.normalized();
 }
 
 // h3d.Quat.initRotation: Euler angles, same order as rotationEuler.
 export function eulerQuat(x: float32, y: float32, z: float32): Quat {
-	const sinX: float32 = sine(x * 0.5);
-	const cosX: float32 = cosine(x * 0.5);
-	const sinY: float32 = sine(y * 0.5);
-	const cosY: float32 = cosine(y * 0.5);
-	const sinZ: float32 = sine(z * 0.5);
-	const cosZ: float32 = cosine(z * 0.5);
+	const sinX: float32 = sinf(x * 0.5);
+	const cosX: float32 = cosf(x * 0.5);
+	const sinY: float32 = sinf(y * 0.5);
+	const cosY: float32 = cosf(y * 0.5);
+	const sinZ: float32 = sinf(z * 0.5);
+	const cosZ: float32 = cosf(z * 0.5);
 	const cosYZ: float32 = cosY * cosZ;
 	const sinYZ: float32 = sinY * sinZ;
 	return {
@@ -730,27 +725,27 @@ export function eulerQuat(x: float32, y: float32, z: float32): Quat {
 export function quatOfRotation(m: Mat4): Quat {
 	const trace: float32 = m.m11 + m.m22 + m.m33;
 	if (trace > 0.0) {
-		const s: float32 = squareRoot(trace + 1.0) * 2.0;
+		const s: float32 = sqrtf(trace + 1.0) * 2.0;
 		return {
 			x: (m.m23 - m.m32) / s, y: (m.m31 - m.m13) / s,
 			z: (m.m12 - m.m21) / s, w: 0.25 * s,
 		};
 	}
 	if (m.m11 > m.m22 && m.m11 > m.m33) {
-		const s: float32 = squareRoot(1.0 + m.m11 - m.m22 - m.m33) * 2.0;
+		const s: float32 = sqrtf(1.0 + m.m11 - m.m22 - m.m33) * 2.0;
 		return {
 			x: 0.25 * s, y: (m.m21 + m.m12) / s,
 			z: (m.m31 + m.m13) / s, w: (m.m23 - m.m32) / s,
 		};
 	}
 	if (m.m22 > m.m33) {
-		const s: float32 = squareRoot(1.0 + m.m22 - m.m11 - m.m33) * 2.0;
+		const s: float32 = sqrtf(1.0 + m.m22 - m.m11 - m.m33) * 2.0;
 		return {
 			x: (m.m21 + m.m12) / s, y: 0.25 * s,
 			z: (m.m32 + m.m23) / s, w: (m.m31 - m.m13) / s,
 		};
 	}
-	const s: float32 = squareRoot(1.0 + m.m33 - m.m11 - m.m22) * 2.0;
+	const s: float32 = sqrtf(1.0 + m.m33 - m.m11 - m.m22) * 2.0;
 	return {
 		x: (m.m31 + m.m13) / s, y: (m.m32 + m.m23) / s,
 		z: 0.25 * s, w: (m.m12 - m.m21) / s,
@@ -764,10 +759,10 @@ export function quatBetween(from: Vec3, to: Vec3): Quat {
 	const radicand: float32 = (1.0 + from.dot(to)) * 0.5;
 	// A dot product of two unit vectors can round below -1, and sqrt of that is a NaN the
 	// guard below would read as false: clamp by branch, so near-opposite takes the 180° path.
-	const half: float32 = radicand > 0.0 ? squareRoot(radicand) : 0.0;
+	const half: float32 = radicand > 0.0 ? sqrtf(radicand) : 0.0;
 	if (half < EPSILON) {
 		// Opposite: a 180-degree turn about any axis perpendicular to `from` carries it onto `to`.
-		const helper: Vec3 = absolute(from.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+		const helper: Vec3 = absf(from.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
 		const perpendicular: Vec3 = from.cross(helper).normalized();
 		return { x: perpendicular.x, y: perpendicular.y, z: perpendicular.z, w: 0.0 };
 	}
@@ -784,7 +779,7 @@ export function normalized(this q: Quat): Quat {
 	if (lengthSquared < EPSILON) {
 		return identityQuat();
 	}
-	const k: float32 = 1.0 / squareRoot(lengthSquared);
+	const k: float32 = 1.0 / sqrtf(lengthSquared);
 	return { x: q.x * k, y: q.y * k, z: q.z * k, w: q.w * k };
 }
 
@@ -838,7 +833,7 @@ export function nlerp(this a: Quat, b: Quat, k: float32): Quat {
 // DirectXMath XMScalarAcos's 7-degree minimax polynomial, for a cosine in [0, 1]; Math.acos and
 // Math.sin made a slerp cost four times as much (0.70 against 0.17 ms for 24000, M3 Max, 2026-12-22).
 function acosOfPositive(x: float32): float32 {
-	const root: float32 = squareRoot(x < 1.0 ? 1.0 - x : 0.0);
+	const root: float32 = sqrtf(x < 1.0 ? 1.0 - x : 0.0);
 	return (((((((-0.0012624911 * x + 0.00667009) * x - 0.0170881256) * x + 0.030891881) * x -
 		0.0501743046) * x + 0.0889789874) * x - 0.2145988016) * x + 1.570796305) * root;
 }
@@ -905,19 +900,19 @@ export function normalQuat(normal: Vec3, angle: float32 = 0.0): Quat {
 
 // A unit quaternion to a real power: the same axis, the angle times `exponent`.
 export function pow(this q: Quat, exponent: float32): Quat {
-	const vectorLength: float32 = squareRoot(q.x * q.x + q.y * q.y + q.z * q.z);
+	const vectorLength: float32 = sqrtf(q.x * q.x + q.y * q.y + q.z * q.z);
 	const angle: float32 = vectorLength > EPSILON
-		? arcTangent(vectorLength, q.w) / vectorLength
+		? atan2f(vectorLength, q.w) / vectorLength
 		: 0.0;
 	const logW: float32 = 0.5 * (Math.log(q.dot(q)) as float32) * exponent;
 	const k: float32 = angle * exponent;
 	const lx: float32 = q.x * k;
 	const ly: float32 = q.y * k;
 	const lz: float32 = q.z * k;
-	const turn: float32 = squareRoot(lx * lx + ly * ly + lz * lz);
+	const turn: float32 = sqrtf(lx * lx + ly * ly + lz * lz);
 	const magnitude: float32 = Math.exp(logW) as float32;
-	const s: float32 = turn > EPSILON ? magnitude * sine(turn) / turn : 0.0;
-	return { x: lx * s, y: ly * s, z: lz * s, w: magnitude * cosine(turn) };
+	const s: float32 = turn > EPSILON ? magnitude * sinf(turn) / turn : 0.0;
+	return { x: lx * s, y: ly * s, z: lz * s, w: magnitude * cosf(turn) };
 }
 
 export function direction(this q: Quat): Vec3 {
