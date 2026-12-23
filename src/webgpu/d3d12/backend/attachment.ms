@@ -26,7 +26,7 @@ const VIEW_3D: int32 = 4;
 	);
 }
 
-export function attachedNative(texture: uint32, slot: int32): resources.TextureNative {
+@inline export function attachedNative(texture: uint32, slot: int32): resources.TextureNative {
 	const native = texture == swapchainColor && textureRecords.slots[slot].sampleCount > 1
 		? canvasMsaa
 		: natives.textures[slot];
@@ -105,7 +105,7 @@ function attachmentMember(index: int32, field: string): string {
 	stop(`GPURenderPassDescriptor ${attachmentMember(index, field)} '${value}' is not supported`);
 }
 
-export function isClear(loadOp: string | null, index: int32, field: string): boolean {
+@inline export function isClear(loadOp: string | null, index: int32, field: string): boolean {
 	const name = loadOp ?? "";
 	return match (name) {
 		"clear" => true,
@@ -114,7 +114,7 @@ export function isClear(loadOp: string | null, index: int32, field: string): boo
 	};
 }
 
-export function checkStoreOp(storeOp: string | null, index: int32, field: string): void {
+@inline export function checkStoreOp(storeOp: string | null, index: int32, field: string): void {
 	const name = storeOp ?? "";
 	if (name != "store" && name != "discard") { stopOnAttachment(index, field, name); }
 }
