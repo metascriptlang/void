@@ -1,4 +1,4 @@
-import { TextDirection, joinsRightToLeft, possiblyRtl } from "../textDirection";
+import { joinsRightToLeft, possiblyRtl } from "../textDirection";
 import { BidiClass, bidiClassOf } from "../bidi";
 import { Codepoint } from "./codepoints";
 import { textShapingOn } from "./shaperCells";
@@ -19,9 +19,7 @@ export function describe(this e: TextError): string {
 	};
 }
 
-export function refusedText(
-	cps: Readonly<Span<Codepoint>>, direction: TextDirection,
-): Result<void, TextError> {
+export function refusedText(cps: Readonly<Span<Codepoint>>): Result<void, TextError> {
 	if (textShapingOn()) { return Result.ok(null); }
 	for (const cp of cps) {
 		if (joinsRightToLeft(cp.value) ||

@@ -137,7 +137,7 @@ export function shapeText(
 ): Result<ShapedText, TextError> {
 	shapeCalls = shapeCalls + 1;
 	let cps: Vec<Codepoint> = decodeUtf8(text, style);
-	const accepted = try refusedText(cps, direction);
+	const accepted = try refusedText(cps);
 	const count: int32 = cps.length as int32;
 	const units: int32 = count > 0 ? cps[count - 1].unitEnd() : 0;
 	if (runs.length > 0) { assignRuns(cps, runs, units); }
