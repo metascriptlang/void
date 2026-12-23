@@ -53,6 +53,7 @@ struct ParticleQuad {
 // pivot shift and rotation applied, stretched about the particle along the total
 // velocity by (size.y * lengthScale + speed * velocityScale) / size.y. That is one affine
 // of the particle's own axes; the cell holds it as rotate * shear * scale.
+@inline
 function pushFreeform(
 	cells: TileCell[], sink t: Tile, q: ParticleQuad, renderer: Borrow<RendererModule>,
 	nodeTurned: float32,
