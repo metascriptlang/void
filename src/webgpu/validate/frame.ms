@@ -1,7 +1,6 @@
 import {
 	GPUBufferUsage,
 	GPUTextureUsage,
-	GPU_MAX_BIND_GROUP_ENTRIES,
 	GPU_MAX_COLOR_ATTACHMENTS,
 	GPU_MAX_VERTEX_BUFFERS,
 	GPU_RESOURCE_GROUP,
@@ -140,7 +139,7 @@ export function markGroupsRead(groups: int32): void {
 	for (let index = 0; index <= GPU_RESOURCE_GROUP; index++) {
 		if ((groups & (1 << index)) == 0) { continue; }
 		const group = bindGroupRecords.slotIndex(boundFacts.bindGroups[index]);
-		for (let i = 0; i < GPU_MAX_BIND_GROUP_ENTRIES; i++) {
+		for (let i = 0; i < bindGroupRecords.slots[group].entryEnd; i++) {
 			markBufferRead(bindGroupRecords.slots[group].buffers[i]);
 			markTextureRead(bindGroupRecords.slots[group].textures[i]);
 		}

@@ -14,6 +14,7 @@ import {
 	dynamicIndexOf,
 	dynamicRoomOf,
 	entryBuffersOf,
+	entryEndOf,
 	entryTexturesOf,
 	uniformEntryCount,
 } from "../validate.ms";
@@ -66,6 +67,7 @@ export function storedBindGroup(descriptor: GPUBindGroupDescriptor): GPUBindGrou
 		dynamicRoom: group == GPU_UNIFORM_GROUP ? dynamicRoomOf(descriptor, shader) : [0],
 		buffers: entryBuffersOf(descriptor),
 		textures: entryTexturesOf(descriptor),
+		entryEnd: entryEndOf(descriptor),
 	});
 	backend.createBindGroup(id, descriptor);
 	return { id: id };

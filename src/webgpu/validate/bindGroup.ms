@@ -76,6 +76,17 @@ export function entryTexturesOf(
 	return textures;
 }
 
+// One past the last entry that holds a buffer or a view: a draw marks what its groups hold, not
+// every entry a group could.
+export function entryEndOf(descriptor: GPUBindGroupDescriptor): int32 {
+	let end = 0;
+	for (let i = 0; i < GPU_MAX_BIND_GROUP_ENTRIES; i++) {
+		const holds = descriptor.entries[i].buffer.id != 0 || descriptor.entries[i].textureView.id != 0;
+		if (holds) { end = i + 1; }
+	}
+	return end;
+}
+
 // `index` is already inside the door's two groups. The group a bind group was made for is the
 // backend's record, as are its dynamic offset count and the alignment its buffers need.
 export function bindGroupSetRefusal(

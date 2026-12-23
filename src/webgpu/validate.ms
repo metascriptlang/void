@@ -22,6 +22,7 @@ export {
 	entryBuffersOf,
 	entryBytes,
 	entryOf,
+	entryEndOf,
 	entryTexturesOf,
 	float32FilterableRefusal,
 	groupOfKind,

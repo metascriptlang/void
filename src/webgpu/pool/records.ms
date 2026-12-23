@@ -112,6 +112,7 @@ export struct BindGroupRecord {
 	dynamicRoom: int64[GPU_MAX_DYNAMIC_OFFSETS];
 	buffers: uint32[GPU_MAX_BIND_GROUP_ENTRIES];
 	textures: uint32[GPU_MAX_BIND_GROUP_ENTRIES];
+	entryEnd: int32;
 }
 
 export struct IdRecord { id: uint32; }
