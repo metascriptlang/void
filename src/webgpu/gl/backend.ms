@@ -47,6 +47,8 @@ import {
 	GPUExtent3D,
 	GPUIndexFormat,
 	GPUMapMode,
+	GPURenderPassColorAttachment,
+	GPURenderPassDepthStencilAttachment,
 	GPURenderPassDescriptor,
 	GPURenderPassEncoder,
 	GPURenderPipeline,
@@ -696,11 +698,15 @@ struct ComputeState {
 
 struct PassState {
 	swapchain: boolean;
+	offscreen: boolean;
 	width: int32;
 	height: int32;
+	colorMask: int32;
 	colorViews: uint32[4];
 	resolveViews: uint32[4];
 	colorSlices: int32[4];
+	depthView: uint32;
+	depthStencil: boolean;
 	discardColors: int32;
 	discardDepth: boolean;
 	discardStencil: boolean;
@@ -1274,6 +1280,32 @@ function cacheInvalidateProgram(program: uint32): void {
 
 @inline function sameOperations(this a: BlendState, b: BlendState): boolean {
 	return a.operationColor == b.operationColor && a.operationAlpha == b.operationAlpha;
+}
+
+function cacheUnmaskColors(): void {
+	let masked = false;
+	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
+		masked = masked || cache.writeMasks[i] != COLOR_WRITE_ALL;
+		cache.writeMasks[i] = COLOR_WRITE_ALL;
+	}
+	if (masked) { oglColorMask(COLOR_WRITE_ALL); }
+}
+
+function cacheUnmaskDepth(): void {
+	if (!cache.depthWrite) {
+		cache.depthWrite = true;
+		oglDepthMask(1);
+	}
+	if (cache.depthCompare != GL_ALWAYS) {
+		cache.depthCompare = GL_ALWAYS;
+		oglDepthFunc(GL_ALWAYS);
+	}
+}
+
+function cacheUnmaskStencil(): void {
+	if (cache.stencilMask == 0xFF) { return; }
+	cache.stencilMask = 0xFF;
+	oglStencilMask(0xFF);
 }
 
 function defaultBlend(): BlendState {
@@ -2327,49 +2359,59 @@ export function submit(commandBuffer: GPUCommandBuffer): void {
 export function beginRenderPass(encoder: GPUCommandEncoder, descriptor: GPURenderPassDescriptor, extent: GPUExtent3D): GPURenderPassEncoder {
 	openPass(extent);
 	openMarks(descriptor.label, descriptor.timestampWrites);
-	let colorMask = 0;
-	let offscreen = false;
-	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
-		const viewId = descriptor.colorAttachments[i].view.id;
-		if (viewId == 0) { continue; }
-		const v = viewRecords.slotIndex(viewId);
-		if (viewRecords.slots[v].swapchain) {
-			if (i != 0) { stop(`colorAttachments[${i}] is the canvas, which GL draws only as attachment 0`); }
-			if (descriptor.colorAttachments[i].resolveTarget.id != 0) {
-				stop("colorAttachments[0] is the canvas, whose multisampled default framebuffer resolves itself on GL");
-			}
-			pass.swapchain = true;
-		} else {
-			offscreen = true;
-		}
-		pass.colorSlices[i] = descriptor.colorAttachments[i].depthSlice;
-		pass.colorViews[i] = viewId;
-		pass.resolveViews[i] = resolveView(i, descriptor.colorAttachments[i].resolveTarget.id);
-		colorMask |= 1 << i;
-		if (isDiscard(descriptor.colorAttachments[i].storeOp, i, "storeOp")) { pass.discardColors |= 1 << i; }
-	}
-	const depthView = descriptor.depthStencilAttachment.view.id;
-	let depthTexture = 0;
-	let depthViewSlot = -1;
-	let depthStencil = false;
-	if (depthView != 0) {
-		const v = viewRecords.slotIndex(depthView);
-		if (viewRecords.slots[v].swapchain) { pass.swapchain = true; } else { offscreen = true; }
-		depthViewSlot = v;
-		depthTexture = textureRecords.slotIndex(viewRecords.slots[v].texture);
-		depthStencil = textures[depthTexture].info.stencil;
-		pass.discardDepth = isDiscard(descriptor.depthStencilAttachment.depthStoreOp, -1, "depthStoreOp");
-		if (depthStencil) { pass.discardStencil = isDiscard(descriptor.depthStencilAttachment.stencilStoreOp, -1, "stencilStoreOp"); }
-	}
-	if (pass.swapchain && offscreen) {
+	attachColors(descriptor);
+	attachDepthStencil(descriptor.depthStencilAttachment);
+	if (pass.swapchain && pass.offscreen) {
 		stop("a render pass mixes the canvas with offscreen attachments; GL draws the canvas through framebuffer 0");
 	}
 	if (pass.swapchain) {
 		setFramebufferSrgb(false);
 		oglBindFramebuffer(GL_FRAMEBUFFER, 0);
 	} else {
-		bindOffscreenFramebuffer(colorMask, depthViewSlot, depthStencil);
+		bindOffscreenFramebuffer();
 	}
+	resetDrawState();
+	clearAttachments(descriptor);
+	bound.appliedPipeline = 0;
+	bound.vertexDirty = true;
+	bound.indexDirty = true;
+	bound.resourcesDirty = true;
+	bound.uniformsDirty = true;
+	return { id: 1 };
+}
+
+function attachColors(descriptor: GPURenderPassDescriptor): void {
+	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
+		const attachment: Borrow<GPURenderPassColorAttachment> = descriptor.colorAttachments[i];
+		if (attachment.view.id == 0) { continue; }
+		if (viewRecords.slots[viewRecords.slotIndex(attachment.view.id)].swapchain) {
+			if (i != 0) { stop(`colorAttachments[${i}] is the canvas, which GL draws only as attachment 0`); }
+			if (attachment.resolveTarget.id != 0) {
+				stop("colorAttachments[0] is the canvas, whose multisampled default framebuffer resolves itself on GL");
+			}
+			pass.swapchain = true;
+		} else {
+			pass.offscreen = true;
+		}
+		pass.colorMask |= 1 << i;
+		pass.colorSlices[i] = attachment.depthSlice;
+		pass.colorViews[i] = attachment.view.id;
+		pass.resolveViews[i] = resolveView(i, attachment.resolveTarget.id);
+		if (isDiscard(attachment.storeOp, i, "storeOp")) { pass.discardColors |= 1 << i; }
+	}
+}
+
+function attachDepthStencil(attachment: GPURenderPassDepthStencilAttachment): void {
+	if (attachment.view.id == 0) { return; }
+	const v = viewRecords.slotIndex(attachment.view.id);
+	if (viewRecords.slots[v].swapchain) { pass.swapchain = true; } else { pass.offscreen = true; }
+	pass.depthView = attachment.view.id;
+	pass.depthStencil = textures[textureRecords.slotIndex(viewRecords.slots[v].texture)].info.stencil;
+	pass.discardDepth = isDiscard(attachment.depthStoreOp, -1, "depthStoreOp");
+	if (pass.depthStencil) { pass.discardStencil = isDiscard(attachment.stencilStoreOp, -1, "stencilStoreOp"); }
+}
+
+function resetDrawState(): void {
 	oglViewport(0, 0, pass.width, pass.height);
 	oglScissor(0, 0, pass.width, pass.height);
 	if (cache.depthRangeSet) {
@@ -2381,16 +2423,9 @@ export function beginRenderPass(encoder: GPUCommandEncoder, descriptor: GPURende
 		oglBlendColor(0, 0, 0, 0);
 	}
 	bound.stencilReference = 0;
-	clearAttachments(descriptor, depthView != 0, depthStencil);
-	bound.appliedPipeline = 0;
-	bound.vertexDirty = true;
-	bound.indexDirty = true;
-	bound.resourcesDirty = true;
-	bound.uniformsDirty = true;
-	return { id: 1 };
 }
 
-function bindOffscreenFramebuffer(colorMask: int32, depthView: int32, depthStencil: boolean): void {
+function bindOffscreenFramebuffer(): void {
 	setFramebufferSrgb(true);
 	oglBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
@@ -2402,25 +2437,30 @@ function bindOffscreenFramebuffer(colorMask: int32, depthView: int32, depthStenc
 		const v = viewRecords.slotIndex(pass.colorViews[i]);
 		attachView(attachment, v, views[v].dimension == ViewDimension.ThreeD ? pass.colorSlices[i] : viewRecords.slots[v].baseLayer);
 	}
-	if (depthView >= 0) {
+	if (pass.depthView != 0) {
+		const v = viewRecords.slotIndex(pass.depthView);
 		oglFramebufferDetach(GL_DEPTH_ATTACHMENT);
 		oglFramebufferDetach(GL_DEPTH_STENCIL_ATTACHMENT);
-		attachView(depthStencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT, depthView, viewRecords.slots[depthView].baseLayer);
+		attachView(pass.depthStencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT, v, viewRecords.slots[v].baseLayer);
 	} else {
 		oglFramebufferDetach(GL_DEPTH_STENCIL_ATTACHMENT);
 	}
 	const targets: FramebufferTargets = {
 		colors: pass.colorViews,
 		slices: pass.colorSlices,
-		depth: depthView >= 0 ? viewRecords.slots[depthView].id : 0,
-		depthStencil: depthStencil,
+		depth: pass.depthView,
+		depthStencil: pass.depthStencil,
 	};
 	if (!checkedComplete(targets)) {
-		const status = oglCheckFramebufferStatus();
-		if (status != GL_FRAMEBUFFER_COMPLETE) { stop(`the render pass framebuffer is incomplete (status 0x${status.toString(16)})`); }
+		stopOnIncomplete("the render pass framebuffer");
 		completeTargets.push(targets);
 	}
-	oglDrawBuffers(GPU_MAX_COLOR_ATTACHMENTS, colorMask);
+	oglDrawBuffers(GPU_MAX_COLOR_ATTACHMENTS, pass.colorMask);
+}
+
+function stopOnIncomplete(what: string): void {
+	const status = oglCheckFramebufferStatus();
+	if (status != GL_FRAMEBUFFER_COMPLETE) { stop(`${what} is incomplete (status 0x${status.toString(16)})`); }
 }
 
 function checkedComplete(targets: FramebufferTargets): boolean {
@@ -2461,52 +2501,25 @@ function attachView(attachment: int32, v: int32, layer: int32): void {
 	}
 }
 
-function clearAttachments(descriptor: GPURenderPassDescriptor, hasDepth: boolean, depthStencil: boolean): void {
-	let clearAnyColor = false;
+function clearAttachments(descriptor: GPURenderPassDescriptor): void {
+	const attachment: Borrow<GPURenderPassDepthStencilAttachment> = descriptor.depthStencilAttachment;
+	const clearColors = colorsToClear(descriptor);
+	const clearDepth = pass.depthView != 0 && isClear(attachment.depthLoadOp, -1, "depthLoadOp");
+	const clearStencil = pass.depthStencil && isClear(attachment.stencilLoadOp, -1, "stencilLoadOp");
+	if (clearColors != 0) { cacheUnmaskColors(); }
+	if (clearDepth) { cacheUnmaskDepth(); }
+	if (clearStencil) { cacheUnmaskStencil(); }
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
-		if (pass.colorViews[i] != 0 && isClear(descriptor.colorAttachments[i].loadOp, i, "loadOp")) {
-			clearAnyColor = true;
+		if ((clearColors & (1 << i)) == 0) { continue; }
+		const color: Borrow<GPUColor> = descriptor.colorAttachments[i].clearValue;
+		if (pass.swapchain) {
+			oglClearScreenColor(color.r, color.g, color.b, color.a);
+		} else {
+			oglClearColor(i, color.r, color.g, color.b, color.a);
 		}
 	}
-	const clearDepth = hasDepth && isClear(descriptor.depthStencilAttachment.depthLoadOp, -1, "depthLoadOp");
-	const clearStencil = depthStencil && isClear(descriptor.depthStencilAttachment.stencilLoadOp, -1, "stencilLoadOp");
-	if (clearAnyColor) {
-		let flushMask = false;
-		for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
-			if (cache.writeMasks[i] != COLOR_WRITE_ALL) {
-				flushMask = true;
-				cache.writeMasks[i] = COLOR_WRITE_ALL;
-			}
-		}
-		if (flushMask) { oglColorMask(COLOR_WRITE_ALL); }
-	}
-	if (clearDepth) {
-		if (!cache.depthWrite) {
-			cache.depthWrite = true;
-			oglDepthMask(1);
-		}
-		if (cache.depthCompare != GL_ALWAYS) {
-			cache.depthCompare = GL_ALWAYS;
-			oglDepthFunc(GL_ALWAYS);
-		}
-	}
-	if (clearStencil && cache.stencilMask != 0xFF) {
-		cache.stencilMask = 0xFF;
-		oglStencilMask(0xFF);
-	}
-	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
-		if (pass.colorViews[i] == 0) { continue; }
-		if (isClear(descriptor.colorAttachments[i].loadOp, i, "loadOp")) {
-			const color = descriptor.colorAttachments[i].clearValue;
-			if (pass.swapchain) {
-				oglClearScreenColor(color.r, color.g, color.b, color.a);
-			} else {
-				oglClearColor(i, color.r, color.g, color.b, color.a);
-			}
-		}
-	}
-	const depth = descriptor.depthStencilAttachment.depthClearValue;
-	const stencil = (descriptor.depthStencilAttachment.stencilClearValue & 0xFF) as int32;
+	const depth = attachment.depthClearValue;
+	const stencil = (attachment.stencilClearValue & 0xFF) as int32;
 	if (clearDepth && clearStencil) {
 		oglClearDepthStencil(depth, stencil);
 	} else if (clearDepth) {
@@ -2514,6 +2527,14 @@ function clearAttachments(descriptor: GPURenderPassDescriptor, hasDepth: boolean
 	} else if (clearStencil) {
 		oglClearStencil(stencil);
 	}
+}
+
+function colorsToClear(descriptor: GPURenderPassDescriptor): int32 {
+	let mask = 0;
+	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
+		if (pass.colorViews[i] != 0 && isClear(descriptor.colorAttachments[i].loadOp, i, "loadOp")) { mask |= 1 << i; }
+	}
+	return mask;
 }
 
 @noinline function resolveView(attachment: int32, resolveId: uint32): uint32 {
@@ -2526,8 +2547,7 @@ function clearAttachments(descriptor: GPURenderPassDescriptor, hasDepth: boolean
 		const resolveFramebuffer = oglCreateFramebuffer();
 		oglBindFramebuffer(GL_FRAMEBUFFER, resolveFramebuffer);
 		attachView(GL_COLOR_ATTACHMENT0, r, viewRecords.slots[r].baseLayer);
-		const status = oglCheckFramebufferStatus();
-		if (status != GL_FRAMEBUFFER_COMPLETE) { stop(`the resolve framebuffer is incomplete (status 0x${status.toString(16)})`); }
+		stopOnIncomplete("the resolve framebuffer");
 		oglDrawBuffers(1, 1);
 		views[r].resolveFramebuffer = resolveFramebuffer;
 	}
@@ -2550,6 +2570,16 @@ function isDiscard(storeOp: string | null, index: int32, field: string): boolean
 }
 
 export function endPass(): void {
+	const resolved = resolveColors();
+	const discards = pass.discardColors != 0 || pass.discardDepth || pass.discardStencil;
+	if (!pass.swapchain && discards) {
+		if (resolved) { oglBindFramebuffer(GL_FRAMEBUFFER, framebuffer); }
+		discardAttachments();
+	}
+	closeMarks();
+}
+
+function resolveColors(): boolean {
 	let readBound = false;
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
 		if (pass.resolveViews[i] == 0) { continue; }
@@ -2562,15 +2592,15 @@ export function endPass(): void {
 		oglReadBuffer(GL_COLOR_ATTACHMENT0 + i);
 		oglBlitColor(pass.width, pass.height);
 	}
-	if (!pass.swapchain && (pass.discardColors != 0 || pass.discardDepth || pass.discardStencil)) {
-		if (readBound) { oglBindFramebuffer(GL_FRAMEBUFFER, framebuffer); }
-		for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
-			if ((pass.discardColors & (1 << i)) != 0) { oglInvalidateAttachment(GL_COLOR_ATTACHMENT0 + i); }
-		}
-		if (pass.discardDepth) { oglInvalidateAttachment(GL_DEPTH_ATTACHMENT); }
-		if (pass.discardStencil) { oglInvalidateAttachment(GL_STENCIL_ATTACHMENT); }
+	return readBound;
+}
+
+function discardAttachments(): void {
+	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
+		if ((pass.discardColors & (1 << i)) != 0) { oglInvalidateAttachment(GL_COLOR_ATTACHMENT0 + i); }
 	}
-	closeMarks();
+	if (pass.discardDepth) { oglInvalidateAttachment(GL_DEPTH_ATTACHMENT); }
+	if (pass.discardStencil) { oglInvalidateAttachment(GL_STENCIL_ATTACHMENT); }
 }
 
 export function setPipeline(pipeline: GPURenderPipeline): void {}
