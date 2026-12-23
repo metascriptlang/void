@@ -72,6 +72,7 @@ export function create(this typeof Scene2D, clear: Color): Scene2D {
 		shaderUses: [], shaderBlocks: [], freeShaderRows: [],
 		meshes: [], freeMeshes: [], tileGroups: [], tileCells: [],
 		tileEdits: [], freeTileGroups: [], retile: [], retiled: 0, scrolls: [], freeScrolls: [],
+		hitShapes: new Map<int32, Vec2[]>(),
 		stack: [], root: NO_NODE_2D, view: View2D.create(true), views: [],
 		clear: clear, cam: camera(), scaleMode: ScaleMode.Resize, designW: 0.0, designH: 0.0,
 		defaultSmooth: true, culls: [],

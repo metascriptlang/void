@@ -365,6 +365,7 @@ export interface Scene2D {
 	retiled: int32;
 	scrolls: Vec<Scroll2D>;
 	freeScrolls: Vec<int32>;
+	hitShapes: Map<int32, Vec2[]>;
 	stack: Vec<int32>;
 	root: int32;
 	view: View2D;
@@ -560,6 +561,7 @@ export function newRow(this s: Scene2D, kind: DrawKind, payload: int32): int32 {
 		s.queued[i] = 0;
 		s.propagated[i] = 0;
 		s.maskSources[i] = false;
+		s.hitShapes.delete(i);
 		const listed: boolean = !s.changed[i].isEmpty();
 		s.changed[i] = freshBits();
 		if (!listed) { s.dirty.push(i); }
@@ -1698,6 +1700,25 @@ export function setMaskRadii(this n: NodeRef, radii: CornerRadii): NodeRef {
 	const row: int32 = scrollRow(s, i);
 	s.scrolls[row] = { ...s.scrolls[row], radii: radii };
 	s.markChanged(i, Changed.Local);
+	return n;
+}
+
+// h2d.Interactive.shape: hitTest answers by this polygon (non-zero winding), in the node's own
+// units, instead of by its rectangle; no points gives the rectangle back.
+export function setHitShape(this n: NodeRef, points: Readonly<Span<Vec2>>): NodeRef {
+	const i: int32 = n.liveRow("setHitShape");
+	if (n.scene.kinds[i] === DrawKind.Mask || points.length == 1 || points.length == 2) {
+		console.log(`void2d: setHitShape on node ${i} takes no points or at least 3, not ` +
+			`${points.length}, and no Mask, which is hit by its rect and setMaskRadii`);
+		unreachable;
+	}
+	if (points.length == 0) {
+		n.scene.hitShapes.delete(i);
+		return n;
+	}
+	const kept: Vec2[] = [];
+	for (const p of points) { kept.push(p); }
+	n.scene.hitShapes.set(i, kept);
 	return n;
 }
 

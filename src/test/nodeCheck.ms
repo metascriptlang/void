@@ -2,7 +2,7 @@ import { DrawKind, Changed, NodeRef, Scene2D, NO_COLOR_MATRIX_ROW, NO_FRAME } fr
 import "../void2d/scene";
 import { sync, getBounds, hitTest } from "../void2d/render";
 import {
-	Tile, Transform2D, Bounds2D, rgba, identity2d, emptyBounds, vec2, tile, noFilter, blurFilter,
+	Tile, Transform2D, Bounds2D, Vec2, rgba, identity2d, emptyBounds, vec2, tile, noFilter, blurFilter,
 	glowFilter, dropShadowFilter, FilterKind,
 	whiteTile,
 } from "../void2d/types";
@@ -729,6 +729,44 @@ test "hitTest answers through the node's own transform" {
 	assert turned.hitTest(vec2(0.0, 20.0));
 	assert turned.hitTest(vec2(-5.0, 25.0));
 	assert !turned.hitTest(vec2(5.0, 25.0));
+}
+
+test "hitTest leaves out the corners a rounded box or Mask does not draw" {
+	const s = fresh();
+	const box = s.add(s.rect(40.0, 20.0, white).at(100.0, 0.0));
+	assert box.hitTest(vec2(101.0, 1.0));
+	box.setBoxStyle(BoxStyle.create(
+		{ topLeft: 10.0, topRight: 0.0, bottomRight: 50.0, bottomLeft: 0.0 },
+		BorderWidths.uniform(0.0), white,
+	));
+	assert !box.hitTest(vec2(101.0, 1.0)) && box.hitTest(vec2(104.0, 4.0));
+	assert box.hitTest(vec2(139.0, 1.0)) && box.hitTest(vec2(101.0, 19.0));
+	assert !box.hitTest(vec2(139.0, 19.0)) && box.hitTest(vec2(136.0, 16.0));
+	const mask = s.add(s.mask(20.0, 20.0));
+	mask.setMaskRadii(CornerRadii.uniform(10.0));
+	const held = mask.addChild(s.rect(20.0, 20.0, white));
+	assert !mask.hitTest(vec2(1.0, 1.0)) && !held.hitTest(vec2(1.0, 1.0));
+	assert mask.hitTest(vec2(10.0, 1.0)) && held.hitTest(vec2(10.0, 1.0));
+}
+
+test "a hit shape answers hitTest instead of the rectangle until it is taken off" {
+	const s = fresh();
+	const n = s.add(s.rect(30.0, 30.0, white).at(10.0, 0.0));
+	const notched: Vec2[] = [
+		vec2(0.0, 0.0), vec2(30.0, 0.0), vec2(30.0, 30.0), vec2(15.0, 10.0), vec2(0.0, 30.0),
+	];
+	n.setHitShape(notched);
+	assert n.hitTest(vec2(15.0, 5.0)) && !n.hitTest(vec2(25.0, 25.0));
+	assert n.hitTest(vec2(12.0, 20.0)) && !n.hitTest(vec2(45.0, 5.0));
+	const g = s.add(s.group());
+	assert !g.hitTest(vec2(5.0, 1.0));
+	g.setHitShape([vec2(0.0, 0.0), vec2(10.0, 0.0), vec2(10.0, 10.0)]);
+	assert g.hitTest(vec2(5.0, 1.0)) && !g.hitTest(vec2(1.0, 9.0));
+	n.setHitShape([]);
+	assert n.hitTest(vec2(25.0, 25.0));
+	g.dispose();
+	const reused = s.add(s.group());
+	assert reused.id.index == g.id.index && !reused.hitTest(vec2(5.0, 1.0));
 }
 
 test "hitTest is cut by every Mask above the node" {
