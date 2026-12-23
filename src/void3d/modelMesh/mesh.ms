@@ -30,8 +30,8 @@ export interface ModelMesh {
 
 export function modelMesh(): ModelMesh {
 	return {
-		points: [], faces: [0], corners: [], normals: [], uvSets: [], colours: [], joints: [], weights: [],
-		shapes: [],
+		points: [], faces: [0], corners: [], normals: [], uvSets: [], colours: [], joints: [],
+		weights: [], shapes: [],
 	};
 }
 
@@ -53,7 +53,8 @@ export struct PrimitiveLook {
 	material: int32;
 	place: UvPlace;
 	secondPlace: UvPlace;
-	// The material draws a texture, so a mesh without coordinates samples it at 0, as three.js does.
+	// The material draws a texture, so a mesh without coordinates samples it at 0, as three.js
+	// does.
 	textured: boolean;
 	// Which of the mesh's sets the first and the second coordinates are, the second -1 for none.
 	uvSet: int32;

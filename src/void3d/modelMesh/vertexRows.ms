@@ -31,7 +31,9 @@ export class VertexRows {
 		}
 		const mask = (this.slots.length as uint32) - 1;
 		let at = (hash & mask) as int32;
-		while (this.slots[at] > 0 && !this.holds(this.slots[at] - 1, row)) { at = (((at as uint32) + 1) & mask) as int32; }
+		while (this.slots[at] > 0 && !this.holds(this.slots[at] - 1, row)) {
+			at = (((at as uint32) + 1) & mask) as int32;
+		}
 		return at;
 	}
 

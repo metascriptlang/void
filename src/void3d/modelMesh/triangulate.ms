@@ -3,7 +3,11 @@ import { ModelMesh } from "./mesh";
 
 function pointOf(mesh: ModelMesh, corner: int32): Real3 {
 	const at = mesh.corners[corner] * 3;
-	return real3(mesh.points[at] as float64, mesh.points[at + 1] as float64, mesh.points[at + 2] as float64);
+	return real3(
+		mesh.points[at] as float64,
+		mesh.points[at + 1] as float64,
+		mesh.points[at + 2] as float64,
+	);
 }
 
 // Twice the face's area, along its normal.
@@ -12,12 +16,14 @@ export function areaOf(mesh: ModelMesh, face: int32): Real3 {
 	const origin = pointOf(mesh, from);
 	let area = ZERO3;
 	for (let corner = from + 1; corner < mesh.faces[face + 1] - 1; corner++) {
-		area = plus(area, crossed(minus(pointOf(mesh, corner), origin), minus(pointOf(mesh, corner + 1), origin)));
+		const side = minus(pointOf(mesh, corner), origin);
+		area = plus(area, crossed(side, minus(pointOf(mesh, corner + 1), origin)));
 	}
 	return area;
 }
 
-// Reflex corners are tried against each ear; past this many tries per corner the rest is cut as it comes.
+// Reflex corners are tried against each ear; past this many tries per corner the rest is cut as it
+// comes.
 const TRIES_PER_CORNER: int64 = 4096;
 
 // Pushes the face's triangles, as corners of the mesh.
@@ -89,8 +95,11 @@ function sharesPlace(flat: Readonly<Span<float64>>, a: int32, b: int32): boolean
 }
 
 function covers(flat: Readonly<Span<float64>>, a: int32, b: int32, c: int32, p: int32): boolean {
-	if (sharesPlace(flat, a, p) || sharesPlace(flat, b, p) || sharesPlace(flat, c, p)) { return false; }
-	return turnsLeft(flat, a, b, p) >= 0.0 && turnsLeft(flat, b, c, p) >= 0.0 && turnsLeft(flat, c, a, p) >= 0.0;
+	if (sharesPlace(flat, a, p) || sharesPlace(flat, b, p) || sharesPlace(flat, c, p)) {
+		return false;
+	}
+	return turnsLeft(flat, a, b, p) >= 0.0 && turnsLeft(flat, b, c, p) >= 0.0 &&
+		turnsLeft(flat, c, a, p) >= 0.0;
 }
 
 function clipEars(flat: Readonly<Span<float64>>, from: int32, ref into: Vec<int32>): void {

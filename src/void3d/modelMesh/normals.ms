@@ -2,8 +2,9 @@ import { lengthOf, Real3, real3 } from "../modelMath";
 import { faceCount, ModelMesh } from "./mesh";
 import { areaOf } from "./triangulate";
 
-// Which faces a normal is shared across: those that meet at an edge and hold the same group, or share
-// a bit of it when groups are masks, or whose edge is marked smooth. Neither given leaves every face flat.
+// Which faces a normal is shared across: those that meet at an edge and hold the same group, or
+// share a bit of it when groups are masks, or whose edge is marked smooth. Neither given leaves
+// every face flat.
 export struct Smoothing {
 	// Per face, 0 for none.
 	groups: Vec<int32>;
@@ -45,13 +46,15 @@ function smoothEdges(mesh: ModelMesh, smoothing: Smoothing): Map<uint64, boolean
 		const from = mesh.faces[face];
 		const to = mesh.faces[face + 1];
 		for (let corner = from; corner < to; corner++) {
-			if (smoothing.edges[corner] != 0) { smooth.set(edgeKey(mesh, corner, corner + 1 < to ? corner + 1 : from), true); }
+			if (smoothing.edges[corner] == 0) { continue; }
+			smooth.set(edgeKey(mesh, corner, corner + 1 < to ? corner + 1 : from), true);
 		}
 	}
 	return smooth;
 }
 
-// xyz per corner: the faces around the point that are smooth with the corner's own, each by its area.
+// xyz per corner: the faces around the point that are smooth with the corner's own, each by its
+// area.
 export function smoothedNormals(mesh: ModelMesh, smoothing: Smoothing): Vec<float32> {
 	const cornerCount = mesh.corners.length as int32;
 	const byEdge = smoothing.edges.length > 0;
@@ -74,7 +77,9 @@ export function smoothedNormals(mesh: ModelMesh, smoothing: Smoothing): Vec<floa
 			const shared = byEdge ? smooth.has(key) : sameGroup(smoothing, face, faceOf[other]);
 			// A neighbour that runs the edge the same way faces the other side.
 			if (!shared || mesh.corners[other] == mesh.corners[corner]) { continue; }
-			const otherNext = other + 1 < mesh.faces[faceOf[other] + 1] ? other + 1 : mesh.faces[faceOf[other]];
+			const otherFace = faceOf[other];
+			const otherNext =
+				other + 1 < mesh.faces[otherFace + 1] ? other + 1 : mesh.faces[otherFace];
 			join(roots, corner, otherNext);
 			join(roots, next, other);
 		}
