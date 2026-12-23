@@ -1,4 +1,6 @@
 import { Compare, Wrap } from "../../gpu/state";
+import { Vec4f } from "./floatVectors";
+import { Vec4i, Vec4u } from "./vectors";
 
 export function checkedLayer(op: string, layer: int32, layers: int32): void {
 	if (layer < 0 || layer >= layers) {
@@ -59,4 +61,37 @@ export function depthPasses(compare: Compare, reference: float32, depth: float32
 		Compare.LessEqual => reference <= depth,
 	};
 	return passes ? 1.0 : 0.0;
+}
+
+export function storeTexel(texels: float32[], first: int32, value: Vec4f): void {
+	texels[first] = value.x;
+	texels[first + 1] = value.y;
+	texels[first + 2] = value.z;
+	texels[first + 3] = value.w;
+}
+
+export function loadTexel(texels: float32[], first: int32): Vec4f {
+	return { x: texels[first], y: texels[first + 1], z: texels[first + 2], w: texels[first + 3] };
+}
+
+export function storeTexel(texels: uint32[], first: int32, value: Vec4u): void {
+	texels[first] = value.x;
+	texels[first + 1] = value.y;
+	texels[first + 2] = value.z;
+	texels[first + 3] = value.w;
+}
+
+export function loadTexel(texels: uint32[], first: int32): Vec4u {
+	return { x: texels[first], y: texels[first + 1], z: texels[first + 2], w: texels[first + 3] };
+}
+
+export function storeTexel(texels: int32[], first: int32, value: Vec4i): void {
+	texels[first] = value.x;
+	texels[first + 1] = value.y;
+	texels[first + 2] = value.z;
+	texels[first + 3] = value.w;
+}
+
+export function loadTexel(texels: int32[], first: int32): Vec4i {
+	return { x: texels[first], y: texels[first + 1], z: texels[first + 2], w: texels[first + 3] };
 }
