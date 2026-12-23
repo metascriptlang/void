@@ -85,12 +85,12 @@ export struct FormatInfo {
 	depth: boolean;
 }
 
-@noinline function refuse(member: string, value: string): int32 {
+@noinline function refuse(member: string, value: string): never {
 	console.log(`webgpu vulkan: ${member} '${value}' is not supported`);
 	unreachable;
 }
 
-@inline function has(flags: int32, flag: int32): boolean { return (flags & flag) != 0; }
+@inline export function has(flags: int32, flag: int32): boolean { return (flags & flag) != 0; }
 
 export function depthStencilNative(d24s8Features: uint32): int32 {
 	return (d24s8Features & FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT) != 0
@@ -209,22 +209,20 @@ export function swapchainRest(): TextureRest {
 
 export function loadOp(op: GPULoadOp | null, member: string): uint32 {
 	const value: string = op ?? "";
-	const code = match (value) {
-		"load" => LOAD_OP_LOAD as int32,
-		"clear" => LOAD_OP_CLEAR as int32,
+	return match (value) {
+		"load" => LOAD_OP_LOAD,
+		"clear" => LOAD_OP_CLEAR,
 		_ => refuse(member, value),
 	};
-	return code as uint32;
 }
 
 export function storeOp(op: GPUStoreOp | null, member: string): uint32 {
 	const value: string = op ?? "";
-	const code = match (value) {
-		"store" => STORE_OP_STORE as int32,
-		"discard" => STORE_OP_DONT_CARE as int32,
+	return match (value) {
+		"store" => STORE_OP_STORE,
+		"discard" => STORE_OP_DONT_CARE,
 		_ => refuse(member, value),
 	};
-	return code as uint32;
 }
 
 export function cubeCompatible(volume: boolean, width: int32, height: int32, layers: int32, samples: int32): boolean {
@@ -319,23 +317,21 @@ export function indexType(format: GPUIndexFormat, member: string): int32 {
 
 export function cullMode(cull: GPUCullMode | null): uint32 {
 	const name: string = cull ?? "none";
-	const code = match (name) {
+	return match (name) {
 		"none" => 0,
 		"front" => 1,
 		"back" => 2,
 		_ => refuse("primitive.cullMode", name),
 	};
-	return code as uint32;
 }
 
 export function frontFace(face: GPUFrontFace | null): uint32 {
 	const name: string = face ?? "ccw";
-	const code = match (name) {
+	return match (name) {
 		"ccw" => 0,
 		"cw" => 1,
 		_ => refuse("primitive.frontFace", name),
 	};
-	return code as uint32;
 }
 
 export function pipelineCompare(compare: GPUCompareFunction | null, member: string): uint32 {
@@ -377,10 +373,9 @@ export function vertexFormat(format: GPUVertexFormat, member: string): uint32 {
 
 export function inputRate(stepMode: GPUVertexStepMode | null, member: string): uint32 {
 	const name: string = stepMode ?? "vertex";
-	const code = match (name) {
-		"vertex" => INPUT_RATE_VERTEX as int32,
-		"instance" => INPUT_RATE_INSTANCE as int32,
+	return match (name) {
+		"vertex" => INPUT_RATE_VERTEX,
+		"instance" => INPUT_RATE_INSTANCE,
 		_ => refuse(member, name),
 	};
-	return code as uint32;
 }

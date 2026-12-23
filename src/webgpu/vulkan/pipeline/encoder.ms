@@ -18,6 +18,7 @@ import {
 	ACCESS_SHADER_WRITE,
 	LAYOUT_GENERAL,
 	STAGE_COMPUTE_SHADER,
+	has,
 	indexType,
 } from "../conv";
 import { readFromBuffer, sampleTexture, writeToBuffer, writeToTexture } from "../tracker";
@@ -46,8 +47,6 @@ import { bindGroupRecords, bufferRecords, pipelineRecords, slotOf } from "../../
 import { BindGroupNative, GROUPS, GroupAccess, VulkanPipelines } from "./state";
 
 @passC("-I../../../../deps/vulkan-headers/include");
-
-@inline function has(flags: int32, flag: int32): boolean { return (flags & flag) != 0; }
 
 export function beginBindings(ref p: VulkanPipelines, compute: boolean): void {
 	p.bound = { compute: compute };
