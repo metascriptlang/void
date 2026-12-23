@@ -1,4 +1,29 @@
 import { Compare, Wrap } from "../gpu/state";
+import {
+	binaryExponent,
+	bitsToFloat,
+	finite,
+	floatToBits,
+	halfBits,
+	halfValue,
+	highestBit,
+	int32Bits,
+	int32Of,
+	lowestBit,
+	packedSnorm,
+	packedUnorm,
+	snorm,
+	uint32Bits,
+	unorm,
+} from "./std/bits";
+import {
+	checkedLayer,
+	depthPasses,
+	sliceTexels,
+	texelFirst,
+	texelIndex,
+	wrapped,
+} from "./std/texels";
 
 export struct Vec2f {
 	x: float32;
@@ -1094,24 +1119,6 @@ export function vec4f(v: Vec4u): Vec4f {
 	return vec4f(v.x as float32, v.y as float32, v.z as float32, v.w as float32);
 }
 
-// WGSL saturates a float out of the integer range, GLSL leaves the result undefined.
-function int32Of(x: float32): int32 {
-	if (!(x >= -2147483648.0 && x < 2147483648.0)) {
-		unreachable("an int vector of a float: it is not finite, or outside the int32 range");
-	}
-	return x as int32;
-}
-
-// WGSL converts between i32 and u32 by their bits; MetaScript's `as` checks the range instead.
-function int32Bits(u: uint32): int32 {
-	const wide = u as int64;
-	return (wide > (0x7FFFFFFF as int64) ? wide - (0x100000000 as int64) : wide) as int32;
-}
-function uint32Bits(i: int32): uint32 {
-	const wide = i as int64;
-	return (wide < (0 as int64) ? wide + (0x100000000 as int64) : wide) as uint32;
-}
-
 export function vec2i(x: int32, y: int32): Vec2i { return { x, y }; }
 export function vec2i(v: Vec2f): Vec2i { return { x: int32Of(v.x), y: int32Of(v.y) }; }
 export function vec2i(v: Vec2u): Vec2i { return { x: int32Bits(v.x), y: int32Bits(v.y) }; }
@@ -1877,13 +1884,6 @@ export struct FrexpResultVec3f {
 export struct FrexpResultVec4f {
 	fract: Vec4f;
 	exp: Vec4i;
-}
-
-function finite(x: float32): float32 {
-	if (!(Math.abs(x) <= 3.4028234663852886e38)) {
-		unreachable("modf and frexp: an infinity or NaN has no result the targets agree on");
-	}
-	return x;
 }
 
 export function modf(x: float32): ModfResultF32 {
@@ -2811,28 +2811,6 @@ function insideTexture(width: int32, height: int32, at: Vec2i): boolean {
 	return at.x >= 0 && at.y >= 0 && at.x < width && at.y < height;
 }
 
-function checkedLayer(op: string, layer: int32, layers: int32): void {
-	if (layer < 0 || layer >= layers) {
-		throw new Error(op + ": the layer is outside the texture");
-	}
-}
-
-// The index of a texel's first component in texels that run slice by slice, four to a texel.
-function texelFirst(
-	op: string,
-	width: int32,
-	height: int32,
-	depth: int32,
-	x: int32,
-	y: int32,
-	z: int32,
-): int32 {
-	if (x < 0 || y < 0 || z < 0 || x >= width || y >= height || z >= depth) {
-		throw new Error(op + ": the texel is outside the texture");
-	}
-	return ((z * height + y) * width + x) * 4;
-}
-
 function storeTexel(texels: float32[], first: int32, value: Vec4f): void {
 	texels[first] = value.x;
 	texels[first + 1] = value.y;
@@ -2936,12 +2914,6 @@ export struct Texture2dArray {
 	height: int32;
 	layers: int32;
 	texels: float32[];
-}
-
-function sliceTexels(texels: float32[], first: int32, count: int32): float32[] {
-	let slice: float32[] = [];
-	for (let i = 0; i < count; i++) { slice.push(texels[first + i]); }
-	return slice;
 }
 
 function layerOf(op: string, texture: Texture2dArray, layer: int32): Texture2d {
@@ -3102,25 +3074,6 @@ function texelAt(texture: Texture2d, x: int32, y: int32): Vec4f {
 	const first = (y * texture.width + x) * 4;
 	const texels = texture.texels;
 	return { x: texels[first], y: texels[first + 1], z: texels[first + 2], w: texels[first + 3] };
-}
-
-// The Vulkan specification's "Wrapping Operation", on a texel index.
-function wrapped(i: int32, size: int32, wrap: Wrap): int32 {
-	return match (wrap) {
-		Wrap.Clamp => Math.min(Math.max(i, 0), size - 1),
-		Wrap.Repeat => (i % size + size) % size,
-		Wrap.Mirror => mirrored((i % (2 * size) + 2 * size) % (2 * size) - size, size),
-	};
-}
-
-function mirrored(a: int32, size: int32): int32 { return size - 1 - (a >= 0 ? a : -(1 + a)); }
-
-function texelIndex(at: float32): int32 {
-	const i = Math.floor(at);
-	if (!(Math.abs(i) < 1.0e9)) {
-		unreachable("textureSample: the coordinate is not finite, or past any texel index");
-	}
-	return i as int32;
 }
 
 function lerp(a: Vec4f, b: Vec4f, t: float32): Vec4f {
@@ -3389,20 +3342,6 @@ export struct TextureDepth2dArray {
 export struct TextureDepthCube {
 	size: int32;
 	texels: float32[];
-}
-
-function depthPasses(compare: Compare, reference: float32, depth: float32): float32 {
-	const passes = match (compare) {
-		Compare.Always => true,
-		Compare.Never => false,
-		Compare.Equal => reference == depth,
-		Compare.NotEqual => reference != depth,
-		Compare.Greater => reference > depth,
-		Compare.GreaterEqual => reference >= depth,
-		Compare.Less => reference < depth,
-		Compare.LessEqual => reference <= depth,
-	};
-	return passes ? 1.0 : 0.0;
 }
 
 // The comparison runs per texel before the filter mixes the results (PCF), so the compared
@@ -3728,27 +3667,6 @@ export function reverseBits(x: uint32): uint32 {
 	return r;
 }
 
-function highestBit(x: uint32): int32 {
-	let rest = x;
-	let at = -1;
-	while (rest != 0) {
-		at += 1;
-		rest = rest >> 1;
-	}
-	return at;
-}
-
-function lowestBit(x: uint32): int32 {
-	if (x == 0) { return -1; }
-	let rest = x;
-	let at = 0;
-	while ((rest & 1) == 0) {
-		at += 1;
-		rest = rest >> 1;
-	}
-	return at;
-}
-
 // WGSL: the highest 0 bit of a negative i32, and -1 (all ones as u32) when no bit qualifies.
 export function firstLeadingBit(x: uint32): uint32 {
 	const at = highestBit(x);
@@ -3986,37 +3904,6 @@ export function countTrailingZeros(v: Vec2i): Vec2i { return vec2i(countTrailing
 export function countTrailingZeros(v: Vec3i): Vec3i { return vec3i(countTrailingZeros(v.x), countTrailingZeros(v.y), countTrailingZeros(v.z)); }
 export function countTrailingZeros(v: Vec4i): Vec4i { return vec4i(countTrailingZeros(v.x), countTrailingZeros(v.y), countTrailingZeros(v.z), countTrailingZeros(v.w)); }
 
-// floor(log2(a)) of a positive finite a, corrected for log2's rounding at a power of two.
-function binaryExponent(a: float64): float64 {
-	let e = Math.floor(Math.log2(a));
-	if (Math.pow(2.0, e) > a) { e -= 1.0; }
-	if (Math.pow(2.0, e + 1.0) <= a) { e += 1.0; }
-	return e;
-}
-
-// IEEE binary32 by arithmetic, as halfBits is binary16. WGSL leaves the bits of an infinity or NaN
-// indeterminate, so the oracle refuses both ways.
-function floatToBits(x: float32): uint32 {
-	if (!(Math.abs(x) <= 3.4028234663852886e38)) {
-		unreachable("bitcast: an infinity or NaN has no defined bits in WGSL");
-	}
-	const sign: uint32 = x < 0.0 || (x == 0.0 && 1.0 / x < 0.0) ? 0x80000000 : 0;
-	const a = Math.abs(x) as float64;
-	if (a < 1.1754943508222875e-38) { return sign | ((a * Math.pow(2.0, 149.0)) as uint32); }
-	const e = binaryExponent(a);
-	const fraction = (a / Math.pow(2.0, e) - 1.0) * 8388608.0;
-	return sign | (((e + 127.0) as uint32) << 23) | (fraction as uint32);
-}
-
-function bitsToFloat(bits: uint32): float32 {
-	const exponent = (bits >> 23) & 255;
-	if (exponent == 255) { unreachable("bitcast: bits of an infinity or NaN are indeterminate in WGSL"); }
-	const fraction = (bits & 0x7FFFFF) as float64;
-	const magnitude = exponent == 0 ? fraction * Math.pow(2.0, -149.0) :
-		(1.0 + fraction / 8388608.0) * Math.pow(2.0, (exponent as float64) - 127.0);
-	return (bits & 0x80000000) != 0 ? -magnitude as float32 : magnitude as float32;
-}
-
 // WGSL's bitcast<T>(e) by source and target scalar, in TypeGPU's names.
 export function bitcastF32toU32(x: float32): uint32 { return floatToBits(x); }
 export function bitcastF32toI32(x: float32): int32 { return int32Bits(floatToBits(x)); }
@@ -4043,19 +3930,6 @@ export function bitcastU32toI32(v: Vec2u): Vec2i { return vec2i(bitcastU32toI32(
 export function bitcastU32toI32(v: Vec3u): Vec3i { return vec3i(bitcastU32toI32(v.x), bitcastU32toI32(v.y), bitcastU32toI32(v.z)); }
 export function bitcastU32toI32(v: Vec4u): Vec4i { return vec4i(bitcastU32toI32(v.x), bitcastU32toI32(v.y), bitcastU32toI32(v.z), bitcastU32toI32(v.w)); }
 
-// WGSL's data packing: component 0 in the low bits, a normalized value ⌊0.5 + scale * clamp⌋ as the
-// specification defines it. A NaN has no defined packing, so the oracle refuses it.
-function packedUnorm(x: float32, scale: float32): uint32 {
-	if (x != x) { unreachable("a pack of NaN is indeterminate"); }
-	return Math.floor(0.5 + scale * Math.min(1.0, Math.max(0.0, x))) as uint32;
-}
-
-function packedSnorm(x: float32, scale: float32, mask: uint32): uint32 {
-	if (x != x) { unreachable("a pack of NaN is indeterminate"); }
-	const n = Math.floor(0.5 + scale * Math.min(1.0, Math.max(-1.0, x)));
-	return uint32Bits(n as int32) & mask;
-}
-
 export function pack4x8unorm(e: Vec4f): uint32 {
 	return packedUnorm(e.x, 255.0) | (packedUnorm(e.y, 255.0) << 8) |
 		(packedUnorm(e.z, 255.0) << 16) | (packedUnorm(e.w, 255.0) << 24);
@@ -4074,21 +3948,6 @@ export function pack2x16snorm(e: Vec2f): uint32 {
 	return packedSnorm(e.x, 32767.0, 0xFFFF) | (packedSnorm(e.y, 32767.0, 0xFFFF) << 16);
 }
 
-function signedField(bits: uint32, width: uint32): int32 {
-	const field = bits & ((1 << width) - 1);
-	return int32Bits(field >= (1 << (width - 1)) ? field | (0xFFFFFFFF << width) : field);
-}
-
-function unorm(bits: uint32, width: uint32, shift: uint32): float32 {
-	const top = (1 << width) - 1;
-	return ((bits >> shift) & top) as float32 / (top as float32);
-}
-
-function snorm(bits: uint32, width: uint32, shift: uint32): float32 {
-	const top = (1 << (width - 1)) - 1;
-	return Math.max(signedField(bits >> shift, width) as float32 / (top as float32), -1.0) as float32;
-}
-
 export function unpack4x8unorm(e: uint32): Vec4f {
 	return vec4f(unorm(e, 8, 0), unorm(e, 8, 8), unorm(e, 8, 16), unorm(e, 8, 24));
 }
@@ -4100,37 +3959,6 @@ export function unpack4x8snorm(e: uint32): Vec4f {
 export function unpack2x16unorm(e: uint32): Vec2f { return vec2f(unorm(e, 16, 0), unorm(e, 16, 16)); }
 
 export function unpack2x16snorm(e: uint32): Vec2f { return vec2f(snorm(e, 16, 0), snorm(e, 16, 16)); }
-
-function nearestEven(x: float64): float64 {
-	const down = Math.floor(x);
-	const rest = x - down;
-	return rest > 0.5 || (rest == 0.5 && down % 2.0 == 1.0) ? down + 1.0 : down;
-}
-
-// IEEE binary16 by arithmetic, rounding to nearest even. A component the format cannot hold
-// (|x| >= 65520, NaN) has no defined pack in WGSL, so the oracle refuses it.
-function halfBits(x: float32): uint32 {
-	if (!(Math.abs(x) < 65520.0)) { unreachable("pack2x16float: a component outside f16's range"); }
-	const sign: uint32 = x < 0.0 || (x == 0.0 && 1.0 / x < 0.0) ? 0x8000 : 0;
-	const a = Math.abs(x) as float64;
-	if (a < 0.00006103515625) { return sign | (nearestEven(a * 16777216.0) as uint32); }
-	let e = binaryExponent(a);
-	let fraction = nearestEven((a / Math.pow(2.0, e) - 1.0) * 1024.0);
-	if (fraction == 1024.0) {
-		e += 1.0;
-		fraction = 0.0;
-	}
-	return sign | (((e + 15.0) as uint32) << 10) | (fraction as uint32);
-}
-
-function halfValue(bits: uint32): float32 {
-	const exponent = (bits >> 10) & 31;
-	if (exponent == 31) { unreachable("unpack2x16float: an infinity or NaN component"); }
-	const fraction = (bits & 1023) as float64;
-	const magnitude = exponent == 0 ? fraction / 16777216.0 :
-		(1.0 + fraction / 1024.0) * Math.pow(2.0, (exponent as float64) - 15.0);
-	return (bits & 0x8000) != 0 ? -magnitude as float32 : magnitude as float32;
-}
 
 export function pack2x16float(e: Vec2f): uint32 { return halfBits(e.x) | (halfBits(e.y) << 16); }
 
