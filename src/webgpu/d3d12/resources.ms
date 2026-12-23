@@ -15,20 +15,20 @@ export {
 } from "./resources/state.ms";
 export { resetUploads } from "./resources/upload.ms";
 export {
+	copyBufferToBuffer,
 	createBuffer,
 	destroyBuffer,
 	readMapped,
+	resolveQueries,
 	useBuffer,
 	writeBuffer,
 	writeMapped,
 } from "./resources/buffer.ms";
 export { createTexture, destroyTexture, makeTexture } from "./resources/texture.ms";
 export {
-	copyBufferToBuffer,
 	copyBufferToTexture,
 	copyTextureToBuffer,
 	copyTextureToTexture,
-	resolveQueries,
 	writeTexture,
 } from "./resources/copy.ms";
 export { CopySplit, splitTextureCopy } from "./resources/copySplitter.ms";

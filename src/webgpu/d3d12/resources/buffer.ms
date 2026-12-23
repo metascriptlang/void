@@ -3,6 +3,7 @@ import {
 	dx12MemoryRead,
 	dx12MemoryWrite,
 	dx12MemoryZero,
+	dx12QueryResolve,
 	dx12ResourceAddress,
 	dx12ResourceMap,
 	dx12ResourceUnmap,
@@ -19,6 +20,7 @@ import {
 import {
 	STATE_COMMON,
 	STATE_COPY_DEST,
+	STATE_COPY_SOURCE,
 	STATE_GENERIC_READ,
 	Tracking,
 	flushTransitions,
@@ -113,7 +115,7 @@ export function useBuffer(ref r: Resources, id: uint32, index: int32, state: uin
 	}
 }
 
-export function copyRegion(
+function copyRegion(
 	ref r: Resources,
 	ring: FrameRing,
 	target: int32,
@@ -124,6 +126,33 @@ export function copyRegion(
 ): Result<void, NativeError> {
 	try checked(flushTransitions(r.tracker, ring.list));
 	try checked(dx12CopyBufferRegion(ring.list, r.buffers[target].native, targetOffset, source, sourceOffset, bytes));
+	r.buffers[target].lastUse = ring.recording();
+	return Result.ok(null);
+}
+
+export function copyBufferToBuffer(
+	ref r: Resources,
+	ring: FrameRing,
+	source: GPUBuffer,
+	sourceOffset: int64,
+	destination: GPUBuffer,
+	destinationOffset: int64,
+	size: int64,
+): Result<void, NativeError> {
+	const from = bufferRecords.slotIndex(source.id);
+	const target = bufferRecords.slotIndex(destination.id);
+	useBuffer(r, source.id, from, STATE_COPY_SOURCE);
+	useBuffer(r, destination.id, target, STATE_COPY_DEST);
+	try copyRegion(r, ring, target, destinationOffset as uint64, r.buffers[from].native, r.buffers[from].frameBase(ring) + (sourceOffset as uint64), size as uint64);
+	r.buffers[from].lastUse = ring.recording();
+	return Result.ok(null);
+}
+
+export function resolveQueries(ref r: Resources, ring: FrameRing, heap: uint64, kind: int32, first: int32, count: int32, destination: GPUBuffer, destinationOffset: int64): Result<void, NativeError> {
+	const target = bufferRecords.slotIndex(destination.id);
+	useBuffer(r, destination.id, target, STATE_COPY_DEST);
+	try checked(flushTransitions(r.tracker, ring.list));
+	try checked(dx12QueryResolve(ring.list, heap, kind, first as uint32, count as uint32, r.buffers[target].native, destinationOffset as uint64));
 	r.buffers[target].lastUse = ring.recording();
 	return Result.ok(null);
 }

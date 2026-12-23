@@ -2,7 +2,6 @@ import {
 	dx12CopyBufferTexture,
 	dx12CopyTexture,
 	dx12MemoryWriteRows,
-	dx12QueryResolve,
 } from "../d3d12.h";
 import { FormatInfo, copyableFormat, has } from "../conv.ms";
 import { FrameRing, NativeError, checked, stop } from "../frame.ms";
@@ -14,7 +13,6 @@ import {
 	flushTransitions,
 } from "../tracker.ms";
 import {
-	GPUBuffer,
 	GPUExtent3D,
 	GPUTexelCopyBufferInfo,
 	GPUTexelCopyBufferLayout,
@@ -25,7 +23,7 @@ import {
 	checkedTexelWritePitch,
 } from "../../types.ms";
 import { TextureRecord, bufferRecords, slotOf, textureRecords } from "../../pool.ms";
-import { copyRegion, useBuffer } from "./buffer.ms";
+import { useBuffer } from "./buffer.ms";
 import { splitTextureCopy } from "./copySplitter.ms";
 import { Resources, frameBase } from "./state.ms";
 import {
@@ -38,33 +36,6 @@ import {
 import { upload } from "./upload.ms";
 
 const TEXTURE_DATA_PITCH_ALIGNMENT: uint64 = 256;
-
-export function copyBufferToBuffer(
-	ref r: Resources,
-	ring: FrameRing,
-	source: GPUBuffer,
-	sourceOffset: int64,
-	destination: GPUBuffer,
-	destinationOffset: int64,
-	size: int64,
-): Result<void, NativeError> {
-	const from = bufferRecords.slotIndex(source.id);
-	const target = bufferRecords.slotIndex(destination.id);
-	useBuffer(r, source.id, from, STATE_COPY_SOURCE);
-	useBuffer(r, destination.id, target, STATE_COPY_DEST);
-	try copyRegion(r, ring, target, destinationOffset as uint64, r.buffers[from].native, r.buffers[from].frameBase(ring) + (sourceOffset as uint64), size as uint64);
-	r.buffers[from].lastUse = ring.recording();
-	return Result.ok(null);
-}
-
-export function resolveQueries(ref r: Resources, ring: FrameRing, heap: uint64, kind: int32, first: int32, count: int32, destination: GPUBuffer, destinationOffset: int64): Result<void, NativeError> {
-	const target = bufferRecords.slotIndex(destination.id);
-	useBuffer(r, destination.id, target, STATE_COPY_DEST);
-	try checked(flushTransitions(r.tracker, ring.list));
-	try checked(dx12QueryResolve(ring.list, heap, kind, first as uint32, count as uint32, r.buffers[target].native, destinationOffset as uint64));
-	r.buffers[target].lastUse = ring.recording();
-	return Result.ok(null);
-}
 
 function rangeOf(this texture: TextureRecord, mipLevel: int32, z: int32, images: int32): SubresourceRange {
 	return texture.volume
