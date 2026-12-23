@@ -24,11 +24,7 @@ export function evaluate(this v: ParticleValue, time: float32, random: float32):
 
 function polynomial(values: Vec<float32>, time: float32): float32 {
 	let y: float32 = 0.0;
-	let j: int32 = (values.length as int32) - 1;
-	while (j >= 0) {
-		y = values[j] + time * y;
-		j = j - 1;
-	}
+	for (let j = (values.length as int32) - 1; j >= 0; j--) { y = values[j] + time * y; }
 	return y;
 }
 
@@ -64,20 +60,16 @@ export function sampledKind(this v: ParticleValue): boolean {
 
 function polynomial(values: Readonly<Span<float32>>, t: float64): float64 {
 	let y: float64 = 0.0;
-	let j: int32 = (values.length as int32) - 1;
-	while (j >= 0) {
+	for (let j = (values.length as int32) - 1; j >= 0; j--) {
 		y = (values[j] as float64) + t * y;
-		j = j - 1;
 	}
 	return y;
 }
 
 function polynomialSlope(values: Readonly<Span<float32>>, t: float64): float64 {
 	let y: float64 = 0.0;
-	let j: int32 = (values.length as int32) - 1;
-	while (j >= 1) {
+	for (let j = (values.length as int32) - 1; j >= 1; j--) {
 		y = (j as float64) * (values[j] as float64) + t * y;
-		j = j - 1;
 	}
 	return y;
 }
