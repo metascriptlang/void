@@ -48,6 +48,7 @@ async function load(command, kept = "", port = 0) {
 	let open = 0;
 	let most = 0;
 	const server = createServer((request, response) => {
+		if (request.url.startsWith("/held")) { setTimeout(() => response.end(png), 600); return; }
 		asked.set(request.url, (asked.get(request.url) ?? 0) + 1);
 		if (request.headers["cache-control"]) revalidated.push(request.url);
 		if (request.url === "/cut" && asked.get("/cut") < 3) { request.socket.destroy(); return; }
@@ -90,6 +91,7 @@ function assertLoaded(seen, partly) {
 		`cut=${png.length} slow=4000 partly=${partly} inside=${png.length} group=1 `,
 		`packed=${2 * half.length} early=false measured=${2 * half.length} known=${partly ? 0.5 : 0}`,
 		`fresh=true ${png.length}`,
+		...(partly ? [] : ["beside=true"]),
 	]);
 	assert.equal(seen.asked.get("/cut"), 3);
 	assert.equal(seen.asked.get("/missing"), 1);
@@ -105,7 +107,8 @@ test("in JS a URL is fetched once, prefetches six at a time, a cut connection ag
 });
 
 test("a native program loads the same files the same way off its own thread", async () => {
-	const seen = await load([native]);
+	// On four cores six requests would hold every thread that reads files.
+	const seen = await load(process.platform === "linux" ? ["taskset", "-c", "0-3", native] : [native]);
 	assertLoaded(seen, false);
 	assert.ok(seen.most <= 6 + 2, `${seen.most} requests at once`);
 });

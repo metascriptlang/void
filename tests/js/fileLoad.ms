@@ -47,8 +47,26 @@ function look(): void {
 	group.letGo();
 	fileCache().evict(image.url);
 	const fresh = loadFile(image.url);
-	fresh.whenSettled((): void => { console.log(`fresh=${fresh !== image} ${fresh.bytes().length}`); });
+	fresh.whenSettled((): void => {
+		console.log(`fresh=${fresh !== image} ${fresh.bytes().length}`);
+		when (!js) { readBeside(); }
+	});
 	waitFresh();
+}
+
+// A file of this machine while more requests wait on their server than it answers in that time.
+when (!js) {
+	function readBeside(): void {
+		const held: FileEntry[] = [];
+		// Names no earlier run kept on disk.
+		const now = Date.now();
+		for (let i = 0; i < 8; i++) { held.push(loadFile(`${served}held?${now}-${i}`)); }
+		const local = loadFile("tests/fixtures/png/alpha2x2.png");
+		local.whenSettled((): void => {
+			console.log(`beside=${held.every((entry: FileEntry): boolean => entry.loadState() == LoadState.Pending)}`);
+			for (const entry of held) { releaseFile(entry); }
+		});
+	}
 }
 
 function waitFresh(): void { if (settleLoads() > 0) { setTimeout(waitFresh, 5); } }

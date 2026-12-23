@@ -22,6 +22,7 @@ when (!emcc && !js) {
 		ensureDir, fileSize, isFile, modifiedTime, readDirNames, readFile, readFileBytes, remove, rename, writeFile, writeFileBytes,
 	} from "std/fs";
 	import { sha256 } from "std/crypto/sha256";
+	import { availableParallelism } from "std/os";
 	import { LoadState } from "./load";
 	import { PREFETCH_IN_FLIGHT, RETRIES, RETRY_DELAY_MS, RemoteFile, RequestLines, readRemoteFilesWith } from "./file";
 
@@ -193,10 +194,17 @@ when (!emcc && !js) {
 	let asked: int32 = 0;
 	let line: HttpFile[] = [];
 
-	// A request holds a thread of the pool, which file reads and the app's own spawn share, until it is
-	// answered; so at most PREFETCH_IN_FLIGHT run at once, and those a prefetch asked for go last.
+	// The IO threads Bevy has on eight cores (task_pool_plugin.rs:121-127 @451aa55b1).
+	const THREADS_FOR_FILES: int32 = 2;
+
+	// A request holds a thread of the pool until it is answered. The pool has one for each core, which
+	// file reads, decodes and the app's own spawn share, so some are left to them; Bevy sends its
+	// requests from other threads (io/web.rs:166), which std does not offer.
+	const requestsAtOnce: int32 = Math.max(1, Math.min(PREFETCH_IN_FLIGHT, availableParallelism() - THREADS_FOR_FILES));
+
+	// Those a prefetch asked for go last.
 	function pump(): void {
-		while (running < PREFETCH_IN_FLIGHT && line.length > 0) {
+		while (running < requestsAtOnce && line.length > 0) {
 			const next = line.find((file: HttpFile): boolean => !file.queued) ?? line[0];
 			line = line.filter((file: HttpFile): boolean => file !== next);
 			next.send();
