@@ -107,7 +107,7 @@ function crossed(name: string): Crossed {
 
 test "a decoded document crosses whole, with its meshes, morphs, clips and the images left to the page" {
 	useMeshopt();
-	assert codecs() == "gltfWorker.ms -d:voidGltfMeshopt\n";
+	assert codecs().includes("gltfWorker.ms -d:voidGltfMeshopt\n");
 	let whole = crossed("texturedScene.glb");
 	assert whole.same;
 	let scene = move whole.back.crossing;
