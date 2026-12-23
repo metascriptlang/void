@@ -115,15 +115,15 @@ function applyComputeResources(s: int32, g: int32): void {
 // A pass's dispatches run side by side, but for one that reads what an earlier one wrote, or writes what
 // it read or wrote: that one waits for all before it, as WebGPU orders a dispatch's usage scope.
 function waitForEarlier(s: int32, indirect: int32): void {
-	let waits = indirect >= 0 && meets(buffers[indirect].turns, false);
+	let waits = indirect >= 0 && buffers[indirect].turns.meets(false);
 	const g = shaders[s].resourceCount > 0 ? bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_RESOURCE_GROUP]) : 0;
 	for (let r = 0; r < shaders[s].resourceCount; r++) {
 		const binding = shaders[s].resources[r];
 		if (binding.kind == BindingKind.Sampler) { continue; }
 		const entry = bindGroups[g].entries[entryOf(bindGroups[g], binding.binding)];
 		const met = binding.kind == BindingKind.StorageBuffer ?
-			meets(buffers[bufferRecords.slotIndex(entry.buffer.id)].turns, binding.writable) :
-			meets(textures[textureRecords.slotIndex(viewRecords.slots[viewRecords.slotIndex(entry.textureView.id)].texture)].turns, binding.writable);
+			buffers[bufferRecords.slotIndex(entry.buffer.id)].turns.meets(binding.writable) :
+			textures[textureRecords.slotIndex(viewRecords.slots[viewRecords.slotIndex(entry.textureView.id)].texture)].turns.meets(binding.writable);
 		waits = waits || met;
 	}
 	if (waits) {

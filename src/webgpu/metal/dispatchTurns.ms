@@ -8,7 +8,7 @@ export struct DispatchTurns {
 let dispatchTurn: int64 = 1;
 let settledTurn: int64 = 0;
 
-export function meets(ref turns: DispatchTurns, writes: boolean): boolean {
+export function meets(this ref turns: DispatchTurns, writes: boolean): boolean {
 	const met = turns.wrote > settledTurn && turns.wrote < dispatchTurn ||
 		writes && turns.read > settledTurn && turns.read < dispatchTurn;
 	if (writes) { turns.wrote = dispatchTurn; } else { turns.read = dispatchTurn; }

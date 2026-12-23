@@ -5,6 +5,8 @@ import {
 	GPUCommandEncoder,
 	GPUExtent3D,
 	GPUIndexFormat,
+	GPURenderPassColorAttachment,
+	GPURenderPassDepthStencilAttachment,
 	GPURenderPassDescriptor,
 	GPURenderPassEncoder,
 	GPURenderPipeline,
@@ -20,7 +22,7 @@ import {
 	viewRecords,
 } from "../pool.ms";
 import { bound, invalidateBindings } from "./bound";
-import { MTLIndexType } from "./constants";
+import { MTLIndexType, MTLLoadAction, MTLStoreAction } from "./constants";
 import { formatInfo, indexType, loadAction, storeAction } from "./conv";
 import { beginFrame, closeRenderEncoder, commandBuffer, encoder, openRenderEncoder } from "./frame";
 import { querySets } from "./query";
@@ -42,66 +44,112 @@ import {
 
 let passShowsScreen = false;
 
-export function beginRenderPass(passEncoder: GPUCommandEncoder, descriptor: GPURenderPassDescriptor, extent: GPUExtent3D): GPURenderPassEncoder {
+export function beginRenderPass(
+	passEncoder: GPUCommandEncoder,
+	descriptor: GPURenderPassDescriptor,
+	extent: GPUExtent3D,
+): GPURenderPassEncoder {
 	passShowsScreen = false;
 	beginFrame();
 	mtlPassReset();
 	clearBinds();
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
-		const viewId = descriptor.colorAttachments[i].view.id;
-		if (viewId == 0) { continue; }
-		const v = viewRecords.slotIndex(viewId);
-		const slice = descriptor.colorAttachments[i].depthSlice;
-		const resolveId = descriptor.colorAttachments[i].resolveTarget.id;
-		const resolve = resolveTexture(v, resolveId);
-		const r = resolveId == 0 ? v : viewRecords.slotIndex(resolveId);
-		if (viewRecords.slots[v].swapchain) { passShowsScreen = true; }
-		const color = descriptor.colorAttachments[i].clearValue;
-		mtlPassColor(
-			i,
-			attachmentNative(v),
-			viewRecords.slots[v].baseMip,
-			viewRecords.slots[v].baseLayer,
-			slice,
-			resolve,
-			viewRecords.slots[r].baseMip,
-			viewRecords.slots[r].baseLayer,
-			loadAction(descriptor.colorAttachments[i].loadOp, i, "loadOp") as int32,
-			storeAction(descriptor.colorAttachments[i].storeOp, resolve != null, i, "storeOp") as int32,
-			color.r,
-			color.g,
-			color.b,
-			color.a,
-		);
+		if (descriptor.colorAttachments[i].view.id == 0) { continue; }
+		attachColor(i, descriptor.colorAttachments[i]);
 	}
-	const depthView = descriptor.depthStencilAttachment.view.id;
-	if (depthView != 0) {
-		const v = viewRecords.slotIndex(depthView);
-		const info = formatInfo(textureRecords.slots[textureRecords.slotIndex(viewRecords.slots[v].texture)].format, "depth format");
-		const attachment = descriptor.depthStencilAttachment;
-		mtlPassDepth(
-			attachmentNative(v),
-			viewRecords.slots[v].baseMip,
-			viewRecords.slots[v].baseLayer,
-			loadAction(attachment.depthLoadOp, -1, "depthStencilAttachment.depthLoadOp") as int32,
-			storeAction(attachment.depthStoreOp, false, -1, "depthStencilAttachment.depthStoreOp") as int32,
-			attachment.depthClearValue,
-			info.stencil ? 1 : 0,
-			info.stencil ? loadAction(attachment.stencilLoadOp, -1, "depthStencilAttachment.stencilLoadOp") as int32 : 0,
-			info.stencil ? storeAction(attachment.stencilStoreOp, false, -1, "depthStencilAttachment.stencilStoreOp") as int32 : 0,
-			attachment.stencilClearValue & 0xFF,
-		);
+	if (descriptor.depthStencilAttachment.view.id != 0) {
+		attachDepth(descriptor.depthStencilAttachment);
 	}
-	if (descriptor.timestampWrites.querySet.id != 0) {
-		const q = querySetRecords.slotIndex(descriptor.timestampWrites.querySet.id);
-		mtlPassSamples(querySets[q].samples, descriptor.timestampWrites.beginningOfPassWriteIndex, descriptor.timestampWrites.endOfPassWriteIndex);
-	}
-	if (descriptor.occlusionQuerySet.id != 0) { mtlPassVisibility(querySets[querySetRecords.slotIndex(descriptor.occlusionQuerySet.id)].visibility); }
+	attachQueries(descriptor);
 	openRenderEncoder(descriptor.label);
 	mtlSetViewport(encoder, 0.0, 0.0, extent.width, extent.height, 0.0, 1.0);
 	bound.appliedPipeline = 0;
 	invalidateBindings();
 	return { id: 1 };
+}
+
+function attachColor(index: int32, attachment: GPURenderPassColorAttachment): void {
+	const v = viewRecords.slotIndex(attachment.view.id);
+	const resolveId = attachment.resolveTarget.id;
+	const resolve = resolveTexture(v, resolveId);
+	const r = resolveId == 0 ? v : viewRecords.slotIndex(resolveId);
+	if (viewRecords.slots[v].swapchain) { passShowsScreen = true; }
+	const color = attachment.clearValue;
+	mtlPassColor(
+		index,
+		attachmentNative(v),
+		viewRecords.slots[v].baseMip,
+		viewRecords.slots[v].baseLayer,
+		attachment.depthSlice,
+		resolve,
+		viewRecords.slots[r].baseMip,
+		viewRecords.slots[r].baseLayer,
+		loadAction(attachment.loadOp, index, "loadOp") as int32,
+		storeAction(attachment.storeOp, resolve != null, index, "storeOp") as int32,
+		color.r,
+		color.g,
+		color.b,
+		color.a,
+	);
+}
+
+function attachDepth(attachment: GPURenderPassDepthStencilAttachment): void {
+	const v = viewRecords.slotIndex(attachment.view.id);
+	const texture = textureRecords.slotIndex(viewRecords.slots[v].texture);
+	const stencil = formatInfo(textureRecords.slots[texture].format, "depth format").stencil;
+	const depthLoad = loadAction(
+		attachment.depthLoadOp,
+		-1,
+		"depthStencilAttachment.depthLoadOp",
+	);
+	const depthStore = storeAction(
+		attachment.depthStoreOp,
+		false,
+		-1,
+		"depthStencilAttachment.depthStoreOp",
+	);
+	let stencilLoad = MTLLoadAction.DontCare;
+	let stencilStore = MTLStoreAction.DontCare;
+	if (stencil) {
+		stencilLoad = loadAction(
+			attachment.stencilLoadOp,
+			-1,
+			"depthStencilAttachment.stencilLoadOp",
+		);
+		stencilStore = storeAction(
+			attachment.stencilStoreOp,
+			false,
+			-1,
+			"depthStencilAttachment.stencilStoreOp",
+		);
+	}
+	mtlPassDepth(
+		attachmentNative(v),
+		viewRecords.slots[v].baseMip,
+		viewRecords.slots[v].baseLayer,
+		depthLoad as int32,
+		depthStore as int32,
+		attachment.depthClearValue,
+		stencil ? 1 : 0,
+		stencilLoad as int32,
+		stencilStore as int32,
+		attachment.stencilClearValue & 0xFF,
+	);
+}
+
+function attachQueries(descriptor: GPURenderPassDescriptor): void {
+	const writes = descriptor.timestampWrites;
+	if (writes.querySet.id != 0) {
+		mtlPassSamples(
+			querySets[querySetRecords.slotIndex(writes.querySet.id)].samples,
+			writes.beginningOfPassWriteIndex,
+			writes.endOfPassWriteIndex,
+		);
+	}
+	const occlusionId = descriptor.occlusionQuerySet.id;
+	if (occlusionId != 0) {
+		mtlPassVisibility(querySets[querySetRecords.slotIndex(occlusionId)].visibility);
+	}
 }
 
 function resolveTexture(colorView: int32, resolveId: uint32): Ptr<MtlTextureImpl> {
