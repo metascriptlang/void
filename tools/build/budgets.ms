@@ -93,12 +93,12 @@ const FRAME: [string, string][] = [
 			"checkNoOverlap",
 	],
 	["node", "refreshOrder clearChanges refOf liveRow imageStyleOf settleTiles"],
-	[
-		"labelText",
-		"placementCurrent placementKey uvRect markGlyphPageDrawn beginGlyphFrame " +
-			"glyphPageHandle cursorShown",
-	],
-	["glyphAtlas", "tile markDrawn beginFrame pageHandle"],
+	["labelTextZplacement", "placementCurrent placementKey"],
+	["labelTextZglyphs", "uvRect"],
+	["labelTextZatlas", "markGlyphPageDrawn beginGlyphFrame glyphPageHandle"],
+	["labelTextZcaret", "cursorShown"],
+	["glyphAtlasZatlas", "tile beginFrame"],
+	["glyphAtlasZpages", "markDrawn pageHandle"],
 	[
 		"displayList",
 		"resetContext growTo pushUiInstance pushUiInstancePart pushClippedUi " +
@@ -120,11 +120,11 @@ const FRAME: [string, string][] = [
 ];
 const REBUILD: [string, string][] = [
 	["render", "shapeIfChanged drawFiltered"],
-	[
-		"labelText",
-		"placeLabel shapeLabel releasePlacement runDecorations lineDecorations " +
-			"refreshSelection rowSpans rowEnd xOnRow",
-	],
+	["labelTextZplacement", "placeLabel"],
+	["labelTextZshaping", "shapeLabel"],
+	["labelTextZtable", "releasePlacement"],
+	["labelTextZdecorations", "runDecorations lineDecorations"],
+	["labelTextZhighlights", "refreshSelection rowSpans rowEnd xOnRow"],
 	["textLayoutZlayoutText", "layout wrapText"],
 	["textLayoutZshapeText", "shapeText step"],
 	["textLayoutZrowGlyphs", "pushLine forceCells breakAfter"],
@@ -134,7 +134,10 @@ const REBUILD: [string, string][] = [
 	["textLayoutZrowMetrics", "tallestFaces"],
 	["grapheme", "breaksBefore"],
 	["lineBreak", "lineBreaks unitBreak"],
-	["glyphAtlas", "acquire allocate placeOnPage ensurePage reclaimPage release"],
+	["glyphAtlasZacquire", "acquire"],
+	["glyphAtlasZslots", "allocate placeOnPage reclaimPage"],
+	["glyphAtlasZpages", "ensurePage"],
+	["glyphAtlasZtiles", "release"],
 ];
 const MEASURE: [string, string][] = [
 	["render", "textWidth textHeight shapedPayload"],
@@ -143,7 +146,7 @@ const MEASURE: [string, string][] = [
 // A struct that holds no Vec copies only its references. The compiler copies these around a call that
 // may run Texture.realloc, a closure that could write the borrowed source.
 const VEC_FREE =
-	"types:TextureSource types:Tile node:Content2D labelText:PlacedLine " +
+	"types:TextureSource types:Tile node:Content2D labelTextZrecords:PlacedLine " +
 	"textLayoutZshapeStore:WrapSlot fontZfiles:LoadedPath fontZfiles:PeekedPath";
 
 function keys(paths: [string, string][]): string {
