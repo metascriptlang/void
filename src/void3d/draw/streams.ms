@@ -45,6 +45,25 @@ export enum StreamWriter {
 	Gpu,
 }
 
+const MAX_STREAM_FLOATS: int32 = 2147483647;
+
+function fitsStream(layout: VertexLayout, capacity: int32): boolean {
+	return capacity > 0 && capacity <= MAX_STREAM_FLOATS / streamStride(layout);
+}
+
+function streamIndex(this context: DrawContext, id: MeshId): Result<int32, StreamError> {
+	if (!context.hasMesh(id)) {
+		return Result.err(context.issuedMesh(id) ? StreamError.StaleMesh : StreamError.ForeignMesh);
+	}
+	if (!context.meshes[id.index].isStream()) { return Result.err(StreamError.NotAStream); }
+	return Result.ok(id.index);
+}
+
+function remakeStale(context: DrawContext, index: int32): Result<int32, StreamError> {
+	if (!context.meshes[index].isStale(contextGeneration())) { return Result.ok(index); }
+	return remakeStream(context, index);
+}
+
 export function remakeStream(context: DrawContext, index: int32): Result<int32, StreamError> {
 	doomBuffersOf(context, context.meshes[index]);
 	const capacity: int32 = context.meshes[index].instanceCapacity;
@@ -97,9 +116,7 @@ export function addStreamMesh(
 	writer: StreamWriter = StreamWriter.Cpu,
 ): Result<MeshId, StreamError> {
 	context.requireOpen("addStreamMesh");
-	if (capacity <= 0 || capacity > 2147483647 / streamStride(layout)) {
-		return Result.err(StreamError.OverCapacity);
-	}
+	if (!fitsStream(layout, capacity)) { return Result.err(StreamError.OverCapacity); }
 	const id: MeshId = newMesh(
 		context, GpuMesh.streamMesh(capacity, 0, 0, layout), MeshData.empty(),
 	);
@@ -122,22 +139,16 @@ export function reserveStream(
 	capacity: int32,
 ): Result<int32, StreamError> {
 	context.requireOpen("reserveStream");
-	if (!context.hasMesh(id)) {
-		return Result.err(context.issuedMesh(id) ? StreamError.StaleMesh : StreamError.ForeignMesh);
-	}
-	const index: int32 = id.index;
-	if (!context.meshes[index].isStream()) { return Result.err(StreamError.NotAStream); }
+	const index: int32 = try context.streamIndex(id);
 	const layout = context.meshes[index].layout;
-	if (capacity <= 0 || capacity > 2147483647 / streamStride(layout)) {
-		return Result.err(StreamError.OverCapacity);
-	}
+	if (!fitsStream(layout, capacity)) { return Result.err(StreamError.OverCapacity); }
 	const held: int32 = context.meshes[index].instanceCapacity;
 	if (capacity <= held) { return Result.ok(held); }
 	let grown: int32 = held;
 	while (grown < capacity) {
-		grown = grown > 1073741823 ? capacity : grown * 2;
+		grown = grown > MAX_STREAM_FLOATS / 2 ? capacity : grown * 2;
 	}
-	if (grown > 2147483647 / streamStride(layout)) { grown = capacity; }
+	if (!fitsStream(layout, grown)) { grown = capacity; }
 	context.meshes[index].instanceCapacity = grown;
 	const _remade: int32 = try remakeStream(context, index);
 	return Result.ok(grown);
@@ -153,19 +164,13 @@ export function writeStream(
 	count: int32,
 ): Result<int32, StreamError> {
 	context.requireOpen("writeStream");
-	if (!context.hasMesh(id)) {
-		return Result.err(context.issuedMesh(id) ? StreamError.StaleMesh : StreamError.ForeignMesh);
-	}
-	const index: int32 = id.index;
-	if (!context.meshes[index].isStream()) { return Result.err(StreamError.NotAStream); }
+	const index: int32 = try context.streamIndex(id);
 	if (count < 0 || count > context.meshes[index].instanceCapacity) {
 		return Result.err(StreamError.OverCapacity);
 	}
 	const length: int32 = count * streamStride(context.meshes[index].layout);
 	if ((instances.length as int32) < length) { return Result.err(StreamError.ShortInstances); }
-	if (context.meshes[index].isStale(contextGeneration())) {
-		const _remade: int32 = try remakeStream(context, index);
-	}
+	const _current: int32 = try remakeStale(context, index);
 	if (count == 0) {
 		context.meshes[index].instanceCount = 0;
 		context.meshStorage[index] = VertexStorage.Immutable;
@@ -188,25 +193,25 @@ export function writeStream(
 }
 
 // The buffers of a stream a compute pass writes this frame, remade first when a context loss made
-// them stale: the pass fills `instances` and the first two words of `record`, the index and instance
-// counts of an indexed indirect draw; the other three stay 0.
+// them stale: the pass fills `instances` and the first two words of `record`, the index and
+// instance counts of an indexed indirect draw; the other three stay 0.
 export struct GpuStreamBuffers {
 	instances: uint32;
 	record: uint32;
 }
 
-export function gpuStreamBuffers(context: DrawContext, id: MeshId): Result<GpuStreamBuffers, StreamError> {
+export function gpuStreamBuffers(
+	context: DrawContext,
+	id: MeshId,
+): Result<GpuStreamBuffers, StreamError> {
 	context.requireOpen("gpuStreamBuffers");
-	if (!context.hasMesh(id)) {
-		return Result.err(context.issuedMesh(id) ? StreamError.StaleMesh : StreamError.ForeignMesh);
-	}
-	const index: int32 = id.index;
-	if (!context.meshes[index].isStream()) { return Result.err(StreamError.NotAStream); }
+	const index: int32 = try context.streamIndex(id);
 	if (!context.streamOnGpu[index]) { return Result.err(StreamError.WrittenOnCpu); }
-	if (context.meshes[index].isStale(contextGeneration())) {
-		const _remade: int32 = try remakeStream(context, index);
-	}
-	return Result.ok({ instances: context.meshes[index].instanceBuffer, record: context.meshes[index].drawRecord });
+	const _current: int32 = try remakeStale(context, index);
+	return Result.ok({
+		instances: context.meshes[index].instanceBuffer,
+		record: context.meshes[index].drawRecord,
+	});
 }
 
 // The layout `id` was made with; a stale or foreign id answers Particle, and the write refuses it.
@@ -216,7 +221,11 @@ export function streamLayout(context: DrawContext, id: MeshId): VertexLayout {
 
 // Draws the instances a compute pass writes into the stream this frame, as many as its record says;
 // none when `shown` is false.
-export function drawGpuStream(context: DrawContext, id: MeshId, shown: boolean): Result<int32, StreamError> {
+export function drawGpuStream(
+	context: DrawContext,
+	id: MeshId,
+	shown: boolean,
+): Result<int32, StreamError> {
 	const _buffers: GpuStreamBuffers = try gpuStreamBuffers(context, id);
 	const index: int32 = id.index;
 	context.meshes[index].instanceCount = shown ? context.meshes[index].instanceCapacity : 0;
@@ -245,10 +254,7 @@ export function writeStreamRows(
 	count: int32,
 ): Result<int32, StreamError> {
 	context.requireOpen("writeStreamRows");
-	if (!context.hasMesh(id)) {
-		return Result.err(context.issuedMesh(id) ? StreamError.StaleMesh : StreamError.ForeignMesh);
-	}
-	const index: int32 = id.index;
+	const index: int32 = try context.streamIndex(id);
 	if (context.meshes[index].layout != VertexLayout.MeshInstances) {
 		return Result.err(StreamError.NotAStream);
 	}
@@ -258,9 +264,7 @@ export function writeStreamRows(
 	}
 	const length: int32 = count * MESH_INSTANCE_STRIDE;
 	if ((rows.length as int32) < length) { return Result.err(StreamError.ShortInstances); }
-	if (context.meshes[index].isStale(contextGeneration())) {
-		const _remade: int32 = try remakeStream(context, index);
-	}
+	const _current: int32 = try remakeStale(context, index);
 	if (count == 0) { return Result.ok(0); }
 	const frame: uint32 = frameIndex();
 	if (context.meshes[index].writtenFrame == frame) {
@@ -274,7 +278,9 @@ export function writeStreamRows(
 	}
 	for (let i = 0; i < length; i++) { context.streamRows[index][at + i] = rows[i]; }
 	context.streamRevisions[index] = context.streamRevisions[index] + 1;
-	if (pending && !uploadKeptRows(context, index)) { return Result.err(StreamError.BufferRefused); }
+	if (pending && !uploadKeptRows(context, index)) {
+		return Result.err(StreamError.BufferRefused);
+	}
 	context.meshes[index].writtenFrame = frame;
 	return Result.ok(count);
 }

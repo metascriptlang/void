@@ -1,7 +1,7 @@
 import { FilterMode, Wrap } from "../../gpu/state";
-import { Texture, TextureError } from "../../gpu/texture";
+import { Texture, TextureError, mipLevelCount } from "../../gpu/texture";
 import { ImageEntry } from "../../assets/imageLoad";
-import { TextureMipData, TextureSampler2D } from "../textureMip";
+import { TextureMipData, TextureMipFilter, TextureSampler2D } from "../textureMip";
 import { TextureData, TextureId, TextureUploadError, TextureAlpha } from "../texture";
 import { RenderTarget } from "../../gpu/target";
 import { claim, vacate } from "../slots";
@@ -44,6 +44,10 @@ export function freeTexture(context: DrawContext, index: int32): void {
 	vacate(context.textureSlots, index);
 }
 
+export function drawsMips(this data: TextureData): boolean {
+	return data.mipFilter != TextureMipFilter.None && mipLevelCount(data.width, data.height) != 1;
+}
+
 export function noMips(): TextureMipData {
 	return {
 		levels: [],
@@ -58,7 +62,7 @@ export function claimTexture(
 	target: RenderTarget | null,
 	alpha: TextureAlpha,
 ): int32 {
-	let index: int32 = claim(context.textureSlots);
+	const index: int32 = claim(context.textureSlots);
 	if (index == (context.textures.length as int32)) {
 		context.textures.push(VACANT_TEXTURE);
 		context.textureData.push(data);
@@ -111,7 +115,7 @@ export function unpinTexture(context: DrawContext, id: TextureId): void {
 }
 
 function letGoOfTexture(context: DrawContext, index: int32): int32 {
-	let left: int32 = context.textureHolders[index] - 1;
+	const left: int32 = context.textureHolders[index] - 1;
 	if (left > 0) {
 		context.textureHolders[index] = left;
 		return left;

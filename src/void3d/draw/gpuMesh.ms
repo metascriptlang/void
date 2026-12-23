@@ -170,6 +170,7 @@ export function drawsNothing(this mesh: GpuMesh): GpuMesh {
 }
 
 export const STREAM_INSTANCE_STRIDE: int32 = 8;
+const VISUAL_INSTANCE_STRIDE: int32 = 36;
 // A mesh instance row: the world affine's three rows, then a straight RGBA colour the mesh's
 // vertex colour is multiplied by (shader3d.ms instanceWorld).
 export const MESH_INSTANCE_STRIDE: int32 = 16;
@@ -179,10 +180,16 @@ export function isStream(this mesh: GpuMesh): boolean {
 }
 
 export function streamStride(layout: VertexLayout): int32 {
-	if (layout == VertexLayout.Particle) { return STREAM_INSTANCE_STRIDE; }
-	if (layout == VertexLayout.ParticleVisual) { return 36; }
-	if (layout == VertexLayout.MeshInstances) { return MESH_INSTANCE_STRIDE; }
-	if (layout == VertexLayout.Billboard) { return BILLBOARD_INSTANCE_STRIDE; }
+	return match (layout) {
+		VertexLayout.Particle => STREAM_INSTANCE_STRIDE,
+		VertexLayout.ParticleVisual => VISUAL_INSTANCE_STRIDE,
+		VertexLayout.MeshInstances => MESH_INSTANCE_STRIDE,
+		VertexLayout.Billboard => BILLBOARD_INSTANCE_STRIDE,
+		_ => { stopOnNoStream(layout); },
+	};
+}
+
+function stopOnNoStream(layout: VertexLayout): never {
 	console.error(`void3d: ${layout.toString()} is not a particle stream layout`);
 	unreachable;
 }

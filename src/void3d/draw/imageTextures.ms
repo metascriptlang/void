@@ -1,7 +1,7 @@
 import { contextGeneration } from "../../gpu/door";
 import { FilterMode, Wrap } from "../../gpu/state";
 import { hasDevice } from "../../gpu/feature";
-import { Texture, TextureError, TextureSize, mipLevelCount, sizeOnDevice } from "../../gpu/texture";
+import { Texture, TextureError, TextureSize, sizeOnDevice } from "../../gpu/texture";
 import { LoadState } from "../../loader/load";
 import { ImageEntry, holdImage } from "../../assets/imageLoad";
 import { ImageLevels, textureOf } from "../../assets/imageTexture";
@@ -12,6 +12,7 @@ import { samplerAt } from "./samplers";
 import {
 	imageAt,
 	VACANT_TEXTURE,
+	drawsMips,
 	uploadError,
 	freeTexture,
 	claimTexture,
@@ -37,20 +38,24 @@ export function addImageTexture(
 ): Result<TextureId, TextureUploadError> {
 	context.requireOpen("addImageTexture");
 	const state: LoadState = entry.loadState();
-	if (state == LoadState.Failed && !failedDrawsNothing) { return Result.err(TextureUploadError.ImageFailed); }
+	if (state == LoadState.Failed && !failedDrawsNothing) {
+		return Result.err(TextureUploadError.ImageFailed);
+	}
 	const settings: TextureData = {
-		pixels: [], width: 0, height: 0, filter: filter, minFilter: minFilter, wrap: wrap, wrapV: wrapV,
-		mipFilter: mipFilter, dataTexels: dataTexels,
+		pixels: [], width: 0, height: 0, filter: filter, minFilter: minFilter, wrap: wrap,
+		wrapV: wrapV, mipFilter: mipFilter, dataTexels: dataTexels,
 	};
-	const shared: int32 = sharedImageSlot(context, entry, settings);
-	if (shared >= 0) {
+	const shared: int32 | null = sharedImageSlot(context, entry, settings);
+	if (shared !== null) {
 		context.textureHolders[shared] = context.textureHolders[shared] + 1;
 		return Result.ok(context.issuedTextureAt(shared));
 	}
 	const index: int32 = claimTexture(context, settings, null, TextureAlpha.Straight);
 	while ((context.textureImages.length as int32) <= index) { context.textureImages.push(null); }
 	context.textureImages[index] = entry.holdImage();
-	when (hcr || voidLiveAssets) { entry.whenReloaded((): void => { awaitImageAgain(context, index, entry); }); }
+	when (hcr || voidLiveAssets) {
+		entry.whenReloaded((): void => { awaitImageAgain(context, index, entry); });
+	}
 	if (state != LoadState.Ready || !hasDevice()) {
 		context.awaitedImages.push(index);
 		return Result.ok(context.issuedTextureAt(index));
@@ -75,40 +80,54 @@ when (hcr || voidLiveAssets) {
 	}
 }
 
-// Gives the slot the texture of a ready entry; false while the entry loads its file again, after which
-// takeArrivedImages asks once more.
-export function takeImage(context: DrawContext, index: int32, image: ImageEntry): Result<boolean, TextureUploadError> {
+// Gives the slot the texture of a ready entry; false while the entry loads its file again, after
+// which takeArrivedImages asks once more.
+export function takeImage(
+	context: DrawContext,
+	index: int32,
+	image: ImageEntry,
+): Result<boolean, TextureUploadError> {
 	const size: TextureSize = sizeOnDevice(image.width, image.height);
 	context.textureData[index].width = size.width;
 	context.textureData[index].height = size.height;
 	const data: TextureData = context.textureData[index];
 	const sampler: uint32 = samplerAt(context, index);
 	if (sampler == 0) { return Result.err(TextureUploadError.SamplerRefused); }
-	const levels: ImageLevels = data.mipFilter == TextureMipFilter.None || mipLevelCount(size.width, size.height) == 1
-		? (data.dataTexels ? ImageLevels.Linear : ImageLevels.One)
-		: data.dataTexels ? ImageLevels.Data : ImageLevels.Colours;
+	const levels: ImageLevels = data.drawsMips()
+		? (data.dataTexels ? ImageLevels.Data : ImageLevels.Colours)
+		: (data.dataTexels ? ImageLevels.Linear : ImageLevels.One);
 	const drawn: Result<Texture | null, TextureError> = textureOf(image, levels);
 	if (!drawn.ok) { return Result.err(uploadError(drawn.error)); }
 	const texture: Texture | null = drawn.value;
 	if (texture === null) { return Result.ok(false); }
-	context.textures[index] = { texture: texture, sampler: sampler, samplerGeneration: contextGeneration() };
+	context.textures[index] = {
+		texture: texture,
+		sampler: sampler,
+		samplerGeneration: contextGeneration(),
+	};
 	if (texture.levelsUndrawn) { context.undrawnMips.push(index); }
 	return Result.ok(true);
 }
 
-// The slot already drawing `entry` with this sampling, or -1: one GPU image per image and sampling
+// The slot already drawing `entry` with this sampling: one GPU image per image and sampling
 // (Babylon baseTexture.pure.ts:654-690), counted by its holders.
-function sharedImageSlot(context: DrawContext, entry: ImageEntry, settings: TextureData): int32 {
+function sharedImageSlot(
+	context: DrawContext,
+	entry: ImageEntry,
+	settings: TextureData,
+): int32 | null {
 	for (let i = 0; i < (context.textureImages.length as int32); i++) {
 		const image: ImageEntry | null = context.textureImages[i];
 		if (image === null || image !== entry) { continue; }
-		const data: TextureData = context.textureData[i];
-		if (data.filter == settings.filter && data.minFilter == settings.minFilter && data.wrap == settings.wrap &&
-			data.wrapV == settings.wrapV && data.mipFilter == settings.mipFilter && data.dataTexels == settings.dataTexels) {
-			return i;
-		}
+		if (context.textureData[i].sampledAs(settings)) { return i; }
 	}
-	return -1;
+	return null;
+}
+
+function sampledAs(this data: TextureData, other: TextureData): boolean {
+	return data.filter == other.filter && data.minFilter == other.minFilter &&
+		data.wrap == other.wrap && data.wrapV == other.wrapV &&
+		data.mipFilter == other.mipFilter && data.dataTexels == other.dataTexels;
 }
 
 // The image slot `index` still waits for. A slot freed since, or claimed again, waits for none.
@@ -135,12 +154,14 @@ export function takeArrivedImages(context: DrawContext): void {
 		const state: LoadState = image.loadState();
 		if (state == LoadState.Pending || image.returning) { waiting.push(index); continue; }
 		if (state == LoadState.Failed) {
-			console.error(`void3d: ${image.url} did not load (${image.error}); what samples it draws nothing`);
+			console.error(`void3d: ${image.url} did not load (${image.error}); ` +
+				"what samples it draws nothing");
 			continue;
 		}
 		const taken: Result<boolean, TextureUploadError> = takeImage(context, index, image);
 		if (!taken.ok) {
-			console.error(`void3d: ${image.url} did not upload (${taken.error.toString()}); what samples it draws nothing`);
+			console.error(`void3d: ${image.url} did not upload (${taken.error.toString()}); ` +
+				"what samples it draws nothing");
 		} else if (!taken.value) {
 			waiting.push(index);
 		}

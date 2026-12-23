@@ -1,6 +1,6 @@
 import { contextGeneration, anisotropyPortable } from "../../gpu/door";
 import { FilterMode, Wrap } from "../../gpu/state";
-import { Texture, TextureError, mipLevelCount } from "../../gpu/texture";
+import { Texture, TextureError } from "../../gpu/texture";
 import { ImageEntry } from "../../assets/imageLoad";
 import { TextureMipData, TextureMipFilter, TextureSamplerError } from "../textureMip";
 import { TextureData, TextureId, TextureUploadError, TextureAlpha } from "../texture";
@@ -10,6 +10,7 @@ import { hasMips, samplerAt } from "./samplers";
 import {
 	imageAt,
 	VACANT_TEXTURE,
+	drawsMips,
 	uploadError,
 	freeTexture,
 	noMips,
@@ -30,15 +31,13 @@ function uploadPixels(
 		);
 	}
 	const data: TextureData = context.textureData[index];
-	if (data.mipFilter == TextureMipFilter.None || mipLevelCount(data.width, data.height) == 1) {
-		return owner.upload(data.pixels);
-	}
+	if (!data.drawsMips()) { return owner.upload(data.pixels); }
 	const uploaded = owner.uploadBase(data.pixels);
 	if (uploaded.ok) { context.undrawnMips.push(index); }
 	return uploaded;
 }
 
-function uploadTexture(context: DrawContext, index: int32): Result<int32, TextureUploadError> {
+function uploadTexture(context: DrawContext, index: int32): Result<void, TextureUploadError> {
 	const sampler: uint32 = samplerAt(context, index);
 	if (sampler == 0) { return Result.err(TextureUploadError.SamplerRefused); }
 	const owner: Texture = Texture.create(
@@ -56,25 +55,28 @@ function uploadTexture(context: DrawContext, index: int32): Result<int32, Textur
 		sampler: sampler,
 		samplerGeneration: contextGeneration(),
 	};
-	return Result.ok(index);
+	return Result.ok(null);
+}
+
+// The caller holds the texture once. A refused upload frees the slot, as addMeshData does.
+function uploadClaimed(context: DrawContext, index: int32): Result<TextureId, TextureUploadError> {
+	const uploaded: Result<void, TextureUploadError> = uploadTexture(context, index);
+	if (!uploaded.ok) {
+		freeTexture(context, index);
+		return Result.err(uploaded.error);
+	}
+	return Result.ok(context.issuedTextureAt(index));
 }
 
 // Holds `data`'s pixels by reference (a shared `uint32[]`, CODE-STYLE §5) while the texture lives,
-// so a rebuild uploads them again; the caller does not write them afterwards. The caller holds the
-// texture once. A refused upload frees the slot, as addMeshData does.
+// so a rebuild uploads them again; the caller does not write them afterwards.
 export function addTexture(
 	context: DrawContext,
 	data: TextureData,
 ): Result<TextureId, TextureUploadError> {
 	context.requireOpen("addTexture");
 	if (!data.isWellFormed()) { return Result.err(TextureUploadError.BadSize); }
-	let index: int32 = claimTexture(context, data, null, TextureAlpha.Straight);
-	let uploaded: Result<int32, TextureUploadError> = uploadTexture(context, index);
-	if (!uploaded.ok) {
-		freeTexture(context, index);
-		return Result.err(uploaded.error);
-	}
-	return Result.ok(context.issuedTextureAt(index));
+	return uploadClaimed(context, claimTexture(context, data, null, TextureAlpha.Straight));
 }
 
 // A texture with an explicit mip chain and its own sampler (Heaps' `mipMap`, `filter`, `wrap`,
@@ -104,12 +106,7 @@ export function addTextureMip(
 	const index: int32 = claimTexture(context, base, null, TextureAlpha.Straight);
 	while ((context.textureMips.length as int32) <= index) { context.textureMips.push(noMips()); }
 	context.textureMips[index] = mips;
-	const uploaded: Result<int32, TextureUploadError> = uploadTexture(context, index);
-	if (!uploaded.ok) {
-		freeTexture(context, index);
-		return Result.err(uploaded.error);
-	}
-	return Result.ok(context.issuedTextureAt(index));
+	return uploadClaimed(context, index);
 }
 
 // Heaps' Target-flagged texture (h3d/mat/Texture.hx:257), sampled like any other.
@@ -154,7 +151,7 @@ export function addTargetTexture(
 // materials draw nothing meanwhile (drawItem).
 export function rebuildTextures(context: DrawContext): int32 {
 	context.requireOpen("rebuildTextures");
-	let generation: int32 = contextGeneration();
+	const generation: int32 = contextGeneration();
 	let count: int32 = 0;
 	for (let i = 0; i < (context.textures.length as int32); i++) {
 		if (context.textureHolders[i] == 0) { continue; }
@@ -166,7 +163,11 @@ export function rebuildTextures(context: DrawContext): int32 {
 		if (image !== null) {
 			context.textures[i] = VACANT_TEXTURE;
 			const taken: Result<boolean, TextureUploadError> = takeImage(context, i, image);
-			if (taken.ok && taken.value) { count = count + 1; } else { context.awaitedImages.push(i); }
+			if (taken.ok && taken.value) {
+				count = count + 1;
+			} else {
+				context.awaitedImages.push(i);
+			}
 			continue;
 		}
 		if (context.textures[i].samplerGeneration != generation) {

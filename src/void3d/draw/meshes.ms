@@ -73,17 +73,15 @@ export function addMesh(context: DrawContext, mesh: GpuMesh): Result<MeshId, Mes
 // GpuMesh is indexed is read off `indexBuffer`, so an indexed mesh whose index buffer was
 // refused would silently become a non-indexed draw over an indexed vertex array — 194 wrong
 // triangles instead of 292 right ones, with no diagnostic. The mesh is emptied instead.
-function uploadMesh(context: DrawContext, index: int32): Result<int32, MeshUploadError> {
+function uploadMesh(context: DrawContext, index: int32): Result<void, MeshUploadError> {
 	doomBuffersOf(context, context.meshes[index]);
 	if (!context.meshData[index].validIndices()) {
-		context.meshes[index] = context.meshes[index].drawsNothing();
-		return Result.err(MeshUploadError.InvalidIndices);
+		return emptied(context, index, MeshUploadError.InvalidIndices);
 	}
 	// sokol validates a buffer's size > 0 and panics rather than returning an invalid id, so an
 	// empty mesh must never reach the driver.
 	if (context.meshData[index].vertexCount() == 0) {
-		context.meshes[index] = context.meshes[index].drawsNothing();
-		return Result.err(MeshUploadError.EmptyMesh);
+		return emptied(context, index, MeshUploadError.EmptyMesh);
 	}
 	const dynamic: boolean = context.meshStorage[index] != VertexStorage.Immutable;
 	const vertexBuffer: uint32 = dynamic
@@ -100,20 +98,27 @@ function uploadMesh(context: DrawContext, index: int32): Result<int32, MeshUploa
 	}
 	if (vertexBuffer == 0) {
 		if (indexBuffer != 0) { destroyBuffer(indexBuffer); }
-		context.meshes[index] = context.meshes[index].drawsNothing();
-		return Result.err(MeshUploadError.VertexBufferRefused);
+		return emptied(context, index, MeshUploadError.VertexBufferRefused);
 	}
 	if (context.meshData[index].isIndexed() && indexBuffer == 0) {
 		destroyBuffer(vertexBuffer);
-		context.meshes[index] = context.meshes[index].drawsNothing();
-		return Result.err(MeshUploadError.IndexBufferRefused);
+		return emptied(context, index, MeshUploadError.IndexBufferRefused);
 	}
 	context.meshes[index] = context.meshData[index].meshFor(
 		vertexBuffer,
 		indexBuffer,
 		contextGeneration(),
 	);
-	return Result.ok(index);
+	return Result.ok(null);
+}
+
+function emptied(
+	context: DrawContext,
+	index: int32,
+	error: MeshUploadError,
+): Result<void, MeshUploadError> {
+	context.meshes[index] = context.meshes[index].drawsNothing();
+	return Result.err(error);
 }
 
 // Takes a copy of `data`, since storing a MeshData in the table copies its two Vec (CODE-STYLE
@@ -123,14 +128,7 @@ export function addMeshData(
 	data: MeshData,
 ): Result<MeshId, MeshUploadError> {
 	context.requireOpen("addMeshData");
-	if (!data.validIndexStorage()) { return Result.err(MeshUploadError.InvalidIndices); }
-	const id: MeshId = newMesh(context, data.meshFor(0, 0, 0), data);
-	const uploaded: Result<int32, MeshUploadError> = uploadMesh(context, id.index);
-	if (!uploaded.ok) {
-		freeMesh(context, id.index);
-		return Result.err(uploaded.error);
-	}
-	return Result.ok(id);
+	return addUploaded(context, data, VertexStorage.Immutable);
 }
 
 // A mesh whose vertices an app rewrites after the upload (morph targets). The buffer is made
@@ -142,10 +140,18 @@ export function addDynamicMeshData(
 	data: MeshData,
 ): Result<MeshId, MeshUploadError> {
 	context.requireOpen("addDynamicMeshData");
+	return addUploaded(context, data, VertexStorage.Pending);
+}
+
+function addUploaded(
+	context: DrawContext,
+	data: MeshData,
+	storage: VertexStorage,
+): Result<MeshId, MeshUploadError> {
 	if (!data.validIndexStorage()) { return Result.err(MeshUploadError.InvalidIndices); }
 	const id: MeshId = newMesh(context, data.meshFor(0, 0, 0), data);
-	context.meshStorage[id.index] = VertexStorage.Pending;
-	const uploaded: Result<int32, MeshUploadError> = uploadMesh(context, id.index);
+	context.meshStorage[id.index] = storage;
+	const uploaded: Result<void, MeshUploadError> = uploadMesh(context, id.index);
 	if (!uploaded.ok) {
 		freeMesh(context, id.index);
 		return Result.err(uploaded.error);
