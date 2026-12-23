@@ -153,21 +153,20 @@ function sameSub(a: SubState, b: SubState): boolean {
 	return a.state == b.state && a.target == b.target && a.decays == b.decays;
 }
 
-function split(ref t: StateTracker, index: int32): void {
-	if (t.resources[index].subs.length > 0) { return; }
-	const count = t.resources[index].mips * t.resources[index].layers * t.resources[index].planes;
-	const whole = t.resources[index].whole;
-	for (let i: int32 = 0; i < count; i++) { t.resources[index].subs.push(whole); }
+function split(ref tracked: Tracked): void {
+	if (tracked.subs.length > 0) { return; }
+	const count = tracked.mips * tracked.layers * tracked.planes;
+	const whole = tracked.whole;
+	for (let i: int32 = 0; i < count; i++) { tracked.subs.push(whole); }
 }
 
-function recompress(ref t: StateTracker, index: int32): void {
-	const subs = t.resources[index].subs;
-	if (subs.length == 0) { return; }
-	for (const sub of subs) {
-		if (!sameSub(sub, subs[0])) { return; }
+function recompress(ref tracked: Tracked): void {
+	if (tracked.subs.length == 0) { return; }
+	for (const sub of tracked.subs) {
+		if (!sameSub(sub, tracked.subs[0])) { return; }
 	}
-	t.resources[index].whole = subs[0];
-	t.resources[index].subs.length = 0;
+	tracked.whole = tracked.subs[0];
+	tracked.subs.length = 0;
 }
 
 // Two dispatches with one resource in unordered access need a UAV barrier between them (Dawn
@@ -181,38 +180,54 @@ function useUnordered(ref t: StateTracker, index: int32): void {
 export function transition(ref t: StateTracker, index: int32, to: uint32): void {
 	if ((to & STATE_UNORDERED_ACCESS) != 0) { useUnordered(t, index); }
 	const was = pending(t.resources[index]);
-	const tracking = t.resources[index].tracking;
-	if (t.resources[index].subs.length == 0) {
-		t.resources[index].whole = moved(t.resources[index].whole, tracking, to);
-	} else {
-		for (let i: int32 = 0; i < t.resources[index].subs.length; i++) {
-			t.resources[index].subs[i] = moved(t.resources[index].subs[i], tracking, to);
-		}
-		recompress(t, index);
-	}
+	moveWhole(t.resources[index], to);
 	requeue(t, index, was);
 }
 
-export function transitionRange(ref t: StateTracker, index: int32, to: uint32, range: SubresourceRange): void {
-	const mips = t.resources[index].mips;
-	const layers = t.resources[index].layers;
-	if (range.baseMip == 0 && range.mips == mips && range.baseLayer == 0 && range.layers == layers) {
+function moveWhole(ref tracked: Tracked, to: uint32): void {
+	if (tracked.subs.length == 0) {
+		tracked.whole = moved(tracked.whole, tracked.tracking, to);
+		return;
+	}
+	for (let i: int32 = 0; i < tracked.subs.length; i++) {
+		tracked.subs[i] = moved(tracked.subs[i], tracked.tracking, to);
+	}
+	recompress(tracked);
+}
+
+export function transitionRange(
+	ref t: StateTracker,
+	index: int32,
+	to: uint32,
+	range: SubresourceRange,
+): void {
+	if (coversWhole(range, t.resources[index])) {
 		transition(t, index, to);
 		return;
 	}
 	if ((to & STATE_UNORDERED_ACCESS) != 0) { useUnordered(t, index); }
 	const was = pending(t.resources[index]);
-	const tracking = t.resources[index].tracking;
-	split(t, index);
-	for (let plane: int32 = 0; plane < t.resources[index].planes; plane++) {
+	moveRange(t.resources[index], to, range);
+	requeue(t, index, was);
+}
+
+function coversWhole(range: SubresourceRange, tracked: Tracked): boolean {
+	return range.baseMip == 0 && range.mips == tracked.mips &&
+		range.baseLayer == 0 && range.layers == tracked.layers;
+}
+
+function moveRange(ref tracked: Tracked, to: uint32, range: SubresourceRange): void {
+	const mips = tracked.mips;
+	const layers = tracked.layers;
+	split(tracked);
+	for (let plane: int32 = 0; plane < tracked.planes; plane++) {
 		for (let layer = range.baseLayer; layer < range.baseLayer + range.layers; layer++) {
 			for (let mip = range.baseMip; mip < range.baseMip + range.mips; mip++) {
 				const sub = mip + layer * mips + plane * mips * layers;
-				t.resources[index].subs[sub] = moved(t.resources[index].subs[sub], tracking, to);
+				tracked.subs[sub] = moved(tracked.subs[sub], tracked.tracking, to);
 			}
 		}
 	}
-	requeue(t, index, was);
 }
 
 export function settledAt(t: StateTracker, index: int32, state: uint32): boolean {
@@ -226,31 +241,33 @@ function settled(sub: SubState, tracking: Tracking): SubState {
 	return { state: sub.target, target: sub.target, decays: tracking == Tracking.Texture ? false : sub.decays };
 }
 
-function flushResource(ref t: StateTracker, index: int32): int32 {
-	recompress(t, index);
-	const native = t.resources[index].native;
-	const tracking = t.resources[index].tracking;
-	if (t.resources[index].subs.length == 0) {
-		const whole = t.resources[index].whole;
-		const code = dx12BarrierTransition(native, ALL_SUBRESOURCES, whole.state, whole.target);
-		if (code == DX12_OK) { t.resources[index].whole = settled(whole, tracking); }
+function flushResource(ref tracked: Tracked): int32 {
+	recompress(tracked);
+	if (tracked.subs.length == 0) {
+		const whole = tracked.whole;
+		const code = dx12BarrierTransition(
+			tracked.native,
+			ALL_SUBRESOURCES,
+			whole.state,
+			whole.target,
+		);
+		if (code == DX12_OK) { tracked.whole = settled(whole, tracked.tracking); }
 		return code;
 	}
-	for (let i: int32 = 0; i < t.resources[index].subs.length; i++) {
-		const sub = t.resources[index].subs[i];
-		if (sub.state != sub.target) {
-			const code = dx12BarrierTransition(native, i as uint32, sub.state, sub.target);
-			if (code != DX12_OK) { return code; }
-			t.resources[index].subs[i] = settled(sub, tracking);
-		}
+	for (let i: int32 = 0; i < tracked.subs.length; i++) {
+		const sub = tracked.subs[i];
+		if (sub.state == sub.target) { continue; }
+		const code = dx12BarrierTransition(tracked.native, i as uint32, sub.state, sub.target);
+		if (code != DX12_OK) { return code; }
+		tracked.subs[i] = settled(sub, tracked.tracking);
 	}
-	recompress(t, index);
+	recompress(tracked);
 	return DX12_OK;
 }
 
 export function flushTransitions(ref t: StateTracker, list: uint64): int32 {
 	for (const index of t.queued) {
-		const code = flushResource(t, index);
+		const code = flushResource(t.resources[index]);
 		if (code != DX12_OK) {
 			t.queued.length = 0;
 			t.uav = false;
@@ -270,15 +287,16 @@ function decayed(sub: SubState, tracking: Tracking): SubState {
 }
 
 export function decay(ref t: StateTracker): void {
-	for (let i: int32 = 0; i < t.resources.length; i++) {
-		const tracking = t.resources[i].tracking;
-		if (t.resources[i].subs.length == 0) {
-			t.resources[i].whole = decayed(t.resources[i].whole, tracking);
-		} else {
-			for (let s: int32 = 0; s < t.resources[i].subs.length; s++) {
-				t.resources[i].subs[s] = decayed(t.resources[i].subs[s], tracking);
-			}
-			recompress(t, i);
-		}
+	for (let i: int32 = 0; i < t.resources.length; i++) { decayResource(t.resources[i]); }
+}
+
+function decayResource(ref tracked: Tracked): void {
+	if (tracked.subs.length == 0) {
+		tracked.whole = decayed(tracked.whole, tracked.tracking);
+		return;
 	}
+	for (let i: int32 = 0; i < tracked.subs.length; i++) {
+		tracked.subs[i] = decayed(tracked.subs[i], tracked.tracking);
+	}
+	recompress(tracked);
 }
