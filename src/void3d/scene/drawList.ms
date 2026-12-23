@@ -1,7 +1,9 @@
+import { isEmpty } from "../bounds";
 import { DrawItem } from "../draw";
 import { ColliderShape, CullingCollider } from "../frustum";
 import { clearItemCulls, writeItemCull, moveItemCull } from "../itemCull";
 import { layersTest } from "../layers";
+import { passesRatioDown } from "../meshLod";
 import { NodeFlag, NO_NODE_3D, NodeKind, NodeId3D, endsSubtree, emitsSelf } from "./node";
 import { ItemWrite } from "./tables";
 import { SceneSyncError, syncSceneGeometry, stopOnSyncError } from "./geometry";

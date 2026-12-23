@@ -10,7 +10,7 @@ import {
 } from "../draw";
 import { Bounds3D, addBounds, transformed } from "../bounds";
 import { NodeKind, NodeId3D } from "./node";
-import { Scene3D, kindRow, requireOpen } from "./state";
+import { Scene3D, kindRow } from "./state";
 import { stopOnPinTaken } from "./pins";
 import { markItemDirty } from "./changes";
 
