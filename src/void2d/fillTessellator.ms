@@ -1,10 +1,11 @@
 import { Vec2 } from "./types";
 import { FillRule } from "./fillTessellator/rule";
 import { EventQueue } from "./fillTessellator/eventQueue";
-import { refuse, FillTessellation, FillTessellator } from "./fillTessellator/sweep";
+import { refuse, FillTessellation, FillTessellator } from "./fillTessellator/state";
+import { run } from "./fillTessellator/sweep";
 
 export { FillRule, DEFAULT_FILL_RULE } from "./fillTessellator/rule";
-export { FillTessellation } from "./fillTessellator/sweep";
+export { FillTessellation } from "./fillTessellator/state";
 
 export function tessellateFill(
 	points: Readonly<Span<Vec2>>,
