@@ -95,13 +95,13 @@ function chooseGles(reason: string): void {
 	choice = Choice.Gles;
 	chooseBackend(0);
 	say(`backend gles3: ${reason}`);
+	voidAndroidGlesPlatformDeviceEnsure();
 }
 
 function fallBack(check: string, reason: string): void {
 	vulkanAndroidClose();
 	if (forcedVulkan) { fail(`debug.void.backend=vulkan, and ${reason}`); }
 	chooseGles(`${check}: ${reason}; falling back to GLES in this process`);
-	voidAndroidGlesPlatformDeviceEnsure();
 }
 
 function forcedBackend(): string {
@@ -116,33 +116,31 @@ function forcedBackend(): string {
 	}
 }
 
-@exportName("voidPlatformDeviceEnsure")
-export function platformDeviceEnsure(): void {
-	if (choice == Choice.Vulkan) {
-		voidAndroidVkPlatformDeviceEnsure();
-		return;
-	}
-	if (choice == Choice.Gles) {
-		voidAndroidGlesPlatformDeviceEnsure();
-		return;
-	}
-	if (choice == Choice.VulkanPending) { return; }
+function chooseSide(): void {
 	const forced = forcedBackend();
-	if (forced == "gles") {
-		chooseGles("forced by debug.void.backend=gles");
-		voidAndroidGlesPlatformDeviceEnsure();
-		return;
-	}
 	forcedVulkan = forced == "vulkan";
-	const refusal = forcedVulkan ? "" : platformRefusal();
+	const refusal = match (forced) {
+		"gles" => "forced by debug.void.backend=gles",
+		"vulkan" => "",
+		_ => platformRefusal(),
+	};
 	if (refusal != "") {
 		chooseGles(refusal);
-		voidAndroidGlesPlatformDeviceEnsure();
 		return;
 	}
 	choice = Choice.VulkanPending;
 	const failure = vulkanAndroidInstanceOpen() as string;
 	if (failure != "") { fallBack("check 3", failure); }
+}
+
+@exportName("voidPlatformDeviceEnsure")
+export function platformDeviceEnsure(): void {
+	match (choice) {
+		Choice.Open => chooseSide(),
+		Choice.VulkanPending => {},
+		Choice.Vulkan => voidAndroidVkPlatformDeviceEnsure(),
+		Choice.Gles => voidAndroidGlesPlatformDeviceEnsure(),
+	}
 }
 
 // The first surface makes the Vulkan device; until it does, a failed step or a bad driver falls back.
@@ -163,7 +161,6 @@ function firstVulkanSurface(native: Readonly<Ptr<void>> | null, w: int32, h: int
 	if (bad != "") {
 		vulkanAndroidClose();
 		chooseGles(bad);
-		voidAndroidGlesPlatformDeviceEnsure();
 		return voidAndroidGlesPlatformSurfaceCreate(native, w, h);
 	}
 	failure = vulkanAndroidDeviceMake(surface, format) as string;
