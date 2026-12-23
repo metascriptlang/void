@@ -54,28 +54,30 @@ function glyphInGroups(s: Summary, map: int64, codepoint: int64, sharedGlyph: bo
 	return 0;
 }
 
+function byteEncodedGlyph(s: Summary, map: int64, codepoint: int64): int64 {
+	return codepoint < s.u16(map + 2) - 6 ? s.u8(map + 6 + codepoint) : 0;
+}
+
+function trimmedTableGlyph(s: Summary, map: int64, codepoint: int64): int64 {
+	const first = s.u16(map + 6);
+	const count = s.u16(map + 8);
+	if (!s.fits(map, 10 + count * 2)) { return 0; }
+	return codepoint >= first && codepoint < first + count
+		? s.u16(map + 10 + (codepoint - first) * 2)
+		: 0;
+}
+
 export function stbCompatibleGlyph(s: Summary, codepoint: int64): int64 {
 	const map = s.index;
 	if (map == 0 || codepoint < 0) { return 0; }
-	const format = s.u16(map);
-	if (format == 0) {
-		const bytes = s.u16(map + 2);
-		if (codepoint < bytes - 6) { return s.u8(map + 6 + codepoint); }
-		return 0;
-	}
-	if (format == 6) {
-		const first = s.u16(map + 6);
-		const count = s.u16(map + 8);
-		if (!s.fits(map, 10 + count * 2)) { return 0; }
-		if (codepoint >= first && codepoint < first + count) {
-			return s.u16(map + 10 + (codepoint - first) * 2);
-		}
-		return 0;
-	}
-	if (format == 4) { return glyphInFormat4(s, map, codepoint); }
-	if (format == 12) { return glyphInGroups(s, map, codepoint, false); }
-	if (format == 13) { return glyphInGroups(s, map, codepoint, true); }
-	return 0;
+	return match (s.u16(map)) {
+		0 => byteEncodedGlyph(s, map, codepoint),
+		4 => glyphInFormat4(s, map, codepoint),
+		6 => trimmedTableGlyph(s, map, codepoint),
+		12 => glyphInGroups(s, map, codepoint, false),
+		13 => glyphInGroups(s, map, codepoint, true),
+		_ => 0,
+	};
 }
 
 export function chooseIndex(s: Summary): int64 {

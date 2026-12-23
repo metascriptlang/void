@@ -19,7 +19,7 @@ export function chooseSequences(s: Summary): int64 {
 	return 0;
 }
 
-export function sequenceInDefault(s: Summary, table: int64, codepoint: int64): boolean {
+function sequenceInDefault(s: Summary, table: int64, codepoint: int64): boolean {
 	let low: int64 = 0;
 	let high = s.u32(table);
 	if (!s.fits(table, 4 + high * 4)) { return false; }
@@ -38,20 +38,44 @@ export function sequenceInDefault(s: Summary, table: int64, codepoint: int64): b
 	return false;
 }
 
-export function sequenceInSpecific(s: Summary, table: int64, codepoint: int64): boolean {
+function recordStarting(
+	s: Summary, records: int64, count: int64, stride: int64, value: int64,
+): int64 | null {
+	if (!s.fits(records, count * stride)) { return null; }
 	let low: int64 = 0;
-	let high = s.u32(table);
-	if (!s.fits(table, 4 + high * 5)) { return false; }
+	let high: int64 = count;
 	while (low < high) {
 		const mid = low + ((high - low) >> 1);
-		const value = s.u24(table + 4 + mid * 5);
-		if (codepoint < value) {
+		const record = records + mid * stride;
+		const found = s.u24(record);
+		if (value < found) {
 			high = mid;
-		} else if (codepoint > value) {
+		} else if (value > found) {
 			low = mid + 1;
 		} else {
-			return s.u16(table + 4 + mid * 5 + 3) != 0;
+			return record;
 		}
 	}
-	return false;
+	return null;
+}
+
+function sequenceInSpecific(s: Summary, table: int64, codepoint: int64): boolean {
+	const record = recordStarting(s, table + 4, s.u32(table), 5, codepoint);
+	return record != null && s.u16(record + 3) != 0;
+}
+
+export function sequenceIn(s: Summary, codepoint: int64, selector: int64): SfntSequence {
+	const table = s.sequences;
+	if (table == 0) { return SfntSequence.None; }
+	const record = recordStarting(s, table + 10, s.u32(table + 6), 11, selector);
+	if (record == null) { return SfntSequence.None; }
+	const defaults = s.u32(record + 3);
+	const specifics = s.u32(record + 7);
+	if (specifics != 0 && sequenceInSpecific(s, table + specifics, codepoint)) {
+		return SfntSequence.Specific;
+	}
+	if (defaults != 0 && sequenceInDefault(s, table + defaults, codepoint)) {
+		return SfntSequence.Default;
+	}
+	return SfntSequence.None;
 }

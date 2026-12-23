@@ -2,6 +2,14 @@ import { Painter, fillBox, fillFractions } from "../spriteDraw";
 import { truncInt } from "../trueType/fontInfo";
 import { Align, stopOnUndrawn, blockShade } from "./shared";
 
+const EIGHTH: float64 = 0.125;
+const QUARTER: float64 = 0.25;
+const THREE_EIGHTHS: float64 = 0.375;
+const HALF: float64 = 0.5;
+const FIVE_EIGHTHS: float64 = 0.625;
+const THREE_QUARTERS: float64 = 0.75;
+const SEVEN_EIGHTHS: float64 = 0.875;
+
 function quadrants(
 	p: Painter, topLeft: boolean, topRight: boolean, bottomLeft: boolean, bottomRight: boolean,
 ): void {
@@ -12,38 +20,31 @@ function quadrants(
 }
 
 export function drawBlock(codepoint: int32, p: Painter): void {
-	const eighth: float64 = 0.125;
-	const quarter: float64 = 0.25;
-	const threeEighths: float64 = 0.375;
-	const half: float64 = 0.5;
-	const fiveEighths: float64 = 0.625;
-	const threeQuarters: float64 = 0.75;
-	const sevenEighths: float64 = 0.875;
 	const cw: int32 = p.cellWidth;
 	const ch: int32 = p.cellHeight;
 	match (codepoint) {
-		0x2580 => { blockShade(p, Align.Left, Align.Upper, 1.0, half, 255); },
-		0x2581 => { blockShade(p, Align.Left, Align.Lower, 1.0, eighth, 255); },
-		0x2582 => { blockShade(p, Align.Left, Align.Lower, 1.0, quarter, 255); },
-		0x2583 => { blockShade(p, Align.Left, Align.Lower, 1.0, threeEighths, 255); },
-		0x2584 => { blockShade(p, Align.Left, Align.Lower, 1.0, half, 255); },
-		0x2585 => { blockShade(p, Align.Left, Align.Lower, 1.0, fiveEighths, 255); },
-		0x2586 => { blockShade(p, Align.Left, Align.Lower, 1.0, threeQuarters, 255); },
-		0x2587 => { blockShade(p, Align.Left, Align.Lower, 1.0, sevenEighths, 255); },
+		0x2580 => { blockShade(p, Align.Left, Align.Upper, 1.0, HALF, 255); },
+		0x2581 => { blockShade(p, Align.Left, Align.Lower, 1.0, EIGHTH, 255); },
+		0x2582 => { blockShade(p, Align.Left, Align.Lower, 1.0, QUARTER, 255); },
+		0x2583 => { blockShade(p, Align.Left, Align.Lower, 1.0, THREE_EIGHTHS, 255); },
+		0x2584 => { blockShade(p, Align.Left, Align.Lower, 1.0, HALF, 255); },
+		0x2585 => { blockShade(p, Align.Left, Align.Lower, 1.0, FIVE_EIGHTHS, 255); },
+		0x2586 => { blockShade(p, Align.Left, Align.Lower, 1.0, THREE_QUARTERS, 255); },
+		0x2587 => { blockShade(p, Align.Left, Align.Lower, 1.0, SEVEN_EIGHTHS, 255); },
 		0x2588 => { fillBox(p, 0, 0, cw, ch, 255); },
-		0x2589 => { blockShade(p, Align.Left, Align.Upper, sevenEighths, 1.0, 255); },
-		0x258A => { blockShade(p, Align.Left, Align.Upper, threeQuarters, 1.0, 255); },
-		0x258B => { blockShade(p, Align.Left, Align.Upper, fiveEighths, 1.0, 255); },
-		0x258C => { blockShade(p, Align.Left, Align.Upper, half, 1.0, 255); },
-		0x258D => { blockShade(p, Align.Left, Align.Upper, threeEighths, 1.0, 255); },
-		0x258E => { blockShade(p, Align.Left, Align.Upper, quarter, 1.0, 255); },
-		0x258F => { blockShade(p, Align.Left, Align.Upper, eighth, 1.0, 255); },
-		0x2590 => { blockShade(p, Align.Right, Align.Upper, half, 1.0, 255); },
+		0x2589 => { blockShade(p, Align.Left, Align.Upper, SEVEN_EIGHTHS, 1.0, 255); },
+		0x258A => { blockShade(p, Align.Left, Align.Upper, THREE_QUARTERS, 1.0, 255); },
+		0x258B => { blockShade(p, Align.Left, Align.Upper, FIVE_EIGHTHS, 1.0, 255); },
+		0x258C => { blockShade(p, Align.Left, Align.Upper, HALF, 1.0, 255); },
+		0x258D => { blockShade(p, Align.Left, Align.Upper, THREE_EIGHTHS, 1.0, 255); },
+		0x258E => { blockShade(p, Align.Left, Align.Upper, QUARTER, 1.0, 255); },
+		0x258F => { blockShade(p, Align.Left, Align.Upper, EIGHTH, 1.0, 255); },
+		0x2590 => { blockShade(p, Align.Right, Align.Upper, HALF, 1.0, 255); },
 		0x2591 => { fillBox(p, 0, 0, cw, ch, 0x40); },
 		0x2592 => { fillBox(p, 0, 0, cw, ch, 0x80); },
 		0x2593 => { fillBox(p, 0, 0, cw, ch, 0xC0); },
-		0x2594 => { blockShade(p, Align.Left, Align.Upper, 1.0, eighth, 255); },
-		0x2595 => { blockShade(p, Align.Right, Align.Upper, eighth, 1.0, 255); },
+		0x2594 => { blockShade(p, Align.Left, Align.Upper, 1.0, EIGHTH, 255); },
+		0x2595 => { blockShade(p, Align.Right, Align.Upper, EIGHTH, 1.0, 255); },
 		0x2596 => { quadrants(p, false, false, true, false); },
 		0x2597 => { quadrants(p, false, false, false, true); },
 		0x2598 => { quadrants(p, true, false, false, false); },
@@ -79,13 +80,6 @@ function checkerboard(p: Painter, parity: int32): void {
 }
 
 export function drawLegacyBlock(codepoint: int32, p: Painter): void {
-	const eighth: float64 = 0.125;
-	const quarter: float64 = 0.25;
-	const threeEighths: float64 = 0.375;
-	const half: float64 = 0.5;
-	const fiveEighths: float64 = 0.625;
-	const threeQuarters: float64 = 0.75;
-	const sevenEighths: float64 = 0.875;
 	const cw: int32 = p.cellWidth;
 	const ch: int32 = p.cellHeight;
 	if (codepoint >= 0x1FB70 && codepoint <= 0x1FB75) {
@@ -100,57 +94,57 @@ export function drawLegacyBlock(codepoint: int32, p: Painter): void {
 	}
 	match (codepoint) {
 		0x1FB7C => {
-			blockShade(p, Align.Left, Align.Upper, eighth, 1.0, 255);
-			blockShade(p, Align.Left, Align.Lower, 1.0, eighth, 255);
+			blockShade(p, Align.Left, Align.Upper, EIGHTH, 1.0, 255);
+			blockShade(p, Align.Left, Align.Lower, 1.0, EIGHTH, 255);
 		},
 		0x1FB7D => {
-			blockShade(p, Align.Left, Align.Upper, eighth, 1.0, 255);
-			blockShade(p, Align.Left, Align.Upper, 1.0, eighth, 255);
+			blockShade(p, Align.Left, Align.Upper, EIGHTH, 1.0, 255);
+			blockShade(p, Align.Left, Align.Upper, 1.0, EIGHTH, 255);
 		},
 		0x1FB7E => {
-			blockShade(p, Align.Right, Align.Upper, eighth, 1.0, 255);
-			blockShade(p, Align.Left, Align.Upper, 1.0, eighth, 255);
+			blockShade(p, Align.Right, Align.Upper, EIGHTH, 1.0, 255);
+			blockShade(p, Align.Left, Align.Upper, 1.0, EIGHTH, 255);
 		},
 		0x1FB7F => {
-			blockShade(p, Align.Right, Align.Upper, eighth, 1.0, 255);
-			blockShade(p, Align.Left, Align.Lower, 1.0, eighth, 255);
+			blockShade(p, Align.Right, Align.Upper, EIGHTH, 1.0, 255);
+			blockShade(p, Align.Left, Align.Lower, 1.0, EIGHTH, 255);
 		},
 		0x1FB80 => {
-			blockShade(p, Align.Left, Align.Upper, 1.0, eighth, 255);
-			blockShade(p, Align.Left, Align.Lower, 1.0, eighth, 255);
+			blockShade(p, Align.Left, Align.Upper, 1.0, EIGHTH, 255);
+			blockShade(p, Align.Left, Align.Lower, 1.0, EIGHTH, 255);
 		},
 		0x1FB81 => {
-			fillFractions(p, 0.0, 1.0, 0.0, eighth);
+			fillFractions(p, 0.0, 1.0, 0.0, EIGHTH);
 			fillFractions(p, 0.0, 1.0, 2.0 / 8.0, 3.0 / 8.0);
 			fillFractions(p, 0.0, 1.0, 4.0 / 8.0, 5.0 / 8.0);
 			fillFractions(p, 0.0, 1.0, 7.0 / 8.0, 1.0);
 		},
-		0x1FB82 => { blockShade(p, Align.Left, Align.Upper, 1.0, quarter, 255); },
-		0x1FB83 => { blockShade(p, Align.Left, Align.Upper, 1.0, threeEighths, 255); },
-		0x1FB84 => { blockShade(p, Align.Left, Align.Upper, 1.0, fiveEighths, 255); },
-		0x1FB85 => { blockShade(p, Align.Left, Align.Upper, 1.0, threeQuarters, 255); },
-		0x1FB86 => { blockShade(p, Align.Left, Align.Upper, 1.0, sevenEighths, 255); },
-		0x1FB87 => { blockShade(p, Align.Right, Align.Upper, quarter, 1.0, 255); },
-		0x1FB88 => { blockShade(p, Align.Right, Align.Upper, threeEighths, 1.0, 255); },
-		0x1FB89 => { blockShade(p, Align.Right, Align.Upper, fiveEighths, 1.0, 255); },
-		0x1FB8A => { blockShade(p, Align.Right, Align.Upper, threeQuarters, 1.0, 255); },
-		0x1FB8B => { blockShade(p, Align.Right, Align.Upper, sevenEighths, 1.0, 255); },
-		0x1FB8C => { blockShade(p, Align.Left, Align.Upper, half, 1.0, 0x80); },
-		0x1FB8D => { blockShade(p, Align.Right, Align.Upper, half, 1.0, 0x80); },
-		0x1FB8E => { blockShade(p, Align.Left, Align.Upper, 1.0, half, 0x80); },
-		0x1FB8F => { blockShade(p, Align.Left, Align.Lower, 1.0, half, 0x80); },
+		0x1FB82 => { blockShade(p, Align.Left, Align.Upper, 1.0, QUARTER, 255); },
+		0x1FB83 => { blockShade(p, Align.Left, Align.Upper, 1.0, THREE_EIGHTHS, 255); },
+		0x1FB84 => { blockShade(p, Align.Left, Align.Upper, 1.0, FIVE_EIGHTHS, 255); },
+		0x1FB85 => { blockShade(p, Align.Left, Align.Upper, 1.0, THREE_QUARTERS, 255); },
+		0x1FB86 => { blockShade(p, Align.Left, Align.Upper, 1.0, SEVEN_EIGHTHS, 255); },
+		0x1FB87 => { blockShade(p, Align.Right, Align.Upper, QUARTER, 1.0, 255); },
+		0x1FB88 => { blockShade(p, Align.Right, Align.Upper, THREE_EIGHTHS, 1.0, 255); },
+		0x1FB89 => { blockShade(p, Align.Right, Align.Upper, FIVE_EIGHTHS, 1.0, 255); },
+		0x1FB8A => { blockShade(p, Align.Right, Align.Upper, THREE_QUARTERS, 1.0, 255); },
+		0x1FB8B => { blockShade(p, Align.Right, Align.Upper, SEVEN_EIGHTHS, 1.0, 255); },
+		0x1FB8C => { blockShade(p, Align.Left, Align.Upper, HALF, 1.0, 0x80); },
+		0x1FB8D => { blockShade(p, Align.Right, Align.Upper, HALF, 1.0, 0x80); },
+		0x1FB8E => { blockShade(p, Align.Left, Align.Upper, 1.0, HALF, 0x80); },
+		0x1FB8F => { blockShade(p, Align.Left, Align.Lower, 1.0, HALF, 0x80); },
 		0x1FB90 => { fillBox(p, 0, 0, cw, ch, 0x80); },
 		0x1FB91 => {
 			fillBox(p, 0, 0, cw, ch, 0x80);
-			blockShade(p, Align.Left, Align.Upper, 1.0, half, 255);
+			blockShade(p, Align.Left, Align.Upper, 1.0, HALF, 255);
 		},
 		0x1FB92 => {
 			fillBox(p, 0, 0, cw, ch, 0x80);
-			blockShade(p, Align.Left, Align.Lower, 1.0, half, 255);
+			blockShade(p, Align.Left, Align.Lower, 1.0, HALF, 255);
 		},
 		0x1FB94 => {
 			fillBox(p, 0, 0, cw, ch, 0x80);
-			blockShade(p, Align.Right, Align.Upper, half, 1.0, 255);
+			blockShade(p, Align.Right, Align.Upper, HALF, 1.0, 255);
 		},
 		0x1FB95 => { checkerboard(p, 0); },
 		0x1FB96 => { checkerboard(p, 1); },

@@ -17,10 +17,7 @@ import {
 	diagonalUpperLeftToLowerRight,
 } from "./shared";
 
-const LINE_NONE: int32 = 0;
-const LINE_LIGHT: int32 = 1;
-const LINE_HEAVY: int32 = 2;
-const LINE_DOUBLE: int32 = 3;
+enum Line { None, Light, Heavy, Double }
 
 const BOX_LINES: uint8[] = [
 	0, 1, 0, 1, 0, 2, 0, 2, 1, 0, 1, 0, 2, 0, 2, 0,
@@ -81,160 +78,132 @@ function drawArc(p: Painter, corner: Corner): void {
 	strokePath(p, p.flat, t, 255);
 }
 
-function drawLines(p: Painter, up: int32, right: int32, down: int32, left: int32): void {
-	const lightPx: int32 = p.boxThickness;
-	const heavyPx: int32 = p.boxThickness * 2;
-	const hLightTop: int32 = subSat(p.cellHeight, lightPx) / 2;
-	const hLightBottom: int32 = hLightTop + lightPx;
-	const hHeavyTop: int32 = subSat(p.cellHeight, heavyPx) / 2;
-	const hHeavyBottom: int32 = hHeavyTop + heavyPx;
-	const hDoubleTop: int32 = subSat(hLightTop, lightPx);
-	const hDoubleBottom: int32 = hLightBottom + lightPx;
-	const vLightLeft: int32 = subSat(p.cellWidth, lightPx) / 2;
-	const vLightRight: int32 = vLightLeft + lightPx;
-	const vHeavyLeft: int32 = subSat(p.cellWidth, heavyPx) / 2;
-	const vHeavyRight: int32 = vHeavyLeft + heavyPx;
-	const vDoubleLeft: int32 = subSat(vLightLeft, lightPx);
-	const vDoubleRight: int32 = vLightRight + lightPx;
+struct Rails {
+	lightLow: int32;
+	lightHigh: int32;
+	heavyLow: int32;
+	heavyHigh: int32;
+	doubleLow: int32;
+	doubleHigh: int32;
+}
+
+function railsAcross(size: int32, thickness: int32): Rails {
+	const lightLow: int32 = subSat(size, thickness) / 2;
+	const heavyLow: int32 = subSat(size, thickness * 2) / 2;
+	return {
+		lightLow,
+		lightHigh: lightLow + thickness,
+		heavyLow,
+		heavyHigh: heavyLow + thickness * 2,
+		doubleLow: subSat(lightLow, thickness),
+		doubleHigh: lightLow + thickness * 2,
+	};
+}
+
+function innerEnd(
+	crossA: Line, crossB: Line, straight: boolean,
+	heavy: int32, double: int32, light: int32, lightNear: int32,
+): int32 {
+	if (crossA == Line.Heavy || crossB == Line.Heavy) { return heavy; }
+	if (crossA != crossB || straight) {
+		return crossA == Line.Double || crossB == Line.Double ? double : light;
+	}
+	return crossA == Line.None ? light : lightNear;
+}
+
+function drawLines(p: Painter, up: Line, right: Line, down: Line, left: Line): void {
+	const h: Rails = railsAcross(p.cellHeight, p.boxThickness);
+	const v: Rails = railsAcross(p.cellWidth, p.boxThickness);
 	const cw: int32 = p.cellWidth;
 	const ch: int32 = p.cellHeight;
+	const upright: boolean = up == down;
+	const level: boolean = left == right;
+	const upBottom: int32 =
+		innerEnd(left, right, upright, h.heavyHigh, h.doubleHigh, h.lightHigh, h.lightLow);
+	const downTop: int32 =
+		innerEnd(left, right, upright, h.heavyLow, h.doubleLow, h.lightLow, h.lightHigh);
+	const leftRight: int32 =
+		innerEnd(up, down, level, v.heavyHigh, v.doubleHigh, v.lightHigh, v.lightLow);
+	const rightLeft: int32 =
+		innerEnd(up, down, level, v.heavyLow, v.doubleLow, v.lightLow, v.lightHigh);
 
-	let upBottom: int32;
-	if (left == LINE_HEAVY || right == LINE_HEAVY) {
-		upBottom = hHeavyBottom;
-	} else if (left != right || down == up) {
-		upBottom = (left == LINE_DOUBLE || right == LINE_DOUBLE) ? hDoubleBottom : hLightBottom;
-	} else if (left == LINE_NONE && right == LINE_NONE) {
-		upBottom = hLightBottom;
+	match (up) {
+		Line.None => {},
+		Line.Light => { fillBox(p, v.lightLow, 0, v.lightHigh, upBottom, 255); },
+		Line.Heavy => { fillBox(p, v.heavyLow, 0, v.heavyHigh, upBottom, 255); },
+		Line.Double => {
+			const leftBottom: int32 = left == Line.Double ? h.lightLow : upBottom;
+			const rightBottom: int32 = right == Line.Double ? h.lightLow : upBottom;
+			fillBox(p, v.doubleLow, 0, v.lightLow, leftBottom, 255);
+			fillBox(p, v.lightHigh, 0, v.doubleHigh, rightBottom, 255);
+		},
+	};
+	match (right) {
+		Line.None => {},
+		Line.Light => { fillBox(p, rightLeft, h.lightLow, cw, h.lightHigh, 255); },
+		Line.Heavy => { fillBox(p, rightLeft, h.heavyLow, cw, h.heavyHigh, 255); },
+		Line.Double => {
+			const topLeft: int32 = up == Line.Double ? v.lightHigh : rightLeft;
+			const bottomLeft: int32 = down == Line.Double ? v.lightHigh : rightLeft;
+			fillBox(p, topLeft, h.doubleLow, cw, h.lightLow, 255);
+			fillBox(p, bottomLeft, h.lightHigh, cw, h.doubleHigh, 255);
+		},
+	};
+	match (down) {
+		Line.None => {},
+		Line.Light => { fillBox(p, v.lightLow, downTop, v.lightHigh, ch, 255); },
+		Line.Heavy => { fillBox(p, v.heavyLow, downTop, v.heavyHigh, ch, 255); },
+		Line.Double => {
+			const leftTop: int32 = left == Line.Double ? h.lightHigh : downTop;
+			const rightTop: int32 = right == Line.Double ? h.lightHigh : downTop;
+			fillBox(p, v.doubleLow, leftTop, v.lightLow, ch, 255);
+			fillBox(p, v.lightHigh, rightTop, v.doubleHigh, ch, 255);
+		},
+	};
+	match (left) {
+		Line.None => {},
+		Line.Light => { fillBox(p, 0, h.lightLow, leftRight, h.lightHigh, 255); },
+		Line.Heavy => { fillBox(p, 0, h.heavyLow, leftRight, h.heavyHigh, 255); },
+		Line.Double => {
+			const topRight: int32 = up == Line.Double ? v.lightLow : leftRight;
+			const bottomRight: int32 = down == Line.Double ? v.lightLow : leftRight;
+			fillBox(p, 0, h.doubleLow, topRight, h.lightLow, 255);
+			fillBox(p, 0, h.lightHigh, bottomRight, h.doubleHigh, 255);
+		},
+	};
+}
+
+function strokeAlong(
+	p: Painter, vertical: boolean, thickness: int32, from: int32, to: int32,
+): void {
+	const low: int32 = subSat(vertical ? p.cellWidth : p.cellHeight, thickness) / 2;
+	if (vertical) {
+		fillBox(p, low, from, low + thickness, to, 255);
 	} else {
-		upBottom = hLightTop;
-	}
-
-	let downTop: int32;
-	if (left == LINE_HEAVY || right == LINE_HEAVY) {
-		downTop = hHeavyTop;
-	} else if (left != right || up == down) {
-		downTop = (left == LINE_DOUBLE || right == LINE_DOUBLE) ? hDoubleTop : hLightTop;
-	} else if (left == LINE_NONE && right == LINE_NONE) {
-		downTop = hLightTop;
-	} else {
-		downTop = hLightBottom;
-	}
-
-	let leftRight: int32;
-	if (up == LINE_HEAVY || down == LINE_HEAVY) {
-		leftRight = vHeavyRight;
-	} else if (up != down || left == right) {
-		leftRight = (up == LINE_DOUBLE || down == LINE_DOUBLE) ? vDoubleRight : vLightRight;
-	} else if (up == LINE_NONE && down == LINE_NONE) {
-		leftRight = vLightRight;
-	} else {
-		leftRight = vLightLeft;
-	}
-
-	let rightLeft: int32;
-	if (up == LINE_HEAVY || down == LINE_HEAVY) {
-		rightLeft = vHeavyLeft;
-	} else if (up != down || right == left) {
-		rightLeft = (up == LINE_DOUBLE || down == LINE_DOUBLE) ? vDoubleLeft : vLightLeft;
-	} else if (up == LINE_NONE && down == LINE_NONE) {
-		rightLeft = vLightLeft;
-	} else {
-		rightLeft = vLightRight;
-	}
-
-	if (up == LINE_LIGHT) {
-		fillBox(p, vLightLeft, 0, vLightRight, upBottom, 255);
-	} else if (up == LINE_HEAVY) {
-		fillBox(p, vHeavyLeft, 0, vHeavyRight, upBottom, 255);
-	} else if (up == LINE_DOUBLE) {
-		const leftBottom: int32 = left == LINE_DOUBLE ? hLightTop : upBottom;
-		const rightBottom: int32 = right == LINE_DOUBLE ? hLightTop : upBottom;
-		fillBox(p, vDoubleLeft, 0, vLightLeft, leftBottom, 255);
-		fillBox(p, vLightRight, 0, vDoubleRight, rightBottom, 255);
-	}
-
-	if (right == LINE_LIGHT) {
-		fillBox(p, rightLeft, hLightTop, cw, hLightBottom, 255);
-	} else if (right == LINE_HEAVY) {
-		fillBox(p, rightLeft, hHeavyTop, cw, hHeavyBottom, 255);
-	} else if (right == LINE_DOUBLE) {
-		const topLeft: int32 = up == LINE_DOUBLE ? vLightRight : rightLeft;
-		const bottomLeft: int32 = down == LINE_DOUBLE ? vLightRight : rightLeft;
-		fillBox(p, topLeft, hDoubleTop, cw, hLightTop, 255);
-		fillBox(p, bottomLeft, hLightBottom, cw, hDoubleBottom, 255);
-	}
-
-	if (down == LINE_LIGHT) {
-		fillBox(p, vLightLeft, downTop, vLightRight, ch, 255);
-	} else if (down == LINE_HEAVY) {
-		fillBox(p, vHeavyLeft, downTop, vHeavyRight, ch, 255);
-	} else if (down == LINE_DOUBLE) {
-		const leftTop: int32 = left == LINE_DOUBLE ? hLightBottom : downTop;
-		const rightTop: int32 = right == LINE_DOUBLE ? hLightBottom : downTop;
-		fillBox(p, vDoubleLeft, leftTop, vLightLeft, ch, 255);
-		fillBox(p, vLightRight, rightTop, vDoubleRight, ch, 255);
-	}
-
-	if (left == LINE_LIGHT) {
-		fillBox(p, 0, hLightTop, leftRight, hLightBottom, 255);
-	} else if (left == LINE_HEAVY) {
-		fillBox(p, 0, hHeavyTop, leftRight, hHeavyBottom, 255);
-	} else if (left == LINE_DOUBLE) {
-		const topRight: int32 = up == LINE_DOUBLE ? vLightLeft : leftRight;
-		const bottomRight: int32 = down == LINE_DOUBLE ? vLightLeft : leftRight;
-		fillBox(p, 0, hDoubleTop, topRight, hLightTop, 255);
-		fillBox(p, 0, hLightBottom, bottomRight, hDoubleBottom, 255);
+		fillBox(p, from, low, to, low + thickness, 255);
 	}
 }
 
-function drawDashHorizontal(p: Painter, count: int32, thickPx: int32, desiredGap: int32): void {
-	const gapCount: int32 = count;
-	if (p.cellWidth < count + gapCount) {
-		const y: int32 = subSat(p.cellHeight, p.boxThickness) / 2;
-		fillBox(p, 0, y, p.cellWidth, y + p.boxThickness, 255);
+function drawDashes(
+	p: Painter, vertical: boolean, count: int32, thickness: int32, desiredGap: int32,
+): void {
+	const length: int32 = vertical ? p.cellHeight : p.cellWidth;
+	if (length < count * 2) {
+		strokeAlong(p, vertical, p.boxThickness, 0, length);
 		return;
 	}
-	const cap: int32 = p.cellWidth / (2 * count);
-	const gapWidth: int32 = desiredGap < cap ? desiredGap : cap;
-	const totalDash: int32 = p.cellWidth - gapCount * gapWidth;
-	const dashWidth: int32 = totalDash / count;
-	let extra: int32 = totalDash % count;
-	const y: int32 = subSat(p.cellHeight, thickPx) / 2;
-	let x: int32 = gapWidth / 2;
+	const gap: int32 = Math.min(desiredGap, length / (2 * count));
+	const dashed: int32 = length - count * gap;
+	let extra: int32 = dashed % count;
+	let from: int32 = vertical ? 0 : gap / 2;
 	for (let i: int32 = 0; i < count; i++) {
-		let x1: int32 = x + dashWidth;
+		let to: int32 = from + dashed / count;
 		if (extra > 0) {
 			extra--;
-			x1++;
+			to++;
 		}
-		fillBox(p, x, y, x1, y + thickPx, 255);
-		x = x1 + gapWidth;
-	}
-}
-
-function drawDashVertical(p: Painter, count: int32, thickPx: int32, desiredGap: int32): void {
-	const gapCount: int32 = count;
-	if (p.cellHeight < count + gapCount) {
-		const x: int32 = subSat(p.cellWidth, p.boxThickness) / 2;
-		fillBox(p, x, 0, x + p.boxThickness, p.cellHeight, 255);
-		return;
-	}
-	const cap: int32 = p.cellHeight / (2 * count);
-	const gapHeight: int32 = desiredGap < cap ? desiredGap : cap;
-	const totalDash: int32 = p.cellHeight - gapCount * gapHeight;
-	const dashHeight: int32 = totalDash / count;
-	let extra: int32 = totalDash % count;
-	const x: int32 = subSat(p.cellWidth, thickPx) / 2;
-	let y: int32 = 0;
-	for (let i: int32 = 0; i < count; i++) {
-		let y1: int32 = y + dashHeight;
-		if (extra > 0) {
-			extra--;
-			y1++;
-		}
-		fillBox(p, x, y, x + thickPx, y1, 255);
-		y = y1 + gapHeight;
+		strokeAlong(p, vertical, thickness, from, to);
+		from = to + gap;
 	}
 }
 
@@ -243,18 +212,18 @@ function drawDash(codepoint: int32, p: Painter): boolean {
 	const heavy: int32 = p.boxThickness * 2;
 	const wide: int32 = light > 4 ? light : 4;
 	match (codepoint) {
-		0x2504 => { drawDashHorizontal(p, 3, light, wide); },
-		0x2505 => { drawDashHorizontal(p, 3, heavy, wide); },
-		0x2506 => { drawDashVertical(p, 3, light, wide); },
-		0x2507 => { drawDashVertical(p, 3, heavy, wide); },
-		0x2508 => { drawDashHorizontal(p, 4, light, wide); },
-		0x2509 => { drawDashHorizontal(p, 4, heavy, wide); },
-		0x250A => { drawDashVertical(p, 4, light, wide); },
-		0x250B => { drawDashVertical(p, 4, heavy, wide); },
-		0x254C => { drawDashHorizontal(p, 2, light, light); },
-		0x254D => { drawDashHorizontal(p, 2, heavy, heavy); },
-		0x254E => { drawDashVertical(p, 2, light, heavy); },
-		0x254F => { drawDashVertical(p, 2, heavy, heavy); },
+		0x2504 => { drawDashes(p, false, 3, light, wide); },
+		0x2505 => { drawDashes(p, false, 3, heavy, wide); },
+		0x2506 => { drawDashes(p, true, 3, light, wide); },
+		0x2507 => { drawDashes(p, true, 3, heavy, wide); },
+		0x2508 => { drawDashes(p, false, 4, light, wide); },
+		0x2509 => { drawDashes(p, false, 4, heavy, wide); },
+		0x250A => { drawDashes(p, true, 4, light, wide); },
+		0x250B => { drawDashes(p, true, 4, heavy, wide); },
+		0x254C => { drawDashes(p, false, 2, light, light); },
+		0x254D => { drawDashes(p, false, 2, heavy, heavy); },
+		0x254E => { drawDashes(p, true, 2, light, heavy); },
+		0x254F => { drawDashes(p, true, 2, heavy, heavy); },
 		_ => { return false; },
 	}
 	return true;
@@ -280,10 +249,12 @@ function drawCurved(codepoint: int32, p: Painter): boolean {
 export function drawBox(codepoint: int32, p: Painter): void {
 	if (drawDash(codepoint, p) || drawCurved(codepoint, p)) { return; }
 	const at: int32 = (codepoint - 0x2500) * 4;
-	const up: int32 = BOX_LINES[at] as int32;
-	const right: int32 = BOX_LINES[at + 1] as int32;
-	const down: int32 = BOX_LINES[at + 2] as int32;
-	const left: int32 = BOX_LINES[at + 3] as int32;
-	if (up == 0 && right == 0 && down == 0 && left == 0) { stopOnUndrawn("box", codepoint); }
+	const up = BOX_LINES[at] as Line;
+	const right = BOX_LINES[at + 1] as Line;
+	const down = BOX_LINES[at + 2] as Line;
+	const left = BOX_LINES[at + 3] as Line;
+	if (up == Line.None && right == Line.None && down == Line.None && left == Line.None) {
+		stopOnUndrawn("box", codepoint);
+	}
 	drawLines(p, up, right, down, left);
 }
