@@ -8,7 +8,6 @@ import { markMoved } from "./changes";
 export function setLocal(scene: Scene3D, id: NodeId3D, local: Transform3D): void {
 	const row: int32 = scene.liveRow(id, "setLocal");
 	scene.locals[row] = local;
-	scene.flags[row] = scene.flags[row].incl(NodeFlag.PosChanged);
 	scene.markMoved(row);
 }
 
@@ -62,10 +61,7 @@ function dependsOn(scene: Scene3D, row: int32, node: int32): boolean {
 export function setIgnoreParentTransform(scene: Scene3D, id: NodeId3D, ignore: boolean): void {
 	const row: int32 = scene.liveRow(id, "setIgnoreParentTransform");
 	if (scene.flags[row].has(NodeFlag.IgnoreParentTransform) == ignore) { return; }
-	const flags: BitSet<NodeFlag> = scene.flags[row];
-	scene.flags[row] = ignore ?
-		flags.incl(NodeFlag.IgnoreParentTransform).incl(NodeFlag.PosChanged) :
-		flags.excl(NodeFlag.IgnoreParentTransform).incl(NodeFlag.PosChanged);
+	scene.flags[row] = scene.flags[row].withFlag(NodeFlag.IgnoreParentTransform, ignore);
 	scene.markMoved(row);
 }
 
@@ -77,8 +73,7 @@ export function setFollow(scene: Scene3D, id: NodeId3D, target: NodeId3D | null)
 	scene.requireOpen("setFollow");
 	scene.requireOwn(id, "setFollow");
 	const row: int32 = scene.liveRow(id, "setFollow");
-	const flags: BitSet<NodeFlag> = scene.flags[row];
-	if (flags.has(NodeFlag.Follows)) { dropFollow(scene, followAt(scene, row)); }
+	if (scene.flags[row].has(NodeFlag.Follows)) { dropFollow(scene, followAt(scene, row)); }
 	if (target !== null) {
 		scene.requireOwn(target, "setFollow");
 		const followed: int32 = scene.liveRow(target, "setFollow");
@@ -89,7 +84,6 @@ export function setFollow(scene: Scene3D, id: NodeId3D, target: NodeId3D | null)
 		scene.follows.push({ node: row, target: followed, pass: 0, visiting: false });
 		scene.flags[row] = scene.flags[row].incl(NodeFlag.Follows);
 	}
-	scene.flags[row] = scene.flags[row].incl(NodeFlag.PosChanged);
 	scene.markMoved(row);
 }
 
@@ -97,9 +91,7 @@ export function setFollow(scene: Scene3D, id: NodeId3D, target: NodeId3D | null)
 // and the rotation and scale stay the parent's.
 export function setFollowPositionOnly(scene: Scene3D, id: NodeId3D, positionOnly: boolean): void {
 	const row: int32 = scene.liveRow(id, "setFollowPositionOnly");
-	const flags: BitSet<NodeFlag> = scene.flags[row];
-	scene.flags[row] = positionOnly ?
-		flags.incl(NodeFlag.FollowPositionOnly) : flags.excl(NodeFlag.FollowPositionOnly);
+	scene.flags[row] = scene.flags[row].withFlag(NodeFlag.FollowPositionOnly, positionOnly);
 }
 
 function dropFollow(scene: Scene3D, k: int32): void {
@@ -119,10 +111,7 @@ export function forgetFollows(scene: Scene3D, index: int32): void {
 			k = k + 1;
 			continue;
 		}
-		if (link.node != index) {
-			scene.flags[link.node] = scene.flags[link.node].incl(NodeFlag.PosChanged);
-			scene.markMoved(link.node);
-		}
+		if (link.node != index) { scene.markMoved(link.node); }
 		dropFollow(scene, k);
 	}
 }

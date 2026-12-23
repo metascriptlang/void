@@ -123,17 +123,18 @@ function placeNode(
 	}
 	scene.nodes[under].children[position] = row;
 	scene.parents[row] = under;
-	scene.flags[row] = scene.flags[row].incl(NodeFlag.PosChanged);
 	scene.markMoved(row);
-	if (!connectedRow(scene, under)) {
-		const count: int32 = collectSubtree(scene, row);
-		for (let i = 0; i < count; i++) {
-			const child: int32 = scene.stack[i];
-			scene.resetWorld(child);
-			scene.flags[child] = scene.flags[child].incl(NodeFlag.PosChanged);
-		}
-	}
+	if (!connectedRow(scene, under)) { resetSubtreeWorlds(scene, row); }
 	markStructureChanged(scene);
+}
+
+function resetSubtreeWorlds(scene: Scene3D, row: int32): void {
+	const count: int32 = collectSubtree(scene, row);
+	for (let i = 0; i < count; i++) {
+		const child: int32 = scene.stack[i];
+		scene.resetWorld(child);
+		scene.flags[child] = scene.flags[child].incl(NodeFlag.PosChanged);
+	}
 }
 
 export function attach(scene: Scene3D, parent: NodeId3D, node: NodeId3D): void {
@@ -149,12 +150,7 @@ export function detach(scene: Scene3D, id: NodeId3D): void {
 	if (row == scene.root) { stopOnMove("detach", "asked to detach the scene root"); }
 	if (scene.parents[row] == NO_NODE_3D) { return; }
 	unlink(scene, row);
-	const count: int32 = collectSubtree(scene, row);
-	for (let i = 0; i < count; i++) {
-		const child: int32 = scene.stack[i];
-		scene.resetWorld(child);
-		scene.flags[child] = scene.flags[child].incl(NodeFlag.PosChanged);
-	}
+	resetSubtreeWorlds(scene, row);
 	scene.posChanged = true;
 	markStructureChanged(scene);
 }

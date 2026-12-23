@@ -7,10 +7,7 @@ import { collectSubtree } from "./tree";
 
 export function setVisible(scene: Scene3D, id: NodeId3D, visible: boolean): void {
 	const row: int32 = scene.liveRow(id, "setVisible");
-	const flags: BitSet<NodeFlag> = scene.flags[row];
-	scene.flags[row] = visible ?
-		flags.incl(NodeFlag.Visible) :
-		flags.excl(NodeFlag.Visible);
+	scene.flags[row] = scene.flags[row].withFlag(NodeFlag.Visible, visible);
 	// Visibility does not move anything, so the world matrices stay valid; only the draw list
 	// changes, and `collect` reads the flag as it walks.
 	markStructureChanged(scene);
@@ -21,19 +18,15 @@ export function setVisible(scene: Scene3D, id: NodeId3D, visible: boolean): void
 // node emits nothing itself and its children are still walked, unless `setInheritCulled`.
 export function setCulled(scene: Scene3D, id: NodeId3D, culled: boolean): void {
 	const row: int32 = scene.liveRow(id, "setCulled");
-	const flags: BitSet<NodeFlag> = scene.flags[row];
-	if (flags.has(NodeFlag.Culled) == culled) { return; }
-	scene.flags[row] = culled ? flags.incl(NodeFlag.Culled) : flags.excl(NodeFlag.Culled);
+	if (scene.flags[row].has(NodeFlag.Culled) == culled) { return; }
+	scene.flags[row] = scene.flags[row].withFlag(NodeFlag.Culled, culled);
 	markStructureChanged(scene);
 }
 
 export function setInheritCulled(scene: Scene3D, id: NodeId3D, inherit: boolean): void {
 	const row: int32 = scene.liveRow(id, "setInheritCulled");
-	const flags: BitSet<NodeFlag> = scene.flags[row];
-	if (flags.has(NodeFlag.InheritCulled) == inherit) { return; }
-	scene.flags[row] = inherit ?
-		flags.incl(NodeFlag.InheritCulled) :
-		flags.excl(NodeFlag.InheritCulled);
+	if (scene.flags[row].has(NodeFlag.InheritCulled) == inherit) { return; }
+	scene.flags[row] = scene.flags[row].withFlag(NodeFlag.InheritCulled, inherit);
 	markStructureChanged(scene);
 }
 
@@ -106,8 +99,5 @@ export function layersOf(this scene: Scene3D, id: NodeId3D): uint32 {
 // h3d.scene.Interactive cut to a flag: a pickable node owns every hit on the meshes under it.
 export function setPickable(scene: Scene3D, id: NodeId3D, pickable: boolean): void {
 	const row: int32 = scene.liveRow(id, "setPickable");
-	const flags: BitSet<NodeFlag> = scene.flags[row];
-	scene.flags[row] = pickable ?
-		flags.incl(NodeFlag.Pickable) :
-		flags.excl(NodeFlag.Pickable);
+	scene.flags[row] = scene.flags[row].withFlag(NodeFlag.Pickable, pickable);
 }

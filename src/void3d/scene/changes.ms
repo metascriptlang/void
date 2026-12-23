@@ -1,5 +1,5 @@
 import { identity } from "../../math/math3d";
-import { NodeKind } from "./node";
+import { NodeFlag, NodeKind } from "./node";
 import { ItemWrite } from "./tables";
 import { Scene3D } from "./state";
 
@@ -9,6 +9,7 @@ export function markStructureChanged(scene: Scene3D): void {
 }
 
 @inline export function markMoved(this scene: Scene3D, row: int32): void {
+	scene.flags[row] = scene.flags[row].incl(NodeFlag.PosChanged);
 	scene.posChanged = true;
 	scene.moved.push(row);
 }
