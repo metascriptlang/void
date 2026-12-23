@@ -72,7 +72,7 @@ test "a newborn moves only for the part of the step after its birth" {
 	assert Math.abs(p.position.y - 1.0) < 1.5 * STEP * 0.25 + 0.001;
 }
 
-when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
+when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 	import {
 		COUNTERS, COUNT_DEAD, GpuSimState, StepBindings, stepGpu, tableMinMaxCurve, tableMinMaxGradient,
 	} from "../particles/gpuExecutor";
@@ -360,7 +360,7 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		return {
 			params: simParams(step, 16, 16, 0, 0, 1), table: spawnTable(step.spawns, 0, 0.0), tables,
 			columns: [], seeds: [], dead: [], counters: [], readList: [], writeList: [], events: [], births: [], birthSeeds: [],
-			childCounters: [], colliders: colliders.value, fields: fields.value, view: noDepth(),
+			childCounters: [], patches: [], colliders: colliders.value, fields: fields.value, view: noDepth(),
 			vectorField: noVolume().texture, distanceField: noVolume().texture, sceneDepth: { width: 0, height: 0, texels: [] },
 			repeats: { nearest: false }, held: { nearest: false },
 		};

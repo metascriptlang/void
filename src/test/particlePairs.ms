@@ -72,7 +72,7 @@ export function looked(): ParticleSystemAsset {
 	return a;
 }
 
-when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
+when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 	import { TestMesh } from "./particleVolumes";
 	import {
 		AGE, COLOR_A, COLOR_B, COLOR_G, COLOR_R, FRAME, LIFETIME, MOVE_X, MOVE_Y, MOVE_Z, PARTICLE_COLUMNS, POS_X, POS_Y,
@@ -97,12 +97,18 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		DOOR_BUFFER_INDIRECT, DOOR_BUFFER_STORAGE, doorDestroyBuffer, doorMakeBufferOf, doorReadBuffer, doorShutdown,
 		doorSubmitFrame,
 	} from "../gpu/doorGpu";
-	when (macos) {
+	when (voidVulkan) {
+		import { doorSetupWith } from "../gpu/doorGpu";
+		import { vulkanAdapterSelect, vulkanDeviceCreate, vulkanError, vulkanInstanceCreate, vulkanLoaderOpen } from "../webgpu/vulkan/vulkan.h";
+	} else when (voidGlCore) {
+		import { doorSetupWith } from "../gpu/doorGpu";
+		import { glWindowError, glWindowOpen } from "./glWindow.h";
+	} else when (macos) {
 		import { doorSetup } from "../gpu/doorGpu";
 		import { metalSystemDevice } from "./metalDevice.h";
 		@compile("./metalDevice.m");
 	} else {
-		import { doorSetupWith } from "../gpu/doorGpu.ms";
+		import { doorSetupWith } from "../gpu/doorGpu";
 		import { D3D12_DEBUG_LAYER } from "./d3d12DebugLayer";
 	}
 
@@ -118,8 +124,18 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		if (shared) { return; }
 		shared = true;
 		devices++;
-		when (macos) { doorSetup(metalSystemDevice(), null, 2, 0, 1); }
-		else {
+		when (voidVulkan) {
+			const HIGH_POWER: int32 = 2;
+			if (vulkanLoaderOpen() != 0 || vulkanInstanceCreate() != 0 || vulkanAdapterSelect(HIGH_POWER, 0) != 0 || vulkanDeviceCreate() != 0) {
+				throw new Error(`particlePairs: ${vulkanError() as string}`);
+			}
+			doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1 });
+		} else when (voidGlCore) {
+			if (glWindowOpen() != 1) { throw new Error(`particlePairs: ${glWindowError() as string}`); }
+			doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1 });
+		} else when (macos) {
+			doorSetup(metalSystemDevice(), null, 2, 0, 1);
+		} else {
 			doorSetupWith({
 				device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1,
 				warp: !HARDWARE, debug: D3D12_DEBUG_LAYER,

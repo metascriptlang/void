@@ -116,7 +116,7 @@ function ribboned(attached: boolean): ParticleSystemAsset {
 	return a;
 }
 
-when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
+when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 	import { SimTarget, TrailTextureMode } from "../particles/asset";
 	import { AGE, PARTICLE_COLUMNS, RIBBON } from "../particles/columns";
 	import {

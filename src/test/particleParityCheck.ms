@@ -42,7 +42,7 @@ test "an app's module moves the CPU target's particles after their own modules, 
 	assert !unknown.ok && unknown.error == ParticleSystemError.UnknownModule;
 }
 
-when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
+when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 	import {
 		ColliderShape, CollisionType, ForceField, ForceFieldShape, InheritVelocityMode, MeshDistribution, MeshShapeType, ParticleCollider,
 		ParticleSortMode, ParticleVolume, RenderAlignment, RenderMode, SdfCollision, ShapeType, SimTarget, SimulationSpace,
@@ -300,7 +300,7 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 					depth = (p.x * viewProj.m13 + p.y * viewProj.m23 + p.z * viewProj.m33 + viewProj.m43)
 						/ (p.x * viewProj.m14 + p.y * viewProj.m24 + p.z * viewProj.m34 + viewProj.m44);
 				}
-				texels[(j * SCREEN + i) * 4] = depth;
+				texels[(j * SCREEN + i) * 4] = doorDepthZeroToOne() ? depth : depth * 0.5 + 0.5;
 			}
 		}
 		const image = doorMakeDataImage(SCREEN, SCREEN, PixelFormat.Rgba32f as int32);
