@@ -8,13 +8,10 @@ import {
 	compareIndex,
 	stencilOperationIndex,
 	textureFormatFacts,
-	topologyNative,
+	topologyIndex,
 	vertexFormatIndex,
 } from "../types.ms";
 import { stopOnMember } from "./stop";
-
-const PRIMITIVE_LINE_STRIP = 2;
-const PRIMITIVE_TRIANGLE_STRIP = 4;
 
 enum ViewDimension {
 	TwoD,
@@ -40,9 +37,7 @@ export function vertexFormat(format: string): int32 { return vertexFormatIndex(f
 
 export function addressMode(mode: string, member: string): int32 { return addressModeIndex(mode, member, "dummy"); }
 
-const PRIMITIVE_TYPES: int32[] = [0, 1, PRIMITIVE_LINE_STRIP, 3, PRIMITIVE_TRIANGLE_STRIP];
-
-export function primitiveType(topology: string | null): int32 { return topologyNative(PRIMITIVE_TYPES, topology, "primitive.topology", "dummy"); }
+export function primitiveType(topology: string | null): int32 { return topologyIndex(topology, "primitive.topology", "dummy"); }
 
 export function indexSize(format: GPUIndexFormat): int32 {
 	const value: string = format;
@@ -76,6 +71,6 @@ export function viewDimensionOf(name: string): ViewDimension {
 		"cube" => ViewDimension.Cube,
 		"cube-array" => ViewDimension.CubeArray,
 		"3d" => ViewDimension.ThreeD,
-		_ => stopOnMember("GPUTextureViewDescriptor.dimension", name) as ViewDimension,
+		_ => stopOnMember("GPUTextureViewDescriptor.dimension", name),
 	};
 }

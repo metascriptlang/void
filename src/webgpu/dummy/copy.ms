@@ -3,29 +3,17 @@ import {
 	GPUExtent3D,
 	GPUTexelCopyBufferInfo,
 	GPUTexelCopyTextureInfo,
-	checkedDepthTexelCopy,
 	checkedTexelBufferLayout,
 } from "../types.ms";
-import { bufferRecords, slotIndex, textureRecords } from "../pool.ms";
+import { checkedDepthCopy } from "../validate/copy.ms";
+import { bufferRecords, record, slotIndex, textureRecords } from "../pool.ms";
 import { buffers } from "./buffer";
 import { copyBytes, zeroBytes } from "./bytes.ms";
 import { formatInfo } from "./conv";
 
-function texelCopyBytes(index: int32, member: string, writes: boolean, copy: GPUTexelCopyTextureInfo, size: GPUExtent3D): int32 {
-	const format = formatInfo(textureRecords.slots[index].format, "texture format");
-	if (format.depth) {
-		checkedDepthTexelCopy(
-			member,
-			textureRecords.slots[index].id,
-			textureRecords.slots[index].format,
-			format.stencil,
-			writes,
-			textureRecords.slots[index].width,
-			textureRecords.slots[index].height,
-			copy.mipLevel,
-			size,
-		);
-	}
+function texelCopyBytes(member: string, writes: boolean, copy: GPUTexelCopyTextureInfo, size: GPUExtent3D): int32 {
+	const format = formatInfo(textureRecords.record(copy.texture.id).format, "texture format");
+	if (format.depth) { checkedDepthCopy(member, writes, copy, format.stencil, size); }
 	return format.blockBytes;
 }
 
@@ -36,9 +24,8 @@ export function copyBufferToBuffer(source: GPUBuffer, sourceOffset: int64, desti
 }
 
 export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyBufferInfo, size: GPUExtent3D): void {
-	const from = textureRecords.slotIndex(source.texture.id);
 	const to = bufferRecords.slotIndex(destination.buffer.id);
-	const blockBytes = texelCopyBytes(from, "copyTextureToBuffer source", false, source, size);
+	const blockBytes = texelCopyBytes("copyTextureToBuffer source", false, source, size);
 	const bytesPerRow = checkedTexelBufferLayout("copyTextureToBuffer destination", blockBytes, bufferRecords.slots[to].size, destination, size);
 	const rowsPerImage = destination.rowsPerImage == 0 ? size.height : destination.rowsPerImage;
 	const imageBytes = (bytesPerRow as int64) * (rowsPerImage as int64);
@@ -53,12 +40,8 @@ export function copyTextureToBuffer(source: GPUTexelCopyTextureInfo, destination
 
 export function copyBufferToTexture(source: GPUTexelCopyBufferInfo, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
 	const from = bufferRecords.slotIndex(source.buffer.id);
-	const to = textureRecords.slotIndex(destination.texture.id);
-	const blockBytes = texelCopyBytes(to, "copyBufferToTexture destination", true, destination, size);
+	const blockBytes = texelCopyBytes("copyBufferToTexture destination", true, destination, size);
 	checkedTexelBufferLayout("copyBufferToTexture source", blockBytes, bufferRecords.slots[from].size, source, size);
 }
 
-export function copyTextureToTexture(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {
-	const from = textureRecords.slotIndex(source.texture.id);
-	const to = textureRecords.slotIndex(destination.texture.id);
-}
+export function copyTextureToTexture(source: GPUTexelCopyTextureInfo, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {}

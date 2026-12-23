@@ -3,9 +3,11 @@ import {
 	GPUExtent3D,
 	GPUTexelCopyBufferInfo,
 	GPUTexelCopyTextureInfo,
-	checkedDepthTexelCopy,
 	checkedTexelBufferLayout,
+	refuse,
 } from "../types.ms";
+import { checkedDepthCopy } from "../validate/copy.ms";
+import { bufferCopyOffsetRefusal } from "../validate/webgpuRules.ms";
 import { bufferRecords, slotIndex, textureRecords } from "../pool.ms";
 import { buffers } from "./buffer";
 import { FormatInfo } from "./conv";
@@ -24,16 +26,26 @@ function copyableTexture(info: GPUTexelCopyTextureInfo, member: string): int32 {
 	return index;
 }
 
-function texelFormatOf(index: int32, member: string, writes: boolean, copy: GPUTexelCopyTextureInfo, size: GPUExtent3D): FormatInfo {
+function texelFormatOf(
+	index: int32,
+	member: string,
+	writes: boolean,
+	copy: GPUTexelCopyTextureInfo,
+	size: GPUExtent3D,
+): FormatInfo {
 	const info = textures[index].info;
-	if (info.depth) {
-		checkedDepthTexelCopy(member, textureRecords.slots[index].id, textureRecords.slots[index].format, info.stencil, writes, textureRecords.slots[index].width, textureRecords.slots[index].height, copy.mipLevel, size);
-	}
+	if (info.depth) { checkedDepthCopy(member, writes, copy, info.stencil, size); }
 	return info;
 }
 
-@noinline function checkedBufferLayout(member: string, blockBytes: int32, slot: int32, info: GPUTexelCopyBufferInfo, size: GPUExtent3D): int32 {
-	if (info.offset % 4 != 0) { stop(`${member}.offset ${info.offset} is not a multiple of 4`); }
+function checkedBufferLayout(
+	member: string,
+	blockBytes: int32,
+	slot: int32,
+	info: GPUTexelCopyBufferInfo,
+	size: GPUExtent3D,
+): int32 {
+	refuse(bufferCopyOffsetRefusal(info.offset, member));
 	return checkedTexelBufferLayout(member, blockBytes, bufferRecords.slots[slot].size, info, size);
 }
 

@@ -9,6 +9,7 @@ import {
 	stencilOperationNative,
 	textureFormatFacts,
 } from "../types.ms";
+import { attachmentMember } from "../types/stop.ms";
 import { stopOnMember } from "./stop";
 
 export function formatInfo(
@@ -153,30 +154,23 @@ export function indexFormat(format: GPUIndexFormat): string {
 
 export function cullMode(cull: string): string {
 	return match (cull) {
-		"none" => "none",
-		"front" | "back" => cull,
+		"none" | "front" | "back" => cull,
 		_ => stopOnMember("primitive.cullMode", cull),
 	};
 }
 
 export function frontFace(face: string): string {
 	return match (face) {
-		"ccw" => "ccw","cw" => "cw",_ => stopOnMember("primitive.frontFace", face),
+		"ccw" | "cw" => face,
+		_ => stopOnMember("primitive.frontFace", face),
 	};
 }
 
 export function stepMode(mode: string): string {
 	return match (mode) {
-		"vertex" => "vertex",
-		"instance" => "instance",
+		"vertex" | "instance" => mode,
 		_ => stopOnMember("vertex.buffers stepMode", mode),
 	};
-}
-
-function attachmentMember(index: int32, field: string): string {
-	return index < 0
-		? `depthStencilAttachment.${field}`
-		: `colorAttachments[${index}].${field}`;
 }
 
 export function loadOp(op: string | null, index: int32, field: string): string {
@@ -213,8 +207,7 @@ export function bindingViewDimension(dimension: string): string {
 
 export function samplerType(sampler: string): string {
 	return match (sampler) {
-		"filtering" => "filtering",
-		"non-filtering" => "non-filtering",
+		"filtering" | "non-filtering" => sampler,
 		_ => stopOnMember("GPUShaderBinding.samplerType", sampler),
 	};
 }
@@ -230,12 +223,5 @@ export function storageAccess(access: string): string {
 	return match (access) {
 		"write-only" | "read-only" | "read-write" => access,
 		_ => stopOnMember("GPUShaderBinding.storageAccess", access),
-	};
-}
-
-export function isFloat32Format(format: GPUTextureFormat): boolean {
-	return match (format) {
-		"r32float" | "rg32float" | "rgba32float" => true,
-		_ => false,
 	};
 }

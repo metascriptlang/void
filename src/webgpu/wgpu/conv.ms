@@ -12,6 +12,7 @@ import {
 	topologyNative,
 	vertexFormatNative,
 } from "../types.ms";
+import { attachmentMember } from "../types/stop.ms";
 import {
 	WGPUAddressMode,
 	WGPUBlendFactor,
@@ -269,10 +270,6 @@ export function indexFormat(format: GPUIndexFormat): WGPUIndexFormat {
 		"uint32" => WGPUIndexFormat.Uint32,
 		_ => stopOnMember("setIndexBuffer indexFormat", value),
 	};
-}
-
-function attachmentMember(index: int32, field: string): string {
-	return index < 0 ? `depthStencilAttachment.${field}` : `colorAttachments[${index}].${field}`;
 }
 
 export function loadOp(op: string | null, index: int32, field: string): WGPULoadOp {

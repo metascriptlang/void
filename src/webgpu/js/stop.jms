@@ -5,12 +5,7 @@ export function stop(message: string): never {
 }
 
 @noinline
-export function stopOnMember(member: string, value: string): string {
+export function stopOnMember(member: string, value: string): never {
 	console.log(`webgpu js: ${member} '${value}' is not supported`);
 	unreachable;
-}
-
-@inline
-export function has(flags: int32, flag: int32): boolean {
-	return (flags & flag) != 0;
 }

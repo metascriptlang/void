@@ -15,17 +15,16 @@ export function bindingKind(kind: string, backend: string): BindingKind {
 		"sampler" => BindingKind.Sampler,
 		"storage-buffer" => BindingKind.StorageBuffer,
 		"storage-texture" => BindingKind.StorageTexture,
-		_ => stopOnMember(backend, "GPUShaderBinding.kind", kind) as BindingKind,
+		_ => stopOnMember(backend, "GPUShaderBinding.kind", kind),
 	};
 }
 
 export function linearFilter(filter: string, member: string, backend: string): boolean {
-	const value = match (filter) {
-		"" | "nearest" => 0,
-		"linear" => 1,
+	return match (filter) {
+		"" | "nearest" => false,
+		"linear" => true,
 		_ => stopOnMember(backend, member, filter),
 	};
-	return value == 1;
 }
 
 export function nativeAt<T>(table: T[], members: int32, index: int32, backend: string, what: string): T {

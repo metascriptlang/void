@@ -5,12 +5,13 @@ import {
 	GPUShaderModule,
 	GPUShaderModuleDescriptor,
 	GPUShaderStage,
-	GPUTextureFormat,
 	GPU_MAX_BIND_GROUP_ENTRIES,
 	bindingKind,
 } from "../types.ms";
+import { hasFlag } from "../types/flags.ms";
+import { entryPoint } from "../validate/shader.ms";
 import { put, vacate } from "../pool.ms";
-import { has, stop, stopOnMember } from "./stop";
+import { stop, stopOnMember } from "./stop";
 
 export const MAX_STAGE_TEXTURES = 16;
 export const MAX_STAGE_SAMPLERS = 16;
@@ -21,8 +22,6 @@ struct ShaderBinding {
 	binding: int32;
 	kind: BindingKind;
 	visibility: int32;
-	size: int32;
-	storageFormat: GPUTextureFormat | null;
 }
 
 struct ShaderSlot {
@@ -39,17 +38,15 @@ export let shaders: Vec<ShaderSlot> = [{}];
 export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescriptor): void {
 	const compute = descriptor.computeCode != "" || descriptor.computeBytecode.length > 0;
 	let slot: ShaderSlot = {};
-	for (let i = 0; i < descriptor.bindings.length; i++) {
-		const kindName = descriptor.bindings[i].kind;
+	for (const source of descriptor.bindings) {
+		const kindName = source.kind;
 		if (kindName == null) { continue; }
 		const binding: ShaderBinding = {
-			binding: descriptor.bindings[i].binding,
+			binding: source.binding,
 			kind: bindingKind(kindName, "dummy"),
-			visibility: descriptor.bindings[i].visibility,
-			size: descriptor.bindings[i].size,
-			storageFormat: descriptor.bindings[i].storageFormat,
+			visibility: source.visibility,
 		};
-		bindingWritable(descriptor.bindings[i]);
+		checkStorageMember(source, binding.kind);
 		if (binding.kind == BindingKind.Uniform) {
 			slot.uniforms[slot.uniformCount] = binding;
 			slot.uniformCount += 1;
@@ -58,28 +55,22 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 		}
 	}
 	checkStageLimits(slot);
-	if (compute) {
-		slot.computeEntry = descriptor.computeEntryPoint == "" ? "main" : descriptor.computeEntryPoint;
-	}
+	if (compute) { slot.computeEntry = entryPoint(descriptor.computeEntryPoint); }
 	slot.compute = compute;
 	put(shaders, id, slot);
 }
 
-function bindingWritable(binding: GPUShaderBinding): boolean {
-	const kind = binding.kind;
-	if (kind == "storage-buffer") {
-		const bufferType: string = binding.bufferType ?? "";
-		if (bufferType == "storage") { return true; }
-		if (bufferType == "read-only-storage") { return false; }
-		return stopOnMember("GPUShaderBinding.bufferType", bufferType) == 0;
+function checkStorageMember(binding: GPUShaderBinding, kind: BindingKind): void {
+	if (kind == BindingKind.StorageBuffer) {
+		const type: string = binding.bufferType ?? "";
+		if (type != "storage" && type != "read-only-storage") { stopOnMember("GPUShaderBinding.bufferType", type); }
 	}
-	if (kind == "storage-texture") {
+	if (kind == BindingKind.StorageTexture) {
 		const access: string = binding.storageAccess ?? "";
-		if (access == "write-only" || access == "read-write") { return true; }
-		if (access == "read-only") { return false; }
-		return stopOnMember("GPUShaderBinding.storageAccess", access) == 0;
+		if (access != "write-only" && access != "read-only" && access != "read-write") {
+			stopOnMember("GPUShaderBinding.storageAccess", access);
+		}
 	}
-	return false;
 }
 
 function addResource(ref slot: ShaderSlot, resource: ShaderBinding): void {
@@ -97,23 +88,19 @@ function checkStageLimits(slot: ShaderSlot): void {
 		GPUShaderStage.COMPUTE as int32,
 	];
 	for (const stage of stages) {
-		let sampled = 0;
-		let samplerCount = 0;
-		let storageBuffers = 0;
-		let storageTextures = 0;
-		for (let r = 0; r < slot.resourceCount; r++) {
-			if (!has(slot.resources[r].visibility, stage)) { continue; }
-			const kind = slot.resources[r].kind;
-			if (kind == BindingKind.Texture) { sampled += 1; }
-			if (kind == BindingKind.Sampler) { samplerCount += 1; }
-			if (kind == BindingKind.StorageBuffer) { storageBuffers += 1; }
-			if (kind == BindingKind.StorageTexture) { storageTextures += 1; }
-		}
-		checkStageLimit(stage, "textures", sampled, MAX_STAGE_TEXTURES);
-		checkStageLimit(stage, "samplers", samplerCount, MAX_STAGE_SAMPLERS);
-		checkStageLimit(stage, "storage buffers", storageBuffers, MAX_STAGE_STORAGE_BUFFERS);
-		checkStageLimit(stage, "storage textures", storageTextures, MAX_STAGE_STORAGE_TEXTURES);
+		checkStageLimit(stage, "textures", slot.countIn(stage, BindingKind.Texture), MAX_STAGE_TEXTURES);
+		checkStageLimit(stage, "samplers", slot.countIn(stage, BindingKind.Sampler), MAX_STAGE_SAMPLERS);
+		checkStageLimit(stage, "storage buffers", slot.countIn(stage, BindingKind.StorageBuffer), MAX_STAGE_STORAGE_BUFFERS);
+		checkStageLimit(stage, "storage textures", slot.countIn(stage, BindingKind.StorageTexture), MAX_STAGE_STORAGE_TEXTURES);
 	}
+}
+
+function countIn(this slot: ShaderSlot, stage: int32, kind: BindingKind): int32 {
+	let count = 0;
+	for (let r = 0; r < slot.resourceCount; r++) {
+		if (slot.resources[r].kind == kind && hasFlag(slot.resources[r].visibility, stage)) { count += 1; }
+	}
+	return count;
 }
 
 function checkStageLimit(stage: int32, what: string, count: int32, limit: int32): void {

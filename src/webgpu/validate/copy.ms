@@ -1,14 +1,20 @@
 import { GPUBufferUsage, GPUTextureUsage } from "../types/constants.ms";
-import { GPUExtent3D, GPUTexelCopyTextureInfo } from "../types/descriptors.ms";
+import {
+	GPUExtent3D,
+	GPUTexelCopyBufferLayout,
+	GPUTexelCopyTextureInfo,
+} from "../types/descriptors.ms";
 import { isCompressedFormat, isDepthFormat } from "../types/formats.ms";
 import { GPUBuffer } from "../types/handles.ms";
 import { refuse, stop } from "../types/stop.ms";
 import { bufferRecords, textureRecords } from "../pool.ms";
-import { slotIndex } from "../pool/handles.ms";
+import { record, slotIndex } from "../pool/handles.ms";
 import { BufferRecord, TextureRecord } from "../pool/records.ms";
 import {
 	checkedBufferCopy,
+	checkedDepthTexelCopy,
 	checkedTexelCopyRegion,
+	checkedTexelWritePitch,
 	checkedTextureToTextureCopy,
 } from "./copyRules.ms";
 
@@ -41,6 +47,28 @@ export function checkedCopyTexture(call: string, info: GPUTexelCopyTextureInfo, 
 		stop(`${call} of GPUTexture ${info.texture.id}, which is ${textureRecords.slots[t].format}: Void ports only writeTexture for a compressed format`);
 	}
 	checkedCopyRegion(`${call} ${source ? "source" : "destination"}`, textureRecords.slots[t], info, size);
+}
+
+export function checkedTextureWrite(
+	destination: GPUTexelCopyTextureInfo,
+	dataBytes: int64,
+	layout: GPUTexelCopyBufferLayout,
+	size: GPUExtent3D,
+	blockBytes: int32,
+	blockSide: int32,
+): int32 {
+	const texture = textureRecords.record(destination.texture.id);
+	const mip = destination.mipLevel;
+	const halves = texture.volume && mip >= 0 && mip < texture.mipLevels;
+	const layers = halves ? Math.max(1, texture.layers >> mip) : texture.layers;
+	return checkedTexelWritePitch(
+		texture.width, texture.height, texture.mipLevels, layers, blockBytes, blockSide, dataBytes, destination, layout, size,
+	);
+}
+
+export function checkedDepthCopy(member: string, writes: boolean, copy: GPUTexelCopyTextureInfo, stencil: boolean, size: GPUExtent3D): void {
+	const texture = textureRecords.record(copy.texture.id);
+	checkedDepthTexelCopy(member, texture.id, texture.format, stencil, writes, texture.width, texture.height, copy.mipLevel, size);
 }
 
 export function checkedExternalImageCopy(sourceId: int32, sourceWidth: int32, sourceHeight: int32, destination: GPUTexelCopyTextureInfo, size: GPUExtent3D): void {

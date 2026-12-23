@@ -7,5 +7,3 @@
 	console.log(`webgpu wgpu: ${member} '${value}' is not supported`);
 	unreachable;
 }
-
-@inline export function has(flags: int32, flag: int32): boolean { return (flags & flag) != 0; }

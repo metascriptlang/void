@@ -9,6 +9,7 @@ import {
 	GPU_MAX_VERTEX_BUFFERS,
 } from "../types.ms";
 import { checkedComputeModule, checkedRenderModule } from "../validate.ms";
+import { entryPoint } from "../validate/shader.ms";
 import { put, shaderRecords, slotIndex, slotOf, vacate } from "../pool.ms";
 import {
 	blendFactor,
@@ -116,12 +117,8 @@ function describeColorTargets(descriptor: GPURenderPipelineDescriptor): void {
 		if (info.depth) { stopOnMember(`fragment.targets[${i}].format`, format); }
 		const color: GPUBlendComponent = descriptor.fragment.targets[i].blend.color;
 		const alpha: GPUBlendComponent = descriptor.fragment.targets[i].blend.alpha;
-		blendFactor(color.srcFactor, "blend.color.srcFactor");
-		blendFactor(color.dstFactor, "blend.color.dstFactor");
-		blendOperation(color.operation ?? "", "blend.color.operation");
-		blendFactor(alpha.srcFactor, "blend.alpha.srcFactor");
-		blendFactor(alpha.dstFactor, "blend.alpha.dstFactor");
-		blendOperation(alpha.operation ?? "", "blend.alpha.operation");
+		checkBlend(color, "blend.color");
+		checkBlend(alpha, "blend.alpha");
 	}
 }
 
@@ -133,14 +130,21 @@ function describeDepthStencil(descriptor: GPURenderPipelineDescriptor): void {
 	compareFunction(descriptor.depthStencil.depthCompare, "depthStencil.depthCompare");
 	const front: GPUStencilFaceState = descriptor.depthStencil.stencilFront;
 	const back: GPUStencilFaceState = descriptor.depthStencil.stencilBack;
-	stencilOperation(front.failOp ?? "", "depthStencil.stencilFront.failOp");
-	stencilOperation(front.depthFailOp ?? "", "depthStencil.stencilFront.depthFailOp");
-	stencilOperation(front.passOp ?? "", "depthStencil.stencilFront.passOp");
-	compareFunction(front.compare, "depthStencil.stencilFront.compare");
-	stencilOperation(back.failOp ?? "", "depthStencil.stencilBack.failOp");
-	stencilOperation(back.depthFailOp ?? "", "depthStencil.stencilBack.depthFailOp");
-	stencilOperation(back.passOp ?? "", "depthStencil.stencilBack.passOp");
-	compareFunction(back.compare, "depthStencil.stencilBack.compare");
+	checkStencilFace(front, "depthStencil.stencilFront");
+	checkStencilFace(back, "depthStencil.stencilBack");
+}
+
+function checkBlend(component: GPUBlendComponent, member: string): void {
+	blendFactor(component.srcFactor, `${member}.srcFactor`);
+	blendFactor(component.dstFactor, `${member}.dstFactor`);
+	blendOperation(component.operation ?? "", `${member}.operation`);
+}
+
+function checkStencilFace(face: GPUStencilFaceState, member: string): void {
+	stencilOperation(face.failOp ?? "", `${member}.failOp`);
+	stencilOperation(face.depthFailOp ?? "", `${member}.depthFailOp`);
+	stencilOperation(face.passOp ?? "", `${member}.passOp`);
+	compareFunction(face.compare, `${member}.compare`);
 }
 
 // Whether a render pipeline was made with primitive.polygonMode "line".
@@ -159,7 +163,7 @@ export function destroyRenderPipeline(pipeline: GPURenderPipeline): void {
 
 export function createComputePipeline(id: uint32, descriptor: GPUComputePipelineDescriptor): void {
 	const s = shaderRecords.slotIndex(descriptor.compute.module.id);
-	const entry = descriptor.compute.entryPoint == "" ? "main" : descriptor.compute.entryPoint;
+	const entry = entryPoint(descriptor.compute.entryPoint);
 	checkedComputeModule(shaders[s].compute, entry, shaders[s].computeEntry);
 	const slot: PipelineSlot = { shader: descriptor.compute.module.id, compute: true };
 	put(pipelines, id, slot);

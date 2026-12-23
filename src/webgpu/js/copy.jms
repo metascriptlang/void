@@ -4,9 +4,11 @@ import {
 	GPUTexelCopyBufferInfo,
 	GPUTexelCopyTextureInfo,
 	TextureFormatFacts,
-	checkedDepthTexelCopy,
 	checkedTexelBufferLayout,
+	refuse,
 } from "../types.ms";
+import { checkedDepthCopy } from "../validate/copy.ms";
+import { bufferCopyOffsetRefusal } from "../validate/webgpuRules.ms";
 import { bufferRecords, slotIndex, textureRecords } from "../pool.ms";
 import { buffers } from "./buffer";
 import { Js, jsNew, num, setNumber, setObject, toJs } from "./native";
@@ -30,24 +32,10 @@ function texelFormatOf(
 	size: GPUExtent3D,
 ): TextureFormatFacts {
 	const info = textures[index].info;
-	if (info.depth) {
-		const record = textureRecords.slots[index];
-		checkedDepthTexelCopy(
-			member,
-			record.id,
-			record.format,
-			info.stencil,
-			writes,
-			record.width,
-			record.height,
-			copy.mipLevel,
-			size,
-		);
-	}
+	if (info.depth) { checkedDepthCopy(member, writes, copy, info.stencil, size); }
 	return info;
 }
 
-@noinline
 function checkedBufferLayout(
 	member: string,
 	blockBytes: int32,
@@ -55,16 +43,8 @@ function checkedBufferLayout(
 	info: GPUTexelCopyBufferInfo,
 	size: GPUExtent3D,
 ): int32 {
-	if (info.offset % 4 != 0) {
-		stop(`${member}.offset ${info.offset} is not a multiple of 4`);
-	}
-	return checkedTexelBufferLayout(
-		member,
-		blockBytes,
-		bufferRecords.slots[slot].size,
-		info,
-		size,
-	);
+	refuse(bufferCopyOffsetRefusal(info.offset, member));
+	return checkedTexelBufferLayout(member, blockBytes, bufferRecords.slots[slot].size, info, size);
 }
 
 function toJs(

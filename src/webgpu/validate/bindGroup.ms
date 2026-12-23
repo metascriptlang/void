@@ -201,6 +201,12 @@ export function shaderBindingAt(shader: ShaderRecord, group: int32, binding: int
 	stop(`bind group ${group} entry ${entry.binding} (${what}) is not a binding of the pipeline's shader`);
 }
 
+export function uniformEntryBytes(entry: GPUBindGroupEntry, shader: ShaderRecord): int64 {
+	const u = shaderBindingAt(shader, GPU_UNIFORM_GROUP, entry.binding, BindingKind.Uniform);
+	if (u < 0) { notABinding(GPU_UNIFORM_GROUP, entry, "buffer"); }
+	return entry.size == 0 ? shader.bindings[u].size as int64 : entry.size;
+}
+
 // The entry against the shader's own reflection, as sokol checks apply_bindings against shd->cmn.views
 // (sokol_gfx.h:25196) and shd->cmn.samplers (sokol_gfx.h:25268). Returns the index of the shader binding it fills.
 export function checkedBindGroupEntry(entry: GPUBindGroupEntry, group: int32, shader: ShaderRecord): int32 {

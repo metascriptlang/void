@@ -11,6 +11,8 @@ import { GPUShaderBinding, GPUShaderModuleDescriptor } from "../types/descriptor
 import { GPUSupportedLimits } from "../types/deviceInfo.ms";
 import { refuse, stopOnUnported } from "../types/stop.ms";
 
+export function entryPoint(name: string): string { return name == "" ? "main" : name; }
+
 function visibilityRefusal(binding: GPUShaderBinding, compute: boolean): string {
 	const render = (GPUShaderStage.VERTEX as int32) | (GPUShaderStage.FRAGMENT as int32);
 	const allowed = compute ? GPUShaderStage.COMPUTE as int32 : render;

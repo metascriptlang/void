@@ -1,11 +1,13 @@
 import {
 	GPUBufferUsage,
+	GPUTextureUsage,
 	GPU_MAX_BIND_GROUP_ENTRIES,
 	GPU_MAX_COLOR_ATTACHMENTS,
 	GPU_MAX_VERTEX_BUFFERS,
 	GPU_RESOURCE_GROUP,
 } from "../types/constants.ms";
 import { GPURenderPassDescriptor } from "../types/descriptors.ms";
+import { hasFlag } from "../types/flags.ms";
 import { refuse, stop } from "../types/stop.ms";
 import { bindGroupRecords, bufferRecords, textureRecords, viewRecords } from "../pool.ms";
 import { record, slotIndex } from "../pool/handles.ms";
@@ -97,7 +99,11 @@ export function textureWriteRefusal(id: uint32, call: string): string {
 	return writeTextureRefusal(textureRecords.record(id), call, frame);
 }
 
-export function checkedWriteTexture(id: uint32, call: string): void { refuse(textureWriteRefusal(id, call)); }
+export function checkedWriteTexture(id: uint32, call: string): void {
+	refuse(textureWriteRefusal(id, call));
+	const usage = textureRecords.slots[textureRecords.slotIndex(id)].usage;
+	if (!hasFlag(usage, GPUTextureUsage.COPY_DST as int32)) { stop(`${call} on GPUTexture ${id}, created without COPY_DST`); }
+}
 
 export function markGroupsRead(groups: int32): void {
 	for (let index = 0; index <= GPU_RESOURCE_GROUP; index++) {

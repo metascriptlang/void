@@ -3,9 +3,7 @@
 	unreachable;
 }
 
-@noinline export function stopOnMember(member: string, value: string): int32 {
+@noinline export function stopOnMember(member: string, value: string): never {
 	console.log(`webgpu dummy: ${member} '${value}' is not supported`);
 	unreachable;
 }
-
-@inline export function has(flags: int32, flag: int32): boolean { return (flags & flag) != 0; }
