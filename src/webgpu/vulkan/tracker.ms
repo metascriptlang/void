@@ -98,26 +98,20 @@ function writtenBuffer(this t: StateTracker, id: uint64): int32 {
 	return -1;
 }
 
-function copiedBuffer(this t: StateTracker, id: uint64): int32 {
-	for (let i: int32 = 0; i < t.copyBuffers.length; i++) {
-		if (t.copyBuffers[i] == id) { return i; }
+function copiedBuffer(this t: StateTracker, id: uint64): int32 { return t.copyBuffers.indexOf(id) as int32; }
+
+function levelIndex<T extends { id: uint64; mip: int32 }>(levels: Readonly<Span<T>>, id: uint64, mip: int32): int32 {
+	for (let i: int32 = 0; i < levels.length; i++) {
+		if (levels[i].id == id && levels[i].mip == mip) { return i; }
 	}
 	return -1;
 }
 
-function writtenTexture(this t: StateTracker, id: uint64, mip: int32): int32 {
-	for (let i: int32 = 0; i < t.writtenTextures.length; i++) {
-		if (t.writtenTextures[i].id == id && t.writtenTextures[i].mip == mip) { return i; }
-	}
-	return -1;
-}
+function writtenTexture(this t: StateTracker, id: uint64, mip: int32): int32 { return levelIndex(t.writtenTextures, id, mip); }
 
-function settledTexture(this t: StateTracker, id: uint64, mip: int32): int32 {
-	for (let i: int32 = 0; i < t.settledTextures.length; i++) {
-		if (t.settledTextures[i].id == id && t.settledTextures[i].mip == mip) { return i; }
-	}
-	return -1;
-}
+function settledTexture(this t: StateTracker, id: uint64, mip: int32): int32 { return levelIndex(t.settledTextures, id, mip); }
+
+function copiedTexture(this t: StateTracker, id: uint64, mip: int32): int32 { return levelIndex(t.copyTextures, id, mip); }
 
 function restingAccess(ref t: StateTracker, id: uint64, mip: int32): uint32 {
 	const settled = t.settledTexture(id, mip);
@@ -126,11 +120,17 @@ function restingAccess(ref t: StateTracker, id: uint64, mip: int32): uint32 {
 	return t.settledTextures[settled].access;
 }
 
-function copiedTexture(this t: StateTracker, id: uint64, mip: int32): int32 {
-	for (let i: int32 = 0; i < t.copyTextures.length; i++) {
-		if (t.copyTextures[i].id == id && t.copyTextures[i].mip == mip) { return i; }
-	}
-	return -1;
+function waitOnBufferWrite(ref t: StateTracker, written: int32): void {
+	t.sourceStages |= t.writtenBuffers[written].stages;
+	t.sourceAccess |= t.writtenBuffers[written].access;
+	t.writtenBuffers.splice(written, 1);
+}
+
+function waitOnTextureWrite(ref t: StateTracker, written: int32): TextureWrite {
+	const write = t.writtenTextures[written];
+	t.sourceStages |= write.stages;
+	t.writtenTextures.splice(written, 1);
+	return write;
 }
 
 function addImageBarrier(
@@ -176,9 +176,7 @@ export function writeToBuffer(ref t: StateTracker, id: uint64, rest: BufferRest,
 	const written = t.writtenBuffer(id);
 	const copied = t.copiedBuffer(id);
 	if (written >= 0) {
-		t.sourceStages |= t.writtenBuffers[written].stages;
-		t.sourceAccess |= t.writtenBuffers[written].access;
-		t.writtenBuffers.splice(written, 1);
+		waitOnBufferWrite(t, written);
 	} else if (copied >= 0) {
 		t.sourceStages |= STAGE_TRANSFER;
 		t.copyBuffers.splice(copied, 1);
@@ -204,10 +202,9 @@ export function writeToTexture(
 	let sourceAccess: uint32 = 0;
 	let oldLayout = rest.layout;
 	if (written >= 0) {
-		t.sourceStages |= t.writtenTextures[written].stages;
-		sourceAccess = t.writtenTextures[written].access;
-		oldLayout = t.writtenTextures[written].layout;
-		t.writtenTextures.splice(written, 1);
+		const write = waitOnTextureWrite(t, written);
+		sourceAccess = write.access;
+		oldLayout = write.layout;
 	} else if (copied >= 0) {
 		t.sourceStages |= STAGE_TRANSFER;
 		oldLayout = LAYOUT_TRANSFER_SRC;
@@ -227,11 +224,9 @@ export function writeToTexture(
 export function readFromBuffer(ref t: StateTracker, id: uint64, stages: uint32, access: uint32): void {
 	const written = t.writtenBuffer(id);
 	if (written >= 0) {
-		t.sourceStages |= t.writtenBuffers[written].stages;
+		waitOnBufferWrite(t, written);
 		t.targetStages |= stages;
-		t.sourceAccess |= t.writtenBuffers[written].access;
 		t.targetAccess |= access;
-		t.writtenBuffers.splice(written, 1);
 		return;
 	}
 	const copied = t.copiedBuffer(id);
@@ -257,10 +252,9 @@ export function readFromTexture(
 	let sourceAccess: uint32 = 0;
 	let oldLayout = rest.layout;
 	if (written >= 0) {
-		t.sourceStages |= t.writtenTextures[written].stages;
-		sourceAccess = t.writtenTextures[written].access;
-		oldLayout = t.writtenTextures[written].layout;
-		t.writtenTextures.splice(written, 1);
+		const write = waitOnTextureWrite(t, written);
+		sourceAccess = write.access;
+		oldLayout = write.layout;
 	} else if (copied >= 0) {
 		oldLayout = LAYOUT_TRANSFER_SRC;
 		if (oldLayout != layout) { t.sourceStages |= STAGE_TRANSFER; }
