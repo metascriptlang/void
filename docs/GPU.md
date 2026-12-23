@@ -685,7 +685,7 @@ from it (`~/metascript/.wt/traces/void-vulkan/vulkan-gpu-refs.md`):
 - **Android pre-rotation:** the swapchain takes the surface's `currentTransform` as its
   `preTransform` and the window's extent swapped for a quarter turn, and the backend turns what is
   drawn, as ANGLE `dd43f14` does (`TranslatorSPIRV.cpp:415-557`, `RewriteDfdy.cpp:46-120`,
-  `ContextVk.cpp:5353-5380`): `printSpirv.ms` turns the clip position, the fragment position and the
+  `ContextVk.cpp:5353-5380`): `printSpirv/turn.ms` turns the clip position, the fragment position and the
   derivatives by push constants, `src/webgpu/vulkan/turn.ms` holds them with the viewport and scissor
   rects, and only a pass on the swapchain gets a turn. So the door, the shaders' authors and the other
   backends see the window's size. Three models were measured on the Seeker (Mali-G615, MediaTek):

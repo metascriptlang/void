@@ -115,7 +115,7 @@ program refuses one uniform declared at two bindings.
 - **A conditional is WGSL-safe.** WGSL's `select` evaluates both arms, so `printWgsl` hoists a
   conditional whose arm calls a function into a `var` assigned in an `if`, as Tint's
   `PromoteSideEffectsToDecl` does, and refuses one it cannot hoist without reordering an effect
-  (`printWgsl.ms` `isHoisted`, `hoistReason`).
+  (`printWgsl/hoist.ms` `isHoisted`, `hoistReason`).
 - **An attribute, varying or output is a scalar or vector,** WGSL's user-defined IO: refused at
   the author's field and in `irErrors` (src/shader/CLAUDE.md, "An author struct is a GLSL struct").
 - **Integer operations have WGSL's result on every target.** `emit.ms` writes the rewrite into the
