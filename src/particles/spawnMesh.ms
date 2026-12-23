@@ -4,6 +4,7 @@
 
 import { Vec3, cross, length } from "../math/math3d";
 import { MeshShapeType } from "./asset";
+import { PATCH_ROWS } from "./surfaceBlock";
 import { Vec4f, vec4f } from "../shader/std";
 
 export enum SpawnMeshError {
@@ -55,8 +56,8 @@ function alias(ref out: Weighted): void {
 	while (small.length > 0 && large.length > 0) {
 		const less: int32 = small.pop() as int32;
 		const more: int32 = large.pop() as int32;
-		out.rows[less * 6].w = left[less] as float32;
-		out.rows[less * 6 + 1].w = more as float32;
+		out.rows[less * PATCH_ROWS].w = left[less] as float32;
+		out.rows[less * PATCH_ROWS + 1].w = more as float32;
 		left[more] = left[more] + left[less] - 1.0;
 		if (left[more] < 1.0) { small.push(more); } else { large.push(more); }
 	}
