@@ -36,10 +36,7 @@ export function particleLights(sys: ParticleSystem, ref out: Vec<ParticleLight>)
 			r: sys.data[COLOR_R * cap + i], g: sys.data[COLOR_G * cap + i],
 			b: sys.data[COLOR_B * cap + i], a: sys.data[COLOR_A * cap + i],
 		};
-		let color: ParticleColor = lights.color;
-		if (lights.useParticleColor) {
-			color = { r: color.r * particle.r, g: color.g * particle.g, b: color.b * particle.b, a: color.a * particle.a };
-		}
+		const color: ParticleColor = lights.useParticleColor ? lights.color.times(particle) : lights.color;
 		let range: float32 = sys.curves.lightRange.evaluate(tN, r) * lights.rangeMultiplier;
 		if (lights.sizeAffectsRange) { range = range * sys.data[SIZE_X * cap + i]; }
 		let intensity: float32 = sys.curves.lightIntensity.evaluate(tN, r) * lights.intensityMultiplier;

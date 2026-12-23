@@ -10,6 +10,7 @@ import {
 	SHAPE_CIRCLE, SHAPE_CONE, SHAPE_CONE_VOLUME, SHAPE_DONUT, SHAPE_EDGE, SHAPE_FIELD, SHAPE_GODOT_SPHERE, SHAPE_HEMISPHERE,
 	SHAPE_MESH, SHAPE_POINT, SHAPE_RECTANGLE, SHAPE_SEEN, SHAPE_SPHERE, ShapeRows, ShapeSpot, shapeSpot,
 } from "./shapeBlock";
+import { AxisRows, axisRows } from "./spawnRun";
 
 export struct ShapeSample {
 	position: Vec3;
@@ -54,12 +55,15 @@ export function validate(this shape: ShapeModule): Result<int32, ShapeError> {
 	return Result.ok(1);
 }
 
-// The shape's own transform: scale, then Unity's Z-X-Y Euler rotation, then translation.
+// Scale, then Unity's Z-X-Y Euler rotation in degrees, then translation.
+export function placed(position: Vec3, rotation: Vec3, scale: Vec3): Mat4 {
+	return scaling(scale.x, scale.y, scale.z) * rotationZ(rotation.z * DEGREE)
+		* rotationX(rotation.x * DEGREE) * rotationY(rotation.y * DEGREE)
+		* translation(position.x, position.y, position.z);
+}
+
 export function shapeMatrix(this shape: ShapeModule): Mat4 {
-	const r: Vec3 = shape.rotation;
-	return scaling(shape.scale.x, shape.scale.y, shape.scale.z) * rotationZ(r.z * DEGREE)
-		* rotationX(r.x * DEGREE) * rotationY(r.y * DEGREE)
-		* translation(shape.position.x, shape.position.y, shape.position.z);
+	return placed(shape.position, shape.rotation, shape.scale);
 }
 
 function shapeKind(shape: ShapeModule): float32 {
@@ -103,6 +107,7 @@ export function inSimulation(shape: ShapeRows): boolean { return shape.kind.x >=
 export function shapeRows(shape: ShapeModule, patches: int32 = 0): ShapeRows {
 	const kind: float32 = shapeKind(shape);
 	const m: Mat4 = shape.enabled && kind < SHAPE_FIELD ? shape.shapeMatrix() : identity();
+	const to: AxisRows = axisRows(m);
 	const mesh: boolean = kind == SHAPE_MESH;
 	return {
 		kind: vec4f(
@@ -116,9 +121,7 @@ export function shapeRows(shape: ShapeModule, patches: int32 = 0): ShapeRows {
 		blend: shape.enabled ?
 			vec4f(shape.sphericalDirectionAmount, shape.randomDirectionAmount, shape.randomPositionAmount, 0.0) :
 			vec4f(0.0, 0.0, 0.0, 0.0),
-		toX: vec4f(m.m11, m.m21, m.m31, m.m41),
-		toY: vec4f(m.m12, m.m22, m.m32, m.m42),
-		toZ: vec4f(m.m13, m.m23, m.m33, m.m43),
+		toX: to.x, toY: to.y, toZ: to.z,
 	};
 }
 

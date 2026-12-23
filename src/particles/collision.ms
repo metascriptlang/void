@@ -2,9 +2,7 @@
 // and what the app placed into the rows collisionBlock.ms and fieldBlock.ms read, and the CPU target's
 // loops over them. The CPU target takes any number of surfaces and fields, the GPU's tables a fixed one.
 
-import {
-	Mat4, Vec3, inverse, inverseAffine, rotationX, rotationY, rotationZ, scaling, translation,
-} from "../math/math3d";
+import { Mat4, Vec3, inverse, inverseAffine, scaling, translation } from "../math/math3d";
 import {
 	CollisionModule, ConformToSdfModule, ConformToSphereModule, CollisionPlane, CollisionType, ColliderShape, ForceField, ForceFieldShape, ParticleCollider,
 	ParticleSystemAsset, ParticleVolume, SdfCollision, ShapeType, TriggerAction, TriggerModule, VectorFieldModule,
@@ -18,10 +16,10 @@ import {
 	VectorFieldRows, sdfPoint, sdfTap,
 } from "./fieldBlock";
 import { DepthCamera } from "./sceneDepth";
+import { placed } from "./shape";
+import { flag } from "./simTables";
 import { AxisRows, axisRows } from "./spawnRun";
 import { Texture3d, Vec3f, Vec4f, abs, floor, max, pack2x16float, vec2f, vec3f, vec4f } from "../shader/std";
-
-const DEGREE: float32 = 0.017453292519943295;
 
 // Trigger bits a float32 column holds exactly.
 export const MAX_GPU_TRIGGER_COLLIDERS: int32 = 24;
@@ -29,7 +27,6 @@ export const MAX_GPU_TRIGGER_COLLIDERS: int32 = 24;
 const ZERO_ROW: Vec4f = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
 
 function xyzw(v: Vec3, w: float32): Vec4f { return vec4f(v.x, v.y, v.z, w); }
-function flag(on: boolean): float32 { return on ? 1.0 : 0.0; }
 
 function tagged(id: int32, kind: float32): float32 { return (id * 4) as float32 + kind; }
 
@@ -161,12 +158,6 @@ export function forceFieldRows(fields: Readonly<Span<ForceField>>, mask: uint32)
 	return rows;
 }
 
-function boxMatrix(position: Vec3, rotation: Vec3, scale: Vec3): Mat4 {
-	return scaling(scale.x, scale.y, scale.z) * rotationZ(rotation.z * DEGREE)
-		* rotationX(rotation.x * DEGREE) * rotationY(rotation.y * DEGREE)
-		* translation(position.x, position.y, position.z);
-}
-
 // The rows of the vector field, 0 when its module is off.
 export function vectorFieldRows(m: VectorFieldModule, v: Borrow<ParticleVolume>): VectorFieldRows {
 	if (!m.enabled) {
@@ -175,7 +166,7 @@ export function vectorFieldRows(m: VectorFieldModule, v: Borrow<ParticleVolume>)
 			outOfFieldX: ZERO_ROW, outOfFieldY: ZERO_ROW, outOfFieldZ: ZERO_ROW, decode: ZERO_ROW,
 		};
 	}
-	const box: Mat4 = boxMatrix(v.position, v.rotation, v.scale);
+	const box: Mat4 = placed(v.position, v.rotation, v.scale);
 	const into: AxisRows = axisRows(box.inverseAffine());
 	const out: AxisRows = axisRows(box);
 	const drag: float32 = m.relative ? m.drag : -1.0;
@@ -194,7 +185,7 @@ export function sdfRows(reads: boolean, v: Borrow<ParticleVolume>): SdfRows {
 	if (!reads) {
 		return { toX: ZERO_ROW, toY: ZERO_ROW, toZ: ZERO_ROW, size: ZERO_ROW, center: ZERO_ROW };
 	}
-	const into: AxisRows = axisRows(boxMatrix(v.position, v.rotation, v.scale).inverseAffine());
+	const into: AxisRows = axisRows(placed(v.position, v.rotation, v.scale).inverseAffine());
 	const side: Vec3f = abs(vec3f(v.scale.x, v.scale.y, v.scale.z));
 	const longest: float32 = max(side.x, max(side.y, side.z));
 	const texels: int32 = Math.max(v.texture.width, Math.max(v.texture.height, v.texture.depth));
