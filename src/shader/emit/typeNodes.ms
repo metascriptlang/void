@@ -165,29 +165,35 @@ export function shaderTypeNodes(registry: Node): ShaderTypeNodes {
 }
 
 function scalarOfLetter(name: string, letter: string): ScalarKind {
-	if (letter == "f") { return ScalarKind.F32; }
-	if (letter == "i") { return ScalarKind.I32; }
-	if (letter == "u") { return ScalarKind.U32; }
-	if (letter == "b") { return ScalarKind.Bool; }
-	throw new Error("internal: ShaderTypeRegistry field " + name + " has no scalar letter f, i, u or b");
+	return match (letter) {
+		"f" => ScalarKind.F32,
+		"i" => ScalarKind.I32,
+		"u" => ScalarKind.U32,
+		"b" => ScalarKind.Bool,
+		_ => {
+			throw new Error("internal: ShaderTypeRegistry field " + name +
+				" has no scalar letter f, i, u or b");
+		},
+	};
 }
 
 function dimensionAt(name: string, at: int32): int32 {
 	const digit = "234".indexOf(name.slice(at, at + 1));
 	if (digit < 0) {
-		throw new Error("internal: ShaderTypeRegistry field " + name + " has no dimension 2, 3 or 4 at " + at);
+		throw new Error("internal: ShaderTypeRegistry field " + name +
+			" has no dimension 2, 3 or 4 at " + at);
 	}
 	return (digit + 2) as int32;
 }
 
-export function vectorAt(nodes: ShaderTypeNodes, i: number): ShaderType {
+export function vectorAt(this nodes: ShaderTypeNodes, i: number): ShaderType {
 	const name = nodes.vectorNames[i];
 	const leading = dimensionAt(name, 3);
 	if (i >= nodes.firstMatrix) { return matrixType(leading, dimensionAt(name, 5)); }
 	return vectorType(scalarOfLetter(name, name.slice(4, 5)), leading);
 }
 
-export function predeclaredTypeOf(nodes: ShaderTypeNodes, t: Node): ShaderType | null {
+export function predeclaredType(this nodes: ShaderTypeNodes, t: Node): ShaderType | null {
 	for (let i = 0; i < nodes.atomics.length; i++) {
 		const scalar: ScalarKind = i == 0 ? ScalarKind.I32 : ScalarKind.U32;
 		if (sameType(t, nodes.atomics[i])) { return atomicType(scalar); }
@@ -202,7 +208,7 @@ export function predeclaredTypeOf(nodes: ShaderTypeNodes, t: Node): ShaderType |
 
 // Null when the type is no shader value.
 export function shaderTypeOf(nodes: ShaderTypeNodes, t: Node): ShaderType | null {
-	const predeclared = predeclaredTypeOf(nodes, t);
+	const predeclared = nodes.predeclaredType(t);
 	if (predeclared != null) { return predeclared; }
 	match (typeKind(t)) {
 		TypeKind.Float32 => { return scalarType(ScalarKind.F32); },
@@ -217,7 +223,7 @@ export function shaderTypeOf(nodes: ShaderTypeNodes, t: Node): ShaderType | null
 		_ => {},
 	}
 	for (let i = 0; i < nodes.vectors.length; i++) {
-		if (sameType(t, nodes.vectors[i])) { return vectorAt(nodes, i); }
+		if (sameType(t, nodes.vectors[i])) { return nodes.vectorAt(i); }
 	}
 	return null;
 }
@@ -228,7 +234,7 @@ export function objectFields(t: Node | null): TypeObjectData | null {
 	return fields != null && fields.kind == NodeKind.TypeObject ? fields as TypeObjectData : null;
 }
 
-export function isAuthorStructOf(nodes: ShaderTypeNodes, t: Node | null): boolean {
+export function isAuthorStruct(this nodes: ShaderTypeNodes, t: Node | null): boolean {
 	if (t == null || objectFields(t) == null) { return false; }
 	return t.resolvedSym != null && !nodes.inVocabulary(t.resolvedSym.modulePath);
 }

@@ -43,15 +43,8 @@ import { armOf, checkedOperator, isIntegerScalar, operation } from "./operators"
 import { fail } from "./refusal";
 import { declKey, declaration, workgroupOf } from "./scope";
 import { isInterface } from "./stageEntry";
-import { inVocabulary, objectFields } from "./typeNodes";
-import {
-	glslType,
-	isAuthorStruct,
-	kindOf,
-	looseType,
-	matrixColumns,
-	valueType,
-} from "./valueTypes";
+import { inVocabulary, isAuthorStruct, objectFields } from "./typeNodes";
+import { glslType, kindOf, looseType, matrixColumns, valueType } from "./valueTypes";
 
 function number(n: Node): ShaderExpr {
 	const kind = kindOf(n);
@@ -178,7 +171,7 @@ export function indexed(this l: Lowering, array: Node): Node {
 				"', and GLSL constructs a struct from every field");
 		}
 		const kind = typeKind(fields.typExprFieldTypes[f]);
-		if (!l.isAuthorStruct(t) && kind != TypeKind.Float32 && kind != TypeKind.Int32 &&
+		if (!l.types.isAuthorStruct(t) && kind != TypeKind.Float32 && kind != TypeKind.Int32 &&
 			kind != TypeKind.Uint32 && kind != TypeKind.Boolean) {
 			fail(n, "a ./std matrix is built with its constructor, as mat4x4f(...)");
 		}

@@ -16,7 +16,7 @@ import { Builtin, ShaderStage } from "../ir";
 import { computeInput } from "./builtinInputs";
 import { argumentName, decorator, hasDecorator, hasPosition, isProgramKey } from "./decorators";
 import { fail } from "./refusal";
-import { ShaderTypeNodes, isAuthorStructOf, objectFields } from "./typeNodes";
+import { ShaderTypeNodes, isAuthorStruct, objectFields } from "./typeNodes";
 
 export class StageEntry {
 	site: Node;
@@ -101,7 +101,7 @@ function typeName(t: Node | null): string {
 	const fields = objectFields(t);
 	const what = "segment '" + e.name + "'";
 	if (at == 0) {
-		if (!isAuthorStructOf(types, t)) {
+		if (!types.isAuthorStruct(t)) {
 			fail(e.fn, what + ": its first parameter '" + name + "' is the phase struct " +
 				"it reads and returns, and " + typeName(t) + " is no author struct");
 		}
@@ -114,7 +114,7 @@ function typeName(t: Node | null): string {
 			fail(e.fn, what + ": its second parameter '" + name + "' is its bindings struct");
 		}
 		e.bindingsType = t;
-	} else if (e.carriedType == null && isAuthorStructOf(types, t)) {
+	} else if (e.carriedType == null && types.isAuthorStruct(t)) {
 		e.carriedType = t;
 		e.carriedName = name;
 	} else {
@@ -156,7 +156,7 @@ function typeName(t: Node | null): string {
 	const phase = e.phaseType;
 	if (phase == null) { return; }
 	if (e.outputType == null || !sameType(e.outputType, phase)) {
-		if (e.carriedType != null || !isAuthorStructOf(types, e.outputType)) {
+		if (e.carriedType != null || !types.isAuthorStruct(e.outputType)) {
 			fail(e.fn, "segment '" + e.name + "' returns " + typeName(e.outputType) + ", and a " +
 				"segment returns its phase struct " + typeName(phase) + " or, reading no " +
 				"carrier, the carrier struct it writes");

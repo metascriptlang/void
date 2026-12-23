@@ -9,7 +9,8 @@ import { shaderField } from "./members";
 import { fail } from "./refusal";
 import { shaderStage } from "./stageEntry";
 import { lowerBody } from "./statements";
-import { isAuthorStruct, structIndex, valueType } from "./valueTypes";
+import { isAuthorStruct } from "./typeNodes";
+import { structIndex, valueType } from "./valueTypes";
 import { refuseWorkgroupOverflow, zeroedWorkgroups } from "./workgroups";
 
 @comptime function segmentSignature(this l: Lowering, main: ShaderFunction): void {
@@ -51,7 +52,7 @@ import { refuseWorkgroupOverflow, zeroedWorkgroups } from "./workgroups";
 @comptime function typeStorageElements(this l: Lowering): void {
 	for (const held of l.storageElements) {
 		const resource = l.module.resources[held.resource];
-		if (!l.isAuthorStruct(held.type)) {
+		if (!l.types.isAuthorStruct(held.type)) {
 			fail(held.site, "storage buffer '" + resource.name +
 				"' holds no author struct: a storage buffer is one flexible array of structs");
 		}

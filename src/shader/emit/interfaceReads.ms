@@ -12,7 +12,8 @@ import {
 import { use } from "./featureReads";
 import { Lowering, ReadKind, indexOfKey } from "./lowering";
 import { fail } from "./refusal";
-import { isAuthorStruct, isType, looseType, matrixColumns } from "./valueTypes";
+import { isAuthorStruct } from "./typeNodes";
+import { isType, looseType, matrixColumns } from "./valueTypes";
 
 function resourceNamed(this l: Lowering, name: string): int32 {
 	return l.module.resources.findIndex((r) => r.name == name) as int32;
@@ -25,7 +26,7 @@ function resourceNamed(this l: Lowering, name: string): int32 {
 }
 
 @comptime function bindingRead(this l: Lowering, n: Node, name: string): ShaderExpr {
-	if (l.isAuthorStruct(getType(n))) {
+	if (l.types.isAuthorStruct(getType(n))) {
 		fail(n, "uniform block '" + name + "' is read one member at a time: GLSL declares the " +
 			"block's members, not a value of the block");
 	}

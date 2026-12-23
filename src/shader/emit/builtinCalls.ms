@@ -104,7 +104,7 @@ export @comptime function builtinCall(
 	}
 	const type = l.looseType(getType(n));
 	const made = l.types.vectorNames.indexOf(name);
-	if (made >= 0) { return constructed(vectorAt(l.types, made), args); }
+	if (made >= 0) { return constructed(l.types.vectorAt(made), args); }
 	if (name == "not") {
 		let negated = exprOf(ExprKind.Unary, type, -1, args);
 		negated.unary = UnaryOp.Not;

@@ -29,9 +29,9 @@ import { shaderField } from "./members";
 import { fail } from "./refusal";
 import { isInterface } from "./stageEntry";
 import {
-	isAuthorStructOf,
+	isAuthorStruct,
 	notAShaderValue,
-	predeclaredTypeOf,
+	predeclaredType,
 	shaderTypeOf,
 	vectorAt,
 } from "./typeNodes";
@@ -47,10 +47,6 @@ export function kindOf(n: Node): TypeKind { return typeKind(getType(n)); }
 export function isInteger(t: ShaderType): boolean {
 	return (t.kind == ShaderTypeKind.Scalar || t.kind == ShaderTypeKind.Vector) &&
 		(t.scalar == ScalarKind.I32 || t.scalar == ScalarKind.U32);
-}
-
-export function isAuthorStruct(this l: Lowering, t: Node | null): boolean {
-	return isAuthorStructOf(l.types, t);
 }
 
 export function matrixColumns(this l: Lowering, n: Node): boolean {
@@ -85,16 +81,16 @@ export @comptime function looseType(this l: Lowering, t: Node | null): ShaderTyp
 		_ => {},
 	}
 	for (let i = 0; i < l.types.vectors.length; i++) {
-		if (sameType(t, l.types.vectors[i])) { return vectorAt(l.types, i); }
+		if (sameType(t, l.types.vectors[i])) { return l.types.vectorAt(i); }
 	}
 	const texture = rowOf(l.bindingNodes.textures, t);
 	if (texture != null) { return textureType(texture.shape, texture.texel); }
 	if (sameType(t, l.bindingNodes.sampler) || sameType(t, l.bindingNodes.comparison)) {
 		return samplerType();
 	}
-	const predeclared = predeclaredTypeOf(l.types, t);
+	const predeclared = l.types.predeclaredType(t);
 	if (predeclared != null) { return predeclared; }
-	if (l.isAuthorStruct(t)) {
+	if (l.types.isAuthorStruct(t)) {
 		return structType(l.entry.isInterface(t) ? l.knownStruct(t) : l.structIndex(t, t));
 	}
 	if (typeKind(t) != TypeKind.Void) {
@@ -108,7 +104,8 @@ export @comptime function valueType(this l: Lowering, t: Node | null, at: Node):
 		const array = t as TypeArrayData;
 		return arrayType(l.valueType(array.typExprElement, at), array.typExprSize as int32);
 	}
-	return t != null && l.isAuthorStruct(t) ? structType(l.structIndex(t, at)) : l.glslType(t, at);
+	return t != null && l.types.isAuthorStruct(t) ? structType(l.structIndex(t, at)) :
+		l.glslType(t, at);
 }
 
 function knownStruct(this l: Lowering, t: Node): int32 {

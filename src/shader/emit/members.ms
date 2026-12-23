@@ -11,7 +11,7 @@ import {
 } from "../ir";
 import {
 	ShaderTypeNodes,
-	isAuthorStructOf,
+	isAuthorStruct,
 	notAShaderValue,
 	objectFields,
 	shaderTypeNodes,
@@ -29,7 +29,7 @@ export function shaderField(name: string, type: ShaderType): ShaderField {
 export function interfaceMemberType(nodes: ShaderTypeNodes, t: Node, name: string):
 	Result<ShaderType, string> {
 	const array = t.kind == NodeKind.TypeArray ? t as TypeArrayData : null;
-	if (isAuthorStructOf(nodes, array == null ? t : array.typExprElement)) {
+	if (nodes.isAuthorStruct(array == null ? t : array.typExprElement)) {
 		return Result.err("interface field '" + name + "' is a struct: a uniform block member, " +
 			"attribute, varying or output is a scalar, vector or matrix");
 	}

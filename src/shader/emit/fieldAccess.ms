@@ -12,8 +12,8 @@ import {
 } from "../ir";
 import { Lowering } from "./lowering";
 import { fail } from "./refusal";
-import { predeclaredTypeOf } from "./typeNodes";
-import { isAuthorStruct, looseType, structIndex } from "./valueTypes";
+import { isAuthorStruct, predeclaredType } from "./typeNodes";
+import { looseType, structIndex } from "./valueTypes";
 
 export @comptime function swizzleOf(
 	object: ShaderExpr,
@@ -55,9 +55,9 @@ export @comptime function swizzleOf(
 export @comptime function memberOf(this l: Lowering, object: ShaderExpr, n: Node): ShaderExpr {
 	const read = n as MemberExprData;
 	const t = getType(read.object);
-	const predeclared = t == null ? null : predeclaredTypeOf(l.types, t);
+	const predeclared = t == null ? null : l.types.predeclaredType(t);
 	if (predeclared != null) { return predeclaredMember(object, n, predeclared, read.property); }
-	if (t == null || !l.isAuthorStruct(t)) {
+	if (t == null || !l.types.isAuthorStruct(t)) {
 		return swizzleOf(object, read.property, n, l.looseType(getType(n)));
 	}
 	const s = l.structIndex(t, n);
