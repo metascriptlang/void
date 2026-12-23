@@ -45,25 +45,29 @@ export function multiDrawIndexedIndirect(buffer: GPUBuffer, offset: int64, drawC
 }
 
 function prepareDraw(indexed: boolean): void {
-	const p = slotOf(boundFacts.pipeline);
-	if (pass.vertexDirty) {
-		const slots = pipelineRecords.record(boundFacts.pipeline).vertexSlots;
-		for (let slot: int32 = 0; slot < GPU_MAX_VERTEX_BUFFERS; slot++) {
-			if ((slots & (1 << slot)) == 0) { continue; }
-			const used = usedBuffer(boundFacts.vertexBuffers[slot], STATE_VERTEX_AND_CONSTANT_BUFFER);
-			const offset = boundFacts.vertexOffsets[slot];
-			commanded(dx12SetVertexBuffer(ring.list, slot as uint32, used.address + (offset as uint64), (used.size - offset) as uint32, pipelines[p].strides[slot] as uint32));
-		}
-		pass.vertexDirty = false;
-	}
-	if (indexed && pass.indexDirty) {
-		const used = usedBuffer(boundFacts.indexBuffer, STATE_INDEX_BUFFER);
-		const offset = boundFacts.indexOffset;
-		commanded(dx12SetIndexBuffer(ring.list, used.address + (offset as uint64), (used.size - offset) as uint32, indexFormat(boundFacts.indexFormat!)));
-		pass.indexDirty = false;
-	}
+	if (pass.vertexDirty) { applyVertexBuffers(); }
+	if (indexed && pass.indexDirty) { applyIndexBuffer(); }
 	applyBindings(boundFacts.pipeline);
 	commanded(flushTransitions(natives.tracker, ring.list));
+}
+
+function applyVertexBuffers(): void {
+	const p = slotOf(boundFacts.pipeline);
+	const slots = pipelineRecords.record(boundFacts.pipeline).vertexSlots;
+	for (let slot: int32 = 0; slot < GPU_MAX_VERTEX_BUFFERS; slot++) {
+		if ((slots & (1 << slot)) == 0) { continue; }
+		const used = usedBuffer(boundFacts.vertexBuffers[slot], STATE_VERTEX_AND_CONSTANT_BUFFER);
+		const offset = boundFacts.vertexOffsets[slot];
+		commanded(dx12SetVertexBuffer(ring.list, slot as uint32, used.address + (offset as uint64), (used.size - offset) as uint32, pipelines[p].strides[slot] as uint32));
+	}
+	pass.vertexDirty = false;
+}
+
+function applyIndexBuffer(): void {
+	const used = usedBuffer(boundFacts.indexBuffer, STATE_INDEX_BUFFER);
+	const offset = boundFacts.indexOffset;
+	commanded(dx12SetIndexBuffer(ring.list, used.address + (offset as uint64), (used.size - offset) as uint32, indexFormat(boundFacts.indexFormat!)));
+	pass.indexDirty = false;
 }
 
 @noinline function stopOnIndexFormat(format: string): never {
