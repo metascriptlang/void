@@ -1,7 +1,16 @@
+import { NO_RESET, SEPARATOR_RESET, WHITESPACE_RESET } from "../textDirection";
 import { BidiClass, removedByX9, isolateInitiator } from "./classes";
 import { MAX_DEPTH } from "./explicit";
 
 // Characters X9 removes count as whitespace here (UAX #9 section 5.2).
+export function resetOf(c: BidiClass): int32 {
+	if (c == BidiClass.B || c == BidiClass.S) { return SEPARATOR_RESET; }
+	if (c == BidiClass.WS || isolateInitiator(c) || c == BidiClass.PDI || removedByX9(c)) {
+		return WHITESPACE_RESET;
+	}
+	return NO_RESET;
+}
+
 export function resetLineEnds(
 	classes: Readonly<Span<BidiClass>>,
 	paragraph: int32,
@@ -11,12 +20,11 @@ export function resetLineEnds(
 ): void {
 	let trailing: boolean = true;
 	for (let i = to - 1; i >= from; i--) {
-		const c: BidiClass = classes[i];
-		if (c == BidiClass.B || c == BidiClass.S) {
+		const reset: int32 = resetOf(classes[i]);
+		if (reset == SEPARATOR_RESET) {
 			levels[i] = paragraph;
 			trailing = true;
-		} else if (c == BidiClass.WS || isolateInitiator(c) || c == BidiClass.PDI ||
-			removedByX9(c)) {
+		} else if (reset == WHITESPACE_RESET) {
 			if (trailing) { levels[i] = paragraph; }
 		} else {
 			trailing = false;

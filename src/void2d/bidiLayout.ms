@@ -1,28 +1,8 @@
-import {
-	BidiClass,
-	bidiClassOf,
-	bracketCode,
-	mirrorOf,
-	removedByX9,
-	resolveLevels,
-} from "./bidi";
-import {
-	NO_RESET,
-	SEPARATOR_RESET,
-	TextDirection,
-	WHITESPACE_RESET,
-} from "./textDirection";
+import { BidiClass, bidiClassOf, bracketCode, mirrorOf, resolveLevels } from "./bidi";
+import { resetOf } from "./bidi/line";
+import { TextDirection } from "./textDirection";
 
 const NEWLINE: int32 = 10;
-
-function resetOf(c: BidiClass): int32 {
-	if (c == BidiClass.B || c == BidiClass.S) { return SEPARATOR_RESET; }
-	if (c == BidiClass.WS || c == BidiClass.LRI || c == BidiClass.RLI || c == BidiClass.FSI ||
-		c == BidiClass.PDI || removedByX9(c)) {
-		return WHITESPACE_RESET;
-	}
-	return NO_RESET;
-}
 
 export function resolveText(
 	values: Readonly<Span<int32>>,
