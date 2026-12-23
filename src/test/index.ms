@@ -80,6 +80,7 @@ import "./skinPoseCheck";
 import "./storedRowsCheck";
 import "./skinJointsCheck";
 import "./morphStoreCheck";
+import "./morphCoverCheck";
 import "./skinMeshCheck";
 import "./skinTangentCheck";
 import "./skinGeometryCheck";
