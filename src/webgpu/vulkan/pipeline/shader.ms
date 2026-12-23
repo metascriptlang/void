@@ -112,15 +112,7 @@ function retireModules(ref r: VulkanResources, shader: ShaderNative): void {
 	if (shader.fragment != 0) { retire(r, RetiredKind.Shader, shader.fragment, NO_ALLOCATION); }
 }
 
-export function createShaderModule(
-	ref p: VulkanPipelines,
-	ref r: VulkanResources,
-	id: uint32,
-	descriptor: GPUShaderModuleDescriptor,
-): Result<void, ResourceError> {
-	stopOnUnportedMultisampledBindings("vulkan", descriptor);
-	const compute = descriptor.computeCode != "" || descriptor.computeBytecode.length > 0;
-	let shader: ShaderNative = { compute: compute };
+function readBindings(ref shader: ShaderNative, descriptor: GPUShaderModuleDescriptor): void {
 	for (let i = 0; i < descriptor.bindings.length; i++) {
 		const kindName = descriptor.bindings[i].kind;
 		if (kindName == null) { continue; }
@@ -133,13 +125,66 @@ export function createShaderModule(
 			size: descriptor.bindings[i].size,
 			viewDimension: descriptor.bindings[i].viewDimension,
 		};
-		if (!compute && (binding.writable || binding.kind == BindingKind.StorageTexture)) {
+		if (!shader.compute && (binding.writable || binding.kind == BindingKind.StorageTexture)) {
 			refuseRenderStorage(binding.binding);
 		}
 		shader.bindings[shader.bindingCount] = binding;
 		shader.bindingCount += 1;
 	}
 	sortedBindings(shader);
+}
+
+function computeModule(
+	ref shader: ShaderNative,
+	descriptor: GPUShaderModuleDescriptor,
+): Result<void, ResourceError> {
+	shader.computeEntry = entryName(descriptor.computeEntryPoint);
+	shader.vertexOrCompute = try module(
+		descriptor.computeCode,
+		descriptor.computeBytecode,
+		"compute",
+	);
+	if (shader.vertexOrCompute == 0) {
+		stop("vulkan: a compute GPUShaderModule needs computeBytecode");
+	}
+	return Result.ok(null);
+}
+
+function renderModules(
+	ref r: VulkanResources,
+	ref shader: ShaderNative,
+	descriptor: GPUShaderModuleDescriptor,
+): Result<void, ResourceError> {
+	shader.vertexEntry = entryName(descriptor.vertexEntryPoint);
+	shader.fragmentEntry = entryName(descriptor.fragmentEntryPoint);
+	shader.vertexOrCompute = try module(
+		descriptor.vertexCode,
+		descriptor.vertexBytecode,
+		"vertex",
+	);
+	if (shader.vertexOrCompute == 0) {
+		stop("vulkan: a render GPUShaderModule needs vertexBytecode");
+	}
+	const fragment = module(descriptor.fragmentCode, descriptor.fragmentBytecode, "fragment");
+	if (!fragment.ok) {
+		retireModules(r, shader);
+		return Result.err(fragment.error);
+	}
+	shader.fragment = fragment.value;
+	return Result.ok(null);
+}
+
+export function createShaderModule(
+	ref p: VulkanPipelines,
+	ref r: VulkanResources,
+	id: uint32,
+	descriptor: GPUShaderModuleDescriptor,
+): Result<void, ResourceError> {
+	stopOnUnportedMultisampledBindings("vulkan", descriptor);
+	let shader: ShaderNative = {
+		compute: descriptor.computeCode != "" || descriptor.computeBytecode.length > 0,
+	};
+	readBindings(shader, descriptor);
 	for (let g = 0; g < GROUPS; g++) {
 		shader.sets[g] = try setLayoutIndex(r.descriptors, setKey(shader, g));
 	}
@@ -148,33 +193,10 @@ export function createShaderModule(
 		r.descriptors.setLayoutNative(shader.sets[GPU_UNIFORM_GROUP]),
 		r.descriptors.setLayoutNative(shader.sets[GPU_RESOURCE_GROUP]),
 	);
-	if (compute) {
-		shader.computeEntry = entryName(descriptor.computeEntryPoint);
-		shader.vertexOrCompute = try module(
-			descriptor.computeCode,
-			descriptor.computeBytecode,
-			"compute",
-		);
-		if (shader.vertexOrCompute == 0) {
-			stop("vulkan: a compute GPUShaderModule needs computeBytecode");
-		}
+	if (shader.compute) {
+		try computeModule(shader, descriptor);
 	} else {
-		shader.vertexEntry = entryName(descriptor.vertexEntryPoint);
-		shader.fragmentEntry = entryName(descriptor.fragmentEntryPoint);
-		shader.vertexOrCompute = try module(
-			descriptor.vertexCode,
-			descriptor.vertexBytecode,
-			"vertex",
-		);
-		if (shader.vertexOrCompute == 0) {
-			stop("vulkan: a render GPUShaderModule needs vertexBytecode");
-		}
-		const fragment = module(descriptor.fragmentCode, descriptor.fragmentBytecode, "fragment");
-		if (!fragment.ok) {
-			retireModules(r, shader);
-			return Result.err(fragment.error);
-		}
-		shader.fragment = fragment.value;
+		try renderModules(r, shader, descriptor);
 	}
 	put(p.shaders, id, shader);
 	return Result.ok(null);
