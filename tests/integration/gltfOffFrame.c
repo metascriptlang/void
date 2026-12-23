@@ -77,10 +77,13 @@ EM_JS(void, voidCheckWatchWarnings, (void), {
 
 EM_JS(int32_t, voidCheckFrameWarnings, (void), { return window.voidCheckFrameWarnings; });
 
-EM_JS(int32_t, voidCheckGltfWorkers, (void), { return Module.voidGltf ? Module.voidGltf.workers.length : 0; });
+EM_JS(int32_t, voidCheckGltfWorkers, (void), {
+	return Array.from(Module.voidPools ? Module.voidPools.values() : []).reduce((sum, pool) => sum + pool.workers.length, 0);
+});
 
 EM_JS(int32_t, voidCheckStopGltfWorker, (void), {
-	const worker = Module.voidGltf && Module.voidGltf.workers.find((one) => one.started && one.job);
+	const workers = Array.from(Module.voidPools ? Module.voidPools.values() : []).flatMap((pool) => pool.workers);
+	const worker = workers.find((one) => one.started && one.job);
 	if (!worker) return 0;
 	worker.thread.onerror(new ErrorEvent('error', { message: 'stopped by the check' }));
 	return 1;

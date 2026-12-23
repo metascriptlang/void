@@ -2,16 +2,11 @@
 // documents gltfWorkers.ms sends. The packaging step builds it and ships it beside a page that names it
 // (loader/shipAssets.ms), with the codecs that page turned on.
 
-import { WireWriter, wireWrite } from "../loader/wire";
+import { wireWrite } from "../loader/wire";
+import { answerWriter, askedPart, sendAnswer } from "../loader/workerServe";
+import { voidAskedNumber, voidAskedParts, voidServe } from "../loader/workerServe.h";
 import { GltfFile, GltfImages, GltfMaterialImport, gltfInputs } from "./gltf";
 import { codecs, pooled } from "./gltfPooled";
-import {
-	voidGltfAnswer, voidGltfAskedMaterials, voidGltfAskedParts, voidGltfAskedSize, voidGltfAskedTake, voidGltfGive,
-	voidGltfServe,
-} from "./gltfWorker.h";
-
-// As a page's own (host/gpu.wms): emscripten's 64 KB would overflow into the heap without a trap.
-@passL("-sSTACK_SIZE=1048576");
 
 when (voidGltfMeshopt) {
 	import { useMeshopt } from "./meshopt";
@@ -27,25 +22,20 @@ when (voidGltfBasis) {
 	decodeKtx2With(null, "gltfWorker.ms -d:voidGltfBasis");
 }
 
-function asked(part: int32): Vec<uint8> {
-	const size = voidGltfAskedSize(part);
-	let bytes: Vec<uint8> = new Array(size);
-	if (size > 0) { voidGltfAskedTake(part, bytes[0]); }
-	return move bytes;
-}
-
-@exportName("voidGltfWork")
+// Sent: the import of materials; then the document's URL, its bytes, and the name and the bytes of each
+// buffer file.
+@exportName("voidWork")
 export function work(): void {
-	const parts = voidGltfAskedParts();
-	const url = asked(0).asString();
-	const bytes = asked(1);
+	const parts = voidAskedParts();
+	const url = askedPart(0).asString();
+	const bytes = askedPart(1);
 	let files: Vec<GltfFile> = [];
-	for (let part = 2; part < parts; part += 2) { files.push({ name: asked(part).asString(), bytes: asked(part + 1) }); }
+	for (let part = 2; part < parts; part += 2) { files.push({ name: askedPart(part).asString(), bytes: askedPart(part + 1) }); }
 	const inputs = gltfInputs(files.length > 0 ? files : null, GltfImages.Left);
-	const done = pooled(bytes, url, voidGltfAskedMaterials() as GltfMaterialImport, inputs);
-	const out = new WireWriter((from: Readonly<Ptr<uint8>>, size: int32): void => { voidGltfGive(from[0], size); });
+	const done = pooled(bytes, url, (voidAskedNumber(0) as int32) as GltfMaterialImport, inputs);
+	const out = answerWriter();
 	wireWrite(out, done);
-	voidGltfAnswer(out.numbers[0], out.numbers.length as int32);
+	sendAnswer(out);
 }
 
-voidGltfServe(codecs());
+voidServe(codecs());

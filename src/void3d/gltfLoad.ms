@@ -73,9 +73,8 @@ struct GltfBufferFile {
 
 // The page decodes an image a glTF spells as base64 too; elsewhere it is decoded with the document.
 when (emcc) {
-	import {
-		GltfJobState, addGltfBuffer, dropGltfJob, gltfAnswer, gltfJobError, gltfJobState, openGltfJob, sendGltfJob,
-	} from "./gltfWorkers";
+	import { JobState, dropJob, jobError, jobState, sendJob } from "../loader/workers";
+	import { addGltfBuffer, gltfAnswer, openGltfJob } from "./gltfWorkers";
 
 	const LEFT = GltfImages.Left;
 } else {
@@ -224,7 +223,7 @@ export class GltfEntry extends LoadEntry {
 			if (buffers) {
 				for (const buffer of this.buffers) { addGltfBuffer(job, buffer.uri, buffer.file); }
 			}
-			sendGltfJob(job);
+			sendJob(job);
 			this.job = job;
 		} else {
 			this.readOnPool(file, buffers ? this.bufferFiles() : null);
@@ -236,14 +235,14 @@ export class GltfEntry extends LoadEntry {
 		when (emcc) {
 			const job = this.job;
 			if (job == 0) { return; }
-			const state = gltfJobState(job);
-			if (state == GltfJobState.OnItsWay) { return; }
+			const state = jobState(job);
+			if (state == JobState.OnItsWay) { return; }
 			this.job = 0;
 			this.away = false;
-			if (state == GltfJobState.Answered) { this.pooled = gltfAnswer(job); }
-			if (state == GltfJobState.OnFrame) { this.onFrame = true; }
-			const why = state == GltfJobState.Stopped ? gltfJobError(job) : "";
-			dropGltfJob(job);
+			if (state == JobState.Answered) { this.pooled = gltfAnswer(job); }
+			if (state == JobState.OnFrame) { this.onFrame = true; }
+			const why = state == JobState.Stopped ? jobError(job) : "";
+			dropJob(job);
 			if (why != "") { this.fail(`its decoder stopped: ${why}`); }
 		}
 	}
@@ -339,7 +338,7 @@ export class GltfEntry extends LoadEntry {
 		this.document = null;
 		this.pooled = null;
 		when (emcc) {
-			if (this.job != 0) { dropGltfJob(this.job); }
+			if (this.job != 0) { dropJob(this.job); }
 			this.job = 0;
 		}
 		const buffers = this.buffers;
