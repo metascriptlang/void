@@ -767,6 +767,41 @@ test "the core refuses a pbr material until the camera position is set" {
 	}
 }
 
+// The error beginFrame gives a lit material with a cube, with the camera position set when `placed`;
+// its camera block is one float short.
+function cubeRefusal(reflection: boolean, placed: boolean): RendererError {
+	let context: DrawContext =
+		DrawContext.withUniformCapacity(RENDERER_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH);
+	const block: Result<UniformBlock, UniformError> =
+		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
+	if (!block.ok) { unreachable; }
+	let material: Material = {
+		...Material.keyed(ProgramKey.of(Program.Lit).withCubeMap(reflection),
+			RenderState.defaults(), Phase.Opaque),
+		uniforms: block.value,
+	};
+	material.texture15 = 21;
+	material.sampler8 = 22;
+	if (!addMaterial(context, material).ok) { unreachable; }
+	const created: Result<Renderer, RendererError> = Renderer.create(context);
+	if (!created.ok) { unreachable; }
+	let core: Renderer = created.value;
+	if (placed) { setCameraPosition(core, vec3(1, 2, 3)); }
+	const mesh: MeshId = added(context, litShape());
+	let items: Vec<DrawItem> = [{ ...itemOf(context, firstMaterial(context)), mesh: mesh }];
+	const shortCamera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH - 1);
+	const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
+	const began: Result<boolean, RendererError> = beginFrame(core, items, shortCamera, lights);
+	if (began.ok) { unreachable; }
+	return began.error;
+}
+
+test "the core refuses a cube reflection until the camera position is set, and a cube along the normal never" {
+	assert cubeRefusal(true, false) == RendererError.CameraPosition;
+	assert cubeRefusal(true, true) == RendererError.CameraBlockLength;
+	assert cubeRefusal(false, false) == RendererError.CameraBlockLength;
+}
+
 // The error beginFrame gives a moving unlit material whose far fade runs from `start` to `end`,
 // with the camera position set when `placed`; its plain lit mesh is the wrong layout.
 function fadeRefusal(start: float32, end: float32, placed: boolean): RendererError {

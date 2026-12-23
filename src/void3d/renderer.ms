@@ -226,8 +226,8 @@ export interface Renderer {
 	// Forward's enabled outline draws opaque meshes with their normal MRT variants.
 	normalMrt: boolean;
 	frameValues: Vec<float32>;
-	// The eye a pbr key's view vector and a distance fade start from (setCameraPosition); a frame
-	// drawing either without one is refused.
+	// The eye a pbr key's view vector, a cube reflection and a distance fade start from
+	// (setCameraPosition); a frame drawing any of them without one is refused.
 	cameraPosition: Vec3 | null;
 	// The view the camera block was resolved from (setCameraView), which the frame's lights are
 	// clustered in; a frame with a positioned light and no view is refused.
@@ -1345,7 +1345,7 @@ function pairProgram(
 	if (material.appFamily != 0 && familyOf(material.appFamily).programFor(programRow(key)) < 0) {
 		return Result.err(RendererError.AppMaterialRow);
 	}
-	if (key.pbr && renderer.cameraPosition === null) {
+	if ((key.pbr || key.cubeReflection) && renderer.cameraPosition === null) {
 		return Result.err(RendererError.CameraPosition);
 	}
 	if (!context.keepsItsUniforms(id)) { return Result.err(RendererError.UniformsReplaced); }
