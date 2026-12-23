@@ -12,28 +12,33 @@ import {
 	makeTargetImage,
 	makeTextureView,
 	makeLevelView,
-	makeSampler,
-	makeComparisonSampler,
 	destroyImage,
 	destroyView,
-	destroySampler,
 	imageAlive,
 	viewAlive,
-	samplerAlive,
 	contextGeneration,
 	beginPassWith,
 	beginScreenPassWith,
 	passAttachesView,
-	environmentColorFormat,
-	environmentDepthFormat,
-	environmentSampleCount,
-	MAX_COLOR_ATTACHMENTS,
 } from "./door";
-import { ColorAttachment, DepthAttachment, TargetLayout, fullMipChain } from "./doorGpu.ms";
+import { ColorAttachment, DepthAttachment, fullMipChain } from "./doorGpu.ms";
 import { stop } from "./stop";
-import { FilterMode, Wrap } from "./state";
+import { stopOnTooManyColors } from "./target/layout";
+import { stopOnOtherContext, stopOnReleased } from "./target/owner";
 
 export { ColorAttachment, DepthAttachment, TargetLayout } from "./doorGpu.ms";
+export {
+	SWAPCHAIN_LAYOUT,
+	layoutOf,
+	environment,
+	resolvedIn,
+	namesEnvironment,
+	resolved,
+	formatBits,
+	fromFormatBits,
+	toString,
+} from "./target/layout";
+export { Sampler, create, comparing, released, asHandle } from "./target/sampler";
 
 export interface RenderTarget {
 	width: int32;
@@ -49,15 +54,6 @@ export interface RenderTarget {
 	closed: boolean;
 }
 
-// A sampler keeps its settings for the same reason a target does.
-export struct Sampler {
-	filter: FilterMode;
-	wrap: Wrap;
-	handle: uint32;
-	generation: int32;
-	comparison: boolean;
-}
-
 export const NO_DEPTH: DepthAttachment = {
 	view: 0,
 	format: PixelFormat.None,
@@ -67,18 +63,6 @@ export const NO_DEPTH: DepthAttachment = {
 	stencilClear: null,
 	generation: 0,
 };
-
-// The swapchain: formats and MSAA sample count are whatever the host set up.
-export const SWAPCHAIN_LAYOUT: TargetLayout = {
-	color0: PixelFormat.Default,
-	color1: PixelFormat.None,
-	color2: PixelFormat.None,
-	color3: PixelFormat.None,
-	depth: PixelFormat.Default,
-	sampleCount: 0,
-};
-
-const FORMAT_BITS: int32 = 4;
 
 // A `sampled` target also gets a texture view, for a later pass to read it.
 export function allocate(
@@ -91,20 +75,6 @@ export function allocate(
 	const target: RenderTarget = RenderTarget.unallocated(format, sampled);
 	target.resize(width, height);
 	return target;
-}
-
-function stopOnOtherContext(
-	call: string,
-	what: string,
-	generation: int32,
-	remedy: string,
-): never {
-	stop(`${call} on a ${what} of GPU context ${generation}; the context is now ` +
-		`${contextGeneration()}, and ${remedy}`);
-}
-
-function stopOnReleased(call: string, what: string): never {
-	stop(`${call} on a ${what} that was released`);
 }
 
 function stopOnClosedTarget(call: string): never {
@@ -262,154 +232,6 @@ export function asTexture(this target: RenderTarget): uint32 {
 	target.requireLive("asTexture", target.texture);
 	if (target.image != 0 && target.texture == 0) { stopOnUnsampledTarget(); }
 	return target.texture;
-}
-
-export function create(this typeof Sampler, filter: FilterMode, wrap: Wrap): Sampler {
-	return {
-		filter: filter,
-		wrap: wrap,
-		handle: makeSampler(filter, wrap),
-		generation: contextGeneration(),
-	};
-}
-
-// Passes where the reference is at most the stored depth, the comparison mapLit
-// (void3d/shadowLookup.ms) makes in the shader.
-export function comparing(this typeof Sampler, filter: FilterMode, wrap: Wrap): Sampler {
-	return {
-		filter: filter,
-		wrap: wrap,
-		handle: makeComparisonSampler(filter, wrap),
-		generation: contextGeneration(),
-		comparison: true,
-	};
-}
-
-function holdsLive(this sampler: Sampler, call: string): boolean {
-	if (sampler.handle == 0 || sampler.generation != contextGeneration()) { return false; }
-	if (!samplerAlive(sampler.handle)) { stopOnReleased(call, "sampler"); }
-	return true;
-}
-
-export function released(this sampler: Sampler): Sampler {
-	if (sampler.holdsLive("released")) { destroySampler(sampler.handle); }
-	return { ...sampler, handle: 0, generation: 0 };
-}
-
-export function asHandle(this sampler: Sampler): uint32 {
-	if (sampler.handle == 0) {
-		stop("asHandle on a sampler with no handle; Sampler.create makes one");
-	}
-	if (sampler.generation != contextGeneration()) {
-		stopOnOtherContext("asHandle", "sampler", sampler.generation,
-			"Sampler.create makes it again");
-	}
-	if (!samplerAlive(sampler.handle)) { stopOnReleased("asHandle", "sampler"); }
-	return sampler.handle;
-}
-
-function formatAt(colors: Readonly<Span<ColorAttachment>>, index: int32): PixelFormat {
-	return index < (colors.length as int32) ? colors[index].format : PixelFormat.None;
-}
-
-function stopOnTooManyColors(call: string, colors: Readonly<Span<ColorAttachment>>): void {
-	if ((colors.length as int32) <= MAX_COLOR_ATTACHMENTS) { return; }
-	stop(`${call} takes at most ${MAX_COLOR_ATTACHMENTS} color ` +
-		`attachments, given ${colors.length}`);
-}
-
-// Offscreen targets are single-sampled (doorGpu.ms makes them with sampleCount 1).
-export function layoutOf(
-	colors: Readonly<Span<ColorAttachment>>, depth: DepthAttachment,
-): TargetLayout {
-	stopOnTooManyColors("layoutOf", colors);
-	return {
-		color0: formatAt(colors, 0),
-		color1: formatAt(colors, 1),
-		color2: formatAt(colors, 2),
-		color3: formatAt(colors, 3),
-		depth: depth.format,
-		sampleCount: 1,
-	};
-}
-
-export function environment(this typeof TargetLayout): TargetLayout {
-	return {
-		color0: environmentColorFormat(),
-		color1: PixelFormat.None,
-		color2: PixelFormat.None,
-		color3: PixelFormat.None,
-		depth: environmentDepthFormat(),
-		sampleCount: environmentSampleCount(),
-	};
-}
-
-function resolvedFormat(format: PixelFormat, environment: PixelFormat): PixelFormat {
-	return format == PixelFormat.Default ? environment : format;
-}
-
-export function resolvedIn(this layout: TargetLayout, environment: TargetLayout): TargetLayout {
-	return {
-		color0: resolvedFormat(layout.color0, environment.color0),
-		color1: resolvedFormat(layout.color1, environment.color0),
-		color2: resolvedFormat(layout.color2, environment.color0),
-		color3: resolvedFormat(layout.color3, environment.color0),
-		depth: resolvedFormat(layout.depth, environment.depth),
-		sampleCount: layout.sampleCount == 0 ? environment.sampleCount : layout.sampleCount,
-	};
-}
-
-export function namesEnvironment(this layout: TargetLayout): boolean {
-	return layout.color0 == PixelFormat.Default ||
-		layout.color1 == PixelFormat.Default ||
-		layout.color2 == PixelFormat.Default ||
-		layout.color3 == PixelFormat.Default ||
-		layout.depth == PixelFormat.Default ||
-		layout.sampleCount == 0;
-}
-
-export function resolved(this layout: TargetLayout): TargetLayout {
-	return layout.namesEnvironment() ? layout.resolvedIn(TargetLayout.environment()) : layout;
-}
-
-function formatField(format: PixelFormat, index: int32): uint32 {
-	return ((format as int32) as uint32) << ((index * FORMAT_BITS) as uint32);
-}
-
-export function formatBits(this layout: TargetLayout): uint32 {
-	return formatField(layout.color0, 0) |
-		formatField(layout.color1, 1) |
-		formatField(layout.color2, 2) |
-		formatField(layout.color3, 3) |
-		formatField(layout.depth, 4) |
-		((layout.sampleCount as uint32) << ((5 * FORMAT_BITS) as uint32));
-}
-
-function formatAtBits(bits: uint32, index: int32): PixelFormat {
-	const mask: uint32 = ((1 as uint32) << (FORMAT_BITS as uint32)) - 1;
-	const ordinal: int32 = ((bits >> ((index * FORMAT_BITS) as uint32)) & mask) as int32;
-	return ordinal as PixelFormat;
-}
-
-// Reads back formatBits(), for decoding a pipeline key.
-export function fromFormatBits(this typeof TargetLayout, bits: uint32): TargetLayout {
-	return {
-		color0: formatAtBits(bits, 0),
-		color1: formatAtBits(bits, 1),
-		color2: formatAtBits(bits, 2),
-		color3: formatAtBits(bits, 3),
-		depth: formatAtBits(bits, 4),
-		sampleCount: (bits >> ((5 * FORMAT_BITS) as uint32)) as int32,
-	};
-}
-
-// `colors=Rgba8,Rgba8 depth=Depth sampleCount=1`; unused color slots are left out.
-export function toString(this layout: TargetLayout): string {
-	let colors: string = layout.color0.toString();
-	if (layout.color1 != PixelFormat.None) { colors += "," + layout.color1.toString(); }
-	if (layout.color2 != PixelFormat.None) { colors += "," + layout.color2.toString(); }
-	if (layout.color3 != PixelFormat.None) { colors += "," + layout.color3.toString(); }
-	return `colors=${colors} depth=${layout.depth.toString()} sampleCount=${layout.sampleCount}`;
 }
 
 function stopOnEmptyAttachment(index: int32): never {
