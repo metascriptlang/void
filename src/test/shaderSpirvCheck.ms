@@ -44,6 +44,7 @@ import {
 	depthModule,
 	depthTexture,
 	everyModule,
+	field,
 	io,
 	model,
 	prepend,
@@ -253,6 +254,26 @@ test "compute prints storage resources, builtins and its workgroup size" {
 	}
 	assert strides.length == 2 && strides.includes("4") && strides.includes("16");
 	assert count(list, 95) == 2 && count(list, 99) == 1;
+}
+
+test "a workgroup array carries no stride, and is read one element at a time" {
+	const tile = field("tile", arrayType(F32, 64));
+	const at = (index: float64): ShaderExpr => exprOf(ExprKind.Index, F32, -1,
+		[exprOf(ExprKind.Workgroup, tile.type, 0, []), literal(I32, index)]);
+	let m = computeBuiltinsModule();
+	m.workgroups = [tile];
+	prepend(m.functions[0], assignOf(at(3.0), at(5.0)));
+	assert irErrors(m).length == 0;
+	const list = instructions(wordsOf(m, 0, slotsOf(m, [0])));
+	const variable = list.filter((i) => i.opcode == 59 && i.operands[1] == named(list, "tile"))[0];
+	const pointer = list.filter((i) => i.opcode == 32 && i.operands[0] == variable.operands[0])[0];
+	assert variable.operands[2] == 4 && decorationsOf(list, pointer.operands[2]) == "";
+	let whole = computeBuiltinsModule();
+	whole.workgroups = [tile];
+	const all = exprOf(ExprKind.Workgroup, tile.type, 0, []);
+	prepend(whole.functions[0], assignOf(all, all));
+	const refused = printSpirv(whole, 0, slotsOf(whole, [0]));
+	assert !refused.ok && refused.error.endsWith("a workgroup array used whole: read or write one element at a time");
 }
 
 test "depth comparison picks implicit or explicit level by stage" {

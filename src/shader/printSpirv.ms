@@ -642,6 +642,12 @@ function typeId(p: Spirv, t: ShaderType): int32 {
 	};
 }
 
+// Workgroup memory may not say how it is laid out (VUID-StandaloneSpirv-None-10684), so its arrays are
+// types of their own, without a stride.
+function workgroupTypeId(p: Spirv, t: ShaderType): int32 {
+	return t.kind == ShaderTypeKind.Array ? arrayTypeId(p, workgroupTypeId(p, t.element[0]), t.length, 0) : typeId(p, t);
+}
+
 function pointerTypeId(p: Spirv, storage: int32, type: int32): int32 {
 	return declared(p, "p" + String(storage) + ":" + String(type), OP_TYPE_POINTER,
 		[storage, type]);
@@ -859,6 +865,10 @@ function placeOf(p: Spirv, e: ShaderExpr): Place {
 
 function pointer(p: Spirv, e: ShaderExpr): Place {
 	let place = placeOf(p, e);
+	if (place.storage == WORKGROUP && e.type.kind == ShaderTypeKind.Array) {
+		place.id = refusal(p, "a workgroup array used whole: read or write one element at a time");
+		return place;
+	}
 	place.id = place.indices.length == 0 ? place.base : typed(p, OP_ACCESS_CHAIN,
 		pointerTypeId(p, place.storage, typeId(p, e.type)), [place.base].concat(place.indices));
 	return place;
@@ -2329,7 +2339,7 @@ export function printSpirv(source: ShaderModule, entry: int32, bindings: Binding
 		const v = m.workgroups[w];
 		const id = fresh(p);
 		inst(p.globals, OP_VARIABLE,
-			[pointerTypeId(p, WORKGROUP, typeId(p, v.type)), id, WORKGROUP]);
+			[pointerTypeId(p, WORKGROUP, workgroupTypeId(p, v.type)), id, WORKGROUP]);
 		name(p, id, v.name);
 		p.workgroupVars[w] = id;
 	}
