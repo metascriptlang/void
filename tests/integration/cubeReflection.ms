@@ -46,20 +46,25 @@ const WORLD_PER_TEXEL: float32 = 0.02;
 const GREY: Vec4 = { x: 0.2, y: 0.2, z: 0.2, w: 1.0 };
 const SCREEN: LowResView = { width: 320, height: 240, scale: 1, offsetX: 0.0, offsetY: 0.0 };
 const EYE: Vec3 = { x: 0.0, y: 0.0, z: 4.0 };
-const HALF: float32 = 0.5;
-// The columns of a row: the cube along the normal, along the reflected view, then what each must
-// equal, the same program over a colour multiplied beforehand.
-const COLUMNS: float32[] = [-2.1, -0.7, 0.7, 2.1];
-const ROWS: float32[] = [1.4, 0.0, -1.4];
+const HALF: float32 = 0.4;
+// Two columns a key, the cube along the normal and along the reflected view. Below each stands what
+// it must equal, the same program over the face's colour, at -ROW because a pbr surface shades by
+// its angle to the eye and the two rows see the eye at one angle.
+const COLUMNS: float32[] = [-2.6, -1.56, -0.52, 0.52, 1.56, 2.6];
+const ROW: float32 = 1.0;
 const BASE: Vec3 = { x: 0.8, y: 0.6, z: 0.9 };
-const FACE_PLUS_X: Vec3 = { x: 128.0 / 255.0, y: 64.0 / 255.0, z: 32.0 / 255.0 };
-const FACE_MINUS_Z: Vec3 = { x: 32.0 / 255.0, y: 128.0 / 255.0, z: 1.0 };
+// +X, which the normal looks at, and -Z, which the reflected view does.
+const FACES: Vec3[] = [
+	{ x: 128.0 / 255.0, y: 64.0 / 255.0, z: 32.0 / 255.0 },
+	{ x: 32.0 / 255.0, y: 128.0 / 255.0, z: 1.0 },
+];
+const FACE_TEXELS: uint32[] = [0xFF204080, 0xFFFF8020];
 const TOLERANCE: int64 = 3;
 const DISTINCT: int64 = 12;
 const FRAMES: int32 = 2;
 const control: boolean = voidCaptureEnvInt("VOID_CUBE_CONTROL", 0) != 0;
 const pixelArt: boolean = voidCaptureEnvInt("VOID_CUBE_PIXEL_ART", 0) != 0;
-// One row each; the pixel-art preset draws no pbr.
+// The pixel-art preset draws no pbr.
 const KEYS: ProgramKey[] = [
 	ProgramKey.of(Program.Lit),
 	pixelArt ? ProgramKey.of(Program.LitTextured) : ProgramKey.of(Program.LitTextured).withPbr(),
@@ -119,16 +124,16 @@ function blockOf(key: ProgramKey): Vec<float32> {
 	unreachable;
 }
 
-function whiteTexture(): TextureId {
+function texelTexture(texel: uint32): TextureId {
 	const data: TextureData = {
-		pixels: [0xFFFFFFFF], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
+		pixels: [texel], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
 	};
 	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, data);
 	if (uploaded.ok) { return uploaded.value; }
 	unreachable;
 }
 
-function added(key: ProgramKey, white: TextureId, cube: uint32, sampler: uint32): MaterialId {
+function added(key: ProgramKey, texture: TextureId, cube: uint32, sampler: uint32): MaterialId {
 	const values: Vec<float32> = blockOf(key);
 	const reserved: Result<UniformBlock, UniformError> =
 		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
@@ -137,7 +142,7 @@ function added(key: ProgramKey, white: TextureId, cube: uint32, sampler: uint32)
 	let material: Material = {
 		...Material.keyed(key, RenderState.defaults(), Phase.Opaque), uniforms: reserved.value,
 	};
-	if (key.program != Program.Lit) { material.texture = white; }
+	if (key.program != Program.Lit) { material.texture = texture; }
 	if (key.cubeMap) {
 		material.texture15 = cube;
 		material.sampler8 = sampler;
@@ -177,24 +182,26 @@ function facing(at: Vec3, color: Vec3, textured: boolean, made: MaterialId): voi
 function init(): void {
 	gfxSetup();
 	const other: uint32 = 0xFF404040;
-	const faces: uint32[] = [0xFF204080, other, other, other, other, 0xFFFF8020];
+	const faces: uint32[] = [FACE_TEXELS[0], other, other, other, other, FACE_TEXELS[1]];
 	const cube: uint32 = makeTextureView(makeCubeImage(faces, 1));
 	const sampler: uint32 = makeSampler(FilterMode.Nearest, Wrap.Clamp);
-	const white: TextureId = whiteTexture();
-	for (let row = 0; row < KEYS.length; row++) {
-		const plain: ProgramKey = KEYS[row];
-		const along: ProgramKey = control ? plain : plain.withCubeMap(false);
-		const reflecting: ProgramKey = control ? plain : plain.withCubeMap(true);
+	const white: TextureId = texelTexture(0xFFFFFFFF);
+	const colored: TextureId[] = [texelTexture(FACE_TEXELS[0]), texelTexture(FACE_TEXELS[1])];
+	for (let k = 0; k < KEYS.length; k++) {
+		const plain: ProgramKey = KEYS[k];
 		const textured: boolean = plain.program != Program.Lit;
-		const reference: MaterialId = added(plain, white, cube, sampler);
-		const y: float32 = ROWS[row];
-		facing(vec3(COLUMNS[0], y, 0.0), BASE, textured, added(along, white, cube, sampler));
-		facing(vec3(COLUMNS[1], y, 0.0), BASE, textured, added(reflecting, white, cube, sampler));
-		facing(vec3(COLUMNS[2], y, 0.0), times(FACE_PLUS_X), textured, reference);
-		facing(vec3(COLUMNS[3], y, 0.0), times(FACE_MINUS_Z), textured, reference);
+		for (let face = 0; face < FACES.length; face++) {
+			const reflecting: boolean = face == 1;
+			const key: ProgramKey = control ? plain : plain.withCubeMap(reflecting);
+			const x: float32 = COLUMNS[2 * k + face];
+			facing(vec3(x, ROW, 0.0), BASE, textured, added(key, white, cube, sampler));
+			facing(vec3(x, -ROW, 0.0), textured ? BASE : times(FACES[face]), textured,
+				added(plain, colored[face], cube, sampler));
+		}
 	}
 	setAmbient(scene, vec3(1.0, 1.0, 1.0));
 	setCameraPosition(forward.core, EYE);
+	setCameraPosition(preset.core, EYE);
 }
 
 function viewOf(): CameraView {
@@ -224,12 +231,14 @@ function same(a: int64, b: int64, by: int64): boolean {
 		apart((a >> 8) & 0xFF, (b >> 8) & 0xFF) <= by && apart(a & 0xFF, b & 0xFF) <= by;
 }
 
-function check(view: CameraView, row: int32): void {
-	const name: string = KEYS[row].describe();
-	const normal: int64 = rgbAt(view, vec3(COLUMNS[0], ROWS[row], 0.0));
-	const reflected: int64 = rgbAt(view, vec3(COLUMNS[1], ROWS[row], 0.0));
-	const normalReference: int64 = rgbAt(view, vec3(COLUMNS[2], ROWS[row], 0.0));
-	const reflectedReference: int64 = rgbAt(view, vec3(COLUMNS[3], ROWS[row], 0.0));
+function check(view: CameraView, index: int32): void {
+	const name: string = KEYS[index].describe();
+	const along: float32 = COLUMNS[2 * index];
+	const reflecting: float32 = COLUMNS[2 * index + 1];
+	const normal: int64 = rgbAt(view, vec3(along, ROW, 0.0));
+	const reflected: int64 = rgbAt(view, vec3(reflecting, ROW, 0.0));
+	const normalReference: int64 = rgbAt(view, vec3(along, -ROW, 0.0));
+	const reflectedReference: int64 = rgbAt(view, vec3(reflecting, -ROW, 0.0));
 	console.log(`cube reflection: ${name}: frame ${stage} normal ${normal} ` +
 		`(reference ${normalReference}), reflected ${reflected} (reference ${reflectedReference})`);
 	if (!same(normal, normalReference, TOLERANCE)) {
@@ -264,7 +273,7 @@ function frame(): void {
 	const readable: boolean = voidCaptureBackend() != 0;
 	if (readable) {
 		if (voidCaptureGrab(0) == 0) { fail("readback failed"); }
-		for (let row = 0; row < KEYS.length; row++) { check(view, row as int32); }
+		for (let k = 0; k < KEYS.length; k++) { check(view, k as int32); }
 	}
 	stage = stage + 1;
 	if (stage < FRAMES) { return; }
