@@ -10,9 +10,7 @@ import {
 import { has } from "../conv.ms";
 import { FrameRing, NativeError, checked, stop } from "../frame.ms";
 import {
-	HEAP_DEFAULT,
-	HEAP_READBACK,
-	HEAP_UPLOAD,
+	HeapType,
 	alignUp,
 	allocateBuffer,
 	releaseAfterUse,
@@ -35,21 +33,25 @@ import { UPLOAD_ALIGNMENT, upload } from "./upload.ms";
 
 const CONSTANT_BUFFER_ALIGNMENT: uint64 = 256;
 
-function heapOf(usage: int32): int32 {
-	if (has(usage, GPUBufferUsage.MAP_READ as int32)) { return HEAP_READBACK; }
-	if (has(usage, GPUBufferUsage.MAP_WRITE as int32)) { return HEAP_UPLOAD; }
-	return HEAP_DEFAULT;
+function heapOf(usage: int32): HeapType {
+	if (has(usage, GPUBufferUsage.MAP_READ as int32)) { return HeapType.Readback; }
+	if (has(usage, GPUBufferUsage.MAP_WRITE as int32)) { return HeapType.Upload; }
+	return HeapType.Default;
 }
 
-function fixedState(heap: int32): uint32 {
-	return heap == HEAP_READBACK ? STATE_COPY_DEST : STATE_GENERIC_READ;
+function initialState(heap: HeapType): uint32 {
+	return match (heap) {
+		HeapType.Default => STATE_COMMON,
+		HeapType.Upload => STATE_GENERIC_READ,
+		HeapType.Readback => STATE_COPY_DEST,
+	};
 }
 
 // A transient buffer read in place by draws gets one upload-heap copy per frame slot, so writeBuffer is a
 // memcpy with no copy and no barrier inside the pass (Heaps DX12Driver BufferAllocator).
 function rotates(descriptor: GPUBufferDescriptor): boolean {
 	const usage = descriptor.usage;
-	return descriptor.transient && heapOf(usage) == HEAP_DEFAULT && has(usage, GPUBufferUsage.COPY_DST as int32)
+	return descriptor.transient && heapOf(usage) == HeapType.Default && has(usage, GPUBufferUsage.COPY_DST as int32)
 		&& !has(usage, GPUBufferUsage.STORAGE as int32) && !has(usage, GPUBufferUsage.QUERY_RESOLVE as int32);
 }
 
@@ -67,7 +69,7 @@ export function createBuffer(ref r: Resources, ref ring: FrameRing, id: uint32, 
 		: descriptor.size as uint64;
 	if (rotates(descriptor)) {
 		const slice = alignUp(size, CONSTANT_BUFFER_ALIGNMENT);
-		const ringed = try allocateBuffer(r.memory, slice * frames, HEAP_UPLOAD, STATE_GENERIC_READ, false, true);
+		const ringed = try allocateBuffer(r.memory, slice * frames, HeapType.Upload, STATE_GENERIC_READ, false, true);
 		let base: uint64 = 0;
 		let pointer: uint64 = 0;
 		const mapped = checked(dx12ResourceMap(ringed.native, 0, 0, pointer));
@@ -76,17 +78,17 @@ export function createBuffer(ref r: Resources, ref ring: FrameRing, id: uint32, 
 			return mapped;
 		}
 		try checked(dx12ResourceAddress(ringed.native, base));
-		put(r.buffers, id, { native: ringed.native, placement: ringed.placement, address: base, heap: HEAP_UPLOAD, tracked: NO_TRACKING, lastUse: 0, slice: slice, pointer: pointer });
+		put(r.buffers, id, { native: ringed.native, placement: ringed.placement, address: base, heap: HeapType.Upload, tracked: NO_TRACKING, lastUse: 0, slice: slice, pointer: pointer });
 		return Result.ok(null);
 	}
 	const heap = heapOf(descriptor.usage);
-	const unordered = heap == HEAP_DEFAULT && (has(descriptor.usage, GPUBufferUsage.STORAGE as int32) || has(descriptor.usage, GPUBufferUsage.QUERY_RESOLVE as int32));
-	const state = heap == HEAP_DEFAULT ? STATE_COMMON : fixedState(heap);
-	const made = try allocateBuffer(r.memory, size, heap, state, unordered, heap == HEAP_DEFAULT);
+	const unordered = heap == HeapType.Default && (has(descriptor.usage, GPUBufferUsage.STORAGE as int32) || has(descriptor.usage, GPUBufferUsage.QUERY_RESOLVE as int32));
+	const state = initialState(heap);
+	const made = try allocateBuffer(r.memory, size, heap, state, unordered, heap == HeapType.Default);
 	const native = made.native;
 	let address: uint64 = 0;
 	try checked(dx12ResourceAddress(native, address));
-	const tracked = heap == HEAP_DEFAULT ? track(r.tracker, native, state, Tracking.Buffer) : NO_TRACKING;
+	const tracked = heap == HeapType.Default ? track(r.tracker, native, state, Tracking.Buffer) : NO_TRACKING;
 	put(r.buffers, id, { native: native, placement: made.placement, address: address, heap: heap, tracked: tracked, lastUse: 0, slice: 0, pointer: 0 });
 	if (made.holdsOldBytes) { return zeroBuffer(r, ring, id, size); }
 	return Result.ok(null);
@@ -105,9 +107,9 @@ export function useBuffer(ref r: Resources, id: uint32, index: int32, state: uin
 		transition(r.tracker, buffer.tracked, state);
 		return;
 	}
-	const fixed = fixedState(buffer.heap);
+	const fixed = initialState(buffer.heap);
 	if ((fixed & state) != state) {
-		stop(`GPUBuffer ${id} lives on heap type ${buffer.heap} in state ${fixed} and cannot take state ${state}`);
+		stop(`GPUBuffer ${id} lives on heap type ${buffer.heap as int32} in state ${fixed} and cannot take state ${state}`);
 	}
 }
 

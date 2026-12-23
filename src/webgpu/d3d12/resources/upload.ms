@@ -1,6 +1,6 @@
 import { dx12ResourceMap } from "../d3d12.h";
 import { NativeError, checked } from "../frame.ms";
-import { HEAP_UPLOAD, alignUp, allocateBuffer, releaseNow } from "../memory.ms";
+import { HeapType, alignUp, allocateBuffer, releaseNow } from "../memory.ms";
 import { STATE_GENERIC_READ } from "../tracker.ms";
 import { Resources, UploadPage } from "./state.ms";
 
@@ -16,7 +16,7 @@ struct Staged {
 }
 
 function uploadPage(ref r: Resources, capacity: uint64): Result<UploadPage, NativeError> {
-	const made = try allocateBuffer(r.memory, capacity, HEAP_UPLOAD, STATE_GENERIC_READ, false, true);
+	const made = try allocateBuffer(r.memory, capacity, HeapType.Upload, STATE_GENERIC_READ, false, true);
 	let pointer: uint64 = 0;
 	const mapped = checked(dx12ResourceMap(made.native, 0, 0, pointer));
 	if (!mapped.ok) {

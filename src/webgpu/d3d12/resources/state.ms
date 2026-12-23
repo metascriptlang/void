@@ -2,6 +2,7 @@ import { FormatInfo } from "../conv.ms";
 import { FrameRing } from "../frame.ms";
 import {
 	COMMITTED,
+	HeapType,
 	Memory,
 	Placement,
 	closeMemory,
@@ -21,7 +22,7 @@ export struct BufferNative {
 	native: uint64;
 	placement: Placement;
 	address: uint64;
-	heap: int32;
+	heap: HeapType;
 	tracked: int32;
 	lastUse: uint64;
 	slice: uint64;
@@ -58,7 +59,7 @@ export struct Resources {
 	uploads: Vec<UploadPages>;
 }
 
-const NO_BUFFER: BufferNative = { native: 0, placement: COMMITTED, address: 0, heap: 0, tracked: NO_TRACKING, lastUse: 0, slice: 0, pointer: 0 };
+const NO_BUFFER: BufferNative = { native: 0, placement: COMMITTED, address: 0, heap: HeapType.Default, tracked: NO_TRACKING, lastUse: 0, slice: 0, pointer: 0 };
 const NO_FORMAT: FormatInfo = {
 	texture: 0,
 	shaderResource: 0,

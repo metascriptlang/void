@@ -2,9 +2,6 @@ import { dx12BufferCreate, dx12HeapCreate, dx12Release, dx12TextureAllocationInf
 import { FrameRing, NativeError, checked, recording, retire, stop } from "./frame.ms";
 import { NO_NODE, OffsetAllocator, offsetAllocate, offsetFree, sized } from "../vulkan/memory.ms";
 
-export const HEAP_DEFAULT: int32 = 1;
-export const HEAP_UPLOAD: int32 = 2;
-export const HEAP_READBACK: int32 = 3;
 export const HEAP_BYTES: uint64 = 4 * 1024 * 1024;
 const ALLOW_ONLY_BUFFERS: uint32 = 0xc0;
 const ALLOW_ONLY_NON_RT_DS_TEXTURES: uint32 = 0x44;
@@ -18,6 +15,12 @@ struct Heap {
 	everUsed: uint64;
 }
 
+export enum HeapType {
+	Default = 1,
+	Upload = 2,
+	Readback = 3,
+}
+
 export enum HeapKind {
 	Buffers,
 	UploadBuffers,
@@ -26,7 +29,7 @@ export enum HeapKind {
 
 struct HeapList {
 	kind: HeapKind;
-	heapType: int32;
+	heapType: HeapType;
 	heapFlags: uint32;
 	heaps: Vec<Heap>;
 }
@@ -64,9 +67,9 @@ export function openMemory(device: uint64): Memory {
 	let memory = closedMemory();
 	memory.device = device;
 	memory.lists = [
-		{ kind: HeapKind.Buffers, heapType: HEAP_DEFAULT, heapFlags: ALLOW_ONLY_BUFFERS, heaps: [] },
-		{ kind: HeapKind.UploadBuffers, heapType: HEAP_UPLOAD, heapFlags: ALLOW_ONLY_BUFFERS, heaps: [] },
-		{ kind: HeapKind.Textures, heapType: HEAP_DEFAULT, heapFlags: ALLOW_ONLY_NON_RT_DS_TEXTURES, heaps: [] },
+		{ kind: HeapKind.Buffers, heapType: HeapType.Default, heapFlags: ALLOW_ONLY_BUFFERS, heaps: [] },
+		{ kind: HeapKind.UploadBuffers, heapType: HeapType.Upload, heapFlags: ALLOW_ONLY_BUFFERS, heaps: [] },
+		{ kind: HeapKind.Textures, heapType: HeapType.Default, heapFlags: ALLOW_ONLY_NON_RT_DS_TEXTURES, heaps: [] },
 	];
 	return memory;
 }
@@ -78,10 +81,12 @@ function listOf(this m: Memory, kind: HeapKind): int32 {
 	return NOT_PLACED;
 }
 
-function bufferKind(heapType: int32): HeapKind | null {
-	if (heapType == HEAP_DEFAULT) { return HeapKind.Buffers; }
-	if (heapType == HEAP_UPLOAD) { return HeapKind.UploadBuffers; }
-	return null;
+function bufferKind(heapType: HeapType): HeapKind | null {
+	return match (heapType) {
+		HeapType.Default => HeapKind.Buffers,
+		HeapType.Upload => HeapKind.UploadBuffers,
+		HeapType.Readback => null,
+	};
 }
 
 @inline export function alignUp(value: uint64, alignment: uint64): uint64 {
@@ -94,7 +99,7 @@ function reserve(ref m: Memory, list: int32, bytes: uint64): Result<Placement, N
 		if (range.ok) { return Result.ok({ list: list, heap: i, node: range.value.node }); }
 	}
 	let native: uint64 = 0;
-	try checked(dx12HeapCreate(m.device, HEAP_BYTES, m.lists[list].heapType, m.lists[list].heapFlags, native));
+	try checked(dx12HeapCreate(m.device, HEAP_BYTES, m.lists[list].heapType as int32, m.lists[list].heapFlags, native));
 	let offsets = OffsetAllocator.sized(HEAP_BYTES as uint32, HEAP_RANGES);
 	const range = offsetAllocate(offsets, bytes as uint32);
 	if (!range.ok) { stop(`a new ${HEAP_BYTES}-byte heap has no room for ${bytes} bytes`); }
@@ -107,16 +112,16 @@ function unreserve(ref m: Memory, placement: Placement): void {
 	if (!freed.ok) { stop(`heap ${placement.heap} of list ${placement.list} gave back range ${placement.node} twice`); }
 }
 
-function committed(ref m: Memory, size: uint64, heapType: int32, state: uint32, unordered: boolean): Result<Allocation, NativeError> {
+function committed(ref m: Memory, size: uint64, heapType: HeapType, state: uint32, unordered: boolean): Result<Allocation, NativeError> {
 	let native: uint64 = 0;
-	try checked(dx12BufferCreate(m.device, 0, 0, size, heapType, state, unordered ? 1 : 0, native));
+	try checked(dx12BufferCreate(m.device, 0, 0, size, heapType as int32, state, unordered ? 1 : 0, native));
 	return Result.ok({ native: native, placement: COMMITTED, holdsOldBytes: false });
 }
 
 export function allocateBuffer(
 	ref m: Memory,
 	size: uint64,
-	heapType: int32,
+	heapType: HeapType,
 	state: uint32,
 	unordered: boolean,
 	pooled: boolean,
@@ -128,7 +133,7 @@ export function allocateBuffer(
 	}
 	const placement = try reserve(m, m.listOf(kind), bytes);
 	let native: uint64 = 0;
-	const created = checked(dx12BufferCreate(m.device, m.heapOf(placement), m.offsetOf(placement), size, heapType, state, unordered ? 1 : 0, native));
+	const created = checked(dx12BufferCreate(m.device, m.heapOf(placement), m.offsetOf(placement), size, heapType as int32, state, unordered ? 1 : 0, native));
 	if (!created.ok) {
 		unreserve(m, placement);
 		return Result.err(created.error);
