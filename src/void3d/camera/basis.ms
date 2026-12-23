@@ -1,17 +1,7 @@
 import { EPSILON, Mat4, Quat, Vec3, normalized, quatOfRotation, vec3 } from "../../math/math3d";
 import { cosf, sinf } from "../../math/scalar";
+import { finiteMatrix, finiteVec } from "../colliderMath";
 import { Camera3D, CameraBasis, CameraError } from "./view";
-
-function finiteWorld(world: Mat4): boolean {
-	return Number.isFinite(world.m11) && Number.isFinite(world.m12) &&
-		Number.isFinite(world.m13) && Number.isFinite(world.m14) &&
-		Number.isFinite(world.m21) && Number.isFinite(world.m22) &&
-		Number.isFinite(world.m23) && Number.isFinite(world.m24) &&
-		Number.isFinite(world.m31) && Number.isFinite(world.m32) &&
-		Number.isFinite(world.m33) && Number.isFinite(world.m34) &&
-		Number.isFinite(world.m41) && Number.isFinite(world.m42) &&
-		Number.isFinite(world.m43) && Number.isFinite(world.m44);
-}
 
 function boundedAxis(axis: Vec3): Vec3 {
 	const largest: float32 =
@@ -39,7 +29,7 @@ export function fromWorld(
 	world: Mat4,
 	request: Camera3D,
 ): Result<Camera3D, CameraError> {
-	if (!finiteWorld(world)) { return Result.err(CameraError.NonFinitePose); }
+	if (!finiteMatrix(world)) { return Result.err(CameraError.NonFinitePose); }
 	if (world.m14 != 0.0 || world.m24 != 0.0 || world.m34 != 0.0 || world.m44 != 1.0) {
 		return Result.err(CameraError.BadWorldPose);
 	}
@@ -62,7 +52,7 @@ export function fromWorld(
 }
 
 export function validOrientation(basis: CameraBasis): boolean {
-	return basis.right.finitePoint() && basis.up.finitePoint() && basis.forward.finitePoint() &&
+	return finiteVec(basis.right) && finiteVec(basis.up) && finiteVec(basis.forward) &&
 		Math.abs(basis.right.lengthSquared() - 1.0) <= 1e-4 &&
 		Math.abs(basis.up.lengthSquared() - 1.0) <= 1e-4 &&
 		Math.abs(basis.forward.lengthSquared() - 1.0) <= 1e-4 &&
@@ -128,8 +118,4 @@ export function makeCameraMatrix(this basis: CameraBasis, eye: Vec3): Mat4 {
 		m43: -basis.forward.dot(eye),
 		m44: 1.0,
 	};
-}
-
-export function finitePoint(this point: Vec3): boolean {
-	return Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z);
 }

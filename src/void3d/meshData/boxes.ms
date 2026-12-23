@@ -1,5 +1,6 @@
 import { Vec3, vec3 } from "../../math/math3d";
 import { cosf, sinf } from "../../math/scalar";
+import { finiteVec } from "../colliderMath";
 import { addQuad, addSpannedQuad } from "./append";
 import { MeshData, MeshError, Rgba, Uv } from "./mesh";
 
@@ -113,9 +114,7 @@ export function addUniformTexturedCube(
 		return Result.err(MeshError.UvScaleParameters);
 	}
 	const span: Vec3 = size.scaled(scale);
-	if (!Number.isFinite(span.x) || !Number.isFinite(span.y) || !Number.isFinite(span.z)) {
-		return Result.err(MeshError.UvRange);
-	}
+	if (!finiteVec(span)) { return Result.err(MeshError.UvRange); }
 	return addCube(data, size, centered, color, scale);
 }
 

@@ -5,7 +5,7 @@
 import { Vec3, Mat4, inverse, multiplyAffine } from "../math/math3d";
 import { Ray, transformed } from "./ray";
 import { Sphere3D } from "./sphere";
-import { finiteVec, FLOAT32_LIMIT } from "./colliderMath";
+import { finiteMatrix, finiteVec, FLOAT32_LIMIT } from "./colliderMath";
 
 export struct TransformFrame {
 	mat: Mat4;
@@ -18,15 +18,6 @@ export enum TransformError {
 	OutOfRange,
 }
 
-function isFiniteMatrix(this m: Mat4): boolean {
-	return Number.isFinite(m.m11) && Number.isFinite(m.m12) && Number.isFinite(m.m13) &&
-		Number.isFinite(m.m14) && Number.isFinite(m.m21) && Number.isFinite(m.m22) &&
-		Number.isFinite(m.m23) && Number.isFinite(m.m24) && Number.isFinite(m.m31) &&
-		Number.isFinite(m.m32) && Number.isFinite(m.m33) && Number.isFinite(m.m34) &&
-		Number.isFinite(m.m41) && Number.isFinite(m.m42) && Number.isFinite(m.m43) &&
-		Number.isFinite(m.m44);
-}
-
 function isZeroMatrix(this m: Mat4): boolean {
 	return m.m11 == 0.0 && m.m12 == 0.0 && m.m13 == 0.0 && m.m14 == 0.0 &&
 		m.m21 == 0.0 && m.m22 == 0.0 && m.m23 == 0.0 && m.m24 == 0.0 &&
@@ -37,7 +28,7 @@ function isZeroMatrix(this m: Mat4): boolean {
 // TransformCollider.set_mat, TransformCollider.hx:18-22. A singular matrix inverts to zero in
 // Heaps and every query then runs against a collapsed ray; here it is Singular.
 export function transformFrame(mat: Mat4): Result<TransformFrame, TransformError> {
-	if (!mat.isFiniteMatrix()) { return Result.err(TransformError.NonFinite); }
+	if (!finiteMatrix(mat)) { return Result.err(TransformError.NonFinite); }
 	const inverted: Mat4 = inverse(mat);
 	if (inverted.isZeroMatrix()) { return Result.err(TransformError.Singular); }
 	return Result.ok({ mat: mat, invMat: inverted });
@@ -60,7 +51,7 @@ export function composed(
 	this frame: TransformFrame,
 	m: Mat4,
 ): Result<TransformFrame, TransformError> {
-	if (!m.isFiniteMatrix()) { return Result.err(TransformError.NonFinite); }
+	if (!finiteMatrix(m)) { return Result.err(TransformError.NonFinite); }
 	return transformFrame(multiplyAffine(m, frame.mat));
 }
 

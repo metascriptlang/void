@@ -2,12 +2,11 @@ import {
 	Mat4, Vec3, determinant3x3, normalMatrix, transformDirection, vec3,
 } from "../../math/math3d";
 import { Bounds3D, addPoint } from "../bounds";
+import { FLOAT32_LIMIT, finiteVec } from "../colliderMath";
 import { MAX_MESH_VERTICES, MeshData, MeshError, validVertexStorage } from "./mesh";
 
-const FLOAT32_MAX: float64 = 3.4028234663852886e38;
-
 function coordinateInRange(value: float64): boolean {
-	return value >= -FLOAT32_MAX && value <= FLOAT32_MAX;
+	return value >= -FLOAT32_LIMIT && value <= FLOAT32_LIMIT;
 }
 
 // Gives every triangle corner a vertex of its own and drops the indices, Bevy's
@@ -91,9 +90,7 @@ export function recomputeNormals(ref data: MeshData): Result<void, MeshError> {
 export function translate(ref data: MeshData, offset: Vec3): Result<void, MeshError> {
 	const width: int32 = data.stride();
 	if (!data.validVertexStorage()) { return Result.err(MeshError.VertexStorage); }
-	if (!Number.isFinite(offset.x) || !Number.isFinite(offset.y) || !Number.isFinite(offset.z)) {
-		return Result.err(MeshError.TranslationOffset);
-	}
+	if (!finiteVec(offset)) { return Result.err(MeshError.TranslationOffset); }
 	for (let at = 0; at < data.vertices.length; at += width) {
 		const x: float64 = (data.vertices[at] as float64) + (offset.x as float64);
 		const y: float64 = (data.vertices[at + 1] as float64) + (offset.y as float64);
@@ -177,10 +174,7 @@ export function transform(ref data: MeshData, matrix: Mat4): Result<void, MeshEr
 	let vertices: Vec<float32> = [...data.vertices];
 	for (let at = 0; at < vertices.length; at += width) {
 		const point: Vec3 = vec3(vertices[at], vertices[at + 1], vertices[at + 2]) * matrix;
-		if (!Number.isFinite(point.x) || !Number.isFinite(point.y)
-			|| !Number.isFinite(point.z)) {
-			return Result.err(MeshError.PositionRange);
-		}
+		if (!finiteVec(point)) { return Result.err(MeshError.PositionRange); }
 		const normal: Vec3 = vec3(vertices[at + 3], vertices[at + 4], vertices[at + 5])
 			.transformDirection(normals).normalized();
 		vertices[at] = point.x;

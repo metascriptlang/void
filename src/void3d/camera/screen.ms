@@ -1,7 +1,7 @@
 import { Mat4, Vec3, Vec4, vec3 } from "../../math/math3d";
 import { LowResView, ViewPoint } from "../blit";
+import { finiteVec } from "../colliderMath";
 import { Ray } from "../ray";
-import { finitePoint } from "./basis";
 import { CameraView } from "./view";
 
 // h3d.Camera.project: a world point to the framebuffer pixel the blit puts it on, with the depth
@@ -61,9 +61,9 @@ export function supportsScreenRays(this inverseViewProj: Mat4): boolean {
 		const ndc: ViewPoint = { x: x, y: y };
 		const atNear: Vec3 = unproject(ndc, 0.0, inverseViewProj);
 		const atFar: Vec3 = unproject(ndc, 1.0, inverseViewProj);
-		if (!atNear.finitePoint() || !atFar.finitePoint()) { return false; }
+		if (!finiteVec(atNear) || !finiteVec(atFar)) { return false; }
 		const ray: Ray = Ray.fromPoints(atNear, atFar);
-		if (!ray.direction.finitePoint() || ray.direction.lengthSquared() <= 0.0) { return false; }
+		if (!finiteVec(ray.direction) || ray.direction.lengthSquared() <= 0.0) { return false; }
 	}
 	return true;
 }

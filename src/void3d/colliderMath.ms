@@ -1,4 +1,4 @@
-import { Vec3, vec3 } from "../math/math3d";
+import { Mat4, Vec3, vec3 } from "../math/math3d";
 
 export struct Wide3 {
 	x: float64;
@@ -32,8 +32,17 @@ export function wideCross(a: Wide3, b: Wide3): Wide3 {
 	return { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x };
 }
 
-export function finiteVec(v: Vec3): boolean {
+@inline export function finiteVec(v: Vec3): boolean {
 	return Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
+}
+
+export function finiteMatrix(m: Mat4): boolean {
+	return Number.isFinite(m.m11) && Number.isFinite(m.m12) && Number.isFinite(m.m13) &&
+		Number.isFinite(m.m14) && Number.isFinite(m.m21) && Number.isFinite(m.m22) &&
+		Number.isFinite(m.m23) && Number.isFinite(m.m24) && Number.isFinite(m.m31) &&
+		Number.isFinite(m.m32) && Number.isFinite(m.m33) && Number.isFinite(m.m34) &&
+		Number.isFinite(m.m41) && Number.isFinite(m.m42) && Number.isFinite(m.m43) &&
+		Number.isFinite(m.m44);
 }
 
 export function fitsFloat32(v: Wide3): boolean {

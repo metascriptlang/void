@@ -1,4 +1,5 @@
 import { Vec3, Quat, vec3 } from "../math/math3d";
+import { finiteVec } from "./colliderMath";
 import { Transform3D } from "./scene";
 
 export enum AnimationComponent {
@@ -50,10 +51,6 @@ function allComponents(): BitSet<AnimationComponent> {
 	return AnimationComponent.Translation | AnimationComponent.Rotation | AnimationComponent.Scale;
 }
 
-function finiteVector(this value: Readonly<Vec3>): boolean {
-	return Number.isFinite(value.x) && Number.isFinite(value.y) && Number.isFinite(value.z);
-}
-
 function checkedQuaternion(this value: Readonly<Quat>): Result<void, AnimationComposeError> {
 	if (!Number.isFinite(value.x) || !Number.isFinite(value.y) ||
 		!Number.isFinite(value.z) || !Number.isFinite(value.w)) {
@@ -76,8 +73,8 @@ function checkedSample(
 		return Result.err(AnimationComposeError.Shape);
 	}
 	if ((sample.present.has(AnimationComponent.Translation) &&
-		!sample.value.position.finiteVector()) ||
-		(sample.present.has(AnimationComponent.Scale) && !sample.value.scale.finiteVector())) {
+		!finiteVec(sample.value.position)) ||
+		(sample.present.has(AnimationComponent.Scale) && !finiteVec(sample.value.scale))) {
 		return Result.err(AnimationComposeError.NonFinite);
 	}
 	if (sample.present.has(AnimationComponent.Rotation)) {

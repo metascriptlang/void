@@ -1,5 +1,6 @@
 import { Mat4 } from "../../math/math3d";
-import { finitePoint, validOrientation } from "./basis";
+import { finiteVec } from "../colliderMath";
+import { validOrientation } from "./basis";
 import { SnappedEye, offsetView, snapEye } from "./projection";
 import { supportsScreenRays } from "./screen";
 import {
@@ -52,7 +53,7 @@ export function resolve(
 }
 
 function checkPose(this camera: Camera3D): Result<void, CameraError> {
-	if (!camera.position.finitePoint()) {
+	if (!finiteVec(camera.position)) {
 		return Result.err(CameraError.NonFinitePose);
 	}
 	const orientation: CameraBasis | null = camera.orientation;
