@@ -1,3 +1,5 @@
+import { sqrtf } from "../../math/mat4";
+
 export enum ClusterError {
 	ScreenSize,
 	ZSlices,
@@ -68,8 +70,6 @@ function powOf(base: float32, exponent: float32): float32 {
 	return Math.pow(base as float64, exponent as float64) as float32;
 }
 
-export function sqrtOf(value: float32): float32 { return Math.sqrt(value as float64) as float32; }
-
 // ClusterConfig::dimensions_for_screen_size followed by Clusters::update: the requested counts,
 // then the tile size that covers the screen with them and the counts that tile size needs.
 export function gridFor(
@@ -88,7 +88,7 @@ export function gridFor(
 			if (layout.total < layout.zSlices) { return Result.err(ClusterError.Total); }
 			const aspect: float32 = (screenWidth as float32) / (screenHeight as float32);
 			const perLayer: float32 = (layout.total as float32) / (layout.zSlices as float32);
-			const rows: float32 = sqrtOf(perLayer / aspect);
+			const rows: float32 = sqrtf(perLayer / aspect);
 			requestedX = (rows * aspect) as int32;
 			requestedY = rows as int32;
 			if (requestedX == 0) {
