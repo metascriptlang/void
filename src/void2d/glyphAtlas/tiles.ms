@@ -1,5 +1,35 @@
-import { GlyphAtlas, GlyphTile, NO_GLYPH_PAGE } from "./atlas";
+import { GlyphAtlas, GlyphPage, GlyphTile, NO_GLYPH_PAGE } from "./atlas";
 import { AtlasError, transientRefusal } from "./errors";
+
+export struct TileSpot {
+	page: GlyphPage;
+	x: int32;
+	y: int32;
+}
+
+export struct TileBox {
+	left: int32;
+	top: int32;
+	width: int32;
+	height: int32;
+}
+
+export function hasArea(corners: Readonly<Span<int32>>): boolean {
+	return corners[2] > corners[0] && corners[3] > corners[1];
+}
+
+export function boxOf(corners: Readonly<Span<int32>>): TileBox {
+	return {
+		left: corners[0],
+		top: corners[1],
+		width: Math.max(corners[2] - corners[0], 0),
+		height: Math.max(corners[3] - corners[1], 0),
+	};
+}
+
+export function inked(this box: TileBox): boolean {
+	return box.width > 0 && box.height > 0;
+}
 
 export function release(this atlas: GlyphAtlas, index: int32): void {
 	if (atlas.tiles[index].refs > 0) {
@@ -8,23 +38,44 @@ export function release(this atlas: GlyphAtlas, index: int32): void {
 	}
 }
 
-export function forget(atlas: GlyphAtlas, index: int32): void {
+export function forget(this atlas: GlyphAtlas, index: int32): void {
 	atlas.index.delete(atlas.tiles[index].key);
 	atlas.tiles[index].page = NO_GLYPH_PAGE;
 	atlas.tiles[index].refs = -1;
 	atlas.freeTiles.push(index);
 }
 
-function dropUnusedEmpties(atlas: GlyphAtlas): void {
+function dropUnusedEmpties(this atlas: GlyphAtlas): void {
 	for (let i = 0; i < (atlas.tiles.length as int32); i++) {
-		if (atlas.tiles[i].page == NO_GLYPH_PAGE && atlas.tiles[i].refs == 0 && i != atlas.emptyTile) {
-			forget(atlas, i);
+		if (
+			atlas.tiles[i].page == NO_GLYPH_PAGE &&
+			atlas.tiles[i].refs == 0 &&
+			i != atlas.emptyTile
+		) {
+			atlas.forget(i);
 		}
 	}
 }
 
-export function record(this atlas: GlyphAtlas, packedKey: uint64, tile: GlyphTile): int32 {
-	if (tile.page == NO_GLYPH_PAGE) { dropUnusedEmpties(atlas); }
+export function record(
+	this atlas: GlyphAtlas,
+	packedKey: uint64,
+	spot: TileSpot,
+	box: TileBox,
+): int32 {
+	if (spot.page == NO_GLYPH_PAGE) { atlas.dropUnusedEmpties(); }
+	const tile: GlyphTile = {
+		page: spot.page,
+		x: spot.x,
+		y: spot.y,
+		width: box.width,
+		height: box.height,
+		left: box.left,
+		top: box.top,
+		refs: 1,
+		released: -1,
+		key: packedKey,
+	};
 	let index: int32 = atlas.tiles.length as int32;
 	if ((atlas.freeTiles.length as int32) > 0) {
 		index = atlas.freeTiles.pop();
@@ -43,7 +94,15 @@ export function retainEmpty(this atlas: GlyphAtlas): int32 {
 		return atlas.emptyTile;
 	}
 	atlas.tiles.push({
-		page: NO_GLYPH_PAGE, x: 0, y: 0, width: 0, height: 0, left: 0, top: 0, refs: 1, released: -1,
+		page: NO_GLYPH_PAGE,
+		x: 0,
+		y: 0,
+		width: 0,
+		height: 0,
+		left: 0,
+		top: 0,
+		refs: 1,
+		released: -1,
 		key: 0xFFFFFFFFFFFFFFFF,
 	});
 	atlas.emptyTile = (atlas.tiles.length as int32) - 1;
@@ -51,7 +110,9 @@ export function retainEmpty(this atlas: GlyphAtlas): int32 {
 }
 
 export function refuseKey(
-	this atlas: GlyphAtlas, packedKey: uint64, error: AtlasError,
+	this atlas: GlyphAtlas,
+	packedKey: uint64,
+	error: AtlasError,
 ): Result<int32, AtlasError> {
 	if (!transientRefusal(error)) { atlas.refused.set(packedKey, error); }
 	return Result.err(error);

@@ -6,11 +6,12 @@ import {
 	void2dGlyphSdfRasterize,
 } from "../glyph";
 import { glyphSdfBox } from "../glyphBoxes";
-import { GlyphKey, packed } from "./acquire";
-import { GlyphAtlas, GlyphPage, NO_GLYPH_PAGE, PageKind } from "./atlas";
+import { GlyphKey, packed, retained } from "./acquire";
+import { GlyphAtlas, PageKind } from "./atlas";
 import { AtlasError, RASTER_NO_MEMORY, unknownCode } from "./errors";
-import { allocate } from "./slots";
-import { record, refuseKey } from "./tiles";
+import { pageHandle } from "./pages";
+import { placeTile } from "./slots";
+import { TileBox, TileSpot, boxOf, inked, record, refuseKey } from "./tiles";
 
 export function sdfRasterRefusal(code: int32): AtlasError {
 	return match (code) {
@@ -25,7 +26,12 @@ export function sdfRasterRefusal(code: int32): AtlasError {
 
 export function sdfKey(face: int32, glyph: int32): GlyphKey {
 	return {
-		kind: PageKind.Sdf, face: face, glyph: glyph, sizePx: 0.0, variant: 0, outline: 0,
+		kind: PageKind.Sdf,
+		face: face,
+		glyph: glyph,
+		sizePx: 0.0,
+		variant: 0,
+		outline: 0,
 	};
 }
 
@@ -35,41 +41,21 @@ export function acquireSdf(
 	glyph: int32,
 ): Result<int32, AtlasError> {
 	const packedKey: uint64 = sdfKey(face, glyph).packed();
-	const hit = atlas.index.get(packedKey);
-	if (hit !== null) {
-		atlas.tiles[hit].refs = atlas.tiles[hit].refs + 1;
-		return Result.ok(hit);
-	}
+	const held = atlas.retained(packedKey);
+	if (held !== null) { return Result.ok(held); }
 	const known = atlas.refused.get(packedKey);
 	if (known !== null) { return Result.err(known); }
-	const box = glyphSdfBox(face, glyph);
-	if (box[4] != 0) { return Result.err(AtlasError.SdfCubicOutline); }
-	const left: int32 = box[0];
-	const top: int32 = box[1];
-	const width: int32 = box[2] - left;
-	const height: int32 = box[3] - top;
-	let page: GlyphPage = NO_GLYPH_PAGE;
-	let x: int32 = 0;
-	let y: int32 = 0;
-	if (width > 0 && height > 0) {
-		const placed = try allocate(atlas, PageKind.Sdf, width, height);
-		page = placed[0];
-		x = placed[1];
-		y = placed[2];
-		const code: int32 = void2dGlyphSdfRasterize(face, glyph,
-			atlas.pages[page as int32].handle as int32, x, y, width, height);
+	const corners = glyphSdfBox(face, glyph);
+	if (corners[4] != 0) { return Result.err(AtlasError.SdfCubicOutline); }
+	const box: TileBox = boxOf(corners);
+	const spot: TileSpot = try atlas.placeTile(PageKind.Sdf, box);
+	if (box.inked()) {
+		const code: int32 = void2dGlyphSdfRasterize(
+			face, glyph,
+			atlas.pageHandle(spot.page) as int32, spot.x, spot.y, box.width, box.height,
+		);
 		if (code != 0) { return atlas.refuseKey(packedKey, sdfRasterRefusal(code)); }
 		atlas.generations = atlas.generations + 1;
 	}
-	return Result.ok(atlas.record(packedKey, {
-		page: page,
-		x: x,
-		y: y,
-		width: width > 0 ? width : 0,
-		height: height > 0 ? height : 0,
-		left: left,
-		top: top,
-		refs: 1, released: -1,
-		key: packedKey,
-	}));
+	return Result.ok(atlas.record(packedKey, spot, box));
 }

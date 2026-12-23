@@ -1,7 +1,6 @@
 import {
 	void2dGlyphPageClear,
 	void2dGlyphPageClearBox,
-	void2dGlyphPageCreate,
 	void2dGlyphPageImage,
 } from "../glyph";
 import {
@@ -20,25 +19,29 @@ import {
 	PageKind,
 } from "./atlas";
 import { AtlasError } from "./errors";
-import { newPage } from "./pages";
-import { forget, release } from "./tiles";
+import { addPage } from "./pages";
+import { TileBox, TileSpot, forget, inked, release } from "./tiles";
 
 // Gives a placed tile's slot back to its page with its texels zeroed, so a later tile there, or
 // one beside it sampling its 1 px gutter, reads no stale coverage.
-function freeSlot(atlas: GlyphAtlas, index: int32): void {
+function freeSlot(this atlas: GlyphAtlas, index: int32): void {
 	const t: GlyphTile = atlas.tiles[index];
 	if (t.page == NO_GLYPH_PAGE || t.width <= 0 || t.height <= 0) { return; }
 	const p: int32 = t.page as int32;
 	const corner: int32 = t.y * atlas.pageSize + t.x;
 	const slot: ShelfAllocation | null = atlas.pages[p].allocations.get(corner);
 	if (slot == null) {
-		console.log(`void2d glyph atlas: tile ${index} at ${t.x},${t.y} on page ${p} holds no slot`);
+		console.log(
+			`void2d glyph atlas: tile ${index} at ${t.x},${t.y} on page ${p} holds no slot`,
+		);
 		unreachable;
 	}
 	atlas.pages[p].slots.deallocate(slot.id, slot.generation);
 	atlas.pages[p].allocations.delete(corner);
 	atlas.pages[p].placedArea -= (t.width + GLYPH_GUTTER) * (t.height + GLYPH_GUTTER);
-	void2dGlyphPageClearBox(atlas.pages[p].handle as int32, slot.x, slot.y, slot.width, slot.height);
+	void2dGlyphPageClearBox(
+		atlas.pages[p].handle as int32, slot.x, slot.y, slot.width, slot.height,
+	);
 }
 
 export function discard(this atlas: GlyphAtlas, index: int32): void {
@@ -46,86 +49,55 @@ export function discard(this atlas: GlyphAtlas, index: int32): void {
 		atlas.release(index);
 		return;
 	}
-	freeSlot(atlas, index);
-	forget(atlas, index);
+	atlas.freeSlot(index);
+	atlas.forget(index);
 	atlas.rasterizations = atlas.rasterizations - 1;
 }
 
-function liveTilesOn(atlas: GlyphAtlas, page: GlyphPage): int32 {
-	let live: int32 = 0;
+function holdsLive(this atlas: GlyphAtlas, page: GlyphPage): boolean {
 	for (let i = 0; i < (atlas.tiles.length as int32); i++) {
-		if (atlas.tiles[i].page == page && atlas.tiles[i].refs > 0) { live = live + 1; }
+		if (atlas.tiles[i].page == page && atlas.tiles[i].refs > 0) { return true; }
 	}
-	return live;
+	return false;
 }
 
 // A page a replay read this frame takes no queue write until the frame's submit
 // (webgpu/validate.ms writeTextureRefusal), so a new tile goes elsewhere.
-function writable(atlas: GlyphAtlas, page: int32): boolean {
+function writable(this atlas: GlyphAtlas, page: int32): boolean {
 	const image: uint32 = void2dGlyphPageImage(atlas.pages[page].handle as int32);
 	return image == 0 || doorImageReadThisFrame(image) == 0;
 }
 
 function placeOnPage(
-	atlas: GlyphAtlas,
+	this atlas: GlyphAtlas,
 	page: GlyphPage,
 	width: int32,
 	height: int32,
-): Result<[int32, int32], AtlasError> {
-	const slot: ShelfAllocation | null = atlas.pages[page as int32].slots.allocateSlot(width, height);
-	if (slot == null) { return Result.err(AtlasError.Full); }
-	atlas.pages[page as int32].allocations.set(slot.y * atlas.pageSize + slot.x, slot);
-	atlas.pages[page as int32].placedArea += width * height;
-	return Result.ok([slot.x, slot.y]);
+): TileSpot | null {
+	const p: int32 = page as int32;
+	const slot: ShelfAllocation | null = atlas.pages[p].slots.allocateSlot(width, height);
+	if (slot == null) { return null; }
+	atlas.pages[p].allocations.set(slot.y * atlas.pageSize + slot.x, slot);
+	atlas.pages[p].placedArea += width * height;
+	return { page: page, x: slot.x, y: slot.y };
 }
 
-function reclaimPage(atlas: GlyphAtlas, kind: PageKind): Result<GlyphPage, AtlasError> {
+function reclaimPage(this atlas: GlyphAtlas, kind: PageKind): GlyphPage | null {
 	for (let p = 0; p < (atlas.pages.length as int32); p++) {
 		const page: GlyphPage = p as GlyphPage;
-		if (atlas.pages[p].kind != kind || !writable(atlas, p)) { continue; }
-		if (atlas.pages[p].drawnFrame == atlas.frame) { continue; }
-		if (liveTilesOn(atlas, page) != 0) { continue; }
+		if (atlas.pages[p].kind != kind || !atlas.writable(p)) { continue; }
+		if (atlas.pages[p].drawnFrame == atlas.frame || atlas.holdsLive(page)) { continue; }
 		for (let i = 0; i < (atlas.tiles.length as int32); i++) {
-			if (atlas.tiles[i].page == page) { forget(atlas, i); }
+			if (atlas.tiles[i].page == page) { atlas.forget(i); }
 		}
 		atlas.pages[p].slots.clearSlots();
 		atlas.pages[p].allocations = new Map<int32, ShelfAllocation>();
 		atlas.pages[p].placedArea = 0;
 		void2dGlyphPageClear(atlas.pages[p].handle as int32);
 		atlas.reclaims = atlas.reclaims + 1;
-		return Result.ok(page);
+		return page;
 	}
-	return Result.err(AtlasError.Full);
-}
-
-export function allocate(
-	atlas: GlyphAtlas,
-	kind: PageKind,
-	width: int32,
-	height: int32,
-): Result<[GlyphPage, int32, int32], AtlasError> {
-	const w: int32 = width + GLYPH_GUTTER;
-	const h: int32 = height + GLYPH_GUTTER;
-	if (w > atlas.pageSize || h > atlas.pageSize) { return Result.err(AtlasError.TooLarge); }
-	for (let p = 0; p < (atlas.pages.length as int32); p++) {
-		if (atlas.pages[p].kind != kind || !writable(atlas, p)) { continue; }
-		const placed = placeOnPage(atlas, p as GlyphPage, w, h);
-		if (placed.ok) { return Result.ok([p as GlyphPage, placed.value[0], placed.value[1]]); }
-	}
-	let page: GlyphPage = NO_GLYPH_PAGE;
-	const handle: int32 = (atlas.pages.length as int32) < atlas.maxPages
-		? void2dGlyphPageCreate(atlas.pageSize, kind as int32)
-		: -1;
-	if (handle >= 0) {
-		atlas.pages.push(newPage(atlas, kind, handle));
-		page = ((atlas.pages.length as int32) - 1) as GlyphPage;
-	} else {
-		const reclaimed = reclaimPage(atlas, kind);
-		if (!reclaimed.ok) { return evictForRoom(atlas, kind, w, h); }
-		page = reclaimed.value;
-	}
-	const spot = try placeOnPage(atlas, page, w, h);
-	return Result.ok([page, spot[0], spot[1]]);
+	return null;
 }
 
 // At the page cap with no page free of live tiles: frees cached tiles no label holds, those
@@ -133,25 +105,59 @@ export function allocate(
 // evicts its least recently used entries from etagere pages the same way). A tile released in
 // this frame may still be drawn from in it, so only tiles released before it are taken.
 function evictForRoom(
-	atlas: GlyphAtlas,
+	this atlas: GlyphAtlas,
 	kind: PageKind,
-	w: int32,
-	h: int32,
-): Result<[GlyphPage, int32, int32], AtlasError> {
+	width: int32,
+	height: int32,
+): TileSpot | null {
 	let dead: Vec<int32> = new Array(0);
 	for (let i = 0; i < (atlas.tiles.length as int32); i++) {
 		const t: GlyphTile = atlas.tiles[i];
-		if (t.page == NO_GLYPH_PAGE || t.refs != 0 || t.released < 0 || t.released >= atlas.frame) { continue; }
-		if (atlas.pages[t.page as int32].kind == kind && writable(atlas, t.page as int32)) { dead.push(i); }
+		if (t.page == NO_GLYPH_PAGE || t.refs != 0) { continue; }
+		if (t.released < 0 || t.released >= atlas.frame) { continue; }
+		const page: int32 = t.page as int32;
+		if (atlas.pages[page].kind == kind && atlas.writable(page)) { dead.push(i); }
 	}
 	dead.sort((a, b) => atlas.tiles[a].released - atlas.tiles[b].released);
 	for (const i of dead) {
 		const page: GlyphPage = atlas.tiles[i].page;
-		freeSlot(atlas, i);
-		forget(atlas, i);
+		atlas.freeSlot(i);
+		atlas.forget(i);
 		atlas.evictions = atlas.evictions + 1;
-		const spot = placeOnPage(atlas, page, w, h);
-		if (spot.ok) { return Result.ok([page, spot.value[0], spot.value[1]]); }
+		const spot: TileSpot | null = atlas.placeOnPage(page, width, height);
+		if (spot !== null) { return spot; }
 	}
-	return Result.err(AtlasError.Full);
+	return null;
+}
+
+export function allocate(
+	this atlas: GlyphAtlas,
+	kind: PageKind,
+	width: int32,
+	height: int32,
+): Result<TileSpot, AtlasError> {
+	const w: int32 = width + GLYPH_GUTTER;
+	const h: int32 = height + GLYPH_GUTTER;
+	if (w > atlas.pageSize || h > atlas.pageSize) { return Result.err(AtlasError.TooLarge); }
+	for (let p = 0; p < (atlas.pages.length as int32); p++) {
+		if (atlas.pages[p].kind != kind || !atlas.writable(p)) { continue; }
+		const spot: TileSpot | null = atlas.placeOnPage(p as GlyphPage, w, h);
+		if (spot !== null) { return Result.ok(spot); }
+	}
+	let page: GlyphPage | null = atlas.addPage(kind);
+	if (page === null) { page = atlas.reclaimPage(kind); }
+	const spot: TileSpot | null = page === null
+		? atlas.evictForRoom(kind, w, h)
+		: atlas.placeOnPage(page, w, h);
+	if (spot === null) { return Result.err(AtlasError.Full); }
+	return Result.ok(spot);
+}
+
+export function placeTile(
+	this atlas: GlyphAtlas,
+	kind: PageKind,
+	box: TileBox,
+): Result<TileSpot, AtlasError> {
+	if (!box.inked()) { return Result.ok({ page: NO_GLYPH_PAGE, x: 0, y: 0 }); }
+	return atlas.allocate(kind, box.width, box.height);
 }

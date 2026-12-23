@@ -5,7 +5,6 @@ import {
 } from "../glyph";
 import { ShelfAllocation, ShelfAtlas } from "../shelfAtlas";
 import {
-	AtlasPage,
 	GlyphAtlas,
 	GlyphPage,
 	GlyphPageHandle,
@@ -13,30 +12,27 @@ import {
 	PageKind,
 } from "./atlas";
 
-export function newPage(atlas: GlyphAtlas, kind: PageKind, handle: int32): AtlasPage {
-	return {
-		kind: kind, handle: handle as GlyphPageHandle, slots: ShelfAtlas.create(atlas.pageSize, atlas.pageSize),
-		allocations: new Map<int32, ShelfAllocation>(), drawnFrame: -1, placedArea: 0,
-	};
-}
-
-function firstCoveragePage(atlas: GlyphAtlas): int32 {
-	for (let p = 0; p < (atlas.pages.length as int32); p++) {
-		if (atlas.pages[p].kind == PageKind.Coverage) { return p; }
-	}
-	return -1;
+export function addPage(this atlas: GlyphAtlas, kind: PageKind): GlyphPage | null {
+	if ((atlas.pages.length as int32) >= atlas.maxPages) { return null; }
+	const handle: int32 = void2dGlyphPageCreate(atlas.pageSize, kind as int32);
+	if (handle < 0) { return null; }
+	atlas.pages.push({
+		kind: kind,
+		handle: handle as GlyphPageHandle,
+		slots: ShelfAtlas.create(atlas.pageSize, atlas.pageSize),
+		allocations: new Map<int32, ShelfAllocation>(),
+		drawnFrame: -1,
+		placedArea: 0,
+	});
+	return ((atlas.pages.length as int32) - 1) as GlyphPage;
 }
 
 export function ensurePage(this atlas: GlyphAtlas): GlyphPageHandle {
-	let first: int32 = firstCoveragePage(atlas);
-	if (first < 0 && (atlas.pages.length as int32) < atlas.maxPages) {
-		const handle: int32 = void2dGlyphPageCreate(atlas.pageSize, PageKind.Coverage as int32);
-		if (handle >= 0) {
-			atlas.pages.push(newPage(atlas, PageKind.Coverage, handle));
-			first = (atlas.pages.length as int32) - 1;
-		}
+	for (let p = 0; p < (atlas.pages.length as int32); p++) {
+		if (atlas.pages[p].kind == PageKind.Coverage) { return atlas.pages[p].handle; }
 	}
-	return first >= 0 ? atlas.pages[first].handle : NO_GLYPH_PAGE_HANDLE;
+	const added: GlyphPage | null = atlas.addPage(PageKind.Coverage);
+	return added === null ? NO_GLYPH_PAGE_HANDLE : atlas.pageHandle(added);
 }
 
 export function pageCount(this atlas: GlyphAtlas): int32 {

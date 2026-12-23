@@ -3,11 +3,17 @@ import { GlyphKey, cached } from "./acquire";
 import { GlyphAtlas, GlyphTile, PageKind } from "./atlas";
 import { acquireBlank } from "./blank";
 import { AtlasError, transientRefusal } from "./errors";
+import { pageHandle } from "./pages";
 import { discard } from "./slots";
 
 export function colourKey(face: int32, glyph: int32, sizePx: float32): GlyphKey {
 	return {
-		kind: PageKind.Rgba, face: face, glyph: glyph, sizePx: sizePx, variant: 0, outline: 0,
+		kind: PageKind.Rgba,
+		face: face,
+		glyph: glyph,
+		sizePx: sizePx,
+		variant: 0,
+		outline: 0,
 	};
 }
 
@@ -46,8 +52,10 @@ export function acquireColour(
 	const index: int32 = try atlas.acquireBlank(key, width, height, left, top);
 	if (hit || width <= 0 || height <= 0) { return Result.ok(index); }
 	const t: GlyphTile = atlas.tiles[index];
-	const code: int32 = void2dGlyphColourRasterize(key.face, key.glyph, key.sizePx,
-		atlas.pages[t.page as int32].handle as int32, t.x, t.y, width, height);
+	const code: int32 = void2dGlyphColourRasterize(
+		key.face, key.glyph, key.sizePx,
+		atlas.pageHandle(t.page) as int32, t.x, t.y, width, height,
+	);
 	if (code != 0) {
 		atlas.discard(index);
 		return Result.err(colourRasterRefusal(code));
