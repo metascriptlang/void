@@ -131,35 +131,51 @@ struct GlFormat {
 	needsColorBufferFloat: boolean;
 }
 
-const NO_GL_FORMAT: GlFormat = { internalFormat: 0, pixelFormat: 0, pixelType: 0, needsColorBufferFloat: false };
-
-function compressedFormat(internalFormat: int32): GlFormat {
-	return { internalFormat: internalFormat, pixelFormat: 0, pixelType: 0, needsColorBufferFloat: false };
+function glFormat(internalFormat: int32, pixelFormat: int32, pixelType: int32): GlFormat {
+	return {
+		internalFormat: internalFormat,
+		pixelFormat: pixelFormat,
+		pixelType: pixelType,
+		needsColorBufferFloat: false,
+	};
 }
 
+function floatTarget(internalFormat: int32, pixelFormat: int32, pixelType: int32): GlFormat {
+	return {
+		internalFormat: internalFormat,
+		pixelFormat: pixelFormat,
+		pixelType: pixelType,
+		needsColorBufferFloat: true,
+	};
+}
+
+function compressedFormat(internalFormat: int32): GlFormat { return glFormat(internalFormat, 0, 0); }
+
+const NO_GL_FORMAT: GlFormat = glFormat(0, 0, 0);
+
 const GL_FORMATS: GlFormat[] = [
-	{ internalFormat: GL_R8, pixelFormat: GL_RED, pixelType: GL_UNSIGNED_BYTE, needsColorBufferFloat: false },
-	{ internalFormat: GL_RG8, pixelFormat: GL_RG, pixelType: GL_UNSIGNED_BYTE, needsColorBufferFloat: false },
-	{ internalFormat: GL_RGBA8, pixelFormat: GL_RGBA, pixelType: GL_UNSIGNED_BYTE, needsColorBufferFloat: false },
-	{ internalFormat: GL_SRGB8_ALPHA8, pixelFormat: GL_RGBA, pixelType: GL_UNSIGNED_BYTE, needsColorBufferFloat: false },
+	glFormat(GL_R8, GL_RED, GL_UNSIGNED_BYTE),
+	glFormat(GL_RG8, GL_RG, GL_UNSIGNED_BYTE),
+	glFormat(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE),
+	glFormat(GL_SRGB8_ALPHA8, GL_RGBA, GL_UNSIGNED_BYTE),
 	NO_GL_FORMAT,
 	NO_GL_FORMAT,
-	{ internalFormat: GL_RGBA8UI, pixelFormat: GL_RGBA_INTEGER, pixelType: GL_UNSIGNED_BYTE, needsColorBufferFloat: false },
-	{ internalFormat: GL_RGBA8I, pixelFormat: GL_RGBA_INTEGER, pixelType: GL_BYTE, needsColorBufferFloat: false },
-	{ internalFormat: GL_R16F, pixelFormat: GL_RED, pixelType: GL_HALF_FLOAT, needsColorBufferFloat: false },
-	{ internalFormat: GL_RG16F, pixelFormat: GL_RG, pixelType: GL_HALF_FLOAT, needsColorBufferFloat: false },
-	{ internalFormat: GL_RGBA16F, pixelFormat: GL_RGBA, pixelType: GL_HALF_FLOAT, needsColorBufferFloat: false },
-	{ internalFormat: GL_RGBA16UI, pixelFormat: GL_RGBA_INTEGER, pixelType: GL_UNSIGNED_SHORT, needsColorBufferFloat: false },
-	{ internalFormat: GL_R32F, pixelFormat: GL_RED, pixelType: GL_FLOAT, needsColorBufferFloat: true },
-	{ internalFormat: GL_RG32F, pixelFormat: GL_RG, pixelType: GL_FLOAT, needsColorBufferFloat: true },
-	{ internalFormat: GL_RGBA32F, pixelFormat: GL_RGBA, pixelType: GL_FLOAT, needsColorBufferFloat: true },
-	{ internalFormat: GL_RGBA32UI, pixelFormat: GL_RGBA_INTEGER, pixelType: GL_UNSIGNED_INT, needsColorBufferFloat: false },
-	{ internalFormat: GL_R32UI, pixelFormat: GL_RED_INTEGER, pixelType: GL_UNSIGNED_INT, needsColorBufferFloat: false },
-	{ internalFormat: GL_RGB10_A2, pixelFormat: GL_RGBA, pixelType: GL_UNSIGNED_INT_2_10_10_10_REV, needsColorBufferFloat: false },
-	{ internalFormat: GL_R11F_G11F_B10F, pixelFormat: GL_RGB, pixelType: GL_UNSIGNED_INT_10F_11F_11F_REV, needsColorBufferFloat: true },
-	{ internalFormat: GL_DEPTH_COMPONENT16, pixelFormat: GL_DEPTH_COMPONENT, pixelType: GL_UNSIGNED_SHORT, needsColorBufferFloat: false },
-	{ internalFormat: GL_DEPTH_COMPONENT32F, pixelFormat: GL_DEPTH_COMPONENT, pixelType: GL_FLOAT, needsColorBufferFloat: false },
-	{ internalFormat: GL_DEPTH32F_STENCIL8, pixelFormat: GL_DEPTH_STENCIL, pixelType: GL_FLOAT_32_UNSIGNED_INT_24_8_REV, needsColorBufferFloat: false },
+	glFormat(GL_RGBA8UI, GL_RGBA_INTEGER, GL_UNSIGNED_BYTE),
+	glFormat(GL_RGBA8I, GL_RGBA_INTEGER, GL_BYTE),
+	glFormat(GL_R16F, GL_RED, GL_HALF_FLOAT),
+	glFormat(GL_RG16F, GL_RG, GL_HALF_FLOAT),
+	glFormat(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT),
+	glFormat(GL_RGBA16UI, GL_RGBA_INTEGER, GL_UNSIGNED_SHORT),
+	floatTarget(GL_R32F, GL_RED, GL_FLOAT),
+	floatTarget(GL_RG32F, GL_RG, GL_FLOAT),
+	floatTarget(GL_RGBA32F, GL_RGBA, GL_FLOAT),
+	glFormat(GL_RGBA32UI, GL_RGBA_INTEGER, GL_UNSIGNED_INT),
+	glFormat(GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT),
+	glFormat(GL_RGB10_A2, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV),
+	floatTarget(GL_R11F_G11F_B10F, GL_RGB, GL_UNSIGNED_INT_10F_11F_11F_REV),
+	glFormat(GL_DEPTH_COMPONENT16, GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT),
+	glFormat(GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT),
+	glFormat(GL_DEPTH32F_STENCIL8, GL_DEPTH_STENCIL, GL_FLOAT_32_UNSIGNED_INT_24_8_REV),
 	compressedFormat(GL_COMPRESSED_RGBA_S3TC_DXT1),
 	compressedFormat(GL_COMPRESSED_RGBA_S3TC_DXT5),
 	compressedFormat(GL_COMPRESSED_RED_RGTC1),
