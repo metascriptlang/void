@@ -42,6 +42,7 @@ import {
 	GPUComputePipeline,
 	GPUComputePipelineDescriptor,
 	GPUDevice,
+	GPUPassTimestampWrites,
 	GPUExtent3D,
 	GPUIndexFormat,
 	GPUMapMode,
@@ -680,18 +681,36 @@ struct QuerySetSlot {
 	names: Vec<uint32>;
 }
 
-struct ComputeState {
+struct PassMarks {
 	labeled: boolean;
 	timestampSet: uint32;
 	timestampEnd: int32;
+}
+
+let marks: PassMarks = { labeled: false };
+
+function openMarks(label: string | null, writes: GPUPassTimestampWrites): void {
+	marks = {
+		labeled: labelPass(label),
+		timestampSet: writes.querySet.id,
+		timestampEnd: writes.endOfPassWriteIndex,
+	};
+	if (marks.timestampSet != 0 && writes.beginningOfPassWriteIndex >= 0) {
+		writeTimestamp(marks.timestampSet, writes.beginningOfPassWriteIndex);
+	}
+}
+
+function closeMarks(): void {
+	if (marks.timestampSet != 0 && marks.timestampEnd >= 0) { writeTimestamp(marks.timestampSet, marks.timestampEnd); }
+	if (marks.labeled) { endLabel(); }
+}
+
+struct ComputeState {
 	dirty: boolean;
 	pendingBarrier: boolean;
 }
 
 struct PassState {
-	labeled: boolean;
-	timestampSet: uint32;
-	timestampEnd: int32;
 	swapchain: boolean;
 	width: int32;
 	height: int32;
@@ -774,6 +793,8 @@ struct StateCache {
 let pass: PassState = { width: 0 };
 
 function resetPass(): void { pass = { width: 0 }; }
+
+function openPass(extent: GPUExtent3D): void { pass = { width: extent.width, height: extent.height }; }
 
 let bound: BoundState = { appliedPipeline: 0 };
 
@@ -2291,16 +2312,8 @@ export function submit(commandBuffer: GPUCommandBuffer): void {
 }
 
 export function beginRenderPass(encoder: GPUCommandEncoder, descriptor: GPURenderPassDescriptor, extent: GPUExtent3D): GPURenderPassEncoder {
-	pass = {
-		timestampSet: descriptor.timestampWrites.querySet.id,
-		timestampEnd: descriptor.timestampWrites.endOfPassWriteIndex,
-		width: extent.width,
-		height: extent.height,
-	};
-	pass.labeled = labelPass(descriptor.label);
-	if (pass.timestampSet != 0 && descriptor.timestampWrites.beginningOfPassWriteIndex >= 0) {
-		writeTimestamp(pass.timestampSet, descriptor.timestampWrites.beginningOfPassWriteIndex);
-	}
+	openPass(extent);
+	openMarks(descriptor.label, descriptor.timestampWrites);
 	let colorMask = 0;
 	let offscreen = false;
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
@@ -2550,8 +2563,7 @@ export function endPass(): void {
 		if (pass.discardDepth) { oglInvalidateAttachment(GL_DEPTH_ATTACHMENT); }
 		if (pass.discardStencil) { oglInvalidateAttachment(GL_STENCIL_ATTACHMENT); }
 	}
-	if (pass.timestampSet != 0 && pass.timestampEnd >= 0) { writeTimestamp(pass.timestampSet, pass.timestampEnd); }
-	if (pass.labeled) { endLabel(); }
+	closeMarks();
 }
 
 export function setPipeline(pipeline: GPURenderPipeline): void {}
@@ -3402,14 +3414,8 @@ export function createComputePipeline(id: uint32, descriptor: GPUComputePipeline
 }
 
 export function beginComputePass(encoder: GPUCommandEncoder, descriptor: GPUComputePassDescriptor): GPUComputePassEncoder {
-	computeBound = {
-		timestampSet: descriptor.timestampWrites.querySet.id,
-		timestampEnd: descriptor.timestampWrites.endOfPassWriteIndex,
-	};
-	computeBound.labeled = labelPass(descriptor.label);
-	if (computeBound.timestampSet != 0 && descriptor.timestampWrites.beginningOfPassWriteIndex >= 0) {
-		writeTimestamp(computeBound.timestampSet, descriptor.timestampWrites.beginningOfPassWriteIndex);
-	}
+	resetComputeBound();
+	openMarks(descriptor.label, descriptor.timestampWrites);
 	return { id: 1 };
 }
 
@@ -3460,11 +3466,8 @@ export function dispatchWorkgroupsIndirect(buffer: GPUBuffer, offset: int64): vo
 
 export function endComputePass(): void {
 	if (computeBound.pendingBarrier) { oglMemoryBarrier(BARRIER_ALL); }
-	if (computeBound.timestampSet != 0 && computeBound.timestampEnd >= 0) {
-		writeTimestamp(computeBound.timestampSet, computeBound.timestampEnd);
-	}
-	if (computeBound.labeled) { endLabel(); }
-	computeBound = { dirty: false };
+	closeMarks();
+	resetComputeBound();
 }
 
 function contextName(): string {
