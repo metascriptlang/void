@@ -1,0 +1,316 @@
+import { familyOf, slotIn } from "../appMaterial";
+import { writePalette } from "../skinPalette";
+import {
+	VertexLayout,
+	SKIN_UNIFORM_SLOT,
+	readsInstanceRows,
+	doorProgram,
+	applyPipeline,
+	applyUniforms,
+	draw,
+	drawCounted,
+	uniformBlockLength,
+	ProgramKey,
+	Preset,
+} from "../gpu3d";
+import { PixelFormat } from "../../gpu/door";
+import { applyStencilReference } from "../../gpu/draw";
+import { RenderState } from "../../gpu/state";
+import { Texture } from "../../gpu/texture";
+import { TextureId, TextureAlpha } from "../texture";
+import { Material, UniformBlock, MATERIAL_TEXTURE_ROLES, colorRole } from "../material";
+import { TargetLayout } from "../../gpu/target";
+import { holds } from "../uniformPool";
+import {
+	GpuMesh,
+	isIndexed,
+	elementCount,
+	hasNothingToDraw,
+	MESH_INSTANCE_STRIDE,
+} from "./gpuMesh";
+import { logicalElementCount } from "./meshes";
+import { DrawItem, validRange, validInstances, skinPoseOf, validSkin, sameBatch } from "./item";
+import { DrawContext, VertexStorage, stopOnClosedContext } from "./context";
+import { hasMesh, hasMaterial } from "./handles";
+import { uploadKeptRows } from "./streams";
+import { keepsItsUniforms, keepsItsTexture } from "./materials";
+import { applyOnce, applyBlockHead } from "./blocks";
+import { SceneTexture, NO_SCENE_TEXTURE, bindItem, textureReady } from "./bindings";
+import { takeListRows, stageRows, writeItemRow, appendRows } from "./rows";
+import { precompiled, pipelineOf, appProgramOf } from "./pipelines";
+
+function stopOnSharedPalette(program: ProgramKey): void {
+	console.log(`void3d: drawItem batches skins on ${program.describe()}, which reads one palette ` +
+		"block a draw; only the joint-storage program reads a palette per instance");
+	unreachable;
+}
+
+function stopOnNoJointBuffer(program: ProgramKey): void {
+	console.log(`void3d: drawItem draws ${program.describe()} with no joint buffer; ` +
+		"beginFrame uploads the joints of the skins bound to the context");
+	unreachable;
+}
+
+function stopOnUntakenInstances(program: ProgramKey, layout: VertexLayout): void {
+	console.log(`void3d: drawItem draws ${program.describe()} on a ${layout.toString()} ` +
+		"mesh with instances it does not take");
+	unreachable;
+}
+
+function stopOnAlphaMismatch(program: ProgramKey, alpha: TextureAlpha): void {
+	console.log(`void3d: drawItem draws ${program.describe()} for a ${alpha.toString()} ` +
+		"material or texture; premultiplied input needs a premultiplied program, straight a " +
+		"straight one");
+	unreachable;
+}
+
+// A float picture keeps its own values only as data texels, and is encoded as a colour otherwise.
+function stopOnFloatRole(texture: TextureId, colour: boolean): void {
+	console.log(`void3d: drawItem reads float texture ${texture.index} as ${colour ? "a colour" : "data"}; ` +
+		`add it with dataTexels ${colour ? "false" : "true"}`);
+	unreachable;
+}
+
+function stopOnUnheldItem(): void {
+	console.log("void3d: drawItem on an item its context does not hold; beginFrame refuses one");
+	unreachable;
+}
+
+function stopOnUnheldBlock(slot: int32): void {
+	console.log(`void3d: drawItem with a block at slot ${slot} its context does not hold`);
+	unreachable;
+}
+
+function stopOnReplacedBlock(): void {
+	console.log("void3d: drawItem with a material whose block is not the one it was added with");
+	unreachable;
+}
+
+function stopOnReplacedTexture(): void {
+	console.log("void3d: drawItem with a material whose texture is not the one it was added with");
+	unreachable;
+}
+
+// One item into the current pass, whose attachments match `targets`, drawn with `program`:
+// the material's own, or its key in the renderer's preset (gpu3d.ms drawnIn). `globals` are
+// the pass-wide blocks (camera, lights) applied before the material's own.
+export function drawItem(
+	context: DrawContext,
+	item: Readonly<DrawItem>,
+	program: ProgramKey,
+	targets: TargetLayout,
+	globals: Readonly<Span<UniformBlock>>,
+): void {
+	if (context.closed) { stopOnClosedContext("drawItem"); }
+	if (!context.hasMaterial(item.material)) { stopOnUnheldItem(); }
+	const state: RenderState = context.materials[item.material.index].pass;
+	drawItemWith(context, item, program, state, targets, globals, NO_SCENE_TEXTURE);
+}
+
+// A caster draws with h3d.mat.Material's "shadow" Pass state, not the material's main pass.
+export function drawItemWith(
+	context: DrawContext,
+	item: Readonly<DrawItem>,
+	program: ProgramKey,
+	state: RenderState,
+	targets: TargetLayout,
+	globals: Readonly<Span<UniformBlock>>,
+	scene: SceneTexture,
+): void {
+	if (context.closed) { stopOnClosedContext("drawItemWith"); }
+	let rowOffset: int32 = NOT_STAGED;
+	if (context.listActive) {
+		rowOffset = context.takeListRows(1);
+	} else {
+		stageRows(context, 1);
+		writeItemRow(context.rows, 0, item);
+	}
+	drawStaged(context, item, 1, rowOffset, program, state, targets, globals, scene);
+}
+
+// The items at `batch`, neighbours that differ only in their world matrices, as one instanced
+// draw of their rows in their order (Bevy's batch_and_prepare_binned_render_phase). The pass
+// list makes the batches: opaque items whose mesh, material and range are the same (sameBatch),
+// so their program and state are too. `cutByBins` says the cull rows' bins cut the batch, which
+// proved sameBatch already, so the items past the first are not read.
+export function drawBatchWith(
+	context: DrawContext,
+	items: Readonly<Span<DrawItem>>,
+	batch: Readonly<Span<int32>>,
+	program: ProgramKey,
+	state: RenderState,
+	targets: TargetLayout,
+	globals: Readonly<Span<UniformBlock>>,
+	scene: SceneTexture,
+	cutByBins: boolean = false,
+): void {
+	if (context.closed) { stopOnClosedContext("drawBatchWith"); }
+	const count: int32 = batch.length as int32;
+	if (count == 0) { return; }
+	const first: Readonly<DrawItem> = items[batch[0]];
+	let rowOffset: int32 = NOT_STAGED;
+	if (context.listActive) {
+		rowOffset = context.takeListRows(count);
+	} else {
+		stageRows(context, count);
+	}
+	if (rowOffset == NOT_STAGED || !cutByBins) {
+		for (let i = 0; i < count; i++) {
+			if (!first.sameBatch(items[batch[i]])) { stopOnMixedBatch(i); }
+			if (rowOffset == NOT_STAGED) { writeItemRow(context.rows, i, items[batch[i]]); }
+		}
+	}
+	drawStaged(context, first, count, rowOffset, program, state, targets, globals, scene);
+}
+
+const NOT_STAGED: int32 = -1;
+
+export function drawKeptBatch(
+	context: DrawContext,
+	first: Readonly<DrawItem>,
+	count: int32,
+	slotOffset: int32,
+	program: ProgramKey,
+	state: RenderState,
+	targets: TargetLayout,
+	globals: Readonly<Span<UniformBlock>>,
+	scene: SceneTexture,
+	kept: uint32,
+): void {
+	if (context.closed) { stopOnClosedContext("drawKeptBatch"); }
+	if (count == 0) { return; }
+	drawStaged(context, first, count, slotOffset, program, state, targets, globals, scene, kept);
+}
+
+function stopOnMixedBatch(at: int32): void {
+	console.log(`void3d: drawBatchWith item ${at} differs from the first in more than its world ` +
+		"matrix");
+	unreachable;
+}
+
+// One draw of `item`'s mesh, material and range, over the `staged` rows stageRows holds (or the
+// ones at `rowOffset` of the staged list), or over its InstanceRun when it has one.
+function drawStaged(
+	context: DrawContext,
+	item: Readonly<DrawItem>,
+	staged: int32,
+	rowOffset: int32,
+	program: ProgramKey,
+	state: RenderState,
+	targets: TargetLayout,
+	globals: Readonly<Span<UniformBlock>>,
+	scene: SceneTexture,
+	kept: uint32 = 0,
+): void {
+	if (!context.hasMesh(item.mesh) || !context.hasMaterial(item.material)) { stopOnUnheldItem(); }
+	for (const block of globals) {
+		if (!context.uniforms.holds(block)) { stopOnUnheldBlock(block.slot); }
+	}
+	if (!context.keepsItsUniforms(item.material)) { stopOnReplacedBlock(); }
+	if (!context.keepsItsTexture(item.material)) { stopOnReplacedTexture(); }
+	const material: Material = context.materials[item.material.index];
+	const mesh: GpuMesh = context.meshes[item.mesh.index];
+	if (!item.validRange(context.logicalElementCount(item.mesh.index)) ||
+		!item.validSkin(program)) {
+		console.log("void3d: drawItem with invalid skin pose or element range");
+		unreachable;
+	}
+	if (!item.validInstances(context, program)) { stopOnUntakenInstances(program, mesh.layout); }
+	if (staged > 1 && program.skinned && !program.jointStorage) { stopOnSharedPalette(program); }
+	const run = item.instances;
+	const rowsRead: boolean = readsInstanceRows(mesh.layout);
+	const instanceCount: int32 = run !== null ? run.count : rowsRead ? staged : mesh.instanceCount;
+	if (mesh.hasNothingToDraw() || instanceCount == 0) { return; }
+	if (context.meshStorage[item.mesh.index] == VertexStorage.Pending) {
+		console.log("void3d: drawItem on a dynamic mesh whose vertices were not uploaded; " +
+			"beginFrame uploads them, so this frame changed the mesh after it began");
+		unreachable;
+	}
+	const declared: TextureAlpha = material.program.premultiplied ?
+		TextureAlpha.Premultiplied : TextureAlpha.Straight;
+	// Depth has no colour to premultiply, and the alpha a caster cuts by is the same either way.
+	const colored: boolean = program.preset != Preset.Shadow;
+	if (colored && program.premultiplied != material.program.premultiplied) {
+		stopOnAlphaMismatch(program, declared);
+	}
+	if (!precompiled(context, material, mesh, program, state, targets, kept)) { return; }
+	for (let role = 0; role < MATERIAL_TEXTURE_ROLES; role++) {
+		const texture: TextureId = material.textureOf(role);
+		if (!texture.isTexture()) { continue; }
+		const alpha: TextureAlpha = context.textureAlphas[texture.index];
+		if (colored && colorRole(role) && alpha != declared) {
+			stopOnAlphaMismatch(program, alpha);
+		}
+		if (!context.textureReady(texture.index)) { return; }
+		const texels: Texture | null = context.textures[texture.index].texture;
+		if (colored && texels !== null && texels.format == PixelFormat.Rgba16f && texels.linear == colorRole(role)) {
+			stopOnFloatRole(texture, colorRole(role));
+		}
+	}
+	for (const texture of material.appTextures) {
+		if (!context.textureReady(texture.index)) { return; }
+	}
+	const globalProgram: int32 = material.appFamily == 0 ? doorProgram(program) : appProgramOf(material, program);
+	if (program.jointStorage && context.joints.buffer == 0) { stopOnNoJointBuffer(program); }
+	const joints: uint32 = program.jointStorage ? context.joints.buffer : 0;
+	const layout: VertexLayout = kept != 0 ? VertexLayout.LitResident : mesh.layout;
+	const pipeline: uint32 =
+		context.pipelineOf(globalProgram, mesh, layout, state, targets);
+	applyPipeline(pipeline);
+	if (state.stencil != null) { applyStencilReference(state.stencil.reference); }
+	if (kept != 0) {
+		bindItem(context, mesh, context.listBuffer, rowOffset, material, scene, globalProgram, kept);
+	} else if (run !== null) {
+		if (context.meshStorage[run.stream.index] == VertexStorage.Pending &&
+			!uploadKeptRows(context, run.stream.index)) {
+			console.log("void3d: drawItem could not upload a remade instance stream's kept rows");
+			unreachable;
+		}
+		const stream: GpuMesh = context.meshes[run.stream.index];
+		bindItem(context, mesh, stream.instanceBuffer, run.first * MESH_INSTANCE_STRIDE * 4,
+			material, scene, globalProgram);
+	} else if (rowsRead && rowOffset != NOT_STAGED) {
+		bindItem(context, mesh, context.listBuffer, rowOffset, material, scene, globalProgram, joints);
+	} else if (rowsRead) {
+		const offset: int32 = appendRows(context, staged);
+		bindItem(context, mesh, context.rowBuffer, offset, material, scene, globalProgram, joints);
+	} else {
+		bindItem(context, mesh, 0, 0, material, scene, globalProgram);
+	}
+	const pose = item.skinPoseOf();
+	if (pose !== null && !program.jointStorage) {
+		pose.palettes[item.skinPalette].writePalette(pose.jointMatrices, context.joints.block);
+		applyUniforms(SKIN_UNIFORM_SLOT, context.joints.block);
+	}
+	for (const block of globals) {
+		if (context.pipelines.declaresBlock(globalProgram, block.slot)) {
+			context.applyOnce(block, block.length);
+		}
+	}
+	if (material.appFamily != 0) {
+		const slot: int32 = familyOf(material.appFamily).slotIn(globalProgram);
+		if (slot >= 0) { context.applyOnce({ ...material.appBlock, slot: slot }, material.appBlock.length); }
+	}
+	// A caster that does not cut reads none of its material's block.
+	if (material.uniforms.length > 0 &&
+		context.pipelines.declaresBlock(globalProgram, material.uniforms.slot)) {
+		const declared: int32 = uniformBlockLength(program, material.uniforms.slot);
+		context.applyBlockHead(material.uniforms, program, declared);
+	}
+	const range = item.range;
+	const record: uint32 = run !== null ? context.meshes[run.stream.index].drawRecord : mesh.drawRecord;
+	if (record != 0) {
+		if (!mesh.isIndexed() || range !== null) { stopOnIndirectShape(); }
+		drawCounted(record);
+	} else if (range === null) {
+		draw(0, mesh.elementCount(), instanceCount);
+	} else {
+		draw(range.base, range.count, instanceCount);
+	}
+}
+
+function stopOnIndirectShape(): never {
+	console.log("void3d: a stream a compute pass writes draws a whole indexed mesh; this node's mesh has no " +
+		"index buffer or draws a range of it");
+	unreachable;
+}
