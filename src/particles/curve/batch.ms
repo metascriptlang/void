@@ -10,7 +10,9 @@ import { CurveSegment, CompiledCurve, CompiledMinMaxCurve } from "./compiled";
 // evaluate() is a call a particle. They give evaluate()'s values to the bit.
 export const BATCH: int32 = 128;
 
-function curveBatch(curve: CompiledCurve, t: float32[BATCH], m: int32, ref out: float32[BATCH]): void {
+function curveBatch(
+	curve: Borrow<CompiledCurve>, t: Borrow<float32[BATCH]>, m: int32, ref out: float32[BATCH],
+): void {
 	for (let k = 0; k < m; k++) { out[k] = 0.0; }
 	if (curve.empty) { return; }
 	for (let i = 0; i < (curve.segments.length as int32); i++) {
@@ -40,7 +42,8 @@ function curveBatch(curve: CompiledCurve, t: float32[BATCH], m: int32, ref out: 
 }
 
 export function evaluateBatch(
-	value: CompiledMinMaxCurve, t: float32[BATCH], r: float32[BATCH], m: int32, ref out: float32[BATCH],
+	value: Borrow<CompiledMinMaxCurve>, t: Borrow<float32[BATCH]>, r: Borrow<float32[BATCH]>,
+	m: int32, ref out: float32[BATCH],
 ): void {
 	const scalar: float32 = value.scalar;
 	if (value.mode == CurveMode.Constant) {
@@ -68,7 +71,10 @@ export struct ColorBatch {
 	a: float32[BATCH];
 }
 
-function mixChannel(ref out: float32[BATCH], from: float32, to: float32, held: int32[BATCH], us: float32[BATCH], m: int32): void {
+function mixChannel(
+	ref out: float32[BATCH], from: float32, to: float32, held: Borrow<int32[BATCH]>,
+	us: Borrow<float32[BATCH]>, m: int32,
+): void {
 	for (let k = 0; k < m; k++) {
 		const was: float32 = out[k];
 		const mixed: float32 = from + (to - from) * us[k];
@@ -76,7 +82,9 @@ function mixChannel(ref out: float32[BATCH], from: float32, to: float32, held: i
 	}
 }
 
-function gradientBatch(g: Gradient, t: float32[BATCH], m: int32, ref out: ColorBatch): void {
+function gradientBatch(
+	g: Borrow<Gradient>, t: Borrow<float32[BATCH]>, m: int32, ref out: ColorBatch,
+): void {
 	let held: int32[BATCH] = [0];
 	let us: float32[BATCH] = [0.0];
 	const colors: int32 = g.colorKeys.length as int32;
@@ -89,7 +97,8 @@ function gradientBatch(g: Gradient, t: float32[BATCH], m: int32, ref out: ColorB
 		out.g[k] = before ? first.color.g : end.g;
 		out.b[k] = before ? first.color.b : end.b;
 	}
-	const steady: boolean = g.mode == GradientMode.Fixed || g.mode == GradientMode.Blend && g.colorSpace != ParticleColorSpace.Linear;
+	const steady: boolean = g.mode == GradientMode.Fixed
+		|| g.mode == GradientMode.Blend && g.colorSpace != ParticleColorSpace.Linear;
 	for (let i = 1; i < colors; i++) {
 		const left: ColorKey = g.colorKeys[i - 1];
 		const right: ColorKey = g.colorKeys[i];
@@ -130,7 +139,8 @@ function gradientBatch(g: Gradient, t: float32[BATCH], m: int32, ref out: ColorB
 }
 
 export function evaluateBatch(
-	value: MinMaxGradient, t: float32[BATCH], r: float32[BATCH], m: int32, ref out: ColorBatch,
+	value: Borrow<MinMaxGradient>, t: Borrow<float32[BATCH]>, r: Borrow<float32[BATCH]>, m: int32,
+	ref out: ColorBatch,
 ): void {
 	if (value.mode == GradientKind.Color || value.mode == GradientKind.TwoColors) {
 		const low: ParticleColor = value.mode == GradientKind.Color ? value.maxColor : value.minColor;
@@ -144,7 +154,11 @@ export function evaluateBatch(
 		}
 		return;
 	}
-	gradientBatch(value.maxGradient, value.mode == GradientKind.RandomColor ? r : t, m, out);
+	if (value.mode == GradientKind.RandomColor) {
+		gradientBatch(value.maxGradient, r, m, out);
+		return;
+	}
+	gradientBatch(value.maxGradient, t, m, out);
 	if (value.mode != GradientKind.TwoGradients) { return; }
 	let low: ColorBatch = { r: [0.0], g: [0.0], b: [0.0], a: [0.0] };
 	gradientBatch(value.minGradient, t, m, low);
