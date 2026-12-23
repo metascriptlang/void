@@ -19,37 +19,27 @@ function shapesAlike(stored: Readonly<Span<TextRun>>, runs: Readonly<Span<TextRu
 export function setLabelRuns(index: int32, runs: Readonly<Span<TextRun>>): boolean {
 	const entry: LabelText = labelTexts[index];
 	if (entry.reshape || !shapesAlike(entry.runs, runs)) {
-		let kept: Vec<TextRun> = new Array(0);
-		for (const run of runs) { kept.push(run); }
-		entry.runs = kept;
+		entry.runs = [...runs];
 		entry.reshape = true;
 		return true;
 	}
 	const redecorates: boolean = decorationsDiffer(entry.runs, runs);
 	for (let r: int32 = 0; r < (runs.length as int32); r++) { entry.runs[r] = runs[r]; }
-	if (redecorates) {
-		entry.decorations = entry.runDecorations();
-	}
+	if (redecorates) { entry.decorations = entry.runDecorations(); }
 	return false;
 }
 
 export function setLabelShapingBreaks(index: int32, breaks: Readonly<Span<int32>>): void {
-	let kept: Vec<int32> = new Array(0);
-	for (const at of breaks) { kept.push(at); }
-	labelTexts[index].shapingBreaks = kept;
+	labelTexts[index].shapingBreaks = [...breaks];
 	labelTexts[index].reshape = true;
 }
 
 export function setLabelCellWidths(index: int32, widths: Readonly<Span<uint8>>): void {
-	let kept: Vec<uint8> = new Array(0);
-	for (const width of widths) { kept.push(width); }
-	labelTexts[index].cellWidths = kept;
+	labelTexts[index].cellWidths = [...widths];
 }
 
 export function setLabelConstraintWidths(index: int32, widths: Readonly<Span<uint8>>): void {
-	let kept: Vec<uint8> = new Array(0);
-	for (const width of widths) { kept.push(width); }
-	labelTexts[index].constraintWidths = kept;
+	labelTexts[index].constraintWidths = [...widths];
 }
 
 export function setLabelDirection(index: int32, direction: TextDirection): void {
