@@ -22,17 +22,17 @@ import {
 	viewRecords,
 } from "../../pool.ms";
 import { descriptorType } from "./shader";
-import { BindGroupNative, GroupAccess, VulkanPipelines } from "./state";
+import { BindGroupNative, GroupAccess, ShaderBinding, VulkanPipelines } from "./state";
 
 @passC("-I../../../../deps/vulkan-headers/include");
 
-function entryEmpty(entry: GPUBindGroupEntry): boolean {
+function entryEmpty(this entry: GPUBindGroupEntry): boolean {
 	return entry.buffer.id == 0 && entry.textureView.id == 0 && entry.sampler.id == 0;
 }
 
 function entryFor(descriptor: GPUBindGroupDescriptor, group: int32, binding: int32): int32 {
 	for (let e = 0; e < GPU_MAX_BIND_GROUP_ENTRIES; e++) {
-		if (!entryEmpty(descriptor.entries[e]) && descriptor.entries[e].binding == binding) { return e; }
+		if (!descriptor.entries[e].entryEmpty() && descriptor.entries[e].binding == binding) { return e; }
 	}
 	stop(`bind group ${group} has no entry for the shader's binding ${binding}`);
 }
@@ -44,6 +44,40 @@ function entryFor(descriptor: GPUBindGroupDescriptor, group: int32, binding: int
 function viewDimensionOf(dimension: GPUTextureViewDimension): string {
 	const name: string = dimension;
 	return name == "" ? "2d" : name;
+}
+
+struct BoundResource {
+	layout: int32;
+	handle: uint64;
+	offset: uint64;
+	slice: uint64;
+	range: uint64;
+	access: GroupAccess;
+}
+
+function boundResource(r: VulkanResources, group: int32, binding: ShaderBinding, entry: GPUBindGroupEntry): BoundResource {
+	const access: GroupAccess = { kind: binding.kind, writable: binding.writable, stages: samplingStages(binding.stages), id: 0, firstMip: 0, mipCount: 0 };
+	let bound: BoundResource = { layout: 0, handle: 0, offset: 0, slice: 0, range: 0, access: access };
+	if (binding.kind == BindingKind.Uniform || binding.kind == BindingKind.StorageBuffer) {
+		const b = slotOf(entry.buffer.id);
+		bound.range = binding.kind == BindingKind.Uniform ? binding.size as uint64 : entryBytes(entry, bufferRecords.slots[b].size) as uint64;
+		bound.handle = r.buffers[b].native;
+		bound.offset = entry.offset as uint64;
+		bound.slice = r.buffers[b].slice;
+		bound.access.id = entry.buffer.id;
+	} else if (binding.kind == BindingKind.Sampler) {
+		bound.handle = r.samplers[slotOf(entry.sampler.id)];
+	} else {
+		const view = viewRecords.record(entry.textureView.id);
+		const wanted = viewDimensionOf(binding.viewDimension ?? "2d");
+		if (wanted != view.dimension) { refuseEntry(group, entry, `a ${wanted} view, not ${view.dimension}`); }
+		bound.layout = binding.kind == BindingKind.Texture ? LAYOUT_SHADER_READ_ONLY : LAYOUT_GENERAL;
+		bound.handle = r.views[slotOf(entry.textureView.id)].binding;
+		bound.access.id = view.texture;
+		bound.access.firstMip = view.baseMip;
+		bound.access.mipCount = view.mipCount;
+	}
+	return bound;
 }
 
 export function createBindGroup(
@@ -66,40 +100,16 @@ export function createBindGroup(
 		const binding = shader.bindings[i];
 		if (binding.group != group) { continue; }
 		const entry = descriptor.entries[entryFor(descriptor, group, binding.binding)];
-		let imageLayout: int32 = 0;
-		let handle: uint64 = 0;
-		let offset: uint64 = 0;
-		let slice: uint64 = 0;
-		let range: uint64 = 0;
-		let access: GroupAccess = { kind: binding.kind, writable: binding.writable, stages: samplingStages(binding.stages), id: 0, firstMip: 0, mipCount: 0 };
-		if (binding.kind == BindingKind.Uniform || binding.kind == BindingKind.StorageBuffer) {
-			const b = slotOf(entry.buffer.id);
-			range = binding.kind == BindingKind.Uniform ? binding.size as uint64 : entryBytes(entry, bufferRecords.slots[b].size) as uint64;
-			handle = r.buffers[b].native;
-			offset = entry.offset as uint64;
-			slice = r.buffers[b].slice;
-			access.id = entry.buffer.id;
-		} else if (binding.kind == BindingKind.Sampler) {
-			handle = r.samplers[slotOf(entry.sampler.id)];
-		} else {
-			const view = viewRecords.record(entry.textureView.id);
-			const wanted = viewDimensionOf(binding.viewDimension ?? "2d");
-			if (wanted != view.dimension) { refuseEntry(group, entry, `a ${wanted} view, not ${view.dimension}`); }
-			imageLayout = binding.kind == BindingKind.Texture ? LAYOUT_SHADER_READ_ONLY : LAYOUT_GENERAL;
-			handle = r.views[slotOf(entry.textureView.id)].binding;
-			access.id = view.texture;
-			access.firstMip = view.baseMip;
-			access.mipCount = view.mipCount;
-		}
+		const bound = boundResource(r, group, binding, entry);
 		words.push(binding.binding as uint32);
 		words.push(descriptorType(binding.kind));
-		words.push(imageLayout as uint32);
-		handles.push(handle);
-		offsets.push(offset);
-		slices.push(slice);
-		ranges.push(range);
+		words.push(bound.layout as uint32);
+		handles.push(bound.handle);
+		offsets.push(bound.offset);
+		slices.push(bound.slice);
+		ranges.push(bound.range);
 		if (binding.kind != BindingKind.Sampler) {
-			native.accesses[native.accessCount] = access;
+			native.accesses[native.accessCount] = bound.access;
 			native.accessCount += 1;
 		}
 	}
