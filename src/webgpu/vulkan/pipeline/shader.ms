@@ -35,18 +35,21 @@ import { GROUPS, ShaderBinding, ShaderNative, VulkanPipelines } from "./state";
 @passC("-I../../../../deps/vulkan-headers/include");
 
 function bindingWritable(binding: GPUShaderBinding): boolean {
-	const kind = binding.kind;
-	if (kind == "storage-buffer") {
+	if (binding.kind == "storage-buffer") {
 		const bufferType: string = binding.bufferType ?? "";
-		if (bufferType == "storage") { return true; }
-		if (bufferType == "read-only-storage") { return false; }
-		stop(`vulkan: GPUShaderBinding.bufferType '${bufferType}' is not a storage type`);
+		return match (bufferType) {
+			"storage" => true,
+			"read-only-storage" => false,
+			_ => { stop(`vulkan: GPUShaderBinding.bufferType '${bufferType}' is not a storage type`); },
+		};
 	}
-	if (kind == "storage-texture") {
+	if (binding.kind == "storage-texture") {
 		const access: string = binding.storageAccess ?? "";
-		if (access == "write-only" || access == "read-write") { return true; }
-		if (access == "read-only") { return false; }
-		stop(`vulkan: GPUShaderBinding.storageAccess '${access}' is not supported`);
+		return match (access) {
+			"write-only" | "read-write" => true,
+			"read-only" => false,
+			_ => { stop(`vulkan: GPUShaderBinding.storageAccess '${access}' is not supported`); },
+		};
 	}
 	return false;
 }

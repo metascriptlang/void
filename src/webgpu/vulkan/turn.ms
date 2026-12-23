@@ -36,8 +36,10 @@ export function turnWords(turn: ScreenTurn): Vec<float32> {
 export function turned(this turn: ScreenTurn, x: float32, y: float32, width: float32, height: float32): TurnedRect {
 	const w = turn.width as float32;
 	const h = turn.height as float32;
-	if (turn.degrees == 90) { return { x: h - y - height, y: x, width: height, height: width }; }
-	if (turn.degrees == 180) { return { x: w - x - width, y: h - y - height, width: width, height: height }; }
-	if (turn.degrees == 270) { return { x: y, y: w - x - width, width: height, height: width }; }
-	return { x: x, y: y, width: width, height: height };
+	return match (turn.degrees) {
+		90 => ({ x: h - y - height, y: x, width: height, height: width }),
+		180 => ({ x: w - x - width, y: h - y - height, width: width, height: height }),
+		270 => ({ x: y, y: w - x - width, width: height, height: width }),
+		_ => ({ x: x, y: y, width: width, height: height }),
+	};
 }
