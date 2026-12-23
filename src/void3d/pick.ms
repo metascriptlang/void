@@ -122,6 +122,29 @@ export function pickEachOn(
 	return Result.ok(move hits);
 }
 
+// Whether a visible mesh, pickable or not, meets the ray before `reach`; `except` and what stands
+// under it do not count.
+export function coveredBefore(
+	scene: Scene3D, ray: Ray, reach: float32, except: NodeId3D, layers: uint32 = DEFAULT_LAYERS,
+): Result<boolean, PickError> {
+	scene.requireOpen("coveredBefore");
+	const _synced: int32 = try syncForPick(scene);
+	let top: int32 = 1;
+	scene.stack[0] = scene.root;
+	while (top > 0) {
+		top = top - 1;
+		const index: int32 = scene.stack[top];
+		if (index == except.index || !scene.flags[index].has(NodeFlag.Visible)) { continue; }
+		if (scene.nodes[index].kind == NodeKind.Mesh &&
+			layersTest(scene.nodes[index].layers, layers)) {
+			const hit: MeshHit = try scene.nodeHit(index, ray);
+			if (hit.distance >= 0.0 && hit.distance < reach) { return Result.ok(true); }
+		}
+		top = scene.pushChildren(index, top);
+	}
+	return Result.ok(false);
+}
+
 function pickHitOf(this scene: Scene3D, owner: int32, mesh: int32, hit: MeshHit): PickHit {
 	return {
 		owner: scene.nodeIdAt(owner),

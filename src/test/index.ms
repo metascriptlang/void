@@ -193,6 +193,7 @@ import "./meshUvScaleCheck";
 import "./meshScaleCheck";
 import "./meshNormalsCheck";
 import "./sphereTangentsCheck";
+import "./followerCheck";
 import "./meshLodCheck";
 import "./meshLodDrawCheck";
 import "./meshLodSceneCheck";
