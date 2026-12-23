@@ -19,7 +19,8 @@ import { ExrChunk, ExrPlane, ExrSample, planeRow, samplesIn, wordsEach } from ".
 import { Channel, Compression, ExrHeader, headerOf, linesEach, piecesOf } from "./exrHeader";
 import { planarOf, readB44, readPxr24, readRle, readZip } from "./exrPacked";
 import { readPiz } from "./exrPiz";
-import { dwaCurve, readDwa } from "./exrDwa";
+import { dwaCurve } from "./exrCosines";
+import { readDwa } from "./exrDwa";
 import { HALF_ONE, finite, floatOf, halfOf, halfOfBits } from "./hdrHalf";
 
 when (emcc && !voidWorker) { import { decodeBesideFrame } from "./pictureWorkers"; }
