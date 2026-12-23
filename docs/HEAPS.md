@@ -333,7 +333,7 @@ Read against Heaps at `25f9a88f` and void2d at `ba6d38a2`; ranked by how often a
 3. **Several cameras per scene** (`h2d/Camera.hx`, layer ranges, `clipViewport`, per-camera filters): void2d has one scene camera (`scene.ms`). Split screen, minimaps and HUD-over-world use it.
 4. **Filters h2d has and void2d lacks**: `Bloom`, `Displacement`, `InnerGlow`, `ToneMapping`, `Ambient` (`h2d/filter/`); `FilterKind` stops at Blur, Glow, DropShadow, Outline, Mask.
 5. **Text drop shadow** (`h2d/Text.hx` `dropShadow`): void2d has an outline only; a DropShadow filter costs a target.
-6. **Markup text with inline images** (`h2d/HtmlText.hx`): runs carry colour, background, decoration and font, with no parser, images or links.
+6. **Markup text with inline images** (`h2d/HtmlText.hx`): runs carry colour, background, decoration, font, size and room for an image (`TextRun.box`); the parser and links are Neon's.
 7. **Sprite-sheet helpers** (`h2d/Tile.hx` `split`, `grid`, `gridFlatten`) and animation end callbacks (`h2d/Anim.hx` `onAnimEnd`).
 8. **Named layers** (`h2d/Layers.hx`): ordering exists as `zIndex`; shear, `Video` and `h2d/col/` geometry are rarely reached.
 
