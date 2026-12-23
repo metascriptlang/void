@@ -45,21 +45,21 @@ function readLocal(path: string, read: FileReader): LocalRead {
 // it (Bevy's FileAssetReader runs on its IO pool, as http.ms reads a kept file here).
 export class LocalFile extends RemoteFile {
 	private path: string;
-	private reader: FileReader;
+	private shipped: boolean;
 	private abandoned: boolean = false;
 
-	constructor(path: string, reader: FileReader = localBytes) {
+	constructor(path: string, shipped: boolean = false) {
 		super();
 		this.path = path;
-		this.reader = reader;
-		this.readOnPool(path, reader);
+		this.shipped = shipped;
+		this.readOnPool(path, readerOf(shipped));
 	}
 
 	abandon(): void { this.abandoned = true; }
 
 	finish(): void {
 		this.abandon();
-		this.take(readLocal(this.path, this.reader));
+		this.take(readLocal(this.path, readerOf(this.shipped)));
 	}
 
 	private async readOnPool(path: string, reader: FileReader): Promise<void> {
@@ -104,6 +104,7 @@ export function readShippedFilesWith(read: FileReader): void {
 
 // Null when the app named no reader.
 export function openShippedFile(name: string): RemoteFile | null {
-	const read = shippedReader;
-	return read === null ? null : new LocalFile(name, read);
+	return shippedReader === null ? null : new LocalFile(name, true);
 }
+
+function readerOf(shipped: boolean): FileReader { return shipped ? shippedReader! : localBytes; }
