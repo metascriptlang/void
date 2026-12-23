@@ -1,11 +1,4 @@
-import {
-	FILLRULE_NONZERO,
-	PAINT_NONE,
-	PAINT_ORDER_FILL,
-	PAINT_ORDER_STROKE,
-	Paint,
-	SvgImage,
-} from "./image";
+import { FillRule, Paint, PaintKind, PaintOrder, SvgImage } from "./image";
 import { absf } from "./xform";
 import { Rasterizer } from "./rasterize/state";
 import { flattenShape } from "./rasterize/flatten";
@@ -35,9 +28,9 @@ export function fixedPointRefusal(
 			continue;
 		}
 		const stroked =
-			shape.stroke.kind != PAINT_NONE &&
+			shape.stroke.kind != PaintKind.None &&
 			shape.strokeWidth * scale > MIN_STROKE_WIDTH;
-		if (!stroked && shape.fill.kind == PAINT_NONE) {
+		if (!stroked && shape.fill.kind == PaintKind.None) {
 			continue;
 		}
 		const reach: float32 = stroked
@@ -87,7 +80,7 @@ function fillEdges(
 	cache: Cache,
 	paint: Paint,
 	opacity: float32,
-	fillRule: int32,
+	fillRule: FillRule,
 ): void {
 	placeEdges(r, tx, ty);
 	if (r.nedges != 0) {
@@ -124,8 +117,8 @@ export function rasterize(
 			continue;
 		}
 		for (let j: int32 = 0; j < 3; j++) {
-			const order = (shape.paintOrder >> (2 * j)) & 3;
-			if (order == PAINT_ORDER_FILL && shape.fill.kind != PAINT_NONE) {
+			const order = ((shape.paintOrder >> (2 * j)) & 3) as PaintOrder;
+			if (order == PaintOrder.Fill && shape.fill.kind != PaintKind.None) {
 				startPass(r);
 				flattenShape(r, shape, scale);
 				fillEdges(
@@ -142,8 +135,8 @@ export function rasterize(
 			}
 			const width: float32 = shape.strokeWidth * scale;
 			if (
-				order == PAINT_ORDER_STROKE &&
-				shape.stroke.kind != PAINT_NONE &&
+				order == PaintOrder.Stroke &&
+				shape.stroke.kind != PaintKind.None &&
 				width > MIN_STROKE_WIDTH
 			) {
 				startPass(r);
@@ -157,7 +150,7 @@ export function rasterize(
 					cache,
 					shape.stroke,
 					shape.opacity,
-					FILLRULE_NONZERO,
+					FillRule.NonZero,
 				);
 			}
 		}

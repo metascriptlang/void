@@ -1,23 +1,34 @@
-export const PAINT_UNDEF: int32 = -1;
-export const PAINT_NONE: int32 = 0;
-export const PAINT_COLOR: int32 = 1;
-export const PAINT_LINEAR_GRADIENT: int32 = 2;
-export const PAINT_RADIAL_GRADIENT: int32 = 3;
+// nsvg__Paint's type; Undefined is a url whose gradient nsvg__createGradients still has to build.
+export enum PaintKind {
+	Undefined = -1,
+	None,
+	Color,
+	LinearGradient,
+	RadialGradient,
+}
 
-export const JOIN_MITER: int32 = 0;
-export const JOIN_ROUND: int32 = 1;
-export const JOIN_BEVEL: int32 = 2;
+export enum LineJoin {
+	Miter,
+	Round,
+	Bevel,
+}
 
-export const CAP_BUTT: int32 = 0;
-export const CAP_ROUND: int32 = 1;
-export const CAP_SQUARE: int32 = 2;
+export enum LineCap {
+	Butt,
+	Round,
+	Square,
+}
 
-export const FILLRULE_NONZERO: int32 = 0;
-export const FILLRULE_EVENODD: int32 = 1;
+export enum FillRule {
+	NonZero,
+	EvenOdd,
+}
 
-export const PAINT_ORDER_FILL: int32 = 0;
-export const PAINT_ORDER_MARKERS: int32 = 1;
-export const PAINT_ORDER_STROKE: int32 = 2;
+export enum PaintOrder {
+	Fill,
+	Markers,
+	Stroke,
+}
 
 export const MAX_DASHES: int32 = 8;
 
@@ -33,7 +44,7 @@ export class Gradient {
 
 // The rasterizer reads a colour paint's alpha only: the mask is the alpha channel.
 export class Paint {
-	kind: int32 = PAINT_NONE;
+	kind: PaintKind = PaintKind.None;
 	alpha: int32 = 0;
 	gradient: Gradient | null = null;
 }
@@ -53,10 +64,10 @@ export class Shape {
 	strokeDashOffset: float32 = 0.0;
 	strokeDashArray: float32[] = [0, 0, 0, 0, 0, 0, 0, 0];
 	strokeDashCount: int32 = 0;
-	strokeLineJoin: int32 = 0;
-	strokeLineCap: int32 = 0;
+	strokeLineJoin: LineJoin = LineJoin.Miter;
+	strokeLineCap: LineCap = LineCap.Butt;
 	miterLimit: float32 = 0.0;
-	fillRule: int32 = 0;
+	fillRule: FillRule = FillRule.NonZero;
 	paintOrder: int32 = 0;
 	visible: boolean = true;
 	bounds: float32[] = [0, 0, 0, 0];

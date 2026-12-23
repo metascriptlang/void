@@ -1,9 +1,4 @@
-import {
-	PAINT_LINEAR_GRADIENT,
-	PAINT_RADIAL_GRADIENT,
-	Gradient,
-	Paint,
-} from "../image";
+import { Gradient, Paint, PaintKind } from "../image";
 import {
 	Str,
 	atofFloat,
@@ -22,18 +17,11 @@ import {
 	xformSetScale,
 	xformSetTranslation,
 } from "../xform";
-import { Attr, Parser } from "./state";
-import { UNITS_PX, convertToPixels, parseCoordinate } from "./coordinate";
+import { Align, AlignType, Attr, CoordUnits, Parser } from "./state";
+import { convertToPixels, parseCoordinate } from "./coordinate";
 import { copyBounds, growBounds } from "./outline";
 import { copySix } from "./transform";
 import { parseAttr } from "./attribute";
-
-const ALIGN_MIN: int32 = 0;
-const ALIGN_MID: int32 = 1;
-const ALIGN_MAX: int32 = 2;
-const ALIGN_NONE: int32 = 0;
-const ALIGN_MEET: int32 = 1;
-const ALIGN_SLICE: int32 = 2;
 
 function skipViewBoxSeparators(x: Str, from: int32): int32 {
 	let s = from;
@@ -96,25 +84,25 @@ export function parseSvg(p: Parser, attrs: Attr[]): void {
 				}
 			} else if (name.eq("preserveAspectRatio")) {
 				if (value.contains("none")) {
-					p.alignType = ALIGN_NONE;
+					p.alignType = AlignType.None;
 				} else {
 					if (value.contains("xMin")) {
-						p.alignX = ALIGN_MIN;
+						p.alignX = Align.Min;
 					} else if (value.contains("xMid")) {
-						p.alignX = ALIGN_MID;
+						p.alignX = Align.Mid;
 					} else if (value.contains("xMax")) {
-						p.alignX = ALIGN_MAX;
+						p.alignX = Align.Max;
 					}
 					if (value.contains("yMin")) {
-						p.alignY = ALIGN_MIN;
+						p.alignY = Align.Min;
 					} else if (value.contains("yMid")) {
-						p.alignY = ALIGN_MID;
+						p.alignY = Align.Mid;
 					} else if (value.contains("yMax")) {
-						p.alignY = ALIGN_MAX;
+						p.alignY = Align.Max;
 					}
-					p.alignType = ALIGN_MEET;
+					p.alignType = AlignType.Meet;
 					if (value.contains("slice")) {
-						p.alignType = ALIGN_SLICE;
+						p.alignType = AlignType.Slice;
 					}
 				}
 			}
@@ -149,13 +137,12 @@ function imageBounds(p: Parser, bounds: float32[]): void {
 	}
 }
 
-function viewAlign(content: float32, container: float32, kind: int32): float32 {
-	const far: float32 = container - content;
-	const mid: float32 = (container - content) * 0.5;
-	const aligned: float32 = match (kind) {
-		ALIGN_MIN => 0.0,ALIGN_MAX => far,_ => mid,
+function viewAlign(content: float32, container: float32, align: Align): float32 {
+	return match (align) {
+		Align.Min => 0.0,
+		Align.Mid => (container - content) * 0.5,
+		Align.Max => container - content,
 	};
-	return aligned;
 }
 
 function scaleGradient(
@@ -182,8 +169,8 @@ function placeGradient(
 ): void {
 	const gradient = paint.gradient;
 	if (
-		(paint.kind == PAINT_LINEAR_GRADIENT ||
-			paint.kind == PAINT_RADIAL_GRADIENT) &&
+		(paint.kind == PaintKind.LinearGradient ||
+			paint.kind == PaintKind.RadialGradient) &&
 		gradient != null
 	) {
 		scaleGradient(gradient, tx, ty, sx, sy);
@@ -229,10 +216,10 @@ export function scaleToViewbox(p: Parser): void {
 	if (p.viewHeight > 0) {
 		sy = p.imageHeight / p.viewHeight;
 	}
-	const us: float32 = 1.0 / convertToPixels(p, 1.0, UNITS_PX, 0.0, 1.0);
+	const us: float32 = 1.0 / convertToPixels(p, 1.0, CoordUnits.Px, 0.0, 1.0);
 
-	if (p.alignType == ALIGN_MEET || p.alignType == ALIGN_SLICE) {
-		sx = p.alignType == ALIGN_MEET ? minf(sx, sy) : maxf(sx, sy);
+	if (p.alignType == AlignType.Meet || p.alignType == AlignType.Slice) {
+		sx = p.alignType == AlignType.Meet ? minf(sx, sy) : maxf(sx, sy);
 		sy = sx;
 		tx = tx + viewAlign(p.viewWidth * sx, p.imageWidth, p.alignX) / sx;
 		ty = ty + viewAlign(p.viewHeight * sy, p.imageHeight, p.alignY) / sy;

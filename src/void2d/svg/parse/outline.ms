@@ -1,11 +1,4 @@
-import {
-	PAINT_COLOR,
-	PAINT_NONE,
-	PAINT_UNDEF,
-	Paint,
-	Path,
-	Shape,
-} from "../image";
+import { Paint, PaintKind, Path, Shape } from "../image";
 import { floatToByte } from "../text";
 import {
 	curveBounds,
@@ -15,13 +8,7 @@ import {
 	xformPointX,
 	xformPointY,
 } from "../xform";
-import {
-	PRESENCE_NONE,
-	PRESENCE_COLOR,
-	PRESENCE_URL,
-	Parser,
-	curAttr,
-} from "./state";
+import { PaintSource, Parser, curAttr } from "./state";
 
 export function resetPath(p: Parser): void {
 	p.npts = 0;
@@ -102,23 +89,18 @@ export function growBounds(bounds: float32[], box: float32[]): void {
 	bounds[3] = maxf(bounds[3], box[3]);
 }
 
-function setPaint(paint: Paint, has: int32, opacity: float32): void {
-	match (has) {
-		PRESENCE_NONE => {
-			paint.kind = PAINT_NONE;
+function setPaint(paint: Paint, source: PaintSource, opacity: float32): void {
+	match (source) {
+		PaintSource.None => {
+			paint.kind = PaintKind.None;
 		},
-		PRESENCE_COLOR => {
-			paint.kind = PAINT_COLOR;
+		PaintSource.Color => {
+			paint.kind = PaintKind.Color;
 			const scaled: float32 = opacity * 255;
 			paint.alpha = floatToByte(scaled);
 		},
-		PRESENCE_URL => {
-			paint.kind = PAINT_UNDEF;
-		},
-		_ => {
-			throw new Error(
-				`void2d svg: paint presence ${has} is not none, colour or url`,
-			);
+		PaintSource.Url => {
+			paint.kind = PaintKind.Undefined;
 		},
 	};
 }

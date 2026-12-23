@@ -1,12 +1,9 @@
 import {
-	CAP_BUTT,
-	CAP_ROUND,
-	CAP_SQUARE,
-	FILLRULE_NONZERO,
-	JOIN_ROUND,
-	PAINT_COLOR,
-	PAINT_NONE,
+	FillRule,
+	LineCap,
+	LineJoin,
 	Paint,
+	PaintKind,
 	Path,
 	Shape,
 	SvgImage,
@@ -124,35 +121,17 @@ function extentOf(path: Path): float32 {
 	return width > height ? width : height;
 }
 
-function copyPaint(source: Paint): Paint {
-	const copy = new Paint();
-	copy.kind = source.kind;
-	copy.alpha = source.alpha;
-	copy.gradient = source.gradient;
-	return copy;
-}
-
 function dotShape(shape: Shape, cap: Path): Shape {
-	const dot = new Shape();
-	dot.fill = copyPaint(shape.stroke);
-	dot.stroke = new Paint();
-	dot.opacity = shape.opacity;
-	dot.strokeWidth = shape.strokeWidth;
-	dot.strokeDashOffset = shape.strokeDashOffset;
-	dot.strokeDashArray = [...shape.strokeDashArray];
-	dot.strokeDashCount = shape.strokeDashCount;
-	dot.strokeLineJoin = shape.strokeLineJoin;
-	dot.strokeLineCap = shape.strokeLineCap;
-	dot.miterLimit = shape.miterLimit;
-	dot.fillRule = FILLRULE_NONZERO;
-	dot.paintOrder = shape.paintOrder;
-	dot.visible = shape.visible;
-	dot.bounds = [...cap.bounds];
-	dot.fillGradient = shape.fillGradient;
-	dot.strokeGradient = shape.strokeGradient;
-	dot.xform = [...shape.xform];
-	dot.paths = [cap];
-	return dot;
+	return {
+		...shape,
+		fill: { ...shape.stroke },
+		stroke: new Paint(),
+		strokeDashArray: [...shape.strokeDashArray],
+		fillRule: FillRule.NonZero,
+		bounds: [...cap.bounds],
+		xform: [...shape.xform],
+		paths: [cap],
+	};
 }
 
 // A path far smaller than its stroke is a dot that nanosvg's stroker drops: draw it as a shape.
@@ -160,7 +139,7 @@ function drawTinyPaths(image: SvgImage): int32 {
 	for (let s: int32 = 0; s < (image.shapes.length as int32); s++) {
 		const shape = image.shapes[s];
 		const stroked =
-			shape.stroke.kind != PAINT_NONE &&
+			shape.stroke.kind != PaintKind.None &&
 			shape.strokeWidth > 0.0 &&
 			shape.visible;
 		if (!stroked) {
@@ -173,10 +152,10 @@ function drawTinyPaths(image: SvgImage): int32 {
 			const limit: float32 = shape.strokeWidth * TINY_PATH_OF_STROKE;
 			const tiny = extent <= limit;
 			const round = path.closed
-				? shape.strokeLineJoin == JOIN_ROUND
-				: shape.strokeLineCap == CAP_ROUND;
-			const square = !path.closed && shape.strokeLineCap == CAP_SQUARE;
-			const butt = !path.closed && shape.strokeLineCap == CAP_BUTT;
+				? shape.strokeLineJoin == LineJoin.Round
+				: shape.strokeLineCap == LineCap.Round;
+			const square = !path.closed && shape.strokeLineCap == LineCap.Square;
+			const butt = !path.closed && shape.strokeLineCap == LineCap.Butt;
 			if (!tiny || butt) {
 				p += 1;
 				continue;
@@ -186,7 +165,7 @@ function drawTinyPaths(image: SvgImage): int32 {
 					"a stroked path much smaller than its stroke width without round joins";
 				return SVG_REFUSED;
 			}
-			if (shape.stroke.kind != PAINT_COLOR) {
+			if (shape.stroke.kind != PaintKind.Color) {
 				reason = "a tiny stroked path with a gradient stroke";
 				return SVG_REFUSED;
 			}

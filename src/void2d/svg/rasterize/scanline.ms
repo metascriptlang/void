@@ -1,4 +1,4 @@
-import { FILLRULE_EVENODD, FILLRULE_NONZERO } from "../image";
+import { FillRule } from "../image";
 import { floatToInt } from "../text";
 import { Rasterizer } from "./state";
 import { roundf } from "./float";
@@ -94,12 +94,12 @@ function fillScanline(r: Rasterizer, x0: int32, x1: int32): void {
 	}
 }
 
-function fillActiveEdges(r: Rasterizer, head: int32, fillRule: int32): void {
+function fillActiveEdges(r: Rasterizer, head: int32, fillRule: FillRule): void {
 	let x0: int32 = 0;
 	let w: int32 = 0;
 	let e = head;
 	match (fillRule) {
-		FILLRULE_NONZERO => {
+		FillRule.NonZero => {
 			while (e >= 0) {
 				if (w == 0) {
 					x0 = r.ax[e];
@@ -114,7 +114,7 @@ function fillActiveEdges(r: Rasterizer, head: int32, fillRule: int32): void {
 				e = r.anext[e];
 			}
 		},
-		FILLRULE_EVENODD => {
+		FillRule.EvenOdd => {
 			while (e >= 0) {
 				if (w == 0) {
 					x0 = r.ax[e];
@@ -127,11 +127,6 @@ function fillActiveEdges(r: Rasterizer, head: int32, fillRule: int32): void {
 				e = r.anext[e];
 			}
 		},
-		_ => {
-			throw new Error(
-				`void2d svg: fill rule ${fillRule} is not nonzero or evenodd`,
-			);
-		},
 	};
 }
 
@@ -142,7 +137,7 @@ export function rasterizeSortedEdges(
 	ty: float32,
 	scale: float32,
 	cache: Cache,
-	fillRule: int32,
+	fillRule: FillRule,
 ): void {
 	let active: int32 = -1;
 	let e: int32 = 0;

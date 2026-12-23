@@ -1,4 +1,4 @@
-import { JOIN_BEVEL, JOIN_ROUND, Shape } from "../image";
+import { LineCap, LineJoin, Shape } from "../image";
 import { floatToInt } from "../text";
 import { NSVG_PI, sqrtf } from "../xform";
 import { Rasterizer } from "./state";
@@ -81,8 +81,8 @@ function expandStroke(
 	r: Rasterizer,
 	npoints: int32,
 	closed: boolean,
-	lineJoin: int32,
-	lineCap: int32,
+	lineJoin: LineJoin,
+	lineCap: LineCap,
 	lineWidth: float32,
 ): void {
 	const half: float32 = lineWidth * 0.5;
@@ -120,9 +120,9 @@ function expandStroke(
 
 	for (let j = s; j < e; j++) {
 		if ((r.pflags[p1] & PT_CORNER) != 0) {
-			if (lineJoin == JOIN_ROUND) {
+			if (lineJoin == LineJoin.Round) {
 				roundJoin(r, left, right, p0, p1, lineWidth, ncap);
-			} else if (lineJoin == JOIN_BEVEL || (r.pflags[p1] & PT_BEVEL) != 0) {
+			} else if (lineJoin == LineJoin.Bevel || (r.pflags[p1] & PT_BEVEL) != 0) {
 				bevelJoin(r, left, right, p0, p1, lineWidth);
 			} else {
 				miterJoin(r, left, right, p0, p1, lineWidth);
@@ -148,7 +148,7 @@ function expandStroke(
 function prepareStroke(
 	r: Rasterizer,
 	miterLimit: float32,
-	lineJoin: int32,
+	lineJoin: LineJoin,
 ): void {
 	let p0 = r.npoints - 1;
 	let p1: int32 = 0;
@@ -189,7 +189,7 @@ function prepareStroke(
 		}
 		if ((flags & PT_CORNER) != 0) {
 			const limited: float32 = dmr2 * miterLimit * miterLimit;
-			if (limited < 1.0 || lineJoin == JOIN_BEVEL || lineJoin == JOIN_ROUND) {
+			if (limited < 1.0 || lineJoin != LineJoin.Miter) {
 				flags = flags | PT_BEVEL;
 			}
 		}
@@ -202,8 +202,8 @@ function prepareStroke(
 function strokeSegment(
 	r: Rasterizer,
 	miterLimit: float32,
-	lineJoin: int32,
-	lineCap: int32,
+	lineJoin: LineJoin,
+	lineCap: LineCap,
 	lineWidth: float32,
 ): void {
 	prepareStroke(r, miterLimit, lineJoin);

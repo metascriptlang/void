@@ -1,18 +1,12 @@
-import { Str, ch, eq, isSpace, same, startsWith, sub } from "../text";
+import { Str, ch, eq, isSpace, same, sub } from "../text";
 import { xformPremultiply } from "../xform";
-import {
-	PRESENCE_NONE,
-	PRESENCE_COLOR,
-	PRESENCE_URL,
-	Attr,
-	Parser,
-	curAttr,
-} from "./state";
+import { PaintSource, Attr, Parser, curAttr } from "./state";
 import { actualLength, parseCoordinate } from "./coordinate";
 import { parseTransform } from "./transform";
 import {
 	parseOpacity,
 	parseMiterLimit,
+	parsePaintSource,
 	parseUrl,
 	parseLineCap,
 	parseLineJoin,
@@ -55,26 +49,18 @@ export function parseAttr(p: Parser, name: Str, value: Str): boolean {
 			attr.visible = false;
 		}
 	} else if (name.eq("fill")) {
-		if (value.eq("none")) {
-			attr.hasFill = PRESENCE_NONE;
-		} else if (value.startsWith("url(")) {
-			attr.hasFill = PRESENCE_URL;
+		attr.hasFill = parsePaintSource(value);
+		if (attr.hasFill == PaintSource.Url) {
 			attr.fillGradient = parseUrl(value);
-		} else {
-			attr.hasFill = PRESENCE_COLOR;
 		}
 	} else if (name.eq("opacity")) {
 		attr.opacity = parseOpacity(value);
 	} else if (name.eq("fill-opacity")) {
 		attr.fillOpacity = parseOpacity(value);
 	} else if (name.eq("stroke")) {
-		if (value.eq("none")) {
-			attr.hasStroke = PRESENCE_NONE;
-		} else if (value.startsWith("url(")) {
-			attr.hasStroke = PRESENCE_URL;
+		attr.hasStroke = parsePaintSource(value);
+		if (attr.hasStroke == PaintSource.Url) {
 			attr.strokeGradient = parseUrl(value);
-		} else {
-			attr.hasStroke = PRESENCE_COLOR;
 		}
 	} else if (name.eq("stroke-width")) {
 		attr.strokeWidth = parseCoordinate(p, value, 0.0, actualLength(p));

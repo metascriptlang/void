@@ -1,4 +1,4 @@
-import { PAINT_LINEAR_GRADIENT, PAINT_RADIAL_GRADIENT } from "../image";
+import { PaintKind } from "../image";
 import { Str, ch, eq, isSpace, sub } from "../text";
 import { Attr, StyleDecl, Parser, pushAttr, popAttr } from "./state";
 import { parseAttribs } from "./attribute";
@@ -19,9 +19,9 @@ const MAX_CLASSES: int32 = 32;
 function startElement(p: Parser, el: Str, attrs: Attr[]): void {
 	if (p.defsFlag) {
 		if (el.eq("linearGradient")) {
-			newGradient(p, attrs, PAINT_LINEAR_GRADIENT);
+			newGradient(p, attrs, PaintKind.LinearGradient);
 		} else if (el.eq("radialGradient")) {
-			newGradient(p, attrs, PAINT_RADIAL_GRADIENT);
+			newGradient(p, attrs, PaintKind.RadialGradient);
 		} else if (el.eq("stop")) {
 			parseGradientStop(p, attrs);
 		} else if (el.eq("style")) {
@@ -65,9 +65,9 @@ function startElement(p: Parser, el: Str, attrs: Attr[]): void {
 		parsePoly(p, attrs, true);
 		popAttr(p);
 	} else if (el.eq("linearGradient")) {
-		newGradient(p, attrs, PAINT_LINEAR_GRADIENT);
+		newGradient(p, attrs, PaintKind.LinearGradient);
 	} else if (el.eq("radialGradient")) {
-		newGradient(p, attrs, PAINT_RADIAL_GRADIENT);
+		newGradient(p, attrs, PaintKind.RadialGradient);
 	} else if (el.eq("stop")) {
 		parseGradientStop(p, attrs);
 	} else if (el.eq("defs")) {

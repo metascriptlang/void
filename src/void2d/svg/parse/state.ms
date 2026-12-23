@@ -1,11 +1,9 @@
 import {
-	CAP_BUTT,
-	FILLRULE_NONZERO,
-	JOIN_MITER,
-	PAINT_NONE,
-	PAINT_ORDER_FILL,
-	PAINT_ORDER_MARKERS,
-	PAINT_ORDER_STROKE,
+	FillRule,
+	LineCap,
+	LineJoin,
+	PaintKind,
+	PaintOrder,
 	GradientStop,
 	Path,
 	Shape,
@@ -13,11 +11,18 @@ import {
 import { Str } from "../text";
 
 const MAX_ATTR: int32 = 128;
-export const USER_SPACE: int32 = 0;
-export const OBJECT_SPACE: int32 = 1;
-export const PRESENCE_NONE: int32 = 0;
-export const PRESENCE_COLOR: int32 = 1;
-export const PRESENCE_URL: int32 = 2;
+
+export enum GradientUnits {
+	UserSpace,
+	ObjectSpace,
+}
+
+// What a fill or stroke attribute names: nsvg__Attrib's hasFill and hasStroke.
+export enum PaintSource {
+	None,
+	Color,
+	Url,
+}
 
 export struct Attr {
 	name: Str;
@@ -35,60 +40,72 @@ class Attrib {
 	strokeDashOffset: float32 = 0.0;
 	strokeDashArray: float32[] = [0, 0, 0, 0, 0, 0, 0, 0];
 	strokeDashCount: int32 = 0;
-	strokeLineJoin: int32 = JOIN_MITER;
-	strokeLineCap: int32 = CAP_BUTT;
+	strokeLineJoin: LineJoin = LineJoin.Miter;
+	strokeLineCap: LineCap = LineCap.Butt;
 	miterLimit: float32 = 4.0;
-	fillRule: int32 = FILLRULE_NONZERO;
+	fillRule: FillRule = FillRule.NonZero;
 	fontSize: float32 = 0.0;
 	stopOpacity: float32 = 1.0;
 	stopOffset: float32 = 0.0;
-	hasFill: int32 = PRESENCE_COLOR;
-	hasStroke: int32 = PRESENCE_NONE;
+	hasFill: PaintSource = PaintSource.Color;
+	hasStroke: PaintSource = PaintSource.None;
 	visible: boolean = true;
 	paintOrder: int32 = 0;
 }
 
 function cloneAttrib(source: Attrib): Attrib {
-	const a = new Attrib();
-	a.xform = [...source.xform];
-	a.opacity = source.opacity;
-	a.fillOpacity = source.fillOpacity;
-	a.strokeOpacity = source.strokeOpacity;
-	a.fillGradient = source.fillGradient;
-	a.strokeGradient = source.strokeGradient;
-	a.strokeWidth = source.strokeWidth;
-	a.strokeDashOffset = source.strokeDashOffset;
-	a.strokeDashArray = [...source.strokeDashArray];
-	a.strokeDashCount = source.strokeDashCount;
-	a.strokeLineJoin = source.strokeLineJoin;
-	a.strokeLineCap = source.strokeLineCap;
-	a.miterLimit = source.miterLimit;
-	a.fillRule = source.fillRule;
-	a.fontSize = source.fontSize;
-	a.stopOpacity = source.stopOpacity;
-	a.stopOffset = source.stopOffset;
-	a.hasFill = source.hasFill;
-	a.hasStroke = source.hasStroke;
-	a.visible = source.visible;
-	a.paintOrder = source.paintOrder;
-	return a;
+	return {
+		...source,
+		xform: [...source.xform],
+		strokeDashArray: [...source.strokeDashArray],
+	};
 }
 
-export function encodePaintOrder(a: int32, b: int32, c: int32): int32 {
-	return (a & 3) | ((b & 3) << 2) | ((c & 3) << 4);
+export function encodePaintOrder(
+	a: PaintOrder,
+	b: PaintOrder,
+	c: PaintOrder,
+): int32 {
+	return (a as int32) | ((b as int32) << 2) | ((c as int32) << 4);
+}
+
+export enum CoordUnits {
+	User,
+	Px,
+	Pt,
+	Pc,
+	Mm,
+	Cm,
+	In,
+	Percent,
+	Em,
+	Ex,
 }
 
 export struct Coord {
 	value: float32;
-	units: int32;
+	units: CoordUnits;
+}
+
+// preserveAspectRatio, as nsvg__parseSVG reads it.
+export enum Align {
+	Min,
+	Mid,
+	Max,
+}
+
+export enum AlignType {
+	None,
+	Meet,
+	Slice,
 }
 
 export class GradientData {
 	id: uint8[] = [];
 	ref: uint8[] = [];
-	kind: int32 = PAINT_NONE;
+	kind: PaintKind = PaintKind.None;
 	coords: Coord[] = [];
-	units: int32 = OBJECT_SPACE;
+	units: GradientUnits = GradientUnits.ObjectSpace;
 	xform: float32[] = [1, 0, 0, 1, 0, 0];
 	stops: GradientStop[] = [];
 }
@@ -113,9 +130,9 @@ export class Parser {
 	viewMiny: float32 = 0.0;
 	viewWidth: float32 = 0.0;
 	viewHeight: float32 = 0.0;
-	alignX: int32 = 0;
-	alignY: int32 = 0;
-	alignType: int32 = 0;
+	alignX: Align = Align.Min;
+	alignY: Align = Align.Min;
+	alignType: AlignType = AlignType.None;
 	dpi: float32 = 0.0;
 	pathFlag: boolean = false;
 	defsFlag: boolean = false;
@@ -131,9 +148,9 @@ export function createParser(source: uint8[], dpi: float32): Parser {
 	p.dpi = dpi;
 	const first = new Attrib();
 	first.paintOrder = encodePaintOrder(
-		PAINT_ORDER_FILL,
-		PAINT_ORDER_STROKE,
-		PAINT_ORDER_MARKERS,
+		PaintOrder.Fill,
+		PaintOrder.Stroke,
+		PaintOrder.Markers,
 	);
 	p.attrs.push(first);
 	return p;

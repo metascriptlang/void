@@ -1,4 +1,4 @@
-import { CAP_BUTT, CAP_ROUND, CAP_SQUARE } from "../image";
+import { LineCap } from "../image";
 import { NSVG_PI } from "../xform";
 import { Rasterizer } from "./state";
 import { cosf, sinf } from "./float";
@@ -103,27 +103,22 @@ export function addCap(
 	dx: float32,
 	dy: float32,
 	lineWidth: float32,
-	lineCap: int32,
+	lineCap: LineCap,
 	ncap: int32,
 	connect: boolean,
 ): void {
 	const w: float32 = lineWidth * 0.5;
 	match (lineCap) {
-		CAP_BUTT => {
+		LineCap.Butt => {
 			straightCap(r, left, right, r.px[p], r.py[p], dx, dy, w, connect);
 		},
-		CAP_SQUARE => {
+		LineCap.Square => {
 			const px: float32 = r.px[p] - dx * w;
 			const py: float32 = r.py[p] - dy * w;
 			straightCap(r, left, right, px, py, dx, dy, w, connect);
 		},
-		CAP_ROUND => {
+		LineCap.Round => {
 			roundCap(r, left, right, p, dx, dy, lineWidth, ncap, connect);
-		},
-		_ => {
-			throw new Error(
-				`void2d svg: line cap ${lineCap} is not butt, round or square`,
-			);
 		},
 	};
 }

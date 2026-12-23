@@ -1,17 +1,11 @@
-import {
-	PAINT_COLOR,
-	PAINT_LINEAR_GRADIENT,
-	PAINT_NONE,
-	PAINT_RADIAL_GRADIENT,
-	Paint,
-} from "../image";
+import { Paint, PaintKind } from "../image";
 import { floatToInt } from "../text";
 import { sqrtf } from "../xform";
 import { Rasterizer } from "./state";
 import { clampf } from "./float";
 
 export class Cache {
-	kind: int32 = PAINT_NONE;
+	kind: PaintKind = PaintKind.None;
 	alpha: int32 = 0;
 	xform: float32[] = [0, 0, 0, 0, 0, 0];
 	colors: int32[] = [];
@@ -35,7 +29,7 @@ function lerpAlpha(a0: int32, a1: int32, u: float32): int32 {
 
 export function initPaint(cache: Cache, paint: Paint, opacity: float32): void {
 	cache.kind = paint.kind;
-	if (paint.kind == PAINT_COLOR) {
+	if (paint.kind == PaintKind.Color) {
 		cache.alpha = applyOpacity(paint.alpha, opacity);
 		return;
 	}
@@ -122,12 +116,12 @@ export function scanlineSolid(
 	cache: Cache,
 ): void {
 	match (cache.kind) {
-		PAINT_COLOR => {
+		PaintKind.Color => {
 			for (let i: int32 = 0; i < count; i++) {
 				blendAlpha(dst, row + x + i, r.scanline[x + i] as int32, cache.alpha);
 			}
 		},
-		PAINT_LINEAR_GRADIENT => {
+		PaintKind.LinearGradient => {
 			const t = cache.xform;
 			let fx: float32 = ((x as float32) - tx) / scale;
 			const fy: float32 = ((y as float32) - ty) / scale;
@@ -140,7 +134,7 @@ export function scanlineSolid(
 				fx = fx + dx;
 			}
 		},
-		PAINT_RADIAL_GRADIENT => {
+		PaintKind.RadialGradient => {
 			const t = cache.xform;
 			let fx: float32 = ((x as float32) - tx) / scale;
 			const fy: float32 = ((y as float32) - ty) / scale;
@@ -156,10 +150,8 @@ export function scanlineSolid(
 				fx = fx + dx;
 			}
 		},
-		_ => {
-			throw new Error(
-				`void2d svg: paint kind ${cache.kind} is not a colour or a gradient`,
-			);
+		PaintKind.Undefined | PaintKind.None => {
+			throw new Error("void2d svg: a shape is filled with no paint");
 		},
 	};
 }

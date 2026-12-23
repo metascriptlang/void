@@ -1,13 +1,4 @@
-import {
-	PAINT_LINEAR_GRADIENT,
-	PAINT_NONE,
-	PAINT_RADIAL_GRADIENT,
-	PAINT_UNDEF,
-	Gradient,
-	GradientStop,
-	Paint,
-	Shape,
-} from "../image";
+import { Gradient, GradientStop, Paint, PaintKind, Shape } from "../image";
 import { eq, floatToByte, sub } from "../text";
 import {
 	curveBounds,
@@ -17,18 +8,16 @@ import {
 	xformPointY,
 } from "../xform";
 import {
-	USER_SPACE,
-	OBJECT_SPACE,
 	Attr,
+	CoordUnits,
 	GradientData,
+	GradientUnits,
 	Parser,
 	curAttr,
 } from "./state";
 import {
-	UNITS_USER,
-	UNITS_PERCENT,
-	diagonalLength,
 	convertToPixels,
+	diagonalLength,
 	parseCoordinateRaw,
 } from "./coordinate";
 import { copyBounds, growBounds } from "./outline";
@@ -98,7 +87,7 @@ function createGradient(
 	let oy: float32 = 0.0;
 	let sw: float32 = 0.0;
 	let sh: float32 = 0.0;
-	if (data.units == OBJECT_SPACE) {
+	if (data.units == GradientUnits.ObjectSpace) {
 		ox = localBounds[0];
 		oy = localBounds[1];
 		sw = localBounds[2] - localBounds[0];
@@ -113,7 +102,7 @@ function createGradient(
 
 	const grad = new Gradient();
 	const c = data.coords;
-	if (data.kind == PAINT_LINEAR_GRADIENT) {
+	if (data.kind == PaintKind.LinearGradient) {
 		const x1 = convertToPixels(p, c[0].value, c[0].units, ox, sw);
 		const y1 = convertToPixels(p, c[1].value, c[1].units, oy, sh);
 		const x2 = convertToPixels(p, c[2].value, c[2].units, ox, sw);
@@ -187,21 +176,21 @@ function getLocalBounds(
 	}
 }
 
-export function newGradient(p: Parser, attrs: Attr[], kind: int32): void {
+export function newGradient(p: Parser, attrs: Attr[], kind: PaintKind): void {
 	const grad = new GradientData();
 	grad.kind = kind;
 	for (let i: int32 = 0; i < COORD_SLOTS; i++) {
-		grad.coords.push({ value: 0.0, units: UNITS_USER });
+		grad.coords.push({ value: 0.0, units: CoordUnits.User });
 	}
-	if (kind == PAINT_LINEAR_GRADIENT) {
-		grad.coords[0] = { value: 0.0, units: UNITS_PERCENT };
-		grad.coords[1] = { value: 0.0, units: UNITS_PERCENT };
-		grad.coords[2] = { value: 100.0, units: UNITS_PERCENT };
-		grad.coords[3] = { value: 0.0, units: UNITS_PERCENT };
-	} else if (kind == PAINT_RADIAL_GRADIENT) {
-		grad.coords[0] = { value: 50.0, units: UNITS_PERCENT };
-		grad.coords[1] = { value: 50.0, units: UNITS_PERCENT };
-		grad.coords[2] = { value: 50.0, units: UNITS_PERCENT };
+	if (kind == PaintKind.LinearGradient) {
+		grad.coords[0] = { value: 0.0, units: CoordUnits.Percent };
+		grad.coords[1] = { value: 0.0, units: CoordUnits.Percent };
+		grad.coords[2] = { value: 100.0, units: CoordUnits.Percent };
+		grad.coords[3] = { value: 0.0, units: CoordUnits.Percent };
+	} else if (kind == PaintKind.RadialGradient) {
+		grad.coords[0] = { value: 50.0, units: CoordUnits.Percent };
+		grad.coords[1] = { value: 50.0, units: CoordUnits.Percent };
+		grad.coords[2] = { value: 50.0, units: CoordUnits.Percent };
 	}
 	for (let i: int32 = 0; i < (attrs.length as int32); i++) {
 		const name = attrs[i].name;
@@ -210,7 +199,9 @@ export function newGradient(p: Parser, attrs: Attr[], kind: int32): void {
 			grad.id = bytesOf(value, ID_BYTES);
 		} else if (!parseAttr(p, name, value)) {
 			if (name.eq("gradientUnits")) {
-				grad.units = value.eq("objectBoundingBox") ? OBJECT_SPACE : USER_SPACE;
+				grad.units = value.eq("objectBoundingBox")
+					? GradientUnits.ObjectSpace
+					: GradientUnits.UserSpace;
 			} else if (name.eq("gradientTransform")) {
 				parseTransform(grad.xform, value);
 			} else if (name.eq("cx") || name.eq("x1")) {
@@ -270,7 +261,7 @@ function resolveGradient(
 	paint: Paint,
 	id: uint8[],
 ): void {
-	if (paint.kind != PAINT_UNDEF) {
+	if (paint.kind != PaintKind.Undefined) {
 		return;
 	}
 	if (id.length > 0) {
@@ -284,12 +275,12 @@ function resolveGradient(
 			paint.kind = gradientKindOf(p, id);
 		}
 	}
-	if (paint.kind == PAINT_UNDEF) {
-		paint.kind = PAINT_NONE;
+	if (paint.kind == PaintKind.Undefined) {
+		paint.kind = PaintKind.None;
 	}
 }
 
-function gradientKindOf(p: Parser, id: uint8[]): int32 {
+function gradientKindOf(p: Parser, id: uint8[]): PaintKind {
 	const data = findGradientData(p, id);
 	if (data == null) {
 		throw new Error(

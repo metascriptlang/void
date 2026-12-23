@@ -1,20 +1,7 @@
-import {
-	CAP_BUTT,
-	CAP_ROUND,
-	CAP_SQUARE,
-	FILLRULE_EVENODD,
-	FILLRULE_NONZERO,
-	JOIN_BEVEL,
-	JOIN_MITER,
-	JOIN_ROUND,
-	MAX_DASHES,
-	PAINT_ORDER_FILL,
-	PAINT_ORDER_MARKERS,
-	PAINT_ORDER_STROKE,
-} from "../image";
-import { Str, atofFloat, ch, eq, sub } from "../text";
+import { FillRule, LineCap, LineJoin, MAX_DASHES, PaintOrder } from "../image";
+import { Str, atofFloat, ch, eq, startsWith, sub } from "../text";
 import { absf } from "../xform";
-import { encodePaintOrder, Parser } from "./state";
+import { PaintSource, Parser, encodePaintOrder } from "./state";
 import { actualLength, parseCoordinate } from "./coordinate";
 import { Item, nextDashItem } from "./token";
 
@@ -37,6 +24,13 @@ export function parseMiterLimit(value: Str): float32 {
 		val = 0.0;
 	}
 	return val;
+}
+
+export function parsePaintSource(value: Str): PaintSource {
+	if (value.eq("none")) {
+		return PaintSource.None;
+	}
+	return value.startsWith("url(") ? PaintSource.Url : PaintSource.Color;
 }
 
 export function parseUrl(x: Str): uint8[] {
@@ -62,89 +56,89 @@ export function bytesOf(x: Str, limit: int32): uint8[] {
 	return out;
 }
 
-export function parseLineCap(x: Str): int32 {
+export function parseLineCap(x: Str): LineCap {
 	if (x.eq("butt")) {
-		return CAP_BUTT;
+		return LineCap.Butt;
 	}
 	if (x.eq("round")) {
-		return CAP_ROUND;
+		return LineCap.Round;
 	}
 	if (x.eq("square")) {
-		return CAP_SQUARE;
+		return LineCap.Square;
 	}
-	return CAP_BUTT;
+	return LineCap.Butt;
 }
 
-export function parseLineJoin(x: Str): int32 {
+export function parseLineJoin(x: Str): LineJoin {
 	if (x.eq("miter")) {
-		return JOIN_MITER;
+		return LineJoin.Miter;
 	}
 	if (x.eq("round")) {
-		return JOIN_ROUND;
+		return LineJoin.Round;
 	}
 	if (x.eq("bevel")) {
-		return JOIN_BEVEL;
+		return LineJoin.Bevel;
 	}
-	return JOIN_MITER;
+	return LineJoin.Miter;
 }
 
-export function parseFillRule(x: Str): int32 {
+export function parseFillRule(x: Str): FillRule {
 	if (x.eq("nonzero")) {
-		return FILLRULE_NONZERO;
+		return FillRule.NonZero;
 	}
 	if (x.eq("evenodd")) {
-		return FILLRULE_EVENODD;
+		return FillRule.EvenOdd;
 	}
-	return FILLRULE_NONZERO;
+	return FillRule.NonZero;
 }
 
 export function parsePaintOrder(x: Str): int32 {
 	if (x.eq("normal") || x.eq("fill stroke markers")) {
 		return encodePaintOrder(
-			PAINT_ORDER_FILL,
-			PAINT_ORDER_STROKE,
-			PAINT_ORDER_MARKERS,
+			PaintOrder.Fill,
+			PaintOrder.Stroke,
+			PaintOrder.Markers,
 		);
 	}
 	if (x.eq("fill markers stroke")) {
 		return encodePaintOrder(
-			PAINT_ORDER_FILL,
-			PAINT_ORDER_MARKERS,
-			PAINT_ORDER_STROKE,
+			PaintOrder.Fill,
+			PaintOrder.Markers,
+			PaintOrder.Stroke,
 		);
 	}
 	if (x.eq("markers fill stroke")) {
 		return encodePaintOrder(
-			PAINT_ORDER_MARKERS,
-			PAINT_ORDER_FILL,
-			PAINT_ORDER_STROKE,
+			PaintOrder.Markers,
+			PaintOrder.Fill,
+			PaintOrder.Stroke,
 		);
 	}
 	if (x.eq("markers stroke fill")) {
 		return encodePaintOrder(
-			PAINT_ORDER_MARKERS,
-			PAINT_ORDER_STROKE,
-			PAINT_ORDER_FILL,
+			PaintOrder.Markers,
+			PaintOrder.Stroke,
+			PaintOrder.Fill,
 		);
 	}
 	if (x.eq("stroke fill markers")) {
 		return encodePaintOrder(
-			PAINT_ORDER_STROKE,
-			PAINT_ORDER_FILL,
-			PAINT_ORDER_MARKERS,
+			PaintOrder.Stroke,
+			PaintOrder.Fill,
+			PaintOrder.Markers,
 		);
 	}
 	if (x.eq("stroke markers fill")) {
 		return encodePaintOrder(
-			PAINT_ORDER_STROKE,
-			PAINT_ORDER_MARKERS,
-			PAINT_ORDER_FILL,
+			PaintOrder.Stroke,
+			PaintOrder.Markers,
+			PaintOrder.Fill,
 		);
 	}
 	return encodePaintOrder(
-		PAINT_ORDER_FILL,
-		PAINT_ORDER_STROKE,
-		PAINT_ORDER_MARKERS,
+		PaintOrder.Fill,
+		PaintOrder.Stroke,
+		PaintOrder.Markers,
 	);
 }
 
