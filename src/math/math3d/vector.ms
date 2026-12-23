@@ -68,3 +68,29 @@ export struct Vec3 {
 @inline export function vec4(x: float32, y: float32, z: float32, w: float32): Vec4 {
 	return { x: x, y: y, z: z, w: w };
 }
+
+// ---- Quat (h3d.Quat) ----
+
+export struct Quat {
+	x: float32;
+	y: float32;
+	z: float32;
+	w: float32;
+}
+
+@inline export function identityQuat(): Quat {
+	return { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+}
+
+@inline export function dot(this a: Quat, b: Quat): float32 {
+	return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+}
+
+@inline export function normalized(this q: Quat): Quat {
+	const lengthSquared: float32 = q.dot(q);
+	if (lengthSquared < EPSILON) {
+		return identityQuat();
+	}
+	const k: float32 = 1.0 / sqrtf(lengthSquared);
+	return { x: q.x * k, y: q.y * k, z: q.z * k, w: q.w * k };
+}

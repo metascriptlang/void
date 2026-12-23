@@ -1,19 +1,8 @@
 import { absf, atan2f, cosf, sinf, sqrtf } from "../scalar";
 import { Mat4 } from "./mat4";
-import { EPSILON, Vec3, vec3 } from "./vector";
+import { EPSILON, Quat, Vec3, vec3 } from "./vector";
 
 // ---- Quat (h3d.Quat) ----
-
-export struct Quat {
-	x: float32;
-	y: float32;
-	z: float32;
-	w: float32;
-}
-
-export function identityQuat(): Quat {
-	return { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
-}
 
 // h3d.Quat.initRotateAxis: the axis does not need to be normalized.
 export function axisAngle(axis: Vec3, angle: float32): Quat {
@@ -87,19 +76,6 @@ export function quatBetween(from: Vec3, to: Vec3): Quat {
 	}
 	const k: float32 = 0.5 / half;
 	return { x: axis.x * k, y: axis.y * k, z: axis.z * k, w: half };
-}
-
-export function dot(this a: Quat, b: Quat): float32 {
-	return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
-}
-
-export function normalized(this q: Quat): Quat {
-	const lengthSquared: float32 = q.dot(q);
-	if (lengthSquared < EPSILON) {
-		return identityQuat();
-	}
-	const k: float32 = 1.0 / sqrtf(lengthSquared);
-	return { x: q.x * k, y: q.y * k, z: q.z * k, w: q.w * k };
 }
 
 export function conjugate(this q: Quat): Quat {

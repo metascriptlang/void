@@ -1,8 +1,8 @@
 import { atan2f, sqrtf } from "../scalar";
 import { determinant3x3, isSingular } from "./inverse";
 import { Mat4, identity, position } from "./mat4";
-import { Quat, axisAngle, quatOfRotation, toMatrix } from "./quat";
-import { EPSILON, Vec3, vec3 } from "./vector";
+import { axisAngle, quatOfRotation, toMatrix } from "./quat";
+import { EPSILON, Quat, Vec3, vec3 } from "./vector";
 
 // Local transform of h3d.scene.Object: scale, then rotate, then translate.
 @inline export function composeTransform(position: Vec3, rotation: Quat, scale: Vec3): Mat4 {

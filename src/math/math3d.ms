@@ -8,8 +8,8 @@
 //   which is the transpose, so `uniformMatrix * vec4(p, 1.0)` equals `p * m` here.
 
 export {
-	EPSILON, Vec3, Vec4, vec3, vec4, scaled, dot, cross, lengthSquared, length, normalized, lerp,
-	reflected,
+	EPSILON, Vec3, Vec4, Quat, vec3, vec4, identityQuat, scaled, dot, cross, lengthSquared, length,
+	normalized, lerp, reflected,
 } from "./math3d/vector";
 export {
 	Mat4, zeroMatrix, identity, translation, scaling, rotationX, rotationY, rotationZ,
@@ -17,8 +17,8 @@ export {
 } from "./math3d/mat4";
 export { determinant3x3, inverse, inverseAffine, normalMatrix } from "./math3d/inverse";
 export {
-	Quat, identityQuat, axisAngle, eulerQuat, quatOfRotation, quatBetween, dot, normalized,
-	conjugate, toMatrix, nlerp, slerp, pow, direction, rightAxis, upAxis,
+	axisAngle, eulerQuat, quatOfRotation, quatBetween, conjugate, toMatrix, nlerp, slerp, pow,
+	direction, rightAxis, upAxis,
 } from "./math3d/quat";
 export {
 	Transform, DecomposeError, composeTransform, decomposed, eulerAngles, lookAtX, directionQuat,
