@@ -17,40 +17,43 @@ const DEFAULT_TITLE = "Void";
 
 export class AppWindowPlatform {
 	fail(message: string): never { throw new Error(message); }
-	valid(): boolean { throw new Error("AppWindowPlatform.valid is not provided"); }
-	frameCount(): uint64 { throw new Error("AppWindowPlatform.frameCount is not provided"); }
-	framebufferWidth(): int32 { throw new Error("AppWindowPlatform.framebufferWidth is not provided"); }
-	framebufferHeight(): int32 { throw new Error("AppWindowPlatform.framebufferHeight is not provided"); }
-	modifiers(): uint32 { throw new Error("AppWindowPlatform.modifiers is not provided"); }
-	scale(): float32 { throw new Error("AppWindowPlatform.scale is not provided"); }
-	viewsCurrent(): int32 { throw new Error("AppWindowPlatform.viewsCurrent is not provided"); }
-	viewsFbWidth(): int32 { throw new Error("AppWindowPlatform.viewsFbWidth is not provided"); }
-	viewsFbHeight(): int32 { throw new Error("AppWindowPlatform.viewsFbHeight is not provided"); }
-	viewsDpiScale(): float32 { throw new Error("AppWindowPlatform.viewsDpiScale is not provided"); }
-	profileInput(): void { throw new Error("AppWindowPlatform.profileInput is not provided"); }
-	setTitle(title: string): void { throw new Error("AppWindowPlatform.setTitle is not provided"); }
-	requestQuit(): void { throw new Error("AppWindowPlatform.requestQuit is not provided"); }
-	cancelQuit(): void { throw new Error("AppWindowPlatform.cancelQuit is not provided"); }
-	frameDuration(): float64 { throw new Error("AppWindowPlatform.frameDuration is not provided"); }
-	setClipboard(text: string): void { throw new Error("AppWindowPlatform.setClipboard is not provided"); }
-	clipboard(): string { throw new Error("AppWindowPlatform.clipboard is not provided"); }
-	setCursor(cursor: int32): void { throw new Error("AppWindowPlatform.setCursor is not provided"); }
-	cursor(): int32 { throw new Error("AppWindowPlatform.cursor is not provided"); }
-	showMouse(shown: boolean): void { throw new Error("AppWindowPlatform.showMouse is not provided"); }
-	mouseShown(): boolean { throw new Error("AppWindowPlatform.mouseShown is not provided"); }
-	lockMouse(locked: boolean): void { throw new Error("AppWindowPlatform.lockMouse is not provided"); }
-	mouseLocked(): boolean { throw new Error("AppWindowPlatform.mouseLocked is not provided"); }
-	toggleFullscreen(): void { throw new Error("AppWindowPlatform.toggleFullscreen is not provided"); }
-	isFullscreen(): boolean { throw new Error("AppWindowPlatform.isFullscreen is not provided"); }
-	droppedCount(): int32 { throw new Error("AppWindowPlatform.droppedCount is not provided"); }
-	droppedPath(index: int32): string { throw new Error("AppWindowPlatform.droppedPath is not provided"); }
-	setTextInput(on: boolean): void { throw new Error("AppWindowPlatform.setTextInput is not provided"); }
-	setImeRect(x: int32, y: int32, w: int32, h: int32): void { throw new Error("AppWindowPlatform.setImeRect is not provided"); }
+	absent(name: string): never { throw new Error(`AppWindowPlatform.${name} is not provided`); }
+	valid(): boolean { return this.absent("valid"); }
+	frameCount(): uint64 { return this.absent("frameCount"); }
+	framebufferWidth(): int32 { return this.absent("framebufferWidth"); }
+	framebufferHeight(): int32 { return this.absent("framebufferHeight"); }
+	modifiers(): uint32 { return this.absent("modifiers"); }
+	scale(): float32 { return this.absent("scale"); }
+	viewsCurrent(): int32 { return this.absent("viewsCurrent"); }
+	viewsFbWidth(): int32 { return this.absent("viewsFbWidth"); }
+	viewsFbHeight(): int32 { return this.absent("viewsFbHeight"); }
+	viewsDpiScale(): float32 { return this.absent("viewsDpiScale"); }
+	profileInput(): void { this.absent("profileInput"); }
+	setTitle(title: string): void { this.absent("setTitle"); }
+	requestQuit(): void { this.absent("requestQuit"); }
+	cancelQuit(): void { this.absent("cancelQuit"); }
+	frameDuration(): float64 { return this.absent("frameDuration"); }
+	setClipboard(text: string): void { this.absent("setClipboard"); }
+	clipboard(): string { return this.absent("clipboard"); }
+	setCursor(cursor: int32): void { this.absent("setCursor"); }
+	cursor(): int32 { return this.absent("cursor"); }
+	showMouse(shown: boolean): void { this.absent("showMouse"); }
+	mouseShown(): boolean { return this.absent("mouseShown"); }
+	lockMouse(locked: boolean): void { this.absent("lockMouse"); }
+	mouseLocked(): boolean { return this.absent("mouseLocked"); }
+	toggleFullscreen(): void { this.absent("toggleFullscreen"); }
+	isFullscreen(): boolean { return this.absent("isFullscreen"); }
+	droppedCount(): int32 { return this.absent("droppedCount"); }
+	droppedPath(index: int32): string { return this.absent("droppedPath"); }
+	setTextInput(on: boolean): void { this.absent("setTextInput"); }
+	setImeRect(x: int32, y: int32, w: int32, h: int32): void { this.absent("setImeRect"); }
 }
 
 let eventFilter: ((e: NativeAppEvent) => boolean) | null = null;
 
-export function setEventFilter(filter: ((e: NativeAppEvent) => boolean) | null): void { eventFilter = filter; }
+export function setEventFilter(filter: ((e: NativeAppEvent) => boolean) | null): void {
+	eventFilter = filter;
+}
 
 export class AppWindow {
 	platform: AppWindowPlatform;
@@ -277,22 +280,20 @@ export class AppWindow {
 		return this.platform.droppedPath(index);
 	}
 
+	drawsWindow(): boolean {
+		return this.platform.valid() && this.platform.viewsCurrent() == 0;
+	}
+
 	fbWidth(): int32 {
-		return this.platform.valid() && this.platform.viewsCurrent() == 0
-			? this.platform.framebufferWidth()
-			: this.platform.viewsFbWidth();
+		return this.drawsWindow() ? this.platform.framebufferWidth() : this.platform.viewsFbWidth();
 	}
 
 	fbHeight(): int32 {
-		return this.platform.valid() && this.platform.viewsCurrent() == 0
-			? this.platform.framebufferHeight()
-			: this.platform.viewsFbHeight();
+		return this.drawsWindow() ? this.platform.framebufferHeight() : this.platform.viewsFbHeight();
 	}
 
 	dpiScale(): float32 {
-		return this.platform.valid() && this.platform.viewsCurrent() == 0
-			? this.platform.scale()
-			: this.platform.viewsDpiScale();
+		return this.drawsWindow() ? this.platform.scale() : this.platform.viewsDpiScale();
 	}
 
 	mobileEvent(type: AppEventType): NativeAppEvent {

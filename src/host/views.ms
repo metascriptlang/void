@@ -3,25 +3,31 @@
 
 import { formatG } from "../math/formatG";
 
-const MAX_VIEWS: int32 = 16;
+export const MAX_VIEWS: int32 = 16;
 const SLOT_BITS: int32 = 5;
 const SLOT_MASK: int32 = 31;
 export const VIEW_LAST_GENERATION: int32 = (1 << 26) - 1;
 const NO_VIEW: int32 = 0;
 
-export class ViewsPlatform {
+export abstract class ViewsPlatform {
 	fail(message: string): never { throw new Error(message); }
-	deviceEnsure(): void { throw new Error("ViewsPlatform.deviceEnsure is not provided"); }
-	runInit(init: () => void): void { throw new Error("ViewsPlatform.runInit is not provided"); }
-	surfaceCreate(slot: int32, native: int64, width: int32, height: int32): boolean { throw new Error("ViewsPlatform.surfaceCreate is not provided"); }
-	surfaceResize(slot: int32, width: int32, height: int32): void { throw new Error("ViewsPlatform.surfaceResize is not provided"); }
-	surfaceReady(slot: int32): boolean { throw new Error("ViewsPlatform.surfaceReady is not provided"); }
-	surfaceAcquire(slot: int32): boolean { throw new Error("ViewsPlatform.surfaceAcquire is not provided"); }
+	abstract deviceEnsure(): void;
+	abstract runInit(init: () => void): void;
+	abstract surfaceCreate(slot: int32, native: int64, width: int32, height: int32): boolean;
+	abstract surfaceResize(slot: int32, width: int32, height: int32): void;
+	abstract surfaceReady(slot: int32): boolean;
+	abstract surfaceAcquire(slot: int32): boolean;
 	// Whether the frame's picture went to the surface.
-	surfacePresent(slot: int32): boolean { throw new Error("ViewsPlatform.surfacePresent is not provided"); }
-	surfaceDestroy(slot: int32): void { throw new Error("ViewsPlatform.surfaceDestroy is not provided"); }
+	abstract surfacePresent(slot: int32): boolean;
+	abstract surfaceDestroy(slot: int32): void;
 	contextGeneration(): int32 { return 0; }
-	surfaceNative(slot: int32): int64 { throw new Error("ViewsPlatform.surfaceNative is not provided"); }
+	surfaceNative(slot: int32): int64 {
+		throw new Error("ViewsPlatform.surfaceNative is not provided");
+	}
+}
+
+function drawable(width: int32, height: int32, scale: float32): boolean {
+	return width > 0 && height > 0 && scale > 0;
 }
 
 class ViewSlot {
@@ -62,14 +68,19 @@ export class Views {
 		const generation = view >> SLOT_BITS;
 		if (slot.used && generation == slot.generation) { return index; }
 		if (slot.retired || generation < slot.generation) {
-			this.platform.fail(`${operation}: view ${view} was destroyed; a view id names one view only`);
+			this.platform.fail(
+				`${operation}: view ${view} was destroyed; a view id names one view only`,
+			);
 		}
 		return this.platform.fail(`${operation}: view ${view} does not exist`);
 	}
 
 	currentSlot(operation: string): int32 {
 		if (this.currentView == NO_VIEW) {
-			this.platform.fail(`${operation} outside a view frame: call it between voidViewFrame's begin and commit`);
+			this.platform.fail(
+				`${operation} outside a view frame: ` +
+					"call it between voidViewFrame's begin and commit",
+			);
 		}
 		return (this.currentView & SLOT_MASK) - 1;
 	}
@@ -81,10 +92,15 @@ export class Views {
 
 	setSampleCount(count: int32): void {
 		if (count != 1 && count != 2 && count != 4 && count != 8) {
-			this.platform.fail(`voidViewsSetSampleCount(${count}): a swapchain takes 1, 2, 4 or 8 samples`);
+			this.platform.fail(
+				`voidViewsSetSampleCount(${count}): a swapchain takes 1, 2, 4 or 8 samples`,
+			);
 		}
 		if (this.deviceMade) {
-			this.platform.fail(`voidViewsSetSampleCount(${count}) after the first voidViewCreate: the device's pipelines are already made for ${this.samples} samples`);
+			this.platform.fail(
+				`voidViewsSetSampleCount(${count}) after the first voidViewCreate: ` +
+					`the device's pipelines are already made for ${this.samples} samples`,
+			);
 		}
 		this.samples = count;
 	}
@@ -100,18 +116,35 @@ export class Views {
 
 	pumpMessages(): void { this.pumpClosure(); }
 
+	refuseSize(call: string, width: int32, height: int32, scale: float32): never {
+		return this.platform.fail(
+			`${call}: ${width}x${height} at scale ${formatG(scale as float64)} is not a ` +
+				"drawable size",
+		);
+	}
+
+	refuseInsideFrame(call: string, view: int32): void {
+		if (this.currentView == NO_VIEW) { return; }
+		this.platform.fail(`${call}(${view}) inside the frame of view ${this.currentView}`);
+	}
+
+	freeSlot(): int32 {
+		for (let i = 0; i < MAX_VIEWS; i++) {
+			if (!this.slots[i].used && !this.slots[i].retired) { return i; }
+		}
+		return this.platform.fail(`voidViewCreate: all ${MAX_VIEWS} views are in use or retired`);
+	}
+
 	create(native: int64, width: int32, height: int32, scale: float32): int32 {
-		if (width <= 0 || height <= 0 || scale <= 0) {
-			this.platform.fail(`voidViewCreate: ${width}x${height} at scale ${formatG(scale as float64)} is not a drawable size`);
+		if (!drawable(width, height, scale)) {
+			this.refuseSize("voidViewCreate", width, height, scale);
 		}
-		let index: int32 = -1;
-		for (let i: int32 = 0; i < MAX_VIEWS; i++) {
-			if (!this.slots[i].used && !this.slots[i].retired) { index = i; break; }
-		}
-		if (index < 0) { this.platform.fail(`voidViewCreate: all ${MAX_VIEWS} views are in use or retired`); }
+		const index = this.freeSlot();
 		this.ensureDevice();
 		if (!this.platform.surfaceCreate(index, native, width, height)) {
-			this.platform.fail(`voidViewCreate: the platform could not make a ${width}x${height} surface`);
+			this.platform.fail(
+				`voidViewCreate: the platform could not make a ${width}x${height} surface`,
+			);
 		}
 		const slot = this.slots[index];
 		const generation = slot.generation == 0 ? 1 : slot.generation;
@@ -132,11 +165,9 @@ export class Views {
 	resize(view: int32, width: int32, height: int32, scale: float32): void {
 		const index = this.slotOf(view, "voidViewResize");
 		const slot = this.slots[index];
-		if (this.currentView != NO_VIEW) {
-			this.platform.fail(`voidViewResize(${view}) inside the frame of view ${this.currentView}`);
-		}
-		if (width <= 0 || height <= 0 || scale <= 0) {
-			this.platform.fail(`voidViewResize(${view}): ${width}x${height} at scale ${formatG(scale as float64)} is not a drawable size`);
+		this.refuseInsideFrame("voidViewResize", view);
+		if (!drawable(width, height, scale)) {
+			this.refuseSize(`voidViewResize(${view})`, width, height, scale);
 		}
 		if (width != slot.width || height != slot.height) {
 			this.platform.surfaceResize(index, width, height);
@@ -149,9 +180,7 @@ export class Views {
 
 	frame(view: int32): boolean {
 		const index = this.slotOf(view, "voidViewFrame");
-		if (this.currentView != NO_VIEW) {
-			this.platform.fail(`voidViewFrame(${view}) inside the frame of view ${this.currentView}`);
-		}
+		this.refuseInsideFrame("voidViewFrame", view);
 		this.pumpMessages();
 		if (!this.platform.surfaceReady(index)) { return false; }
 		if (!this.platform.surfaceAcquire(index)) { return false; }
@@ -169,9 +198,7 @@ export class Views {
 
 	destroy(view: int32): void {
 		const index = this.slotOf(view, "voidViewDestroy");
-		if (this.currentView != NO_VIEW) {
-			this.platform.fail(`voidViewDestroy(${view}) inside the frame of view ${this.currentView}`);
-		}
+		this.refuseInsideFrame("voidViewDestroy", view);
 		this.platform.surfaceDestroy(index);
 		const slot = this.slots[index];
 		const next = slot.generation == this.lastGeneration ? 0 : slot.generation + 1;
@@ -204,7 +231,9 @@ export class Views {
 	// has no picture of its own yet, and the frame has to draw.
 	skip(): boolean {
 		const slot = this.slots[this.currentSlot("skipFrame")];
-		if (!slot.shown || slot.shownGeneration != this.platform.contextGeneration()) { return false; }
+		if (!slot.shown || slot.shownGeneration != this.platform.contextGeneration()) {
+			return false;
+		}
 		this.currentView = NO_VIEW;
 		return true;
 	}

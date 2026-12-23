@@ -5,7 +5,7 @@
 @include("../gpu/door.h");
 
 import { define } from "std/meta";
-import { Views, ViewsPlatform, VIEW_LAST_GENERATION } from "./views";
+import { MAX_VIEWS, Views, ViewsPlatform, VIEW_LAST_GENERATION } from "./views";
 
 extern function voidFail(format: cstring, message: cstring): never;
 extern function voidViewsPoolPush(): Ptr<void> | null;
@@ -26,7 +26,7 @@ class CPlatform extends ViewsPlatform {
 
 	constructor() {
 		super();
-		for (let i: int32 = 0; i < 16; i++) { this.surfaces.push(null); }
+		for (let i = 0; i < MAX_VIEWS; i++) { this.surfaces.push(null); }
 	}
 
 	fail(message: string): never { voidFail("%s", message); }
@@ -61,7 +61,12 @@ const views = new Views(
 // The host calls these closures from C, which would drop what they throw.
 function stopOnThrow(name: string, body: () => void): () => void {
 	return (): void => {
-		try { body(); } catch (e) { platform.fail(`the ${name} closure threw ${(e as Error).name}: ${(e as Error).message}`); }
+		try {
+			body();
+		} catch (e) {
+			const thrown = e as Error;
+			platform.fail(`the ${name} closure threw ${thrown.name}: ${thrown.message}`);
+		}
 	};
 }
 
@@ -79,8 +84,8 @@ export function exportSampleCount(): int32 { return views.sampleCount(); }
 @exportName("voidViewsDeviceEnsure")
 export function exportDeviceEnsure(): void {
 	const pool = voidViewsPoolPush();
+	defer voidViewsPoolPop(pool);
 	views.ensureDevice();
-	voidViewsPoolPop(pool);
 }
 
 @exportName("voidEmbedSetMessagePump")
@@ -92,24 +97,22 @@ export function exportPumpMessages(): void { views.pumpMessages(); }
 @exportName("voidViewCreate")
 export function exportViewCreate(native: int64, width: int32, height: int32, scale: float32): int32 {
 	const pool = voidViewsPoolPush();
-	const view = views.create(native, width, height, scale);
-	voidViewsPoolPop(pool);
-	return view;
+	defer voidViewsPoolPop(pool);
+	return views.create(native, width, height, scale);
 }
 
 @exportName("voidViewResize")
 export function exportViewResize(view: int32, width: int32, height: int32, scale: float32): void {
 	const pool = voidViewsPoolPush();
+	defer voidViewsPoolPop(pool);
 	views.resize(view, width, height, scale);
-	voidViewsPoolPop(pool);
 }
 
 @exportName("voidViewFrame")
 export function exportViewFrame(view: int32): int32 {
 	const pool = voidViewsPoolPush();
-	const drawn = views.frame(view);
-	voidViewsPoolPop(pool);
-	return drawn ? 1 : 0;
+	defer voidViewsPoolPop(pool);
+	return views.frame(view) ? 1 : 0;
 }
 
 @exportName("voidViewReady")
@@ -118,8 +121,8 @@ export function exportViewReady(view: int32): int32 { return views.ready(view) ?
 @exportName("voidViewDestroy")
 export function exportViewDestroy(view: int32): void {
 	const pool = voidViewsPoolPush();
+	defer voidViewsPoolPop(pool);
 	views.destroy(view);
-	voidViewsPoolPop(pool);
 }
 
 @exportName("voidViewSwapChain")
