@@ -498,6 +498,8 @@ function writeBytes<T>(
 	storeAt(location, byteOffset / size, typedOver(bytes, kind));
 }
 
+function forgetObjects(): void { objects = emptyTable(); }
+
 function handle(id: uint32): Js {
 	return lookup(objects, id as int32);
 }
@@ -519,11 +521,11 @@ export function acquireContext(
 		);
 	}
 	context = opened;
-	objects = emptyTable();
+	forgetObjects();
 	enableExtensions(opened);
 	unwatch();
 	unwatch = watchContext(canvas, onLost, (): void => {
-		objects = emptyTable();
+		forgetObjects();
 		enableExtensions(opened);
 		onRestored();
 	});
@@ -535,7 +537,7 @@ export function releaseContext(): void {
 	unwatch = (): void => {};
 	loseContext(context);
 	context = NONE;
-	objects = emptyTable();
+	forgetObjects();
 }
 
 export function oglLoad(): int32 {
