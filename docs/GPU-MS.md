@@ -671,7 +671,8 @@ Both tests changed; the contract stays.
 `VK_LAYER_KHRONOS_validation` is absent and `vulkanValidationErrors()` counts nothing.
 `VOID_VULKAN_VALIDATION=1` now fails `vulkanInstanceCreate` with that reason, rather than
 printing it and running unvalidated. Real validation runs on lavapipe in WSL until the SDK
-question is settled.
+question is settled. `scripts/validateVulkan.sh` is the run that can fail: it asks for the layer with core and
+synchronization checks, and starts with `vulkanLayerCheck`, which plants one fault of each kind.
 
 **Ceilings:**
 - no queries;
