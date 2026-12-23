@@ -39,14 +39,42 @@ function elided(
 	};
 }
 
-// GPUI's truncation (line_wrapper.rs:141-446): the line keeps what fits beside an ellipsis,
-// cut only where a grapheme starts.
 function trimsBeforeEllipsis(codepoint: int32): boolean {
 	return isWhitespace(codepoint) ||
 		(codepoint >= 0x21 && codepoint <= 0x2F) || (codepoint >= 0x3A && codepoint <= 0x40) ||
 		(codepoint >= 0x5B && codepoint <= 0x60) || (codepoint >= 0x7B && codepoint <= 0x7E);
 }
 
+function headWithin(line: Readonly<Span<LaidGlyph>>, budget: float32): int32 {
+	const count: int32 = line.length as int32;
+	let head: int32 = 0;
+	while (head < count) {
+		let next: int32 = head + 1;
+		let right: float32 = line[head].x + line[head].advance;
+		while (next < count && !line[next].boundary()) {
+			const markRight: float32 = line[next].x + line[next].advance;
+			if (markRight > right) { right = markRight; }
+			next = next + 1;
+		}
+		if (right > budget) { break; }
+		head = next;
+	}
+	return head;
+}
+
+function tailWithin(line: Readonly<Span<LaidGlyph>>, head: int32, budget: float32): int32 {
+	const count: int32 = line.length as int32;
+	const end: float32 = line[count - 1].x + line[count - 1].advance;
+	let tail: int32 = count;
+	for (let at: int32 = count - 1; at >= head; at--) {
+		if (end - line[at].x > budget) { break; }
+		if (line[at].boundary()) { tail = at; }
+	}
+	return tail;
+}
+
+// GPUI's truncation (line_wrapper.rs:141-446): the line keeps what fits beside an ellipsis,
+// cut only where a grapheme starts.
 export function pushTruncated(
 	shaped: ShapedText,
 	from: int32,
@@ -63,38 +91,18 @@ export function pushTruncated(
 	if (!textBelow && (full <= room || to <= from)) { return; }
 	let line: Vec<LaidGlyph> = new Array(0);
 	for (let k = first; k < (out.length as int32); k++) { line.push(out[k]); }
-	while ((out.length as int32) > first) { out.pop(); }
+	out.length = first;
 	const dots: float32 = ellipsisGlyph(shaped).advance;
 	const count: int32 = line.length as int32;
 	const content: float32 = room - dots;
 	const headBudget: float32 =
 		truncate == Truncate.Middle ? (content * (2.0 / 3.0)) as float32 : content;
 	const tailBudget: float32 = truncate == Truncate.Middle ? content - headBudget : content;
-	let head: int32 = 0;
-	if (truncate != Truncate.Start) {
-		while (head < count) {
-			let next: int32 = head + 1;
-			let right: float32 = line[head].x + line[head].advance;
-			while (next < count && !line[next].boundary()) {
-				const markRight: float32 = line[next].x + line[next].advance;
-				if (markRight > right) { right = markRight; }
-				next = next + 1;
-			}
-			if (right > headBudget) { break; }
-			head = next;
-		}
-	}
+	let head: int32 = truncate == Truncate.Start ? 0 : headWithin(line, headBudget);
 	if (truncate == Truncate.End) {
 		while (head > 0 && trimsBeforeEllipsis(line[head - 1].codepoint)) { head = head - 1; }
 	}
-	let tail: int32 = count;
-	if (truncate != Truncate.End) {
-		const end: float32 = line[count - 1].x + line[count - 1].advance;
-		for (let at: int32 = count - 1; at >= head; at--) {
-			if (end - line[at].x > tailBudget) { break; }
-			if (line[at].boundary()) { tail = at; }
-		}
-	}
+	const tail: int32 = truncate == Truncate.End ? count : tailWithin(line, head, tailBudget);
 	for (let k = 0; k < head; k++) { out.push(line[k]); }
 	const cut: int32 = head < count || textBelow ? head : count - 1;
 	const dotsX: float32 = head > 0 ? line[head - 1].x + line[head - 1].advance : 0.0;
