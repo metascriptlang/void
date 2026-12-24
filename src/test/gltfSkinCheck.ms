@@ -19,49 +19,7 @@ import {
 } from "../void3d/scene";
 import { pickNearest } from "../void3d/pick";
 import { deformIfStale } from "../void3d/skinGeometry";
-
-function push32(ref bytes: Vec<uint8>, bits: uint32): void {
-	for (let shift = 0; shift < 32; shift += 8) {
-		bytes.push(((bits >> (shift as uint32)) & 255) as uint8);
-	}
-}
-
-function payload(
-	wide: boolean, asymmetric: boolean = false, index32: boolean = false,
-): Vec<uint8> {
-	let bytes: Vec<uint8> = [];
-	for (const bits of [
-		0 as uint32, 0 as uint32, 0 as uint32,
-		0x3f800000 as uint32, 0 as uint32, 0 as uint32,
-		0 as uint32, 0x3f800000 as uint32, 0 as uint32,
-		0 as uint32, 0 as uint32, 0x3f800000 as uint32,
-		0 as uint32, 0 as uint32, 0x3f800000 as uint32,
-		0 as uint32, 0 as uint32, 0x3f800000 as uint32,
-	]) { push32(bytes, bits); }
-	if (index32) {
-		for (const index of [0, 1, 2]) { push32(bytes, index as uint32); }
-	} else {
-		for (const value of [0, 0, 1, 0, 2, 0, 0, 0]) { bytes.push(value as uint8); }
-	}
-	for (const joint of [0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0]) {
-		bytes.push(joint as uint8);
-		if (wide) { bytes.push(0); }
-	}
-	for (const bits of [
-		0x3f800000 as uint32, 0 as uint32, 0 as uint32, 0 as uint32,
-		0x3f800000 as uint32, 0 as uint32, 0 as uint32, 0 as uint32,
-		0x3e800000 as uint32, 0x3f400000 as uint32, 0 as uint32, 0 as uint32,
-	]) { push32(bytes, bits); }
-	for (let joint = 0; joint < 2; joint++) {
-		for (let cell = 0; cell < 16; cell++) {
-			let bits: uint32 = cell % 5 == 0 ? 0x3f800000 as uint32 : 0 as uint32;
-			if (asymmetric && cell == 12) { bits = 0xbf800000 as uint32; }
-			if (asymmetric && joint == 1 && cell == 13) { bits = 0xc0000000 as uint32; }
-			push32(bytes, bits);
-		}
-	}
-	return move bytes;
-}
+import { skinPayload as payload } from "./gltfBytes";
 
 function document(
 	wide: boolean, skinned: boolean, matrices: boolean,

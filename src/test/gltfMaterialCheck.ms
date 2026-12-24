@@ -50,6 +50,8 @@ import { Ray } from "../void3d/ray";
 import { UniformError } from "../void3d/uniformPool";
 import { rgbaPng, twoBlockJpeg } from "./imageBytes";
 import { approx } from "./helpers";
+import { glbOf, jsonThenBin, pushLe32 } from "./gltfBytes";
+import { materialsOnly } from "./gltfPartsHelpers";
 
 const F32_ZERO: uint32 = 0x00000000;
 const F32_QUARTER: uint32 = 0x3E800000;
@@ -58,13 +60,6 @@ const F32_ONE: uint32 = 0x3F800000;
 const IMAGE_OFFSET: int32 = 188;
 const RED: uint32 = 0xFF0000FF;
 const YELLOW_HALF: uint32 = 0x8000FFFF;
-
-function pushLe32(ref out: Vec<uint8>, bits: uint32): void {
-	out.push((bits & (0xFF as uint32)) as uint8);
-	out.push(((bits >> (8 as uint32)) & (0xFF as uint32)) as uint8);
-	out.push(((bits >> (16 as uint32)) & (0xFF as uint32)) as uint8);
-	out.push(((bits >> (24 as uint32)) & (0xFF as uint32)) as uint8);
-}
 
 function pushFloats(ref out: Vec<uint8>, bits: Readonly<Span<uint32>>): void {
 	for (const b of bits) { pushLe32(out, b); }
@@ -178,38 +173,6 @@ function refusedAs(parts: Parts, error: GltfError): boolean {
 
 function samplingOf(sampler: string): Result<GltfData, GltfError> {
 	return loaded({ ...texturedParts(), samplers: sampler });
-}
-
-// glTF 2.0.1 section 4.4: a 12-byte header, then chunks of (length, type, data), each padded
-// to four bytes, the JSON with spaces and the BIN with zeros.
-function glbOf(
-	json: string,
-	bin: Readonly<Span<uint8>>,
-	chunks: Readonly<Span<uint32>>,
-): Vec<uint8> {
-	let text: Vec<uint8> = [];
-	for (let i = 0; i < json.byteLength(); i++) { text.push(json.byteAt(i) as uint8); }
-	while ((text.length as int32) % 4 != 0) { text.push(0x20 as uint8); }
-	let binary: Vec<uint8> = [];
-	for (const b of bin) { binary.push(b); }
-	while ((binary.length as int32) % 4 != 0) { binary.push(0 as uint8); }
-	let body: Vec<uint8> = [];
-	for (const kind of chunks) {
-		const payload: Vec<uint8> = kind == (0x4E4F534A as uint32) ? text : binary;
-		pushLe32(body, payload.length as uint32);
-		pushLe32(body, kind);
-		for (const b of payload) { body.push(b); }
-	}
-	let out: Vec<uint8> = [];
-	pushLe32(out, 0x46546C67 as uint32);
-	pushLe32(out, 2 as uint32);
-	pushLe32(out, (12 + (body.length as int32)) as uint32);
-	for (const b of body) { out.push(b); }
-	return out;
-}
-
-function jsonThenBin(): Vec<uint32> {
-	return [0x4E4F534A as uint32, 0x004E4942 as uint32];
 }
 
 test "a textured primitive decodes with uvs, its material and its texture, alpha kept" {
@@ -515,19 +478,6 @@ function sourceOf(
 		texture: texture, doubleSided: doubleSided, alphaMode: alphaMode, alphaKill: alphaKill,
 		emissiveTexture: -1, emissive: vec3(0.0, 0.0, 0.0), emissiveStrength: 1.0,
 		normalTexture: -1, uvTransform: IDENTITY_TEXTURE_TRANSFORM,
-	};
-}
-
-function materialsOnly(materials: Readonly<Span<GltfMaterial>>): GltfData {
-	let list: Vec<GltfMaterial> = [];
-	for (const material of materials) { list.push(material); }
-	return {
-		meshes: [],
-		meshMaterials: [],
-		materials: list,
-		textures: [],
-		nodes: [],
-		sceneRoots: [],
 	};
 }
 

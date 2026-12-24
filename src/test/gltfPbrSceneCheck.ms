@@ -22,7 +22,7 @@ import {
 	gltfTextureRoles,
 } from "../void3d/gltfScene";
 import { DrawContext } from "../void3d/draw";
-import { TextureData, TextureId } from "../void3d/texture";
+import { TextureId } from "../void3d/texture";
 import {
 	Program,
 	ProgramKey,
@@ -50,6 +50,8 @@ import {
 	withCutout,
 	withSkin,
 } from "../void3d/gpu3d";
+import { skinPayload } from "./gltfBytes";
+import { materialsOnly } from "./gltfPartsHelpers";
 
 function setupOf(): GltfMaterialSetup {
 	return { pass: RenderState.defaults(), block: [3.0, -1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0] };
@@ -67,21 +69,6 @@ function pbrMaterial(
 		emissiveTexture: -1, emissive: vec3(0.0, 0.0, 0.0), emissiveStrength: 1.0,
 		normalTexture: -1, uvTransform: IDENTITY_TEXTURE_TRANSFORM,
 		pbr: { metallic: metallic, roughness: roughness },
-	};
-}
-
-function materialsOnly(materials: Readonly<Span<GltfMaterial>>, withTexture: boolean): GltfData {
-	let list: Vec<GltfMaterial> = [];
-	for (const material of materials) { list.push(material); }
-	let textures: Vec<TextureData> = [];
-	if (withTexture) {
-		textures.push({
-			pixels: [0xFFFFFFFF], width: 1, height: 1, filter: FilterMode.Linear, wrap: Wrap.Clamp,
-		});
-	}
-	return {
-		meshes: [], meshMaterials: [], materials: list, textures: textures, nodes: [],
-		sceneRoots: [],
 	};
 }
 
@@ -200,38 +187,6 @@ test "a pbr material that moves its UV keeps its key and writes the transform in
 	const lit: Vec<float32> = gltfBlockOf(setupOf(), both, emitting);
 	assert (lit.length as int32) == uniformBlockLength(emitting, MATERIAL_UNIFORM_SLOT);
 	assert lit[PBR_UV_OFFSET] == 0.5 && lit[emissiveBase(emitting) + EMISSIVE_STRENGTH] == 3.0;
-}
-
-function pushBits(ref bytes: Vec<uint8>, bits: uint32): void {
-	for (let shift = 0; shift < 32; shift += 8) {
-		bytes.push(((bits >> (shift as uint32)) & 255) as uint8);
-	}
-}
-
-// One skinned triangle on two joints, as gltfSkinCheck.ms writes it, byte joints.
-function skinPayload(): Vec<uint8> {
-	let bytes: Vec<uint8> = [];
-	for (const bits of [
-		0 as uint32, 0 as uint32, 0 as uint32,
-		0x3f800000 as uint32, 0 as uint32, 0 as uint32,
-		0 as uint32, 0x3f800000 as uint32, 0 as uint32,
-		0 as uint32, 0 as uint32, 0x3f800000 as uint32,
-		0 as uint32, 0 as uint32, 0x3f800000 as uint32,
-		0 as uint32, 0 as uint32, 0x3f800000 as uint32,
-	]) { pushBits(bytes, bits); }
-	for (const value of [0, 0, 1, 0, 2, 0, 0, 0]) { bytes.push(value as uint8); }
-	for (const joint of [0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0]) { bytes.push(joint as uint8); }
-	for (const bits of [
-		0x3f800000 as uint32, 0 as uint32, 0 as uint32, 0 as uint32,
-		0x3f800000 as uint32, 0 as uint32, 0 as uint32, 0 as uint32,
-		0x3e800000 as uint32, 0x3f400000 as uint32, 0 as uint32, 0 as uint32,
-	]) { pushBits(bytes, bits); }
-	for (let joint = 0; joint < 2; joint++) {
-		for (let cell = 0; cell < 16; cell++) {
-			pushBits(bytes, cell % 5 == 0 ? 0x3f800000 as uint32 : 0 as uint32);
-		}
-	}
-	return move bytes;
 }
 
 const SKIN_DOCUMENT: string = `{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],`

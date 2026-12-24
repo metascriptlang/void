@@ -1,5 +1,8 @@
 import { bitcastF32toU32 } from "../shader/std";
 import { rgbaPng } from "./imageBytes";
+import { FilterMode, Wrap } from "../gpu/state";
+import { GltfData, GltfMaterial } from "../void3d/gltf";
+import { TextureData } from "../void3d/texture";
 
 const SIZES: readonly string[] = ["SCALAR", "VEC2", "VEC3", "VEC4"];
 
@@ -70,3 +73,20 @@ export function quadParts(): GltfParts {
 }
 
 export const QUAD_ATTRIBUTES = '"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2,"TEXCOORD_1":3},"indices":4';
+
+export function materialsOnly(
+	materials: Readonly<Span<GltfMaterial>>, withTexture: boolean = false,
+): GltfData {
+	let list: Vec<GltfMaterial> = [];
+	for (const material of materials) { list.push(material); }
+	let textures: Vec<TextureData> = [];
+	if (withTexture) {
+		textures.push({
+			pixels: [0xFFFFFFFF], width: 1, height: 1, filter: FilterMode.Linear, wrap: Wrap.Clamp,
+		});
+	}
+	return {
+		meshes: [], meshMaterials: [], materials: list, textures: textures, nodes: [],
+		sceneRoots: [],
+	};
+}

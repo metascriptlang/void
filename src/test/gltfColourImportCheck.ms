@@ -16,22 +16,11 @@ import { Phase } from "../void3d/material";
 import { MATERIAL_ALPHA_KILL } from "../void3d/gpu3d";
 import { Scene3D, rootId, findByName, closeScene } from "../void3d/scene";
 import { vertexCount, triangleCount, stride } from "../void3d/meshData";
-
-function pushLe32(ref out: Vec<uint8>, bits: uint32): void {
-	out.push((bits & 0xFF) as uint8);
-	out.push(((bits >> 8) & 0xFF) as uint8);
-	out.push(((bits >> 16) & 0xFF) as uint8);
-	out.push(((bits >> 24) & 0xFF) as uint8);
-}
+import { glbOf, jsonThenBin, pushLe32, pushTriangle } from "./gltfBytes";
 
 function triangleBuffer(): Vec<uint8> {
 	let out: Vec<uint8> = [];
-	pushLe32(out, 0); pushLe32(out, 0); pushLe32(out, 0);
-	pushLe32(out, 0x3F800000); pushLe32(out, 0); pushLe32(out, 0);
-	pushLe32(out, 0); pushLe32(out, 0x3F800000); pushLe32(out, 0);
-	for (let i = 0; i < 3; i++) {
-		pushLe32(out, 0); pushLe32(out, 0); pushLe32(out, 0x3F800000);
-	}
+	pushTriangle(out);
 	for (let i = 0; i < 3; i++) { out.push(i as uint8); out.push(0 as uint8); }
 	out.push(0 as uint8); out.push(0 as uint8);
 	return out;
@@ -238,23 +227,6 @@ test "real normalized colour refuses explicit null normalized" {
 	assert !loaded.ok;
 }
 
-function colourGlb(json: string, bin: Readonly<Span<uint8>>): Vec<uint8> {
-	let text: Vec<uint8> = [];
-	for (let i = 0; i < json.byteLength(); i++) { text.push(json.byteAt(i) as uint8); }
-	while ((text.length as int32) % 4 != 0) { text.push(0x20 as uint8); }
-	let binary: Vec<uint8> = [];
-	for (const byte of bin) { binary.push(byte); }
-	while ((binary.length as int32) % 4 != 0) { binary.push(0 as uint8); }
-	let out: Vec<uint8> = [];
-	pushLe32(out, 0x46546C67); pushLe32(out, 2);
-	pushLe32(out, (28 + text.length + binary.length) as uint32);
-	pushLe32(out, text.length as uint32); pushLe32(out, 0x4E4F534A);
-	for (const byte of text) { out.push(byte); }
-	pushLe32(out, binary.length as uint32); pushLe32(out, 0x004E4942);
-	for (const byte of binary) { out.push(byte); }
-	return out;
-}
-
 test "real normalized u16 VEC3 GLB matches glTF exactly and supplies alpha one" {
 	let buffer = triangleBuffer();
 	const components: Vec<uint32> = [65535, 32768, 16384, 65535,
@@ -270,7 +242,7 @@ test "real normalized u16 VEC3 GLB matches glTF exactly and supplies alpha one" 
 		"BLEND",
 	);
 	const text = loadGltf(json, buffer);
-	const binary = loadGlb(colourGlb(json, buffer));
+	const binary = loadGlb(glbOf(json, buffer, jsonThenBin()));
 	assert text.ok && binary.ok;
 	if (!text.ok || !binary.ok) { return; }
 	const a = text.value.meshes[0];
@@ -490,7 +462,7 @@ test "real normal mapped RGBA GLB keeps source colours across Mikk mirror seam s
 		"{\"buffer\":0,\"byteOffset\":216,\"byteLength\":24}," +
 		"{\"buffer\":0,\"byteOffset\":240,\"byteLength\":" + png.length.toString() +
 		"}],\"buffers\":[{\"byteLength\":" + buffer.length.toString() + "}]}";
-	const loaded = loadGlb(colourGlb(json, buffer));
+	const loaded = loadGlb(glbOf(json, buffer, jsonThenBin()));
 	assert loaded.ok;
 	if (!loaded.ok) { return; }
 	const data = loaded.value;

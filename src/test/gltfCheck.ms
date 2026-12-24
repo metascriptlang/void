@@ -6,29 +6,18 @@ import { loadGltf, GltfError, GltfFile, GltfMaterialImport } from "../void3d/glt
 import { addGltfNodes, GltfMeshBinding, GltfSceneError } from "../void3d/gltfScene";
 import { Scene3D, SceneError, syncWorld, findByName, worldOf, rootId } from "../void3d/scene";
 import { MeshData, vertexCount, triangleCount, indexCount } from "../void3d/meshData";
+import { pushLe32, pushTriangle } from "./gltfBytes";
 // The buffer a test builds by hand, in the bit patterns the decoder must see: every float
 // here is 0.0 (0x00000000) or 1.0 (0x3F800000), so the bytes below are the IEEE-754
 // little-endian encodings of those two values and nothing else.
 const F32_ZERO: uint32 = 0x00000000;
 const F32_ONE: uint32 = 0x3F800000;
 
-function pushLe32(ref out: Vec<uint8>, bits: uint32): void {
-	out.push((bits & 0xFF) as uint8);
-	out.push(((bits >> 8) & 0xFF) as uint8);
-	out.push(((bits >> 16) & 0xFF) as uint8);
-	out.push(((bits >> 24) & 0xFF) as uint8);
-}
-
 // positions at 0: (0,0,0) (1,0,0) (0,1,0); normals at 36: three times (0,0,1);
 // colors at 72: (1,0,0) (0,1,0) (0,0,1); indices at 108: 0, 1, 2.
 function triangleBuffer(): Vec<uint8> {
 	let out: Vec<uint8> = [];
-	pushLe32(out, F32_ZERO); pushLe32(out, F32_ZERO); pushLe32(out, F32_ZERO);
-	pushLe32(out, F32_ONE); pushLe32(out, F32_ZERO); pushLe32(out, F32_ZERO);
-	pushLe32(out, F32_ZERO); pushLe32(out, F32_ONE); pushLe32(out, F32_ZERO);
-	for (let i = 0; i < 3; i++) {
-		pushLe32(out, F32_ZERO); pushLe32(out, F32_ZERO); pushLe32(out, F32_ONE);
-	}
+	pushTriangle(out);
 	pushLe32(out, F32_ONE); pushLe32(out, F32_ZERO); pushLe32(out, F32_ZERO);
 	pushLe32(out, F32_ZERO); pushLe32(out, F32_ONE); pushLe32(out, F32_ZERO);
 	pushLe32(out, F32_ZERO); pushLe32(out, F32_ZERO); pushLe32(out, F32_ONE);

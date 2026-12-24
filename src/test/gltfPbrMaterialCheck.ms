@@ -23,26 +23,12 @@ import {
 } from "../void3d/gpu3d";
 import { pbrBlock } from "../void3d/material";
 import { PbrProperties } from "../void3d/pbrResponse";
-
-const F32_ZERO: uint32 = 0x00000000;
-const F32_ONE: uint32 = 0x3F800000;
-
-function pushLe32(ref out: Vec<uint8>, bits: uint32): void {
-	out.push((bits & (0xFF as uint32)) as uint8);
-	out.push(((bits >> (8 as uint32)) & (0xFF as uint32)) as uint8);
-	out.push(((bits >> (16 as uint32)) & (0xFF as uint32)) as uint8);
-	out.push(((bits >> (24 as uint32)) & (0xFF as uint32)) as uint8);
-}
+import { pushTriangle } from "./gltfBytes";
 
 // One triangle facing +z: positions at 0, normals at 36, u16 indices at 72.
 function triangleBuffer(): Vec<uint8> {
 	let out: Vec<uint8> = [];
-	for (const bits of [
-		F32_ZERO, F32_ZERO, F32_ZERO, F32_ONE, F32_ZERO, F32_ZERO, F32_ZERO, F32_ONE, F32_ZERO,
-	]) { pushLe32(out, bits); }
-	for (let i = 0; i < 3; i++) {
-		for (const bits of [F32_ZERO, F32_ZERO, F32_ONE]) { pushLe32(out, bits); }
-	}
+	pushTriangle(out);
 	for (const index of [0, 1, 2, 0]) {
 		out.push(index as uint8);
 		out.push(0 as uint8);

@@ -23,6 +23,7 @@ import { pickNearest } from "../void3d/pick";
 import { identity, vec3 } from "../math/math3d";
 import { Face, RenderState } from "../gpu/state";
 import { contextOf, meshAt, materialAt } from "./drawHelpers";
+import { pushLe32, pushTriangle } from "./gltfBytes";
 
 const STRIDE: int32 = skinnedTriangle().stride();
 
@@ -96,32 +97,19 @@ test "rebased keeps the offsets and refuses a base that is not the same vertices
 	assert !count.ok;
 }
 
-function push32(ref bytes: Vec<uint8>, bits: uint32): void {
-	for (let shift = 0; shift < 32; shift += 8) {
-		bytes.push(((bits >> (shift as uint32)) & 255) as uint8);
-	}
-}
-
 function payload(): Vec<uint8> {
 	let bytes: Vec<uint8> = [];
-	for (const bits of [
-		0 as uint32, 0 as uint32, 0 as uint32,
-		0x3f800000 as uint32, 0 as uint32, 0 as uint32,
-		0 as uint32, 0x3f800000 as uint32, 0 as uint32,
-		0 as uint32, 0 as uint32, 0x3f800000 as uint32,
-		0 as uint32, 0 as uint32, 0x3f800000 as uint32,
-		0 as uint32, 0 as uint32, 0x3f800000 as uint32,
-	]) { push32(bytes, bits); }
+	pushTriangle(bytes);
 	for (const value of [0, 0, 1, 0, 2, 0, 0, 0]) { bytes.push(value as uint8); }
 	for (let i = 0; i < 12; i++) { bytes.push(0); }
 	for (let vertex = 0; vertex < 3; vertex++) {
 		for (const bits of [0x3f800000 as uint32, 0 as uint32, 0 as uint32, 0 as uint32]) {
-			push32(bytes, bits);
+			pushLe32(bytes, bits);
 		}
 	}
 	for (let vertex = 0; vertex < 3; vertex++) {
 		for (const bits of [0 as uint32, 0x40a00000 as uint32, 0 as uint32]) {
-			push32(bytes, bits);
+			pushLe32(bytes, bits);
 		}
 	}
 	return move bytes;
