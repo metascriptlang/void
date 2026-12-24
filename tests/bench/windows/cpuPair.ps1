@@ -13,6 +13,7 @@ $p.Refresh(); $cpu = ($p.TotalProcessorTime - $before).TotalMilliseconds; $wall 
 $peak = [math]::Round($p.PeakWorkingSet64 / 1MB)
 $voidExitsItself = -not $rest
 if (-not ($voidExitsItself -and $p.WaitForExit(8000))) { Stop-Process -Id $p.Id -Force; $p.WaitForExit() }
+if (Select-String -Quiet -SimpleMatch 'text in it draws nothing' $log) { "RESULT $round $arm NO TEXT DRAWN, its font did not load"; exit 1 }
 $frames = Get-Content $log, "$log.err" | Select-String 'frame_time *: *[0-9.eE+-]*ms \(avg ([0-9.eE+-]*)ms\)' |
 	ForEach-Object { [double]$_.Matches[0].Groups[1].Value } | Select-Object -Skip ([int]$warm) | Sort-Object
 if (-not $frames) { "RESULT $round $arm NO frame_time lines"; exit 1 }

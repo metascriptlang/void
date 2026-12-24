@@ -1,6 +1,7 @@
 import sys, statistics as st, collections as C
 side=None; t=C.defaultdict(list); cpu=C.defaultdict(list); cycles=C.defaultdict(list)
 for line in open(sys.argv[1]):
+    if 'text in it draws nothing' in line: sys.exit('the font did not load, so no text was drawn')
     w=line.split()
     if line.startswith('=== '): side=w[1].split('-')[0]; continue
     if not side or not w: continue

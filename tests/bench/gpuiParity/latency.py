@@ -5,6 +5,7 @@
 import re, statistics, sys
 for path in sys.argv[1:]:
     text = open(path, errors='replace').read()
+    if 'text in it draws nothing' in text: print(f'{path} the font did not load, so no text was drawn'); continue
     frames = sorted((float(at), float(shown)) for at, shown in re.findall(r'present k=\d+ .* at=([\d.]+) shown=([\d.]+)', text))
     if not frames: print(f'{path} no frame shown'); continue
     phases = {}
