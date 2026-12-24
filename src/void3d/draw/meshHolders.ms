@@ -4,7 +4,10 @@ import { GpuMesh, VACANT_MESH } from "./gpuMesh";
 import { MeshId, HandleError, issuedMesh, hasMesh, meshRefusal } from "./handles";
 import { DrawContext, VertexStorage, requireOpen } from "./context";
 import { doomBuffersOf } from "./doomed";
-import { dropTargets } from "./meshTargets";
+import { MeshTargets } from "./meshTargets";
+import { MorphData } from "../morphGeometry";
+import { offsetBoxes } from "../morphCover";
+import { freeOffsets, storeOffsets } from "../morphStore";
 
 // The caller holds the new mesh once.
 export function newMesh(context: DrawContext, mesh: GpuMesh, data: MeshData): MeshId {
@@ -36,6 +39,31 @@ export function newMesh(context: DrawContext, mesh: GpuMesh, data: MeshData): Me
 		index: index,
 		generation: context.meshSlots.generations[index],
 	};
+}
+
+// The targets of mesh `index` once stored. Null when no slab holds them, or when the mesh holds
+// those of other morph data.
+export function targetsOf(
+	context: DrawContext, index: int32, data: Readonly<MorphData>, primitive: int32,
+): MeshTargets | null {
+	const held = context.meshTargets[index];
+	if (held !== null) {
+		return held.data === data && held.primitive == primitive ? held : null;
+	}
+	const stored = storeOffsets(context.morphs, data.primitives[primitive]);
+	if (stored === null) { return null; }
+	const targets: MeshTargets = {
+		data, primitive, stored, boxes: offsetBoxes(data.primitives[primitive], data.targetCount),
+	};
+	context.meshTargets[index] = targets;
+	return targets;
+}
+
+function dropTargets(context: DrawContext, index: int32): void {
+	const held = context.meshTargets[index];
+	if (held === null) { return; }
+	freeOffsets(context.morphs, held.stored);
+	context.meshTargets[index] = null;
 }
 
 export function freeMesh(context: DrawContext, index: int32): void {

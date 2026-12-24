@@ -2,7 +2,8 @@
 // in storage, or on the CPU, into a mesh of the node's own. As in the reference the GPU does it
 // where it can (bevy_pbr render/morph.rs), and the mesh is then shared by every node that draws it.
 
-import { MorphInstance, MeshTargets, targetsOf } from "../draw/meshTargets";
+import { MorphInstance, MeshTargets } from "../draw/meshTargets";
+import { targetsOf } from "../draw/meshHolders";
 import { DrawContext, MeshId, addDynamicMeshData, hasMesh, pinMesh, releaseMesh, unpinMesh } from "../draw";
 import { storesMorphs } from "../gpu3d";
 import { vec3 } from "../../math/math3d";
