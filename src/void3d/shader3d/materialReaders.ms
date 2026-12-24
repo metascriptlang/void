@@ -1,11 +1,6 @@
 import { Mat4x4f, Vec4f } from "../../shader/std";
 import { LitBindings, LitKey, UnlitBindings } from "./bindings";
 
-// What the material block holds, from the layout the key gives it.
-function moving(b: LitBindings, key: LitKey): boolean {
-	return key.uvTransform || key.backTexture || key.dissolve;
-}
-
 // The material block's layout follows the key: the moving layouts when a UV transform, a back
 // texture or a dissolve reads them, the emissive ones when the key emits. Each reader below
 // picks the member from the block the program declares.
