@@ -4,7 +4,7 @@ import { timerBuild } from "../gpuTimer";
 import { forgetBindGroups } from "./bindGroups";
 import { forgetAppends } from "./buffers";
 import { closeDevice, countGeneration, device, openDevice } from "./device";
-import { forgetCommands } from "./frame";
+import { endLingering, forgetCommands } from "./frame";
 import { forgetImages } from "./images";
 import { forgetPass } from "./openPass";
 import { forgetScreenPass } from "./passes";
@@ -59,6 +59,7 @@ export function doorSetupWith(environment: GPUNativeEnvironment): void {
 
 export function doorShutdown(): void {
 	if (device.id == 0) { return; }
+	endLingering();
 	closeDevice();
 	featureSetup(device);
 	forgetResidents();

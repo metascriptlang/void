@@ -21,7 +21,7 @@ export function doorTakeLingeringComputePass(): GPUComputePassEncoder {
 	return open;
 }
 
-function endLingering(): void {
+export function endLingering(): void {
 	if (lingering.id == 0) { return; }
 	lingering.end();
 	lingering = { id: 0 };

@@ -23,6 +23,7 @@ when (voidDummy || (windows && !voidVulkan)) {
 		doorShutdown,
 		doorStorageGroup,
 		doorUpdateBufferRangeOf,
+		doorValid,
 	} from "../gpu/doorGpu.ms";
 	import {
 		applyComputeBindings,
@@ -356,6 +357,14 @@ when (voidDummy || (windows && !voidVulkan)) {
 		const made = computePipelineFor(base + 1);
 		assert computePipelineFor(base + 1) == made;
 		doorShutdown();
+	}
+
+	test "a shutdown ends the compute pass the frame's last dispatches left open" {
+		openDoor();
+		beginComputePass();
+		endComputePass();
+		doorShutdown();
+		assert doorValid() == 0;
 	}
 
 	test "a dispatch writes a storage buffer bound at an offset and leaves the bytes before it" {
