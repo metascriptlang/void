@@ -3,14 +3,10 @@
 
 import {
 	Mat4x4f,
-	Sampler,
-	Texture2d,
-	Texture2dU32,
 	Vec2f,
 	Vec2i,
 	Vec3f,
 	Vec4f,
-	Vec4i,
 	abs,
 	acos,
 	binding,
@@ -21,14 +17,12 @@ import {
 	dot,
 	dpdx,
 	dpdy,
-	feature,
 	inverse,
 	length,
 	mat4x4f,
 	max,
 	normalize,
 	pow,
-	sampleType,
 	textureDimensions,
 	textureLoad,
 	textureSample,
@@ -37,15 +31,7 @@ import {
 	vec2i,
 	vec3f,
 	vec4f,
-	vec4i,
 } from "../shader/std";
-import {
-	dataTexelOf,
-	fragmentClusterOf,
-	indexOfWord,
-	indexTexelOf,
-	recordTexelOf,
-} from "./clusterLookup";
 import { FrameParams, LightParams, VertexParams } from "./shader3d/sceneBlocks";
 import { DecalBindings, LitKey, VertexBindings } from "./shader3d/bindings";
 import {
@@ -57,16 +43,12 @@ import {
 	skinNormal,
 	skinWorld,
 } from "./shader3d/vertex";
-import { linearToSrgb, srgbToLinear, straightTexel, toneMapped } from "./shader3d/colour";
+import { straightTexel, toneMapped } from "./shader3d/colour";
 import { fogged } from "./shader3d/fog";
-import { lightAt } from "./shader3d/lightShapes";
 import { unlitShade } from "./shader3d/unlitTextured";
 import { PARTICLE_CORNERS } from "./shader3d/particle";
-import {
-	ParticleVisualAttributes,
-	ParticleVisualVaryings,
-	particleVisualPoint,
-} from "./shader3d/particleVisual";
+import { ParticleVisualAttributes, particleVisualPoint } from "./shader3d/particleVisual";
+import { BillboardBindings, BillboardKey, billboardShaded } from "./shader3d/billboard";
 
 export { VertexParams, LightParams, FrameParams, ShadowParams } from "./shader3d/sceneBlocks";
 export {
@@ -276,6 +258,19 @@ export {
 	particleVisualPixelArtVs,
 	particleVisualVs,
 } from "./shader3d/particleVisual";
+export {
+	BillboardAttributes,
+	BillboardFragmentInput,
+	BillboardParams,
+	BillboardBindings,
+	BillboardKey,
+	billboardPoint,
+	billboardVs,
+	billboardFs,
+	billboardClusterOf,
+	billboardLightOf,
+	billboardTexelOf,
+} from "./shader3d/billboard";
 
 // ParticleVisualVaryings with the corner's softDepthLine.
 export struct SoftParticleVaryings {
@@ -305,23 +300,6 @@ export function softParticleVs(
 	};
 }
 
-export struct BillboardAttributes {
-	position: Vec3f;
-	size: Vec2f;
-	anchor: Vec2f;
-	tile: Vec4f;
-	color: Vec4f;
-	@builtin(vertexIndex) index: uint32;
-}
-
-export struct BillboardFragmentInput {
-	worldPosition: Vec3f;
-	towardCamera: Vec3f;
-	uv: Vec2f;
-	instanceColor: Vec4f;
-	@builtin(position) fragCoord: Vec4f;
-}
-
 export struct SoftParticleFragmentInput {
 	worldPosition: Vec3f;
 	towardCamera: Vec3f;
@@ -329,100 +307,6 @@ export struct SoftParticleFragmentInput {
 	instanceColor: Vec4f;
 	depthLine: Vec4f;
 	@builtin(position) fragCoord: Vec4f;
-}
-
-export struct BillboardParams {
-	billboardColor: Vec4f;
-	billboard: Vec4f;
-}
-
-export struct BillboardBindings {
-	@binding(2) billboardParams: BillboardParams;
-	@binding(1) lightParams: LightParams;
-	@binding(6) frameParams: FrameParams;
-	@binding(0) billboardTexture: Texture2d;
-	@binding(0) billboardSampler: Sampler;
-	@binding(9) @sampleType(unfilterable_float) lightRecords: Texture2d;
-	@binding(10) clusterRecords: Texture2dU32;
-	@binding(14) @sampleType(unfilterable_float) sceneDepth: Texture2d;
-}
-
-export struct BillboardKey {
-	@feature(CUTOUT) cutout: boolean;
-	@feature(PREMULTIPLIED) premultiplied: boolean;
-}
-
-export function billboardPoint(
-	position: Vec3f, size: Vec2f, anchor: Vec2f, corner: Vec2f, right: Vec3f, up: Vec3f,
-): Vec3f {
-	const offset = corner - anchor;
-	return position + right * (offset.x * size.x) + up * (offset.y * size.y);
-}
-
-export function billboardVs(input: BillboardAttributes, b: VertexBindings): ParticleVisualVaryings {
-	const corner = PARTICLE_CORNERS[input.index % 6];
-	const right = b.vertexParams.cameraRight.xyz;
-	const up = b.vertexParams.cameraUp.xyz;
-	// PENDING3D: particle-size-world-units
-	const world = billboardPoint(input.position, input.size, input.anchor, corner, right, up);
-	return {
-		worldPosition: world,
-		// PENDING3D: billboard-normal-toward-camera
-		towardCamera: cross(right, up),
-		uv: vec2f(corner.x > 0.0 ? input.tile.z : input.tile.x,
-			corner.y > 0.0 ? input.tile.y : input.tile.w),
-		instanceColor: input.color,
-		clip: b.vertexParams.viewProj * vec4f(world, 1.0),
-	};
-}
-
-export function billboardFs(
-	input: BillboardFragmentInput, b: BillboardBindings, key: BillboardKey,
-): Vec4f {
-	let texel = textureSample(b.billboardTexture, b.billboardSampler, input.uv);
-	if (key.premultiplied) {
-		texel = straightTexel(texel);
-	}
-	let pixel = b.billboardParams.billboardColor * texel * input.instanceColor;
-	if (key.cutout) {
-		if (pixel.a < 0.5) {
-			discard();
-		}
-	}
-	pixel = billboardShaded(pixel, input.worldPosition, input.towardCamera, input.fragCoord.xy, b);
-	if (key.premultiplied) {
-		pixel = vec4f(pixel.rgb * pixel.a, pixel.a);
-	}
-	return pixel;
-}
-
-// A billboard's straight-alpha pixel, lit when its material takes the lights, then exposed and
-// encoded for the target.
-function billboardShaded(
-	color: Vec4f, worldPosition: Vec3f, towardCamera: Vec3f, frag: Vec2f, b: BillboardBindings,
-): Vec4f {
-	let rgb = color.rgb;
-	if (b.billboardParams.billboard.y != 0.0) {
-		const n = normalize(towardCamera);
-		const dir = b.lightParams.dirLight;
-		const lambert = max(dot(n, dir.xyz), 0.0) * dir.w;
-		let light = srgbToLinear(b.lightParams.ambient.rgb) +
-			srgbToLinear(b.lightParams.dirColor.rgb) * lambert;
-		for (let k = 0; k < (b.lightParams.dirCount.x as int32); k++) {
-			const fill = b.lightParams.fillLights[k];
-			light = light + srgbToLinear(b.lightParams.fillColors[k].rgb) *
-				(max(dot(n, fill.xyz), 0.0) * fill.w);
-		}
-		const cluster = billboardClusterOf(frag, worldPosition, b);
-		for (let k = 0; k < cluster.y + cluster.z; k++) {
-			const i = billboardLightOf(b, cluster, k);
-			light = light + lightAt(worldPosition, n, billboardTexelOf(b, i, 0),
-				billboardTexelOf(b, i, 1), billboardTexelOf(b, i, 2), billboardTexelOf(b, i, 3),
-				billboardTexelOf(b, i, 4), billboardTexelOf(b, i, 5));
-		}
-		rgb = linearToSrgb(srgbToLinear(rgb) * light);
-	}
-	return vec4f(toneMapped(rgb, b.frameParams.frame), color.a);
 }
 
 // A point's clip z and w, then how much each grows per world unit away from the camera: `d` units
@@ -611,21 +495,6 @@ export function outlineVs(input: LitAttributes, b: VertexBindings, key: LitKey):
 
 export function outlineFs(input: OutlineFragmentInput, b: OutlineBindings): Vec4f {
 	return vec4f(toneMapped(input.flatColor.rgb, b.frameParams.frame), input.flatColor.a);
-}
-
-export function billboardClusterOf(frag: Vec2f, position: Vec3f, b: BillboardBindings): Vec4i {
-	const cluster = fragmentClusterOf(frag, position, b.lightParams.clusterGrid,
-		b.lightParams.clusterFactors, b.lightParams.clusterView);
-	return vec4i(textureLoad(b.clusterRecords, dataTexelOf(cluster), 0));
-}
-
-export function billboardLightOf(b: BillboardBindings, cluster: Vec4i, k: int32): int32 {
-	const j = cluster.x + k;
-	return indexOfWord(textureLoad(b.clusterRecords, indexTexelOf(j), 0), j);
-}
-
-export function billboardTexelOf(b: BillboardBindings, light: int32, texel: int32): Vec4f {
-	return textureLoad(b.lightRecords, recordTexelOf(light, texel), 0);
 }
 
 // Heaps' DecalOverlay (h3d/shader/pbr/VolumeDecal.hx:86-106): the scene depth under a fragment
