@@ -3734,7 +3734,7 @@ abort stage) unless named otherwise.
     `adoptContext` (on a stale epoch) and `releasePipelines` call it. Exported, it was a way to
     leak every live object of a current epoch, and once both hand-stamped epochs were gone
     nothing outside called it (design pass).
-  - void3d's `renderer.ms` `beginFrame` and void2d's `draw.ms` `resolvePipelines` no longer
+  - void3d's `renderer/frame.ms` `beginFrame` and void2d's `draw.ms` `resolvePipelines` no longer
     stamp the cache's epoch by hand; the cache adopts a new context at its next call
     (`adoptContext`), as C already said, and void2d only compares the epoch to reset its
     resolved slots. The door counts `liveShaders` and `livePipelines` from

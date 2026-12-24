@@ -748,7 +748,7 @@ The control fails where the fire lights the ground and holds elsewhere, which is
   - The caller owns that pass and the commit, which is where Heaps puts them. `Engine.render` clears at `begin` and presents at `end`, and `hxd.App.render` only draws `s3d`, then `s2d` (`h3d/Engine.hx:424-427`, `hxd/App.hx:127-130`).
   - The split falls where Heaps' base renderer ends a frame: `process` up to `resetTarget`, then `copy(from, null)` into the current target (`h3d/scene/Renderer.hx:141-143`, `:203-217`). `fwd.Renderer` draws straight into the current target, and the copy is `pbr.Renderer`'s shape (`pbr/Renderer.hx:857`). The forward preset has had targets of its own since M14.
   - `renderFrame` is the one-layer shorthand: prepare, a cleared screen pass, the screen half, `endPass`, `commit`. Every capture configuration still goes through it and stays byte-identical, so the shorthand draws what the single call drew.
-- **The core holds the halves to one frame** (`renderer.ms` `openPrepare`, `closePrepare`, `openScreen`; `endFrame` is gone). Each preset calls them, so a third preset gets the same rules.
+- **The core holds the halves to one frame** (`renderer/prepared.ms` `openPrepare`, `closePrepare`, `openScreen`; `endFrame` is gone). Each preset calls them, so a third preset gets the same rules.
   - A second `prepareFrame` before the screen draw stops, and so does a screen draw with no prepared frame, or one in a later sokol frame than its prepare (by `frameIndex`, the counter sokol's update-once rule uses). Each stop prints a message that names the call. That is how a view frame reports misuse (`views.c`, `docs/EMBED.md`), and how void2d does.
   - A refused prepare marks nothing, so there is nothing to draw and nothing to stop on.
   - The changed flag is cleared when the prepare succeeds, since that is when the frame's inputs are taken. A caller's code runs between the halves (a HUD's `begin2d` through `flushTargets`), so a `markChanged`, `setLook`, `setSettings` or `setPalette` made there survives into the next `needsFrame`. Clearing it in the screen half, as the first build did, erased it silently.
@@ -836,7 +836,7 @@ The control fails where the fire lights the ground and holds elsewhere, which is
   `hlsl5` as well as every backend the consumer targets; `scripts/regen-shaders.sh`
   supplies that set.
 - **Pass ownership is checked at the door boundary.** Preset calls are held by
-  `renderer.ms` `openPrepare` / `openScreen`; the pass methods are in `gpu/door.ms`,
+  `renderer/prepared.ms` `openPrepare` / `openScreen`; the pass methods are in `gpu/door.ms`,
   with the typed attachment scratch in `gpu/target.ms`. A prepare with any pass
   open, a screen draw outside a screen pass, a nested pass and an unmatched end
   stop before the offending sokol call. The screen-pass check precedes the frame
@@ -885,8 +885,8 @@ The control fails where the fire lights the ground and holds elsewhere, which is
   Snap and texel scale belong only to the orthographic branch: perspective has no uniform
   world-space texel size. Both projections reuse the basis, camera block and blit-based
   project/unproject path. `CameraView`'s unread texel-scale field is removed.
-- **Culling is per view, not retained scene state.** `renderer.ms` `beginFrame` and
-  `passList.ms` `filterFrustum` filter each pass after validating the complete input.
+- **Culling is per view, not retained scene state.** `renderer/frame.ms` `beginFrame` and
+  `passList/collect.ms` `filterFrustum` filter each pass after validating the complete input.
   This is Bevy's
   [check_visibility_cpu_culling](https://github.com/bevyengine/bevy/blob/157e1ce6bc66fadca9f57260c18a16d743c11ed5/crates/bevy_camera/src/visibility/mod.rs),
   placed at this renderer's draw-list boundary rather than Heaps' tree walk.
@@ -1168,7 +1168,7 @@ The textured cube of `tests/integration/texturedFrame.ms` is the real renderer's
   file's alpha, so one texture can serve an `OPAQUE` and a `BLEND` material. glTF ignores an
   `OPAQUE` material's alpha (§3.9.4) and the pixel-art post pass reads the colour target's alpha as
   its outline mask, so `gltfBlockOf` sets `MATERIAL_SOLID` for `OPAQUE` and `MASK` and the program
-  writes alpha 1 (`shader3d.ms` `writtenAlpha`), as Bevy does
+  writes alpha 1 (`shader3d/materialFlags.ms` `writtenAlpha`), as Bevy does
   (`bevy_pbr/src/render/pbr_functions.wesl:101-104`). Refused by name before anything is
   made: `ImageByUri`, `BadImage`, `UnsupportedSampler`, `UnsupportedMaterial` (`MASK`, `BLEND`,
   normal, occlusion and emissive textures, a non-zero emissive (normal and emissive: superseded by M39), `texCoord` other than 0,
@@ -2103,7 +2103,7 @@ on the single-pass tree the backdrop is `0x7F7FFFFF` and the normal under an Alp
 item, a second pass over colour 0 and depth alone (`TRANSLUCENT_LAYOUT`, both `LoadAction.Load`)
 for `Phase.Alpha` back to front and `Phase.Additive`: fwd.Renderer's default, alpha and additive
 outputs, with the normal target playing Heaps' separate normal pass that translucent objects do
-not join. The core exposes the lists one at a time (`renderer.ms` `drawPhase`, Heaps'
+not join. The core exposes the lists one at a time (`renderer/passes.ms` `drawPhase`, Heaps'
 `renderPass(output, get(name))`, and `phaseCount`); `drawPassLists` is the three in order and the
 forward preset is unchanged. Pipelines are keyed on the layout, so the translucent pass builds
 its own one-attachment pipelines from the same programs.
@@ -5823,13 +5823,13 @@ family anchor in `heaps3dParity.md` is `h3d/prim/Blendshape.hx`, which moves pos
 `gltfMorphImportCheck` 7, `morphSceneCheck` 6, `morphSkinSceneCheck` 8.
 
 **Dynamic mesh upload.** `draw/meshes.ms` `addDynamicMeshData`, `setMeshVertices`, `uploadDirtyMeshes`;
-`renderer.ms` `beginFrame` calls the last after the scene refresh and before the first pass. A sokol
+`renderer/frame.ms` `beginFrame` calls the last after the scene refresh and before the first pass. A sokol
 dynamic buffer takes no initial data and one update per frame, so a new dynamic mesh is `Pending`
 and refuses to draw rather than show stale vertices; a second write in one frame is
 `WrittenThisFrame`; indices and vertex format cannot change; a lost context remakes the buffer from
 the current CPU data. It is exercised through `morphSceneCheck`; no GPU readback receipt exists.
 
-**Direct PBR, maps, skinned, emissive.** `shader3d.ms` `pbrDirect` is Heaps' `Direct` for one light
+**Direct PBR, maps, skinned, emissive.** `shader3d/pbrDirect.ms` `pbrDirect` is Heaps' `Direct` for one light
 (`Lighting.hx:125-145`): Cook-Torrance GGX with Schlick-GGX visibility and the exp2 Fresnel
 (`BRDF.hx:40-63`), F0 = mix(0.04, albedo, metalness) (`PropsImport.hx:74`), the flat ambient as
 Heaps' `Indirect` under an environment of one colour (`Lighting.hx:78-99`, `pbrIndirectLight`), so a
@@ -5844,7 +5844,7 @@ Heaps' BRDF has no guard (`BRDF.hx:48-53`) and the port invents no floor. Opt-in
 `Pbr` mode reads `pbrMetallicRoughness`; the legacy lambert look is unchanged. Block layout: the pbr
 block is `MATERIAL_UNIFORM_LENGTH` plus one vec4 (`PBR_METALNESS`, `PBR_ROUGHNESS`, `PBR_OCCLUSION`,
 `PBR_OCCLUSION_STRENGTH`) and the UV transform (`PBR_UV_*`, laid out as `MOVING_UV_*`), and an emissive pbr key holds the emissive vec4 after the pbr one, at
-`emissiveBase` (`gltfScene.ms` `gltfBlockOf`). Skinned pbr is declared with every combination of
+`emissiveBase` (`gltfScene/blocks.ms` `gltfBlockOf`). Skinned pbr is declared with every combination of
 CUTOUT, SHADOWED, NORMAL_MAP and PBR_MAPS (`programKeys.txt`), but not with EMISSIVE. A skinned pbr
 material that emits is refused by name, `GltfSceneError.PbrFeatureRefused`, before anything is made.
 Every pbr key reads its UV transform from its own block, identity by default, as Bevy's
@@ -5912,7 +5912,7 @@ collider file here: the posed-mesh ray query is `skinGeometry.ms` `rayIntersecti
 
 ### Image-based light, as built (2026-10-24)
 
-An app attaches an `Environment` to a renderer (`renderer.ms` `attachEnvironment`), and every pbr
+An app attaches an `Environment` to a renderer (`renderer/settings.ms` `attachEnvironment`), and every pbr
 key is lit by it in place of the flat ambient. The API and the shading are Heaps'; the filtering
 is Bevy's, because Heaps brute-forces 4096 samples per texel where Bevy reaches the same result with
 a few dozen.
@@ -5926,7 +5926,7 @@ a few dozen.
   (`FRAME_ENV_*`), as `Renderer.hx:715-723` loads `pbrIndirect`. A frame bakes an environment that
   is not baked, or whose cubes died with a GPU context, before its first pass (Heaps' `get_env`
   remakes a disposed one).
-- **Shading, Heaps.** `shader3d.ms` `pbrEnvironmentLight` is `Lighting.hx:85-99` without the sky and
+- **Shading, Heaps.** `shader3d/pbrIndirect.ms` `pbrEnvironmentLight` is `Lighting.hx:85-99` without the sky and
   emissive terms: the exp2 Fresnel with `max(1 - roughness, F0)`, `irrDiffuse * albedo`,
   `irrSpecular` at lod `roughness * irrSpecularLevels` times `F * A + B`, and `indirect * irrPower *
   occlusion`. Heaps' `irrLut` is replaced by Bevy's analytic split sum (`pbr_lighting.wesl:527-538`,
@@ -6101,13 +6101,13 @@ hands the shader its props texture as the height map, read in alpha. Here:
 
 - The program key's bit 19, `parallax` (`withParallax`, which needs `pbrMaps` and `normalMap`), is
   the shader feature `PARALLAX`; `programKeys.txt` declares it on every pbr-maps row with a normal
-  map (24 rows). `shader3d.ms` `parallaxUv` moves the UV after the UV transform, and every map of
+  map (24 rows). `shader3d/normalMap.ms` `parallaxUv` moves the UV after the UV transform, and every map of
   the colour pass reads at the moved UV; the occlusion map at the second uv set keeps its own.
 - The height is the pbr-maps texture's alpha, as Heaps reads its props texture's; glTF's packing
   leaves that alpha free. The amount is `MATERIAL_PARALLAX` (x of the block's first vec4, which
   the core read nowhere), so no view, sampler or block member is added.
 - The layers run from the material's step count at a grazing view down to `MIN_LAYERS` 6
-  face-on (`Parallax.hx:40`, `shader3d.ms` `parallaxLayers`). The count is
+  face-on (`Parallax.hx:40`, `shader3d/normalMap.ms` `parallaxLayers`). The count is
   `PBR_PARALLAX_STEPS`, a float in the pbr block after the UV transform, `PbrMaterial`'s
   `parallaxSteps` (`PbrMaterial.hx:84,361`): 0 means `MAX_LAYERS` 24, so a zero-filled block
   keeps the default (added 2026-10-26). Heaps sets it as `maxLayers`, a shader constant, so it
@@ -6158,7 +6158,7 @@ are not a target here.
 
 The overlay ports in steps, each with its own check:
 
-1. The decal's fragment math on the CPU (`shader3d.ms` `decalLocalAt`, `outsideDecal`,
+1. The decal's fragment math on the CPU (`shader3d/decal.ms` `decalLocalAt`, `outsideDecal`,
    `decalFade`, `decalOverlayColor`), held to Heaps' formulas. **Built (2026-10-26)**, pinned by
    `decalCheck.ms`.
 2. A sampled, stored scene depth in the forward renderer, bound at a scene slot. **Built
@@ -6240,7 +6240,7 @@ spiral turned by a noise texel, and sums how far each tapped point rises above t
 normal within `sampleRadius`.
 
 Both inputs exist here: the stored, sampled scene depth of the decal pass (step 2 above) and the
-world normal the outline MRT writes as `n * 0.5 + 0.5` (`shader3d.ms` `litFs`). Bevy's
+world normal the outline MRT writes as `n * 0.5 + 0.5` (`shader3d/lit.ms` `litFs`). Bevy's
 `ScreenSpaceAmbientOcclusion` is no reference for the pass: it runs as compute and "is not
 supported on WebGL2, and is not currently supported on WebGPU" (`bevy_pbr/src/ssao/mod.rs:110`
 at `84e2d2c`). SAO is one fragment shader and runs on every backend here.
@@ -6328,7 +6328,7 @@ What it reads, against what exists here:
 |---|---|---|
 | Depth | the scene depth | the stored, sampled depth of the decal pass |
 | Normal | the pbr G-buffer normal, world space | the outline MRT's world normal (`n * 0.5 + 0.5`), as SAO reads it |
-| Roughness | the pbr G-buffer's `.y` | not written per pixel; it would be one more MRT channel out of `shader3d.ms` `litFs`, which the shader arc owns |
+| Roughness | the pbr G-buffer's `.y` | not written per pixel; it would be one more MRT channel out of `shader3d/lit.ms` `litFs`, which the shader arc owns |
 | HDR colour | the lit frame | the HDR target |
 | Depth pyramid | R32F, rendered per mip | the door renders into one mip of a cube target only (`doorMakeCubeAttachmentView`); a 2D target has one mip. Float render targets stop on GLES (`webgpu/gl/texture.ms` refuses them until `EXT_color_buffer_float` is queried) |
 | Blurred colour chain read at a fractional mip | `getLod` with a mip-linear sampler | the sampled-mip path is the held mip decision |
@@ -6384,7 +6384,7 @@ is a new mechanism.
 - The door's `ArrayTarget` (`src/gpu/arrayTarget.ms`, `doorMakeArrayTargetImage`) is a depth
   array drawn one layer at a time, the CubeTarget idiom with layers for faces.
 
-- The shadow block (`gpu3d.ms` `SHADOW_CASCADE_*`, `shader3d.ms` `ShadowParams`) carries four
+- The shadow block (`gpu3d.ms` `SHADOW_CASCADE_*`, `shader3d/sceneBlocks.ms` `ShadowParams`) carries four
   map matrices, the far bounds, the count, overlap, bias and opacity, and the view's forward axis
   with the map size; the spot's part follows. The receiver (`dirShadowAt`) takes the view depth
   along that axis, picks the first cascade whose far bound lies past it, fetches that layer and
@@ -6393,7 +6393,7 @@ is a new mechanism.
 - `DirShadowMap.setCascades` takes a config (null keeps one map fitted to the casters in view,
   Heaps' default); `drawShadows` draws each cascade into its layer with the casters re-culled to
   its box. The casters are collected and sorted once per map, and each layer keeps the entries
-  inside its box in that order (`passList.ms` `filterFrustumInto`), as Heaps culls once, saves
+  inside its box in that order (`passList/collect.ms` `filterFrustumInto`), as Heaps culls once, saves
   the list and reloads it before each cascade (`CascadeShadowMap.hx:353-387`); the sort key
   reads only the item, so every layer draws in the order a per-layer sort gave. The spot's map is a one-layer array, so both maps bind as arrays and a frame that has
   only one of them substitutes it into the other's slot unchanged.
@@ -6420,7 +6420,7 @@ with up +Z), far the light's range, near the kind's: `PointLight.zNear` and `Cap
 0.02, `RectangleShadowMap`'s 0.01 (`cubeShadow.ms` `cubeShadowViews`). The receiver picks the
 face by the largest axis of the light-to-receiver vector, which is the face a cube lookup selects
 (Heaps samples its cube map, Bevy's `fetch_point_shadow` its cube array), finds its place on that
-face as the cube lookup does (`cubeFaceUv`) and reads the stored depth (`shader3d.ms`
+face as the cube lookup does (`cubeFaceUv`) and reads the stored depth (`shader3d/recordShadow.ms`
 `cubeShadowAt`).
 
 - The comparison is Heaps' for a cube, not the spot's: `CubeShadowMap.isUsingWorldDist` stores
@@ -6460,7 +6460,7 @@ by `tests/integration/lightShadows.ms` (gate3d `light-shadows`).
 #### Several casters a map (2026-12-24)
 
 A map holds a layer a spot, or six layers a cube caster, and grows to the most casters a frame has
-shown (`dirShadowMap.ms` `fitted`). The k-th name of the light block is the caster of layer k, or of
+shown (`dirShadowMap/layers.ms` `fitted`). The k-th name of the light block is the caster of layer k, or of
 the layers from 6k, as Bevy indexes its spot layers and its cube array by the light's own place
 among the shadowed ones (`bevy_pbr/src/render/light.rs`, `shadows.wesl`).
 
@@ -6483,13 +6483,13 @@ texture's id, not the texture.
 - The cookie is projected through the spot's own camera, the one its shadow draws with
   (`spotShadowView`): square, the full cone angle as its field of view, far at the range, as
   Heaps builds `lightProj` (`SpotLight.hx:19,41,48,89-94`). The map into the texture is Heaps'
-  `screenToUv` (`renderer.ms` `cookieMapOf`) and is the same on every backend, because an
+  `screenToUv` (`renderer/lightChecks.ms` `cookieMapOf`) and is the same on every backend, because an
   uploaded image's first row is its top everywhere; the shadow's `mapMatrix` flips per backend,
   the cookie's does not.
 - Inside the texture's window the cookie's `rgb * a` replaces the cone's angular falloff, and the
   distance window stays, as in `h3d/shader/pbr/Light.hx:147-162`. Outside it the light lights
   nothing: Heaps discards that light-pass fragment, the clustered loop adds no light for it
-  (`shader3d.ms` `cookieAt`, `recordCookieAt`, in both the lit and the pbr loop).
+  (`shader3d/lightRecords.ms` `cookieAt`, `recordCookieAt`, in both the lit and the pbr loop).
 - Billboards and particles do not read the cookie: Heaps applies it in its deferred light pass
   only, and its forward lighting, which lights what is drawn with alpha, evaluates a spot
   without it (`h3d/shader/pbr/DefaultForward.hx:194-211,303-311`).
@@ -6532,7 +6532,7 @@ Every shadow map (sun, spot, cube) takes Heaps' `Shadows.samplingKind` and `pcfS
 by the hash of the world position (`shadowPcf`, `shadowArrayPcf`); for the cube, the 20
 `cubeShadowPcf` directions added to the light-to-receiver direction scaled by pcfScale / size,
 each tap kept at the receiver's distance and read from the face it points into
-(`shader3d.ms` `cubeShadowAt`, helpers in `shadowLookup.ms`). Each tap is compared as before
+(`shader3d/recordShadow.ms` `cubeShadowAt`, helpers in `shadowLookup.ms`). Each tap is compared as before
 and the lit share averaged, so the opacity mix is unchanged.
 
 - Heaps chooses the mode per shader (`@const SAMPLING_MODE`); here it is a number in each light's
@@ -6575,7 +6575,7 @@ faces average, the packed scale). Not run yet: the GPU and the goldens.
 (`drivers/gles3/shaders/scene.glsl:1192-1199`, chosen at SOFT_LOW quality,
 `rasterizer_scene_gles3.cpp:3408-3411`): the receiver's point and four axial points `pcfScale`
 texels away (Godot: one texel, `shadow_atlas_pixel_size`), each a bilinear hardware comparison
-of 2x2 texels through a less-equal comparison sampler (`shader3d.ms` `cascadePcf5At`). Pcf
+of 2x2 texels through a less-equal comparison sampler (`shader3d/sunShadow.ms` `cascadePcf5At`). Pcf
 stays Heaps' 16 Poisson taps, compared in the shader.
 
 - Why it costs: on m1m (Apple M1, Chrome WebGL2 on ANGLE/Metal, 4 samples, UnderRealm's table at
@@ -6587,7 +6587,7 @@ stays Heaps' 16 Poisson taps, compared in the shader.
   (195 rows on 2026-12-20) and `drawnIn` picks it when the frame's sun samples with Pcf5.
 - Backends: Metal, GL (WebGL2 included) and Vulkan bind comparison samplers; D3D12, wgpu and js
   refuse the binding by name at createShaderModule (`types.ms` `stopOnUnportedShaderBindings`).
-  A spot or cube map with Pcf5 stops by name (`dirShadowMap.ms` `filterScaleOf`).
+  A spot or cube map with Pcf5 stops by name (`dirShadowMap/block.ms` `filterScaleOf`).
 - Measured, game web build on m1m, `~/metascript/.scratch/lit-fill/rig/lfJob3.sh`, two
   interleaved rounds, frame = the probe's main-thread ms at rest, pass = median of the largest
   encoder per command buffer in an 8 s Metal System Trace, msc e3c1f01c8c6e, 2026-12-09: void
@@ -6863,7 +6863,7 @@ left out), sortByBins 3.5-5.5 → 0.47, drawLoop 2.8-4.3 → 0.01; the sphere co
 collectVisible. The remaining staging (stageRows + appendRows, ~19 ms turned on a loaded rtx) is
 what Bevy does not pay on its GPU path: its mesh input is retained and the vertex stage reads it by
 index (`bevy_pbr/src/render/mesh_functions.wesl:15`). `src/void3d/residentRows.ms` keeps every
-world row in a storage buffer uploaded only for changed slots, and `passList.ms`
+world row in a storage buffer uploaded only for changed slots, and `passList/draw.ms`
 `cutBinnedIndices` cuts each visible list into a 4 B index stream; their CPU work on the turned
 visible set measured 1.36/1.56/1.42 ms (a bench probe, not committed). The draw waits on two door
 calls (a vertex-storage capability, a uint32 instance attribute):
@@ -6894,12 +6894,12 @@ written only for changed entities, and per visible entity the CPU pushes one 8 B
 stage reads by index (`bevy_pbr/src/render/mesh_functions.wesl`). void3d now does the same with
 what the door already offered (storage bindings `969919c3`, a uint32 instance attribute
 `2649e194`): `prepareFrame` uploads the changed cull rows to `ResidentRows`, and `drawPassList`
-hands each batch a 4 B slot per instance to `Program.LitResident` (`shader3d.ms` `litResidentVs`,
+hands each batch a 4 B slot per instance to `Program.LitResident` (`shader3d/lit.ms` `litResidentVs`,
 storage binding 14), whose rows in `programKeys.txt` are marked `VERTEX_STORAGE`: GLSL ES 3.0 has
 no storage, so there they are absent and never drawn, and a key without such a row keeps the 64 B
 rows. The slot index is not clamped in the shader: MSL has no buffer length without a sizes buffer
 the host fills (`printMsl` refuses `ArrayLength`), so the CPU stops on a stream whose rows exceed
-the kept buffer (`passList.ms` `drawKeptList`). `tests/integration/keptRows.ms` reads back the
+the kept buffer (`passList/draw.ms` `drawKeptList`). `tests/integration/keptRows.ms` reads back the
 kept frames pixel for pixel against the staged frame on m1m (Metal), 36 against 576 buffer bytes
 for nine cubes; its control, a moved cube, fails.
 
@@ -7654,7 +7654,7 @@ Three of Heaps' results follow from the reference and are kept; `graphicsLineChe
 
 The port, in steps:
 
-1. The math on the CPU, as shared shader functions (`shader3d.ms` `lineScreenDirection`,
+1. The math on the CPU, as shared shader functions (`shader3d/line.ms` `lineScreenDirection`,
    `lineViewDepth`, `lineClipOffset`). **Built (2026-10-28).** `graphicsLineCheck.ms`: the view
    depth comes back from near to far; 3 pixels apart at depths 1.5, 4 and 10, square to the
    line; the wide-target lean; the orthographic factor. Dropping the depth factor turns two of
@@ -7713,7 +7713,7 @@ holds the last frame, and by default mixes the next frame in by the fraction ela
 carries it in the moving block of a UV-transform key (`gpu3d.ms` `MOVING_FLIPBOOK_*`), so it
 needs no new program key:
 
-- `shader3d.ms` `flipbookUvs` and `flipbookBlend` hold the vertex function's frame math. The
+- `shader3d/surfaceUv.ms` `flipbookUvs` and `flipbookBlend` hold the vertex function's frame math. The
   base texture is read at that frame, and a second time at the next frame when the blend is
   above 0, in the lit, unlit and pixel-art programs.
 - The lit flipbook splits the stages as the reference does: the vertex segment `flipbookFrames`
@@ -7723,7 +7723,7 @@ needs no new program key:
   unlit and pixel-art flipbooks stay inline in their fragment.
 - The frame count 0 is the off state, so a zero-filled moving block (glTF, world labels) reads
   its texture as before.
-- `renderer.ms` `readsFrameTime` wakes the core while a flipbook has frames and a speed.
+- `renderer/itemChecks.ms` `readsFrameTime` wakes the core while a flipbook has frames and a speed.
 - Heaps' `loop` and `blendBetweenFrames` are compile-time constants; here they are floats in the
   block, which gives the same result.
 - `useSourceUVs` has no slot. The flipbook reads the moved UV, which is the source UV while the
@@ -7748,7 +7748,7 @@ to 0 between `farMinFade` and `farMaxFade`, and the smaller of the two sides win
 carries it beside the flipbook, in the moving block of a UV-transform key (`gpu3d.ms`
 `MOVING_FADE_*`):
 
-- `shader3d.ms` `distanceFade` runs after the cutout test in the lit, unlit and pixel-art
+- `shader3d/effects.ms` `distanceFade` runs after the cutout test in the lit, unlit and pixel-art
   programs, so a cut material discards on its unfaded alpha. Unlit textured UV-transform
   programs carry a world-position varying for it.
 - Heaps' `nearFadeEnabled` and `farFadeEnabled` are a side whose end lies past its start.
@@ -7765,7 +7765,7 @@ about half alpha in both presets, GPU-green on D3D11; the featureless control dr
 
 Heaps' `ColorKey` (`h3d/shader/ColorKey.hx`) discards a pixel whose texture colour lies within
 1e-5 (squared rgba distance) of the key. void3d carries the key as one more vec4 in the moving
-block of a UV-transform key (`gpu3d.ms` `MOVING_COLOR_KEY`), read by `shader3d.ms` `colorKeyed`
+block of a UV-transform key (`gpu3d.ms` `MOVING_COLOR_KEY`), read by `shader3d/effects.ms` `colorKeyed`
 in the lit, unlit and pixel-art programs:
 
 - The test reads the texel the surface shows: after the flipbook and the back texture, before
@@ -7781,10 +7781,10 @@ control draws the red half.
 
 Heaps' `SinusDeform` (`h3d/shader/SinusDeform.hx`) moves u by `amplitude * sin(v * frequency +
 time * speed)`. void3d carries speed, frequency and amplitude as one more vec4 in the moving block
-of a UV-transform key (`gpu3d.ms` `MOVING_SINUS_*`), applied by `shader3d.ms` `sinusUv` to the
+of a UV-transform key (`gpu3d.ms` `MOVING_SINUS_*`), applied by `shader3d/surfaceUv.ms` `sinusUv` to the
 moved UV in the lit, unlit and pixel-art programs, so the flipbook, normal and emissive maps read
 the waved UV as Heaps' textures read `calculatedUV`. An amplitude of 0 leaves u alone, and a
-material with an amplitude and a speed wakes the core while time passes (`renderer.ms`
+material with an amplitude and a speed wakes the core while time passes (`renderer/itemChecks.ms`
 `readsFrameTime`).
 
 Pinned in `litShaderCheck.ms` (along v, along the time, no amplitude) and `rendererCheck.ms` (the
@@ -7815,8 +7815,8 @@ refusals), with both programs' slots in `programKeyCheck.ms`, and read back by
 
 ### One walk fills the pass lists; a steady frame keeps its items (2026-10-30)
 
-`renderer.ms` `beginFrame` fills and culls every pass list in one walk of the draw items
-(`passList.ms` `collectVisible`), after every refusal of the frame, so a refused frame keeps the
+`renderer/frame.ms` `beginFrame` fills and culls every pass list in one walk of the draw items
+(`passList/collect.ms` `collectVisible`), after every refusal of the frame, so a refused frame keeps the
 last lists. This is Heaps' `emitRec` (`b9aa6dcb` `h3d/scene/Object.hx:868-899`), which emits each
 visible object once into the pass it belongs to (`RenderContext.hx:200-214`), where the port had
 walked the items once per phase (`collect`, then `filterFrustum`).
@@ -7876,7 +7876,7 @@ back to the material, so a node never makes a non-casting material cast.
   `bevy_pbr/src/render/mesh.rs:1179`, `:770-777`): the item carries `notShadowCaster` and
   `notShadowReceiver`, copied by the walk and by `rewriteItem` (both setters call
   `markItemDirty`).
-- Casting: `passList.ms` `collectCasters` and `dirShadowMap.ms` `castsAll` skip a
+- Casting: `passList/collect.ms` `collectCasters` and `dirShadowMap/layers.ms` `castsAll` skip a
   `notShadowCaster` item, as Bevy's `queue_shadows` skips an instance without `SHADOW_CASTER`
   (`bevy_pbr/src/render/light.rs:2744`, after the material's `shadows_enabled`, `:2552`). One
   filter serves the sun, spot and cube maps, and the sun's caster bounds shrink with it.
@@ -7965,7 +7965,7 @@ stencil, so a default renderer keeps its depth format, and the goldens of apps t
 stencil do not move; Heaps' `Depth24Stencil8` default is a driver detail.
 
 - A stencilled material in a renderer without the option is refused by name when the frame
-  checks it, before anything is written: `RendererError.StencilTarget` (`renderer.ms`
+  checks it, before anything is written: `RendererError.StencilTarget` (`renderer/itemChecks.ms`
   `pairProgram`), surfaced as `ForwardError` / `PixelArtError.StencilTarget`.
 - Shadow maps stay `Depth`; a caster draws with `casterState` (`dirShadowMap.ms`), its culling
   and no stencil.
@@ -8050,7 +8050,7 @@ const material = addMaterial(context, { ...Material.outline(false), uniforms: re
 const rim = addOutlineNode(scene, meshNode, material.value);
 ```
 
-- `Program.Outline` over the Lit layout (`shader3d.ms` `outlineVs`, `outlineFs`; block
+- `Program.Outline` over the Lit layout (`shader3d/outline.ms` `outlineVs`, `outlineFs`; block
   `gpu3d.ms` `OUTLINE_*`, 8 floats at slot 3, read by the vertex stage as the line program's is).
   `Material.outline(skinned)` is the opaque pass culling Front, depth written, no shadow cast.
   `outlineKey(true)` is the skinned row on `SkinLit`: the vertex reads the palette as `litVs`
@@ -8089,7 +8089,7 @@ it stops by name on the colour transform. Pinned by `cubeReflectionCheck` and
 the web3d matrix): normal and reflected colours equal their references, and the control fails on
 each. Heaps' `SpecularTexture` takes the same slots (below).
 
-**Distance fog (2026-12-24).** `fog.ms` `DistanceFog`, set by `renderer.ms` `setFog`, is Bevy's
+**Distance fog (2026-12-24).** `fog.ms` `DistanceFog`, set by `renderer/settings.ms` `setFog`, is Bevy's
 (`bevy_pbr/src/fog.rs`, `render/fog.wesl` and `apply_fog` of `pbr_functions.wesl:868` at `451aa55b1`),
 since Heaps has froxel fog alone (`h3d/scene/pbr/Froxels.hx`): four falloffs by the
 distance from the eye, and a glow around each directional light that the sun's shadow cuts. The mesh
@@ -8260,7 +8260,7 @@ sun.invalidateStatic();
 ```
 
 - `Material.withStaticShadows(true)` is Heaps' `Material.staticShadows`, which marks the shadow
-  pass `isStatic` (`h3d/mat/Material.hx:29,88,108`). `passList.ms` `collectCasters` takes a
+  pass `isStatic` (`h3d/mat/Material.hx:29,88,108`). `passList/collect.ms` `collectCasters` takes a
   `CasterSet` (`All`, `StaticOnly`, `DynamicOnly`), Heaps' `filterPasses` (`Shadows.hx:98-140`).
 - `ShadowMode.Static` draws the static casters into a cached depth target (`staticTarget`) when
   `redrawsStatic` (never drawn, `invalidateStatic`, a new mode, a new size, or a lost context),
