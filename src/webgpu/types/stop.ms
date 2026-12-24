@@ -1,6 +1,10 @@
-@noinline export function stopOnMember(backend: string, member: string, value: string): never {
-	console.log(`webgpu ${backend}: ${member} '${value}' is not supported`);
+@noinline export function stopIn(backend: string, message: string): never {
+	console.log(`webgpu ${backend}: ${message}`);
 	unreachable;
+}
+
+@noinline export function stopOnMember(backend: string, member: string, value: string): never {
+	stopIn(backend, `${member} '${value}' is not supported`);
 }
 
 @noinline export function stop(message: string): never {
@@ -23,8 +27,7 @@ export function labelOf(label: string | null): string {
 }
 
 @noinline export function stopOnUnported(backend: string, what: string): void {
-	console.log(`webgpu ${backend}: ${what} is not ported to ${backend} yet`);
-	unreachable;
+	stopIn(backend, `${what} is not ported to ${backend} yet`);
 }
 
 @inline export function refuse(message: string): void {

@@ -1,4 +1,5 @@
 import { GPUFeatureName, GPUVertexBaseType, GPUVertexFormat } from "./names.ms";
+import { stopOnMember } from "./stop.ms";
 
 export function vertexFormatSize(format: GPUVertexFormat): int32 {
 	return match (format) {
@@ -63,8 +64,7 @@ export function isCompressedFormat(format: string): boolean {
 	member: string,
 	value: string,
 ): TextureFormatFacts {
-	console.log(`webgpu ${backend}: ${member} '${value}' is not supported`);
-	unreachable;
+	stopOnMember(backend, member, value);
 }
 
 export function textureFormatFacts(

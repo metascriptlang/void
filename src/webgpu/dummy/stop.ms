@@ -1,9 +1,9 @@
+import { stopIn } from "../types/stop.ms";
+
 @noinline export function stop(message: string): never {
-	console.log(`webgpu dummy: ${message}`);
-	unreachable;
+	stopIn("dummy", message);
 }
 
 @noinline export function stopOnMember(member: string, value: string): never {
-	console.log(`webgpu dummy: ${member} '${value}' is not supported`);
-	unreachable;
+	stop(`${member} '${value}' is not supported`);
 }

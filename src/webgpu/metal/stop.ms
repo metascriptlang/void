@@ -1,13 +1,12 @@
+import { stopIn } from "../types/stop.ms";
 import { mtlErrorLog } from "./metal.h";
 
 export function stop(message: string): never {
-	console.log(`webgpu metal: ${message}`);
-	unreachable;
+	stopIn("metal", message);
 }
 
 export function stopOnMember(member: string, value: string): never {
-	console.log(`webgpu metal: ${member} '${value}' is not supported`);
-	unreachable;
+	stop(`${member} '${value}' is not supported`);
 }
 
 @noinline export function stopWithLog(what: string): never {

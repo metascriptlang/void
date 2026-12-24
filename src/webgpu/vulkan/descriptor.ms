@@ -7,6 +7,7 @@ import {
 	vulkanSetLayoutCreate,
 	vulkanSetLayoutDestroy,
 } from "./vulkan.h";
+import { stopIn } from "../types/stop.ms";
 import { ResourceError, checked } from "./status";
 
 const MAX_DESCRIPTORS_PER_POOL: int32 = 512;
@@ -123,8 +124,7 @@ export function setLayoutIndex(
 }
 
 @noinline function refuseBindings(count: int32): never {
-	console.log(`webgpu vulkan: a bind group of ${count} bindings is over ${MAX_SET_BINDINGS}`);
-	unreachable;
+	stopIn("vulkan", `a bind group of ${count} bindings is over ${MAX_SET_BINDINGS}`);
 }
 
 export function setLayoutNative(this cache: DescriptorCache, index: int32): uint64 {
@@ -185,11 +185,10 @@ export function allocateSet(
 	layout: int32,
 ): Result<SetAllocation, ResourceError> {
 	if (cache.setLayoutEmpty(layout)) {
-		console.log(
-			"webgpu vulkan: a set of an empty layout is never allocated: an empty group is not " +
-				"bound",
+		stopIn(
+			"vulkan",
+			"a set of an empty layout is never allocated: an empty group is not bound",
 		);
-		unreachable;
 	}
 	if (cache.layouts[layout].available.length == 0) { try growPool(cache.layouts[layout]); }
 	return Result.ok(takeSet(cache.layouts[layout], layout));

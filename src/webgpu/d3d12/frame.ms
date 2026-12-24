@@ -16,6 +16,7 @@ import {
 	dx12SubmitExecute,
 	dx12SubmitOpen,
 } from "./d3d12.h";
+import { stopIn } from "../types/stop.ms";
 import { StateTracker, decay, flushTransitions } from "./tracker.ms";
 
 @passL("-ld3d12");
@@ -58,8 +59,7 @@ export struct FrameRing {
 }
 
 @noinline export function stop(message: string): never {
-	console.log(`webgpu d3d12: ${message}`);
-	unreachable;
+	stopIn("d3d12", message);
 }
 
 @noinline export function stopOnNative(): never {

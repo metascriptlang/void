@@ -1,3 +1,5 @@
+import { stopIn } from "../types/stop.ms";
+
 export const SLOT_SHIFT = 16;
 export const SLOT_MASK = 0xFFFF;
 
@@ -21,13 +23,8 @@ export function newPool<T>(backend: string, kind: string, what: string, zero: T)
 	};
 }
 
-@noinline function stopOnPool(backend: string, message: string): never {
-	console.log(`webgpu ${backend}: ${message}`);
-	unreachable;
-}
-
 @noinline function stopNotLive(backend: string, kind: string, id: uint32): never {
-	stopOnPool(backend, `${kind} ${id} is not a live handle`);
+	stopIn(backend, `${kind} ${id} is not a live handle`);
 }
 
 @inline export function slotOf(id: uint32): int32 { return (id & SLOT_MASK) as int32; }
@@ -41,7 +38,7 @@ export function newPool<T>(backend: string, kind: string, what: string, zero: T)
 		if (core.generations.length == 0) { core.generations.push(0); }
 		index = core.generations.length as int32;
 		if (index > SLOT_MASK) {
-			stopOnPool(
+			stopIn(
 				core.backend,
 				`${core.what} pool exhausted: all ${SLOT_MASK} slots are live or retired`,
 			);
