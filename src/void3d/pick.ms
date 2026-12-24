@@ -96,7 +96,7 @@ export function pickNearestOn(
 
 // `except` are nodes whose meshes are not tested.
 export function pickEachOn(
-	scene: Scene3D, ray: Ray, layers: uint32, except: Readonly<Span<int32>>,
+	scene: Scene3D, ray: Ray, layers: uint32, except: Readonly<Span<int32>> = [],
 ): Result<Vec<PickHit>, PickError> {
 	scene.requireOpen("pickEachOn");
 	const _synced: int32 = try syncForPick(scene);

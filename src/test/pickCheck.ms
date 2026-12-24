@@ -35,7 +35,7 @@ import {
 	bindMeshFrames,
 	syncMeshFrame,
 } from "../void3d/animation";
-import { PickHit, PickError, pickNearest, pickNearestOn } from "../void3d/pick";
+import { PickHit, PickError, pickEachOn, pickNearest, pickNearestOn } from "../void3d/pick";
 import { ALL_LAYERS, layerBit } from "../void3d/layers";
 import { Camera3D, ProjectionKind, CameraView, CameraBasis } from "../void3d/camera";
 import { LowResView, lowResView } from "../void3d/blit";
@@ -278,6 +278,10 @@ test "only meshes under a pickable node are hit, and the others do not stand in 
 	const top: PickHit = pickOf(scene, meshes, down(0.0, 0.0));
 	assert sameId(top.owner, upper);
 	assert approx(top.distance, 6.0);
+	const each = pickEachOn(scene, down(0.0, 0.0), ALL_LAYERS);
+	assert each.ok && each.value.length == 2;
+	const rest = pickEachOn(scene, down(0.0, 0.0), ALL_LAYERS, [upper.index]);
+	assert rest.ok && rest.value.length == 1 && sameId(rest.value[0].owner, lower);
 }
 
 test "a hit on a mesh belongs to its nearest pickable ancestor" {
