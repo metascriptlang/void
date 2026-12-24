@@ -46,7 +46,7 @@ const DENSE_SCENE_ROWS: int32 = 1024;
 const DENSE_DIRTY_PERCENT: int32 = 70;
 const MOVED_ONLY: BitSet<Changed> = (0 as BitSet<Changed>).incl(Changed.Local);
 
-// A sprite that only moved is rewritten in place by the patch (render.ms restampRow), which costs
+// A sprite that only moved is rewritten in place by the patch (render/patch.ms restampRow), which costs
 // less than the record it replaces, so only the other dirty rows count toward a dense frame.
 function mostlyDirty(s: Scene2D): boolean {
 	const rows: int32 = s.order.length as int32;
