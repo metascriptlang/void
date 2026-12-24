@@ -1,7 +1,7 @@
 // Builds every implementation of a bench scene, runs each in headless Chrome, and writes what it
 // measured to bench/web/baseline/. bench/web/README.md says what is measured and how to read it.
 //
-//   node bench/web/run.mjs [--scene sprites] [--only void-js-webgpu,pixi-webgl] [--runs 3] [--count 10000] [--frames 600] [--no-build]
+//   node bench/web/run.mjs [--scene sprites] [--only void-js-webgpu,pixi-webgl] [--runs 3] [--count 10000] [--frames 600] [--phases rewrite,scroll] [--no-build]
 import { execFileSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -43,11 +43,13 @@ const besideBevy = (example, region, env, flags) => ({
 	env: { ...env, BENCH_IMAGE: 'icon.png', BENCH_SECONDS: '600' }, preload: `${process.env.BEVY_SRC}/assets/branding/icon.png@icon.png`,
 	args: () => `globalThis.bevymarkArgs = () => '--benchmark --waves 1 --ordered-z --per-wave ${birds}';`,
 });
+const onlyPhases = option('--phases', '');
 const besideGpui = (phases) => ({
-	rival: 'gpui', canvas: [1280, 720], region: { x: 0, y: 0, w: 400, h: 200 }, flags: '', phases, paced: true,
+	rival: 'gpui', canvas: [1280, 720], region: { x: 0, y: 0, w: 400, h: 200 }, flags: '', paced: true,
+	phases: onlyPhases ? onlyPhases.split(',').length : phases,
 	build: (_, dir) => ['tests/bench/gpuiParity/buildGpui.sh', 'web', dir, scene],
-	env: { VOID_BENCH_CASE: scene, VOID_BENCH_EVERY: process.env.BENCH_VOID_EVERY || '1' }, preload: 'tests/fonts/cascadiaSubset.ttf',
-	args: (backend) => `const env = ${JSON.stringify({ GPUI_BENCH_CASE: scene, GPUI_BENCH_BACKEND: backend })};
+	env: { VOID_BENCH_CASE: scene, VOID_BENCH_EVERY: process.env.BENCH_VOID_EVERY || '1', VOID_BENCH_PHASES: onlyPhases }, preload: 'tests/fonts/cascadiaSubset.ttf',
+	args: (backend) => `const env = ${JSON.stringify({ GPUI_BENCH_CASE: scene, GPUI_BENCH_BACKEND: backend, ...(onlyPhases ? { GPUI_BENCH_PHASES: onlyPhases } : {}) })};
 globalThis.benchEnv = (name) => env[name];`,
 });
 const pair = {
@@ -192,6 +194,42 @@ function lineOf(method, params) {
 	if (method === 'Runtime.exceptionThrown') return `EXCEPTION ${params.exceptionDetails.exception?.description ?? params.exceptionDetails.text}`;
 }
 
+// What the page's own process retires in the measured frames of each phase, on a Mac. A count does not
+// move with the clock its core happens to run at, as the time of a page that mostly waits does.
+const counter = process.platform === 'darwin' && pair?.phases ? join(outDir, 'processCount') : null;
+
+async function pageProcesses(port) {
+	const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+	const browser = new WebSocket(webSocketDebuggerUrl);
+	await new Promise((open, fail) => { browser.onopen = open; browser.onerror = fail; });
+	const answer = new Promise((done) => { browser.onmessage = (event) => done(JSON.parse(event.data)); });
+	browser.send(JSON.stringify({ id: 1, method: 'SystemInfo.getProcessInfo' }));
+	const { result } = await answer;
+	browser.close();
+	return result.processInfo.filter((p) => p.type === 'renderer').map((p) => String(p.id));
+}
+
+function phaseCounter() {
+	const counts = [];
+	let pids = [], before = null, frames = 0;
+	const read = () => execFileSync(counter, pids, { encoding: 'utf8' }).trim().split('\n').map((line) => line.split(' ').map(Number));
+	return {
+		counts,
+		follow: (port) => pageProcesses(port).then((found) => { pids = found; }),
+		hear: (line) => {
+			if (line?.startsWith('SAMPLE ') && frames++ === 0) before = read();
+			if (!line?.startsWith('PHASE_DONE ')) return;
+			// Chrome keeps spare page processes, so the page's is the one that worked.
+			const spent = read().flatMap(([pid, ...now]) => {
+				const then = before.find((row) => row[0] === pid);
+				return then ? [now.map((n, i) => (n - then[i + 1]) / 1e6 / (frames - 1))] : [];
+			}).sort((a, b) => b[0] - a[0]);
+			counts.push({ instructionsM: spent[0][0], cyclesM: spent[0][1] });
+			frames = 0;
+		},
+	};
+}
+
 async function runOnce(impl) {
 	const loadBefore = loadavg()[0];
 	const server = await serve(impl);
@@ -202,12 +240,18 @@ async function runOnce(impl) {
 			...(pair?.paced ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit']),
 		]);
 		chromeVersion ??= (await (await fetch(`http://127.0.0.1:${chrome.port}/json/version`)).json()).Browser;
-		const { logs, send, evaluate } = await chrome.firstPage(lineOf);
+		const counting = counter ? phaseCounter() : null;
+		const { logs, send, evaluate } = await chrome.firstPage((method, params) => {
+			const line = lineOf(method, params);
+			counting?.hear(line);
+			return line;
+		});
 		await send('Runtime.enable');
 		await send('Performance.enable');
 		const profileMs = Number(process.env.BENCH_PROFILE_MS || 0);
 		if (profileMs > 0) { await send('Profiler.enable'); await send('Profiler.start'); }
 		await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
+		await counting?.follow(chrome.port);
 		const started = Date.now();
 		if (profileMs > 0) {
 			await sleep(profileMs);
@@ -236,6 +280,7 @@ async function runOnce(impl) {
 			return { stopped: `no result after ${runTimeoutMs} ms, progress ${progress}; console: ${logs.slice(-3).join(' | ')}` };
 		}
 		const end = await busyAt();
+		if (counting) result.phases = result.phases.map((phase, i) => ({ ...phase, ...counting.counts[i] }));
 		result.mainThreadMs = warm === null || end.frames === warm.frames
 			? null : (end.seconds - warm.seconds) * 1000 / (end.frames - warm.frames);
 		const shot = (await send('Page.captureScreenshot', { format: 'png' })).result?.data;
@@ -251,6 +296,7 @@ async function runOnce(impl) {
 const median = (v) => { const s = [...v].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
 
 if (!args.includes('--no-build')) await buildAll();
+if (counter) { mkdirSync(outDir, { recursive: true }); execFileSync('clang', ['-O2', join(benchDir, 'processCount.c'), '-o', counter]); }
 // Rounds, each in the other order from the one before, so a load that drifts falls on every implementation alike.
 const taken = new Map(chosen.map((name) => {
 	const impl = { ...implementations[name], name };
@@ -275,6 +321,7 @@ for (const [name, { size, samples, stopped }] of taken) {
 		if (pair?.phases) {
 			row.phases = samples[0].phases.map(({ name }, i) => ({
 				name, cpuRunsMs: samples.map((s) => s.phases[i].cpuMedianMs), intervalRunsMs: samples.map((s) => s.phases[i].intervalMedianMs),
+				...(counter ? { cyclesRunsM: samples.map((s) => s.phases[i].cyclesM), instructionsRunsM: samples.map((s) => s.phases[i].instructionsM) } : {}),
 			}));
 		} else {
 			row.cpuRunsMs = samples.map((s) => s.cpuMedianMs);
@@ -306,5 +353,5 @@ for (const r of rows) {
 	if (r.stopped) { console.log(`| ${r.implementation} | ${r.bytes ? fmt(r.bytes.gzip / 1024, 1) : '—'} | stopped: ${r.stopped} | | | | | | |`); continue; }
 	console.log(`| ${r.implementation} | ${fmt(r.bytes.gzip / 1024, 1)} | ${fmt(r.firstFrameMs, 0)} | ${fmt(r.firstSceneMs, 0)} | ${fmt(r.cpuMedianMs)} (${fmt(r.cpuP95Ms)}) | ${fmt(r.mainThreadMs)} | ${fmt(r.intervalMedianMs)} (${fmt(r.intervalP95Ms)}) | ${fmt(r.jsHeapMB, 1)} | ${fmt(r.loadMax, 1)} |`);
 }
-for (const r of rows) for (const p of r.phases ?? []) console.log(`${r.implementation} ${p.name}: CPU ${p.cpuRunsMs.map((v) => fmt(v)).join(' ')} ms, interval ${p.intervalRunsMs.map((v) => fmt(v)).join(' ')} ms`);
+for (const r of rows) for (const p of r.phases ?? []) console.log(`${r.implementation} ${p.name}: CPU ${p.cpuRunsMs.map((v) => fmt(v)).join(' ')} ms, interval ${p.intervalRunsMs.map((v) => fmt(v)).join(' ')} ms${p.cyclesRunsM ? `, page process ${p.cyclesRunsM.map((v) => fmt(v)).join(' ')} M cycles, ${p.instructionsRunsM.map((v) => fmt(v)).join(' ')} M instructions` : ''}`);
 console.log(`\nwritten ${file}`);

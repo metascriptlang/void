@@ -80,6 +80,11 @@ version and the msc build.
 - Chrome keeps its frame limit for this pair, and `BENCH_VOID_EVERY=4` has Void draw in every fourth display frame,
   because GPUI's measured frames come 33 ms apart at 120 Hz (2026-12-24) and a core that rests between frames runs
   them slower. The interval in the result is the one between a page's own frames, so it says whether the two agree.
+- On a Mac each phase also says what the page's own process retired a frame, in CPU cycles and instructions
+  (`processCount.c`). Judge the pair by the cycles: at 33 ms a frame the time of the same work swung between 2.4 and
+  6.6 ms inside one run, on both sides (2026-12-24, `terminal` `perCellRuns`), because the core's clock follows its load.
+  A count needs no quiet machine. It holds the bench's own logging too, on both sides.
+- `--phases rewrite,perCellRuns` runs those phases alone.
 
 ## What is measured, and how to read it
 
