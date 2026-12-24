@@ -92,6 +92,6 @@ export function problem(this view: PackedView, sourceLength: int32, target: int3
 		MeshoptFilter.Octahedral | MeshoptFilter.Color =>
 			stride == 4 || stride == 8 ? "" : `this filter's byteStride is 4 or 8, not ${stride}`,
 		MeshoptFilter.Quaternion => stride == 8 ? "" : `QUATERNION byteStride is 8, not ${stride}`,
-		_ => "",
+		MeshoptFilter.None | MeshoptFilter.Exponential => "",
 	};
 }

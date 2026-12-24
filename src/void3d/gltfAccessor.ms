@@ -125,7 +125,8 @@ function matrixRows(shape: GltfAccessorShape): int32 {
 		GltfAccessorShape.Mat2 => 2,
 		GltfAccessorShape.Mat3 => 3,
 		GltfAccessorShape.Mat4 => 4,
-		_ => 0,
+		GltfAccessorShape.Scalar | GltfAccessorShape.Vec2 | GltfAccessorShape.Vec3 |
+			GltfAccessorShape.Vec4 => 0,
 	};
 }
 
