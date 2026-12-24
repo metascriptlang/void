@@ -123,6 +123,7 @@ import {
 import { GltfSceneError } from "./gltfScene/error";
 import { GltfMeshBinding, GltfNodeBinding } from "./gltfScene/bindings";
 import { GltfAssets, releaseHolds } from "./gltfScene/assets";
+import { DEFAULT_SOURCE, usesDefaultMaterial, unlitMesh } from "./gltfScene/meshMaterials";
 
 export { GltfSceneError } from "./gltfScene/error";
 export { GltfMeshBinding, GltfLightNode, GltfNodeBinding } from "./gltfScene/bindings";
@@ -149,13 +150,6 @@ export interface GltfMaterialSetup {
 	pass: RenderState;
 	block: Vec<float32>;
 	receiveShadows?: boolean;
-}
-
-export function usesDefaultMaterial(data: GltfData): boolean {
-	for (const material of data.meshMaterials) {
-		if (material == DEFAULT_MATERIAL) { return true; }
-	}
-	return false;
 }
 
 function isTexturedAt(data: GltfData, mesh: int32): boolean {
@@ -229,12 +223,6 @@ export function isConsistent(data: GltfData): boolean {
 	}
 	return true;
 }
-
-export const DEFAULT_SOURCE: GltfMaterial = {
-	texture: NO_TEXTURE_INDEX, doubleSided: false, alphaMode: GltfAlphaMode.Opaque, alphaKill: 0.0,
-	emissiveTexture: NO_TEXTURE_INDEX, emissive: vec3(0.0, 0.0, 0.0), emissiveStrength: 1.0,
-	normalTexture: NO_TEXTURE_INDEX, uvTransform: IDENTITY_TEXTURE_TRANSFORM, unlit: false,
-};
 
 export function kindOf(mode: GltfAlphaMode): MaterialKind {
 	return match (mode) {
@@ -948,13 +936,6 @@ export function showGltfVariant(
 		changed++;
 	}
 	return Result.ok(changed);
-}
-
-// KHR_materials_unlit: "additional lighting should not be applied", so its node starts as no
-// shadow receiver, as three.js's and Godot's importers leave it; setReceiveShadows opts it in.
-export function unlitMesh(data: GltfData, mesh: int32): boolean {
-	const material: int32 = data.meshMaterials[mesh];
-	return material != DEFAULT_MATERIAL && data.materials[material].unlit;
 }
 
 export enum GltfMorphPoseError {
