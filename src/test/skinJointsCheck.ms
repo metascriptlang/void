@@ -1,5 +1,5 @@
 import { identity, vec3 } from "../math/math3d";
-import { Mat4x4f, Vec4f, mat4x4f, vec3f, vec4f } from "../shader/std";
+import { Vec4f, vec3f, vec4f } from "../shader/std";
 import {
 	Scene3D, Transform3D, NodeId3D, addGroup, addSkinMeshNode, closeScene, refreshChecked, remove,
 } from "../void3d/scene";
@@ -19,7 +19,7 @@ import { PROGRAM_KEYS } from "../void3d/programTableData";
 import { Feature, hasFeature } from "../gpu/feature";
 import { Face } from "../gpu/state";
 import { contextOf, meshAt, materialAt } from "./drawHelpers";
-import { near } from "./shaderValues";
+import { identity as identity4, near } from "./shaderValues";
 
 function poseAt(scene: Scene3D, x: float32, scaleY: float32): SkinPose {
 	const root: NodeId3D = addGroup(scene, scene.rootId(), {
@@ -51,13 +51,6 @@ test "each skin takes its own run of the joint buffer, and a sync fills it as th
 		}
 	}
 	assert joints.rows.values[2 * SKIN_JOINT_FLOATS + 3] == 8.0 && joints.rows.values[3] == 3.0;
-}
-
-function identity4(): Mat4x4f {
-	return mat4x4f(
-		vec4f(1.0, 0.0, 0.0, 0.0), vec4f(0.0, 1.0, 0.0, 0.0),
-		vec4f(0.0, 0.0, 1.0, 0.0), vec4f(0.0, 0.0, 0.0, 1.0),
-	);
 }
 
 function litKey(stored: boolean): LitKey {

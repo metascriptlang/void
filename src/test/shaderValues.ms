@@ -1,10 +1,18 @@
 import { Mat4x4f, Texture2d, Vec3f, Vec4f, mat4x4f, vec4f } from "../shader/std";
 import { within } from "./near";
+import { Mat4 } from "../math/math3d";
 
 export function identity(): Mat4x4f {
 	return mat4x4f(
 		vec4f(1.0, 0.0, 0.0, 0.0), vec4f(0.0, 1.0, 0.0, 0.0),
 		vec4f(0.0, 0.0, 1.0, 0.0), vec4f(0.0, 0.0, 0.0, 1.0),
+	);
+}
+
+export function asMat4x4f(m: Mat4): Mat4x4f {
+	return mat4x4f(
+		vec4f(m.m11, m.m12, m.m13, m.m14), vec4f(m.m21, m.m22, m.m23, m.m24),
+		vec4f(m.m31, m.m32, m.m33, m.m34), vec4f(m.m41, m.m42, m.m43, m.m44),
 	);
 }
 

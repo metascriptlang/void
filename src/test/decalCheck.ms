@@ -2,7 +2,7 @@
 // decal's box, the depth fade across the box and the overlay's color and alpha.
 
 import { Vec3, Mat4, vec3, identity, scaling, translation } from "../math/math3d";
-import { Mat4x4f, Vec3f, Vec4f, mat4x4f, vec2f, vec3f, vec4f } from "../shader/std";
+import { Mat4x4f, Vec3f, Vec4f, vec2f, vec3f, vec4f } from "../shader/std";
 import { Camera3D, CameraView, ProjectionKind } from "../void3d/camera";
 import {
 	decalFade, decalLocalAt, decalNormalFade, decalOverlayColor, decalSurfaceNormal,
@@ -13,13 +13,7 @@ import { Material, Phase } from "../void3d/material";
 import { Program } from "../void3d/gpu3d";
 import { Compare, Face } from "../gpu/state";
 import { approx } from "./helpers";
-
-function asMat4x4f(m: Mat4): Mat4x4f {
-	return mat4x4f(
-		vec4f(m.m11, m.m12, m.m13, m.m14), vec4f(m.m21, m.m22, m.m23, m.m24),
-		vec4f(m.m31, m.m32, m.m33, m.m34), vec4f(m.m41, m.m42, m.m43, m.m44),
-	);
-}
+import { asMat4x4f } from "./shaderValues";
 import { resolvedView } from "./cameraHelpers";
 
 function nearVec3(actual: Vec3f, x: float32, y: float32, z: float32): boolean {

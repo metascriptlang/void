@@ -2,8 +2,8 @@
 // depths taken from real cameras: the fade, the material's block, the key it draws with, what the
 // renderer refuses, and the passes a forward frame records with and without one.
 
-import { Mat4, Vec3, identity } from "../math/math3d";
-import { Mat4x4f, Vec4f, mat4x4f, vec3f, vec4f } from "../shader/std";
+import { Vec3, identity } from "../math/math3d";
+import { Mat4x4f, Vec4f, vec3f, vec4f } from "../shader/std";
 import { BlendMode, Compare, Face, RenderState } from "../gpu/state";
 import { Camera3D, CameraProjection, CameraView, ProjectionKind } from "../void3d/camera";
 import { softDepthLine, softParticleFade } from "../void3d/shader3d";
@@ -22,6 +22,7 @@ import {
 } from "../void3d/renderer";
 import { ParticleSystemAsset } from "../particles/asset";
 import { added, litShape } from "./drawHelpers";
+import { asMat4x4f as columnsOf } from "./shaderValues";
 import { resolvedView } from "./cameraHelpers";
 when (voidDummy) {
 	import { Vec4 } from "../math/math3d";
@@ -48,13 +49,6 @@ function bothViews(): Vec<CameraView> {
 		viewThrough({ kind: ProjectionKind.Perspective, fovY: 0.9 }),
 		viewThrough({ kind: ProjectionKind.Orthographic, worldPerTexel: 0.02, snap: false }),
 	];
-}
-
-function columnsOf(m: Mat4): Mat4x4f {
-	return mat4x4f(
-		vec4f(m.m11, m.m12, m.m13, m.m14), vec4f(m.m21, m.m22, m.m23, m.m24),
-		vec4f(m.m31, m.m32, m.m33, m.m34), vec4f(m.m41, m.m42, m.m43, m.m44),
-	);
 }
 
 // The point `deep` in front of the eye along the view axis and `across`, `up` beside it: what a

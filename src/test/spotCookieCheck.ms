@@ -1,5 +1,5 @@
 import { Vec3, Quat, Mat4, vec3, axisAngle } from "../math/math3d";
-import { Texture2d, Vec3f, Vec4f, Mat4x4f, mat4x4f, vec3f, vec4f } from "../shader/std";
+import { Texture2d, Vec3f, Vec4f, vec3f, vec4f } from "../shader/std";
 import {
 	Scene3D,
 	NodeId3D,
@@ -31,6 +31,7 @@ import { LitBindings, cookieAt, recordCookieAt, litFs } from "../void3d/shader3d
 import { SceneLights, recordsOf, sceneLights } from "./lightHelpers";
 import { plainLitBindings } from "./litBindings";
 import { within as near } from "./near";
+import { asMat4x4f } from "./shaderValues";
 
 const NO_SHAPE: LightShape = {
 	angle: 0.0, verticalAngle: 0.0, falloff: 0.0, width: 0.0, height: 0.0, length: 0.0,
@@ -115,13 +116,6 @@ test "the cookie spot clusters by the cone through its pyramid's corners, the ot
 	assert near(lights[1].outerHalfAngle, corner) && lights[1].outerHalfAngle > half;
 	const plain: Vec<ClusterLight> = clusterLightsOf(cookieSpots(NO_TEXTURE), 2);
 	assert near(plain[1].outerHalfAngle, half);
-}
-
-function asMat4x4f(m: Mat4): Mat4x4f {
-	return mat4x4f(
-		vec4f(m.m11, m.m12, m.m13, m.m14), vec4f(m.m21, m.m22, m.m23, m.m24),
-		vec4f(m.m31, m.m32, m.m33, m.m34), vec4f(m.m41, m.m42, m.m43, m.m44),
-	);
 }
 
 function cookieView(values: Vec<float32>): CameraView {
