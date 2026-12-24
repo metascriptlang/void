@@ -5,7 +5,7 @@ import { ClusterFrame, assignFrame, recordCountOf } from "../void3d/clusterFrame
 import { RecordTexture, fillRecordTexture } from "../void3d/clusterTextures";
 import { DrawContext } from "../void3d/draw";
 import {
-	LIGHT_CUBE_CASTER, LIGHT_RECORD_LENGTH, LIGHT_SPOT_CASTER, LIGHT_UNIFORM_LENGTH,
+	LIGHT_CUBE_CASTERS, LIGHT_RECORD_LENGTH, LIGHT_SPOT_CASTERS, LIGHT_UNIFORM_LENGTH,
 } from "../void3d/gpu3d";
 import {
 	LightError, LightInstance, LightKind, Scene3D, Transform3D, addLightNode, collectLights,
@@ -135,11 +135,11 @@ test "a shadow caster the frustum rejects gets no record and no caster id, as th
 	let seen: Vec<float32> = [];
 	const everything: Frame = frameOf(scene, null, all);
 	const visible: Frame = frameOf(scene, viewAt(), seen);
-	assert all[LIGHT_SPOT_CASTER] != 0.0 && seen[LIGHT_SPOT_CASTER] == 0.0;
-	assert everything.block[LIGHT_SPOT_CASTER] == 0.0 && visible.block[LIGHT_SPOT_CASTER] == 0.0;
-	assert seen[LIGHT_CUBE_CASTER] != 0.0 && seen[LIGHT_CUBE_CASTER] <= (visible.written as float32);
-	assert visible.block[LIGHT_CUBE_CASTER] == everything.block[LIGHT_CUBE_CASTER];
-	assert visible.block[LIGHT_CUBE_CASTER] != 0.0;
+	assert all[LIGHT_SPOT_CASTERS] != 0.0 && seen[LIGHT_SPOT_CASTERS] == 0.0;
+	assert everything.block[LIGHT_SPOT_CASTERS] == 0.0 && visible.block[LIGHT_SPOT_CASTERS] == 0.0;
+	assert seen[LIGHT_CUBE_CASTERS] != 0.0 && seen[LIGHT_CUBE_CASTERS] <= (visible.written as float32);
+	assert visible.block[LIGHT_CUBE_CASTERS] == everything.block[LIGHT_CUBE_CASTERS];
+	assert visible.block[LIGHT_CUBE_CASTERS] != 0.0;
 }
 
 test "a vector reused across frames of different counts holds exactly the frame's floats" {

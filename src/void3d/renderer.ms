@@ -163,9 +163,9 @@ import {
 	sceneTexture,
 } from "./dirShadowMap";
 import {
-	SpotShadowError, NOT_A_RECORD, spotCaster, spotShadowView, casterRecord, recordKind,
+	SpotShadowError, NOT_A_RECORD, spotCasters, spotShadowView, casterRecord, recordKind,
 } from "./spotShadow";
-import { CubeShadowError, cubeCaster, cubeShadowViews } from "./cubeShadow";
+import { CubeShadowError, cubeCasters, cubeShadowViews } from "./cubeShadow";
 import {
 	CameraView, CAMERA_EYE, CAMERA_NEAR, CAMERA_PROJECTION_X, CAMERA_PROJECTION_Y,
 } from "./camera";
@@ -931,22 +931,22 @@ export function beginFrame(
 			if (lights[kind] != 0.0) { return Result.err(RendererError.ShapedLightPreset); }
 		}
 	}
-	const spotCast: Result<int32, SpotShadowError> = spotCaster(lights);
+	const spotCast: Result<Vec<int32>, SpotShadowError> = spotCasters(lights);
 	if (!spotCast.ok) { return Result.err(RendererError.BadShadowSpot); }
-	const shadowedSpot: int32 = spotCast.value;
-	if (shadowedSpot >= 0 && !spotShadowView(lights, shadowedSpot).ok) {
-		return Result.err(RendererError.BadShadowSpot);
+	const spotsShadowed: boolean = spotCast.value.length > 0;
+	for (const light of spotCast.value) {
+		if (!spotShadowView(lights, light).ok) { return Result.err(RendererError.BadShadowSpot); }
 	}
-	if (shadowedSpot >= 0 && spotShadow === null) {
+	if (spotsShadowed && spotShadow === null) {
 		return Result.err(RendererError.SpotShadowUnattached);
 	}
-	const cubeCast: Result<int32, CubeShadowError> = cubeCaster(lights);
+	const cubeCast: Result<Vec<int32>, CubeShadowError> = cubeCasters(lights);
 	if (!cubeCast.ok) { return Result.err(RendererError.BadCubeShadow); }
-	const shadowedCube: int32 = cubeCast.value;
-	if (shadowedCube >= 0 && !cubeShadowViews(lights, shadowedCube).ok) {
-		return Result.err(RendererError.BadCubeShadow);
+	const cubesShadowed: boolean = cubeCast.value.length > 0;
+	for (const light of cubeCast.value) {
+		if (!cubeShadowViews(lights, light).ok) { return Result.err(RendererError.BadCubeShadow); }
 	}
-	if (shadowedCube >= 0 && cubeShadow === null) {
+	if (cubesShadowed && cubeShadow === null) {
 		return Result.err(RendererError.CubeShadowUnattached);
 	}
 	const cookieSpot: int32 = casterRecord(lights, LIGHT_COOKIE);
@@ -1021,7 +1021,7 @@ export function beginFrame(
 	while ((renderer.drawn.length as int32) < (renderer.pairs.length as int32)) {
 		renderer.drawn.push(ProgramKey.of(Program.Lit));
 	}
-	const recordMaps: boolean = shadowedSpot >= 0 || shadowedCube >= 0 || cookieSpot >= 0;
+	const recordMaps: boolean = spotsShadowed || cubesShadowed || cookieSpot >= 0;
 	const shaped: boolean = holdsShapedLight(lights);
 	for (let i = 0; i < (renderer.pairs.length as int32); i++) {
 		const key: ProgramKey = renderer.pairs[i];

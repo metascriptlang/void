@@ -12,8 +12,9 @@ import {
 	LIGHT_KIND_RECTANGLE,
 	LIGHT_KIND_CAPSULE,
 	LIGHT_COOKIE,
-	LIGHT_SPOT_CASTER,
-	LIGHT_CUBE_CASTER,
+	LIGHT_SPOT_CASTERS,
+	LIGHT_CUBE_CASTERS,
+	SHADOW_CASTERS_MAX,
 } from "../gpu3d";
 import { TextureId, NO_TEXTURE } from "../texture";
 import {
@@ -95,10 +96,8 @@ struct DirectionalLights {
 
 const NO_LIGHT: int32 = -1;
 
-// The places in `scene.lightOrder` of the lights with a map or a cookie, NO_LIGHT for none.
+// The place in `scene.lightOrder` of the spot with a cookie, NO_LIGHT for none.
 struct LightRoles {
-	spotCaster: int32;
-	cubeCaster: int32;
 	cookieSpot: int32;
 	cookie: TextureId;
 }
@@ -166,9 +165,9 @@ function addDirectional(
 }
 
 function lightRoles(scene: Scene3D): Result<LightRoles, LightError> {
-	let roles: LightRoles = {
-		spotCaster: NO_LIGHT, cubeCaster: NO_LIGHT, cookieSpot: NO_LIGHT, cookie: NO_TEXTURE,
-	};
+	let roles: LightRoles = { cookieSpot: NO_LIGHT, cookie: NO_TEXTURE };
+	let spots: int32 = 0;
+	let cubes: int32 = 0;
 	const found: int32 = scene.lightOrder.length as int32;
 	for (let i = 0; i < found; i++) {
 		const light: LightInstance = scene.lights[scene.nodes[scene.lightOrder[i]].payload];
@@ -184,14 +183,12 @@ function lightRoles(scene: Scene3D): Result<LightRoles, LightError> {
 		}
 		if (!light.shadows) { continue; }
 		if (light.kind == LightKind.Spot) {
-			if (roles.spotCaster != NO_LIGHT) {
-				return Result.err(LightError.TooManyShadowedSpots);
-			}
-			roles.spotCaster = i;
+			spots += 1;
 		} else {
-			if (roles.cubeCaster != NO_LIGHT) { return Result.err(LightError.TooManyCubeCasters); }
-			roles.cubeCaster = i;
+			cubes += 1;
 		}
+		if (spots > SHADOW_CASTERS_MAX) { return Result.err(LightError.TooManyShadowedSpots); }
+		if (cubes > SHADOW_CASTERS_MAX) { return Result.err(LightError.TooManyCubeCasters); }
 	}
 	return Result.ok(roles);
 }
@@ -222,6 +219,8 @@ function writeLightRecords(
 	const frustum: Frustum3D | null = view === null ? null : Frustum3D.fromMatrix(view.viewProj);
 	const found: int32 = scene.lightOrder.length as int32;
 	let written: int32 = 0;
+	let spots: int32 = 0;
+	let cubes: int32 = 0;
 	for (let i = 0; i < found; i++) {
 		const index: int32 = scene.lightOrder[i];
 		const light: LightInstance = scene.lights[scene.nodes[index].payload];
@@ -248,8 +247,11 @@ function writeLightRecords(
 			}
 		}
 		written = written + 1;
-		if (i == roles.spotCaster) { out[LIGHT_SPOT_CASTER] = written as float32; }
-		if (i == roles.cubeCaster) { out[LIGHT_CUBE_CASTER] = written as float32; }
+		if (light.shadows) {
+			const spot: boolean = light.kind == LightKind.Spot;
+			out[spot ? LIGHT_SPOT_CASTERS + spots : LIGHT_CUBE_CASTERS + cubes] = written as float32;
+			if (spot) { spots += 1; } else { cubes += 1; }
+		}
 		if (i == roles.cookieSpot) { out[LIGHT_COOKIE] = written as float32; }
 	}
 	return Result.ok(written);

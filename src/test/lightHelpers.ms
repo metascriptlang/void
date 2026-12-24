@@ -1,7 +1,9 @@
 import { Texture2d, Texture2dU32, Vec4f, vec4f } from "../shader/std";
 import { ClusterAssignment } from "../void3d/clusters";
 import { clusterTexture, indexTexture, recordTexture } from "../void3d/clusterTextures";
-import { LIGHT_RECORD_LENGTH, LIGHT_RECORD_TEXELS, LIGHT_UNIFORM_LENGTH } from "../void3d/gpu3d";
+import {
+	LIGHT_CUBE_CASTERS, LIGHT_RECORD_LENGTH, LIGHT_RECORD_TEXELS, LIGHT_SPOT_CASTERS, LIGHT_UNIFORM_LENGTH,
+} from "../void3d/gpu3d";
 import { LightParams } from "../void3d/shader3d";
 
 export struct LightRecord {
@@ -24,6 +26,20 @@ export struct SceneLights {
 
 function zero(): Vec4f {
 	return vec4f(0.0, 0.0, 0.0, 0.0);
+}
+
+// `lights` with the casters collectLights' block `values` names.
+export function withCasters(lights: SceneLights, values: Readonly<Span<float32>>): SceneLights {
+	const s: int32 = LIGHT_SPOT_CASTERS;
+	const c: int32 = LIGHT_CUBE_CASTERS;
+	return {
+		...lights,
+		lightParams: {
+			...lights.lightParams,
+			spotCasters: vec4f(values[s], values[s + 1], values[s + 2], values[s + 3]),
+			cubeCasters: vec4f(values[c], values[c + 1], values[c + 2], values[c + 3]),
+		},
+	};
 }
 
 export function pointRecord(at: Vec4f, tint: Vec4f): LightRecord {

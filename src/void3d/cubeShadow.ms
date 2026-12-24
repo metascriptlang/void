@@ -8,10 +8,10 @@ import {
 	LIGHT_RECORD_COLOR,
 	LIGHT_KIND_SPOT,
 	LIGHT_KIND_RECTANGLE,
-	LIGHT_CUBE_CASTER,
+	LIGHT_CUBE_CASTERS,
 	SHADOW_CUBE_FACES,
 } from "./gpu3d";
-import { NOT_A_RECORD, casterRecord, recordAt, recordKind } from "./spotShadow";
+import { NOT_A_RECORD, castersFrom, recordAt, recordKind } from "./spotShadow";
 import { Vec3, vec3 } from "../math/math3d";
 import { Camera3D, CameraView, CameraError, ProjectionKind, resolve } from "./camera";
 
@@ -27,14 +27,15 @@ export const POINT_SHADOW_NEAR: float32 = 0.02;
 // RectangleShadowMap.updateLightCameraNearFar.
 export const RECTANGLE_SHADOW_NEAR: float32 = 0.01;
 
-// The record that casts the cube map, or -1.
-export function cubeCaster(lights: Readonly<Span<float32>>): Result<int32, CubeShadowError> {
-	const light: int32 = casterRecord(lights, LIGHT_CUBE_CASTER);
-	if (light == -1) { return Result.ok(-1); }
-	if (light == NOT_A_RECORD || recordKind(lights, light) == LIGHT_KIND_SPOT) {
-		return Result.err(CubeShadowError.BadCaster);
+// The records that cast the cube map, the k-th into the six layers from 6k.
+export function cubeCasters(lights: Readonly<Span<float32>>): Result<Vec<int32>, CubeShadowError> {
+	const casters: Vec<int32> = castersFrom(lights, LIGHT_CUBE_CASTERS);
+	for (const light of casters) {
+		if (light == NOT_A_RECORD || recordKind(lights, light) == LIGHT_KIND_SPOT) {
+			return Result.err(CubeShadowError.BadCaster);
+		}
 	}
-	return Result.ok(light);
+	return Result.ok(casters);
 }
 
 export function cubeNear(lights: Readonly<Span<float32>>, light: int32): float32 {

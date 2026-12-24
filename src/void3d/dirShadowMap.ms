@@ -7,7 +7,7 @@
 
 import { ShadowSamplingKind } from "./shadowSamplingKind";
 export { ShadowSamplingKind } from "./shadowSamplingKind";
-import { Vec3, Mat4, vec3, vec4, identity } from "../math/math3d";
+import { Vec3, Vec4, Mat4, vec3, vec4, identity } from "../math/math3d";
 import { STEP_SHADOW_SETUP, STEP_SHADOW_CASTERS, STEP_SHADOW_CULL, stepClock, endStep } from "./frameSteps";
 import {
 	Program,
@@ -26,20 +26,13 @@ import {
 	SHADOW_CASCADE_VIEW,
 	SHADOW_CASCADE_FILTER,
 	SHADOW_CASCADE_NORMAL_BIAS,
-	SHADOW_CUBE_NORMAL_BIAS,
 	SHADOW_SPOT_BASE,
 	SHADOW_SPOT_BIAS,
-	SHADOW_SPOT_OPACITY,
-	SHADOW_SPOT_FILTER,
-	SHADOW_SPOT_NORMAL_BIAS,
-	SHADOW_SPOT_POSITION,
+	SHADOW_SPOT_RECEIVERS,
 	SHADOW_CUBE_BASE,
 	SHADOW_CUBE_FACES,
 	SHADOW_CUBE_BIAS,
-	SHADOW_CUBE_OPACITY,
-	SHADOW_CUBE_FILTER,
-	SHADOW_CUBE_POSITION,
-	SHADOW_CUBE_RANGE,
+	SHADOW_CUBE_RANGES,
 } from "./gpu3d";
 import {
 	PixelFormat,
@@ -83,9 +76,9 @@ import { DepthCopy, drawDepthCopy, closeDepthCopy } from "./shadowCopy";
 import { Bounds3D, addPos, addBounds } from "./bounds";
 import { Frustum3D } from "./frustum";
 import { CameraBasis, CameraView, OrthoBounds } from "./camera";
-import { SpotShadowError, spotCaster, spotShadowView } from "./spotShadow";
+import { SpotShadowError, spotCasters, spotShadowView } from "./spotShadow";
 import {
-	CubeShadowError, cubeCaster, cubeShadowViews, cubePosition, cubeNear, cubeRange,
+	CubeShadowError, cubeCasters, cubeShadowViews, cubePosition, cubeNear, cubeRange,
 } from "./cubeShadow";
 import {
 	Cascade, CascadeConfig, CascadeError, MAX_CASCADES, cascadesOf, viewForward, sliceCorners,
@@ -844,22 +837,18 @@ function drawSpotShadows(
 	items: Readonly<Span<DrawItem>>,
 	lights: Readonly<Span<float32>>,
 ): int32 {
-	const caster: Result<int32, SpotShadowError> = spotCaster(lights);
-	if (!caster.ok) {
-		console.log(`void3d: drawShadows found the spot caster bad (${caster.error.toString()})`);
+	const casters: Result<Vec<int32>, SpotShadowError> = spotCasters(lights);
+	if (!casters.ok) {
+		console.log(`void3d: drawShadows found a spot caster bad (${casters.error.toString()})`);
 		unreachable;
 	}
-	const slot: int32 = caster.value;
-	let opacity: float32 = shadow.opacity;
-	let basis: CameraBasis = lightBasis(vec3(0.0, 0.0, 0.0));
-	let eye: Vec3 = vec3(0.0, 0.0, 0.0);
-	let texel: float32 = 0.0;
-	if (slot < 0) {
-		shadow.casters.count = 0;
-		shadow.viewProj = identity();
-		opacity = 0.0;
-	} else {
-		const view: Result<CameraView, SpotShadowError> = spotShadowView(lights, slot);
+	let clips: Vec<Mat4> = [];
+	let bases: Vec<CameraBasis> = [];
+	const map: Mat4 = mapMatrix();
+	shadow.casters.count = 0;
+	if (casters.value.length > 0) { collectCasters(shadow.casters, items, shadow.context.materials); }
+	for (const light of casters.value) {
+		const view: Result<CameraView, SpotShadowError> = spotShadowView(lights, light);
 		if (!view.ok) {
 			console.log(
 				"void3d: drawShadows found the shadowing spot unplaceable (" +
@@ -867,54 +856,51 @@ function drawSpotShadows(
 			);
 			unreachable;
 		}
-		collectCasters(shadow.casters, items, shadow.context.materials);
-		shadow.viewProj = view.value.viewProj;
-		basis = view.value.basis;
-		eye = view.value.eye;
-		texel = 2.0 / (view.value.projectionY * (shadow.size as float32));
+		const layer: int32 = clips.length as int32;
+		const at: int32 = SHADOW_SPOT_BASE + layer * 16;
+		(view.value.viewProj * map).writeTo(shadow.shadowValues[at..at + 16], 0);
+		const texel: float32 = 2.0 / (view.value.projectionY * (shadow.size as float32));
+		const eye: Vec3 = view.value.eye;
+		writeVec4(shadow.shadowValues, SHADOW_SPOT_RECEIVERS + layer * 4,
+			vec4(shadow.normalBias * texel * TEXEL_DIAGONAL, eye.x, eye.y, eye.z));
+		clips.push(view.value.viewProj);
+		bases.push(view.value.basis);
 	}
-	const map: Mat4 = mapMatrix();
-	const spotPart: Span<float32> = shadow.shadowValues[SHADOW_SPOT_BASE..SHADOW_SPOT_BASE + 16];
-	(shadow.viewProj * map).writeTo(spotPart, 0);
-	shadow.shadowValues[SHADOW_SPOT_BIAS] = shadow.bias * map.m33;
-	shadow.shadowValues[SHADOW_SPOT_OPACITY] = opacity;
-	shadow.shadowValues[SHADOW_SPOT_OPACITY + 1] = shadow.size as float32;
-	shadow.shadowValues[SHADOW_SPOT_FILTER] = filterScaleOf(shadow);
-	shadow.shadowValues[SHADOW_SPOT_NORMAL_BIAS] = shadow.normalBias * texel * TEXEL_DIAGONAL;
-	shadow.shadowValues[SHADOW_SPOT_POSITION] = eye.x;
-	shadow.shadowValues[SHADOW_SPOT_POSITION + 1] = eye.y;
-	shadow.shadowValues[SHADOW_SPOT_POSITION + 2] = eye.z;
-	return drawLayers(shadow, items, [basis], [shadow.viewProj], false);
+	writeVec4(shadow.shadowValues, SHADOW_SPOT_BIAS, vec4(shadow.bias * map.m33,
+		casters.value.length > 0 ? shadow.opacity : 0.0, shadow.size as float32, filterScaleOf(shadow)));
+	if (clips.length == 0) {
+		clips.push(identity());
+		bases.push(lightBasis(vec3(0.0, 0.0, 0.0)));
+	}
+	shadow.viewProj = clips[0];
+	return drawLayers(shadow, items, bases, clips, false);
 }
 
-// CubeShadowMap.draw: the casting light's six faces, each a layer, or cleared layers with no
-// shadow when no light of the light block casts the cube map.
+function writeVec4(values: Span<float32>, at: int32, v: Vec4): void {
+	values[at] = v.x;
+	values[at + 1] = v.y;
+	values[at + 2] = v.z;
+	values[at + 3] = v.w;
+}
+
+// CubeShadowMap.draw: six faces a casting light, each a layer, or cleared layers with no shadow when
+// no light of the light block casts the cube map.
 function drawCubeShadows(
 	shadow: DirShadowMap,
 	items: Readonly<Span<DrawItem>>,
 	lights: Readonly<Span<float32>>,
 ): int32 {
-	const caster: Result<int32, CubeShadowError> = cubeCaster(lights);
-	if (!caster.ok) {
-		console.log(`void3d: drawShadows found the cube caster bad (${caster.error.toString()})`);
+	const casters: Result<Vec<int32>, CubeShadowError> = cubeCasters(lights);
+	if (!casters.ok) {
+		console.log(`void3d: drawShadows found a cube caster bad (${casters.error.toString()})`);
 		unreachable;
 	}
-	const slot: int32 = caster.value;
-	let opacity: float32 = shadow.opacity;
 	let clips: Vec<Mat4> = [];
 	let bases: Vec<CameraBasis> = [];
-	let position: Vec3 = vec3(0.0, 0.0, 0.0);
-	let near: float32 = 0.0;
-	let far: float32 = 0.0;
-	if (slot < 0) {
-		shadow.casters.count = 0;
-		opacity = 0.0;
-		for (let face = 0; face < SHADOW_CUBE_FACES; face++) {
-			clips.push(identity());
-			bases.push(lightBasis(vec3(0.0, 0.0, 0.0)));
-		}
-	} else {
-		const views: Result<Vec<CameraView>, CubeShadowError> = cubeShadowViews(lights, slot);
+	shadow.casters.count = 0;
+	if (casters.value.length > 0) { collectCasters(shadow.casters, items, shadow.context.materials); }
+	for (const light of casters.value) {
+		const views: Result<Vec<CameraView>, CubeShadowError> = cubeShadowViews(lights, light);
 		if (!views.ok) {
 			console.log(
 				"void3d: drawShadows found the cube caster unplaceable (" +
@@ -922,52 +908,36 @@ function drawCubeShadows(
 			);
 			unreachable;
 		}
-		collectCasters(shadow.casters, items, shadow.context.materials);
 		for (const view of views.value) {
 			clips.push(view.viewProj);
 			bases.push(view.basis);
 		}
-		position = cubePosition(lights, slot);
-		near = cubeNear(lights, slot);
-		far = cubeRange(lights, slot);
+	}
+	shadow.packCubes(lights, casters.value);
+	while ((clips.length as int32) < SHADOW_CUBE_FACES) {
+		clips.push(identity());
+		bases.push(lightBasis(vec3(0.0, 0.0, 0.0)));
 	}
 	shadow.viewProj = clips[0];
-	shadow.packCube(clips, mapMatrix(), position, opacity, near, far);
 	return drawLayers(shadow, items, bases, clips, false);
 }
 
-// The point's part of the block: each face's clip taken on to the map by `map`, the bias in world
-// units, the opacity, the size, the light's position, which picks the face, and the faces' near
-// and far planes.
-export function packCube(
-	this shadow: DirShadowMap,
-	clips: Readonly<Span<Mat4>>,
-	map: Mat4,
-	position: Vec3,
-	opacity: float32,
-	near: float32,
-	far: float32,
+// The cube casters' part of the block, the bias in world units: from a caster's position the shader
+// finds the face, and from its planes the distance a stored depth stands for.
+export function packCubes(
+	this shadow: DirShadowMap, lights: Readonly<Span<float32>>, casters: Readonly<Span<int32>>,
 ): void {
-	if (shadow.closed) { stopOnClosed("packCube"); }
-	if ((clips.length as int32) != SHADOW_CUBE_FACES) {
-		console.log(`void3d: packCube with ${clips.length} clips for six faces`);
-		unreachable;
+	if (shadow.closed) { stopOnClosed("packCubes"); }
+	const normalBias: float32 = shadow.normalBias * 2.0 / (shadow.size as float32) * TEXEL_DIAGONAL;
+	for (let k = 0; k < (casters.length as int32); k++) {
+		const at: Vec3 = cubePosition(lights, casters[k]);
+		writeVec4(shadow.shadowValues, SHADOW_CUBE_BASE + k * 4,
+			vec4(at.x, at.y, at.z, cubeNear(lights, casters[k])));
+		writeVec4(shadow.shadowValues, SHADOW_CUBE_RANGES + k * 4,
+			vec4(cubeRange(lights, casters[k]), normalBias, 0.0, 0.0));
 	}
-	for (let face = 0; face < SHADOW_CUBE_FACES; face++) {
-		const at: int32 = SHADOW_CUBE_BASE + face * 16;
-		(clips[face] * map).writeTo(shadow.shadowValues[at..at + 16], 0);
-	}
-	shadow.shadowValues[SHADOW_CUBE_BIAS] = shadow.bias;
-	shadow.shadowValues[SHADOW_CUBE_OPACITY] = opacity;
-	shadow.shadowValues[SHADOW_CUBE_OPACITY + 1] = shadow.size as float32;
-	shadow.shadowValues[SHADOW_CUBE_FILTER] = filterScaleOf(shadow);
-	shadow.shadowValues[SHADOW_CUBE_POSITION] = position.x;
-	shadow.shadowValues[SHADOW_CUBE_POSITION + 1] = position.y;
-	shadow.shadowValues[SHADOW_CUBE_POSITION + 2] = position.z;
-	shadow.shadowValues[SHADOW_CUBE_RANGE] = near;
-	shadow.shadowValues[SHADOW_CUBE_RANGE + 1] = far;
-	shadow.shadowValues[SHADOW_CUBE_NORMAL_BIAS] =
-		shadow.normalBias * 2.0 / (shadow.size as float32) * TEXEL_DIAGONAL;
+	writeVec4(shadow.shadowValues, SHADOW_CUBE_BIAS, vec4(shadow.bias,
+		casters.length > 0 ? shadow.opacity : 0.0, shadow.size as float32, filterScaleOf(shadow)));
 }
 
 // The frame applies one shadow block, the first of the sun's, the spot's and the point's maps:
@@ -990,10 +960,10 @@ export function carryShadows(
 	if (!written.ok) { stopOnLostBlocks(); }
 }
 
-// The array with one layer per clip, made again when the size or the layer count changed or its
-// context was lost.
+// The array with a layer per clip at least, made again when the size changed, a clip has no layer or
+// its context was lost.
 function fitted(target: ArrayTarget, size: int32, layers: int32): ArrayTarget {
-	if (target.isCurrent() && target.size == size && target.layers == layers) { return target; }
+	if (target.isCurrent() && target.size == size && target.layers >= layers) { return target; }
 	target.close();
 	const made: ArrayTarget = ArrayTarget.unallocated(size, layers, PixelFormat.Depth);
 	made.allocate();

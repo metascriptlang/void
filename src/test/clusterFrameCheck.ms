@@ -15,9 +15,9 @@ import {
 	LIGHT_CLUSTER_SCREEN,
 	LIGHT_CLUSTER_VIEW,
 	LIGHT_COOKIE,
-	LIGHT_CUBE_CASTER,
+	LIGHT_CUBE_CASTERS,
 	LIGHT_RECORD_LENGTH,
-	LIGHT_SPOT_CASTER,
+	LIGHT_SPOT_CASTERS,
 	LIGHT_UNIFORM_LENGTH,
 	VERTEX_UNIFORM_LENGTH,
 } from "../void3d/gpu3d";
@@ -309,8 +309,8 @@ test "the records kept are the ones the clusters list, each cluster listing the 
 		if (!found) { unlisted = i; }
 	}
 	assert unlisted >= 0;
-	block[LIGHT_SPOT_CASTER] = (listed + 1) as float32;
-	block[LIGHT_CUBE_CASTER] = (unlisted + 1) as float32;
+	block[LIGHT_SPOT_CASTERS] = (listed + 1) as float32;
+	block[LIGHT_CUBE_CASTERS] = (unlisted + 1) as float32;
 	block[LIGHT_COOKIE] = (listed + 1) as float32;
 	const assigned = assignFrame(frame, lights, view, false, block);
 	assert assigned.ok;
@@ -330,7 +330,7 @@ test "the records kept are the ones the clusters list, each cluster listing the 
 	}
 	assert frame.keptRecords.length < SCATTERED && frame.keptRecords.length > 0;
 	assert block[LIGHT_CLUSTER_SCREEN + 2] == (frame.keptRecords.length as float32);
-	assert block[LIGHT_SPOT_CASTER] == (got.lightIndices[0] + 1) as float32;
-	assert block[LIGHT_COOKIE] == block[LIGHT_SPOT_CASTER];
-	assert block[LIGHT_CUBE_CASTER] == 0.0;
+	assert block[LIGHT_SPOT_CASTERS] == (got.lightIndices[0] + 1) as float32;
+	assert block[LIGHT_COOKIE] == block[LIGHT_SPOT_CASTERS];
+	assert block[LIGHT_CUBE_CASTERS] == 0.0;
 }

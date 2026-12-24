@@ -6,11 +6,10 @@ import {
 	SHADOW_CASCADE_FILTER,
 	SHADOW_SPOT_BASE,
 	SHADOW_SPOT_BIAS,
-	SHADOW_SPOT_NORMAL_BIAS,
+	SHADOW_SPOT_RECEIVERS,
 	SHADOW_CUBE_BASE,
 	SHADOW_CUBE_BIAS,
-	SHADOW_CUBE_POSITION,
-	SHADOW_CUBE_RANGE,
+	SHADOW_CUBE_RANGES,
 } from "../void3d/gpu3d";
 import { ShadowParams } from "../void3d/shader3d";
 
@@ -37,11 +36,12 @@ export function oneCascade(
 		cascadeInfo: vec4f(1.0, 0.0, sun.x, sun.y),
 		cascadeView: vec4f(0.0, 0.0, 1.0, size),
 		cascadeFilter: NONE,
-		spotMatrix: spotMatrix,
+		spotMatrices: [spotMatrix, ZERO, ZERO, ZERO],
+		spotReceivers: [NONE, NONE, NONE, NONE],
 		spotShadow: vec4f(spot.x, spot.y, size, 0.0),
-		cubeMatrices: [ZERO, ZERO, ZERO, ZERO, ZERO, ZERO],
+		cubeLights: [NONE, NONE, NONE, NONE],
+		cubeRanges: [NONE, NONE, NONE, NONE],
 		cubeShadow: NONE,
-		cubeLight: NONE,
 	};
 }
 
@@ -54,6 +54,10 @@ function matrixAt(values: Vec<float32>, at: int32): Mat4x4f {
 		quadAt(values, at + 12));
 }
 
+function quadsAt(values: Vec<float32>, at: int32): Vec4f[4] {
+	return [quadAt(values, at), quadAt(values, at + 4), quadAt(values, at + 8), quadAt(values, at + 12)];
+}
+
 export function shadowParamsOf(values: Vec<float32>): ShadowParams {
 	return {
 		cascadeMatrices: [
@@ -63,16 +67,14 @@ export function shadowParamsOf(values: Vec<float32>): ShadowParams {
 		cascadeInfo: quadAt(values, SHADOW_CASCADE_INFO),
 		cascadeView: quadAt(values, SHADOW_CASCADE_VIEW),
 		cascadeFilter: quadAt(values, SHADOW_CASCADE_FILTER),
-		spotMatrix: matrixAt(values, SHADOW_SPOT_BASE),
-		spotShadow: quadAt(values, SHADOW_SPOT_BIAS),
-		spotReceiver: quadAt(values, SHADOW_SPOT_NORMAL_BIAS),
-		cubeMatrices: [
-			matrixAt(values, SHADOW_CUBE_BASE), matrixAt(values, SHADOW_CUBE_BASE + 16),
-			matrixAt(values, SHADOW_CUBE_BASE + 32), matrixAt(values, SHADOW_CUBE_BASE + 48),
-			matrixAt(values, SHADOW_CUBE_BASE + 64), matrixAt(values, SHADOW_CUBE_BASE + 80),
+		spotMatrices: [
+			matrixAt(values, SHADOW_SPOT_BASE), matrixAt(values, SHADOW_SPOT_BASE + 16),
+			matrixAt(values, SHADOW_SPOT_BASE + 32), matrixAt(values, SHADOW_SPOT_BASE + 48),
 		],
+		spotReceivers: quadsAt(values, SHADOW_SPOT_RECEIVERS),
+		spotShadow: quadAt(values, SHADOW_SPOT_BIAS),
+		cubeLights: quadsAt(values, SHADOW_CUBE_BASE),
+		cubeRanges: quadsAt(values, SHADOW_CUBE_RANGES),
 		cubeShadow: quadAt(values, SHADOW_CUBE_BIAS),
-		cubeLight: quadAt(values, SHADOW_CUBE_POSITION),
-		cubeRange: quadAt(values, SHADOW_CUBE_RANGE),
 	};
 }

@@ -42,7 +42,7 @@ import {
 	LIGHT_CLUSTER_GRID,
 	LIGHT_CLUSTER_SCREEN,
 	LIGHT_CLUSTER_VIEW,
-	LIGHT_CUBE_CASTER,
+	LIGHT_CUBE_CASTERS,
 	LIGHT_KIND_CAPSULE,
 	LIGHT_KIND_POINT,
 	LIGHT_KIND_RECTANGLE,
@@ -50,7 +50,8 @@ import {
 	LIGHT_RECORD_COLOR,
 	LIGHT_RECORD_LENGTH,
 	LIGHT_RECORD_SHAPE,
-	LIGHT_SPOT_CASTER,
+	LIGHT_SPOT_CASTERS,
+	SHADOW_CASTERS_MAX,
 	LIGHT_UNIFORM_LENGTH,
 } from "./gpu3d";
 
@@ -235,8 +236,10 @@ function keepListedRecords(
 	for (let at = 0; at < (assignment.lightIndices.length as int32); at++) {
 		assignment.lightIndices[at] = frame.keptIndex[assignment.lightIndices[at]];
 	}
-	renumberRecordId(frame, block, LIGHT_SPOT_CASTER, count);
-	renumberRecordId(frame, block, LIGHT_CUBE_CASTER, count);
+	for (let k = 0; k < SHADOW_CASTERS_MAX; k++) {
+		renumberRecordId(frame, block, LIGHT_SPOT_CASTERS + k, count);
+		renumberRecordId(frame, block, LIGHT_CUBE_CASTERS + k, count);
+	}
 	renumberRecordId(frame, block, LIGHT_COOKIE, count);
 }
 

@@ -8,7 +8,8 @@ import {
 	LIGHT_RECORD_COLOR,
 	LIGHT_RECORD_SHAPE,
 	LIGHT_KIND_SPOT,
-	LIGHT_SPOT_CASTER,
+	LIGHT_SPOT_CASTERS,
+	SHADOW_CASTERS_MAX,
 } from "./gpu3d";
 import { Vec3, vec3 } from "../math/math3d";
 import { SpotLightShape, LightShapeError, perspectiveCamera } from "./lightShape";
@@ -38,8 +39,8 @@ export function recordKind(lights: Readonly<Span<float32>>, light: int32): float
 
 export const NOT_A_RECORD: int32 = -2;
 
-// The record a header slot names as a map's caster (gpu3d.ms LIGHT_SPOT_CASTER and
-// LIGHT_CUBE_CASTER hold record + 1), -1 for none, NOT_A_RECORD when it names no record.
+// The record a header slot names as a map's caster (gpu3d.ms LIGHT_SPOT_CASTERS and
+// LIGHT_CUBE_CASTERS hold record + 1), -1 for none, NOT_A_RECORD when it names no record.
 export function casterRecord(lights: Readonly<Span<float32>>, slot: int32): int32 {
 	const named: float32 = lights[slot];
 	if (!(named >= 0.0) || !(named <= (recordCount(lights) as float32))) { return NOT_A_RECORD; }
@@ -47,14 +48,29 @@ export function casterRecord(lights: Readonly<Span<float32>>, slot: int32): int3
 	return (named as int32) - 1;
 }
 
-// The record that casts the spot map, or -1.
-export function spotCaster(lights: Readonly<Span<float32>>): Result<int32, SpotShadowError> {
-	const light: int32 = casterRecord(lights, LIGHT_SPOT_CASTER);
-	if (light == -1) { return Result.ok(-1); }
-	if (light == NOT_A_RECORD || recordKind(lights, light) != LIGHT_KIND_SPOT) {
-		return Result.err(SpotShadowError.BadCaster);
+// The records that cast the spot map, each by the layer it draws.
+export function spotCasters(lights: Readonly<Span<float32>>): Result<Vec<int32>, SpotShadowError> {
+	const casters: Vec<int32> = castersFrom(lights, LIGHT_SPOT_CASTERS);
+	for (const light of casters) {
+		if (light == NOT_A_RECORD || recordKind(lights, light) != LIGHT_KIND_SPOT) {
+			return Result.err(SpotShadowError.BadCaster);
+		}
 	}
-	return Result.ok(light);
+	return Result.ok(casters);
+}
+
+// The records the header names from slot `first`, NOT_A_RECORD for one named past an empty slot.
+export function castersFrom(lights: Readonly<Span<float32>>, first: int32): Vec<int32> {
+	let casters: Vec<int32> = [];
+	let ended: boolean = false;
+	for (let k = 0; k < SHADOW_CASTERS_MAX; k++) {
+		if (lights[first + k] == 0.0) {
+			ended = true;
+		} else {
+			casters.push(ended ? NOT_A_RECORD : casterRecord(lights, first + k));
+		}
+	}
+	return casters;
 }
 
 // The reference axis and the right and up it gives are lightBasis's (dirShadowMap.ms), so the

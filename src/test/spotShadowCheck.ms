@@ -25,14 +25,15 @@ import {
 	LIGHT_UNIFORM_LENGTH,
 	LIGHT_RECORD_COLOR,
 	LIGHT_RECORD_SHAPE,
-	LIGHT_SPOT_CASTER,
-	LIGHT_CUBE_CASTER,
+	LIGHT_SPOT_CASTERS,
+	SHADOW_CASTERS_MAX,
+	LIGHT_CUBE_CASTERS,
 	VERTEX_UNIFORM_LENGTH,
 } from "../void3d/gpu3d";
 import { CameraView } from "../void3d/camera";
 import {
 	SpotShadowError,
-	spotCaster,
+	spotCasters,
 	spotShadowView,
 } from "../void3d/spotShadow";
 import {
@@ -62,7 +63,7 @@ import {
 } from "../void3d/shader3d";
 import { CascadeError, MAX_CASCADES } from "../void3d/cascades";
 import { oneLayer, shadowParamsOf } from "./shadowHelpers";
-import { SceneLights, recordsOf, sceneLights, withTexel } from "./lightHelpers";
+import { SceneLights, recordsOf, sceneLights, withCasters, withTexel } from "./lightHelpers";
 import { Compare, Wrap } from "../gpu/state";
 
 const SUN_PCF: LitKey = { shadowed: true };
@@ -156,17 +157,17 @@ test "a spot shadow's camera takes near range/20, far range and the full angle a
 }
 
 function casterOf(values: Vec<float32>): int32 {
-	const caster: Result<int32, SpotShadowError> = spotCaster(values);
-	if (!caster.ok) { unreachable; }
-	return caster.value;
+	const casters: Result<Vec<int32>, SpotShadowError> = spotCasters(values);
+	if (!casters.ok) { unreachable; }
+	return casters.value.length == 0 ? -1 : casters.value[0];
 }
 
 test "the light block's header names the casting spot, with its full angle beside the cone" {
 	const lit: Vec<float32> = downSpot(true);
-	assert lit[LIGHT_SPOT_CASTER] == 1.0 && casterOf(lit) == 0;
+	assert lit[LIGHT_SPOT_CASTERS] == 1.0 && casterOf(lit) == 0;
 	assert near(lit[CONE + 3], RIGHT_ANGLE);
 	const plain: Vec<float32> = downSpot(false);
-	assert plain[LIGHT_SPOT_CASTER] == 0.0 && casterOf(plain) == -1;
+	assert plain[LIGHT_SPOT_CASTERS] == 0.0 && casterOf(plain) == -1;
 }
 
 test "a header that names no spot record of the block is a named error" {
@@ -177,9 +178,9 @@ test "a header that names no spot record of the block is a named error" {
 	assert errorOf(collectLights(scene, values)) === null;
 	const named: float32[] = [1.0, 2.0, 0.5, -1.0, NaN as float32];
 	for (const v of named) {
-		values[LIGHT_SPOT_CASTER] = v;
-		const caster: Result<int32, SpotShadowError> = spotCaster(values);
-		assert !caster.ok && caster.error == SpotShadowError.BadCaster;
+		values[LIGHT_SPOT_CASTERS] = v;
+		const casters: Result<Vec<int32>, SpotShadowError> = spotCasters(values);
+		assert !casters.ok && casters.error == SpotShadowError.BadCaster;
 	}
 }
 
@@ -190,7 +191,7 @@ test "a spot slot that cannot make a camera is a named error, not a guess" {
 	assert !view.ok && view.error == SpotShadowError.BadSpot;
 }
 
-test "two shadowing spots, or a shadowed sun, are refused by name" {
+test "a shadowing spot past the map's places, or a shadowed sun, is refused by name" {
 	const scene = Scene3D.create(DrawContext.withUniformCapacity(0));
 	defer closeScene(scene);
 	place(scene, spotOf(8, false), vec3(1, 4, 0), DOWN);
@@ -198,7 +199,11 @@ test "two shadowing spots, or a shadowed sun, are refused by name" {
 	place(scene, otherOf(LightKind.Capsule, true), vec3(0, 3, 0), identityQuat());
 	let values = block();
 	assert errorOf(collectLights(scene, values)) === null;
-	assert values[LIGHT_SPOT_CASTER] == 2.0 && values[LIGHT_CUBE_CASTER] == 3.0;
+	assert values[LIGHT_SPOT_CASTERS] == 2.0 && values[LIGHT_CUBE_CASTERS] == 3.0;
+	for (let more = 1; more < SHADOW_CASTERS_MAX; more++) { place(scene, spotOf(8, true), vec3(2, 4, 0), DOWN); }
+	assert errorOf(collectLights(scene, values)) === null;
+	const casters = spotCasters(values);
+	assert casters.ok && casters.value == [1, 3, 4, 5];
 	place(scene, spotOf(8, true), vec3(2, 4, 0), DOWN);
 	assert errorOf(collectLights(scene, values)) == LightError.TooManyShadowedSpots;
 	const other = Scene3D.create(DrawContext.withUniformCapacity(0));
@@ -219,8 +224,7 @@ const NO_MAP: Mat4x4f = mat4x4f(
 const NONE: Vec4f = vec4f(0.0, 0.0, 0.0, 0.0);
 
 function spotLights(values: Vec<float32>): LitBindings {
-	const lights: SceneLights = sceneLights(vec4f(0.0, 0.0, 0.0, values[LIGHT_SPOT_CASTER]), NONE,
-		vec4f(0.0, 0.0, 0.0, values[LIGHT_CUBE_CASTER]), recordsOf(values));
+	const lights: SceneLights = withCasters(sceneLights(NONE, NONE, NONE, recordsOf(values)), values);
 	return {
 		pbrMaterialParams: {
 			material: vec4f(0.0, 0.0, 0.0, 0.5),
@@ -242,10 +246,10 @@ function spotLights(values: Vec<float32>): LitBindings {
 		},
 		shadowParams: {
 			cascadeMatrices: [NO_MAP, NO_MAP, NO_MAP, NO_MAP], cascadeFar: NONE,
-			cascadeInfo: NONE, cascadeView: NONE, cascadeFilter: NONE, spotMatrix: NO_MAP,
-			spotShadow: NONE,
-			cubeMatrices: [NO_MAP, NO_MAP, NO_MAP, NO_MAP, NO_MAP, NO_MAP], cubeShadow: NONE,
-			cubeLight: NONE,
+			cascadeInfo: NONE, cascadeView: NONE, cascadeFilter: NONE,
+			spotMatrices: [NO_MAP, NO_MAP, NO_MAP, NO_MAP], spotReceivers: [NONE, NONE, NONE, NONE],
+			spotShadow: NONE, cubeLights: [NONE, NONE, NONE, NONE], cubeRanges: [NONE, NONE, NONE, NONE],
+			cubeShadow: NONE,
 		},
 		shadowMap: oneLayer(depthTexture(1.0)),
 		spotShadowMap: oneLayer(depthTexture(1.0)),
@@ -291,7 +295,7 @@ function spotMapped(
 		...b,
 		shadowParams: {
 			...b.shadowParams,
-			spotMatrix: spotMapOf(view),
+			spotMatrices: [spotMapOf(view), NO_MAP, NO_MAP, NO_MAP],
 			spotShadow: vec4f(bias, opacity, 1.0, 0.0),
 		},
 		spotShadowMap: oneLayer(depthTexture(depth)),
@@ -329,15 +333,46 @@ test "the lookup divides by w and compares the map as SpotShadow's sampleShadow 
 	const under: Vec3f = vec3f(0.0, 2.0, 0.0);
 	const z: float32 = depthAt(2.0);
 	assert near(z, 0.8421053);
-	assert spotShadowAt(under, UP, spotMapped(base, view, 0.5, 0.0, 1.0)) == 0.0;
-	assert spotShadowAt(under, UP, spotMapped(base, view, 0.95, 0.0, 1.0)) == 1.0;
-	assert spotShadowAt(under, UP, spotMapped(base, view, z - 0.001, 0.0, 1.0)) == 0.0;
-	assert spotShadowAt(under, UP, spotMapped(base, view, z - 0.001, 0.01, 1.0)) == 1.0;
-	assert near(spotShadowAt(under, UP, spotMapped(base, view, 0.5, 0.0, 0.25)), 0.75);
+	assert spotShadowAt(under, UP, spotMapped(base, view, 0.5, 0.0, 1.0), 0) == 0.0;
+	assert spotShadowAt(under, UP, spotMapped(base, view, 0.95, 0.0, 1.0), 0) == 1.0;
+	assert spotShadowAt(under, UP, spotMapped(base, view, z - 0.001, 0.0, 1.0), 0) == 0.0;
+	assert spotShadowAt(under, UP, spotMapped(base, view, z - 0.001, 0.01, 1.0), 0) == 1.0;
+	assert near(spotShadowAt(under, UP, spotMapped(base, view, 0.5, 0.0, 0.25), 0), 0.75);
 	const outside: Vec3f = vec3f(5.0, 2.0, 0.0);
-	assert spotShadowAt(outside, UP, spotMapped(base, view, 0.0, 0.0, 1.0)) == 1.0;
+	assert spotShadowAt(outside, UP, spotMapped(base, view, 0.0, 0.0, 1.0), 0) == 1.0;
 	const behind: Vec3f = vec3f(0.0, 6.0, 0.0);
-	assert spotShadowAt(behind, UP, spotMapped(base, view, 0.0, 0.0, 1.0)) == 1.0;
+	assert spotShadowAt(behind, UP, spotMapped(base, view, 0.0, 0.0, 1.0), 0) == 1.0;
+}
+
+test "each spot of one map is shadowed by its own layer, through its own matrix" {
+	const scene = Scene3D.create(DrawContext.withUniformCapacity(0));
+	defer closeScene(scene);
+	place(scene, spotOf(8, true), vec3(0, 4, 0), DOWN);
+	place(scene, spotOf(8, true), vec3(20, 4, 0), DOWN);
+	let values = block();
+	assert errorOf(collectLights(scene, values)) === null;
+	const first: Result<CameraView, SpotShadowError> = spotShadowView(values, 0);
+	const second: Result<CameraView, SpotShadowError> = spotShadowView(values, 1);
+	assert first.ok && second.ok;
+	if (!first.ok || !second.ok) { return; }
+	const base: LitBindings = spotLights(values);
+	const key: LitKey = { shadowed: true };
+	for (const blocked of [0, 1]) {
+		const texels: float32[] = [
+			blocked == 0 ? 0.0 : 1.0, 0.0, 0.0, 1.0, blocked == 1 ? 0.0 : 1.0, 0.0, 0.0, 1.0,
+		];
+		const b: LitBindings = {
+			...base,
+			shadowParams: {
+				...base.shadowParams,
+				spotMatrices: [spotMapOf(first.value), spotMapOf(second.value), NO_MAP, NO_MAP],
+				spotShadow: vec4f(0.0, 1.0, 1.0, 0.0),
+			},
+			spotShadowMap: { width: 1, height: 1, layers: 2, texels: texels },
+		};
+		assert recordShadowAt(vec3f(0.0, 2.0, 0.0), UP, b, key, 0) == (blocked == 0 ? 0.0 : 1.0);
+		assert recordShadowAt(vec3f(20.0, 2.0, 0.0), UP, b, key, 1) == (blocked == 1 ? 0.0 : 1.0);
+	}
 }
 
 test "a block half nobody wrote shades nothing, whatever its map holds" {
@@ -347,7 +382,7 @@ test "a block half nobody wrote shades nothing, whatever its map holds" {
 		spotShadowMap: oneLayer(depthTexture(0.0)),
 	};
 	assert dirShadowAt(vec3f(0.0, 0.0, 0.0), UP, empty, SUN_PCF) == 1.0;
-	assert spotShadowAt(vec3f(0.0, 0.0, 0.0), UP, empty) == 1.0;
+	assert spotShadowAt(vec3f(0.0, 0.0, 0.0), UP, empty, 0) == 1.0;
 }
 
 function firstShadowAt(position: Vec3f, b: LitBindings, key: LitKey): float32 {
@@ -379,15 +414,15 @@ test "the sun and the spot read their own blocks and maps, each ignoring the oth
 	const at: Vec3f = vec3f(0.0, 0.0, 0.0);
 	const base: LitBindings = spotLights(downSpot(true));
 	const bothOpen: LitBindings = spotMapped(sunMapped(base, 1.0, 1.0), view, 1.0, 0.0, 1.0);
-	assert dirShadowAt(at, UP, bothOpen, SUN_PCF) == 1.0 && spotShadowAt(at, UP, bothOpen) == 1.0;
+	assert dirShadowAt(at, UP, bothOpen, SUN_PCF) == 1.0 && spotShadowAt(at, UP, bothOpen, 0) == 1.0;
 	const sunBlocked: LitBindings = spotMapped(sunMapped(base, 0.5, 1.0), view, 1.0, 0.0, 1.0);
-	assert dirShadowAt(at, UP, sunBlocked, SUN_PCF) == 0.0 && spotShadowAt(at, UP, sunBlocked) == 1.0;
+	assert dirShadowAt(at, UP, sunBlocked, SUN_PCF) == 0.0 && spotShadowAt(at, UP, sunBlocked, 0) == 1.0;
 	const spotBlocked: LitBindings = spotMapped(sunMapped(base, 1.0, 1.0), view, 0.5, 0.0, 1.0);
-	assert dirShadowAt(at, UP, spotBlocked, SUN_PCF) == 1.0 && spotShadowAt(at, UP, spotBlocked) == 0.0;
+	assert dirShadowAt(at, UP, spotBlocked, SUN_PCF) == 1.0 && spotShadowAt(at, UP, spotBlocked, 0) == 0.0;
 	const sunOnly: LitBindings = sunMapped(base, 0.5, 0.5);
-	assert near(dirShadowAt(at, UP, sunOnly, SUN_PCF), 0.5) && spotShadowAt(at, UP, sunOnly) == 1.0;
+	assert near(dirShadowAt(at, UP, sunOnly, SUN_PCF), 0.5) && spotShadowAt(at, UP, sunOnly, 0) == 1.0;
 	const spotOnly: LitBindings = spotMapped(base, view, 0.5, 0.0, 0.25);
-	assert dirShadowAt(at, UP, spotOnly, SUN_PCF) == 1.0 && near(spotShadowAt(at, UP, spotOnly), 0.75);
+	assert dirShadowAt(at, UP, spotOnly, SUN_PCF) == 1.0 && near(spotShadowAt(at, UP, spotOnly, 0), 0.75);
 }
 
 function surface(b: LitBindings, pbr: boolean): Vec3f {
@@ -460,7 +495,7 @@ function refusalOf(lights: Vec<float32>, sun: boolean, spot: boolean): RendererE
 
 test "a frame whose header names no spot record is refused before it writes" {
 	let lights: Vec<float32> = downSpot(true);
-	lights[LIGHT_SPOT_CASTER] = 2.0;
+	lights[LIGHT_SPOT_CASTERS] = 2.0;
 	assert refusalOf(lights, true, true) == RendererError.BadShadowSpot;
 	assert refusalOf(lights, false, true) == RendererError.BadShadowSpot;
 	assert refusalOf(lights, false, false) == RendererError.BadShadowSpot;
@@ -567,7 +602,7 @@ function spotSplit(b: LitBindings, view: CameraView, pcf: float32): LitBindings 
 	return {
 		...b,
 		shadowParams: {
-			...b.shadowParams, spotMatrix: spotMapOf(view), spotShadow: vec4f(0.0, 1.0, 8.0, pcf),
+			...b.shadowParams, spotMatrices: [spotMapOf(view), NO_MAP, NO_MAP, NO_MAP], spotShadow: vec4f(0.0, 1.0, 8.0, pcf),
 		},
 		spotShadowMap: { width: 8, height: 8, layers: 1, texels: texels },
 	};
@@ -577,11 +612,11 @@ test "a Pcf spot map softens the edge over its Poisson taps and leaves the far s
 	const view: CameraView = viewOf(downSpot(true));
 	const base: LitBindings = spotLights(downSpot(true));
 	const middle: Vec3f = vec3f(0.0, 2.0, 0.0);
-	assert spotShadowAt(middle, UP, spotSplit(base, view, 0.0)) == 1.0;
-	const soft: float32 = spotShadowAt(middle, UP, spotSplit(base, view, 2.0));
+	assert spotShadowAt(middle, UP, spotSplit(base, view, 0.0), 0) == 1.0;
+	const soft: float32 = spotShadowAt(middle, UP, spotSplit(base, view, 2.0), 0);
 	assert soft > 0.0 && soft < 1.0;
-	const left: float32 = spotShadowAt(vec3f(-1.4, 2.0, 0.0), UP, spotSplit(base, view, 2.0));
-	const right: float32 = spotShadowAt(vec3f(1.4, 2.0, 0.0), UP, spotSplit(base, view, 2.0));
+	const left: float32 = spotShadowAt(vec3f(-1.4, 2.0, 0.0), UP, spotSplit(base, view, 2.0), 0);
+	const right: float32 = spotShadowAt(vec3f(1.4, 2.0, 0.0), UP, spotSplit(base, view, 2.0), 0);
 	assert Math.min(left, right) == 0.0 && Math.max(left, right) == 1.0;
 }
 
@@ -590,7 +625,7 @@ function spotReceiving(b: LitBindings, view: CameraView, normalBias: float32): L
 		...b,
 		shadowParams: {
 			...b.shadowParams,
-			spotReceiver: vec4f(normalBias, view.eye.x, view.eye.y, view.eye.z),
+			spotReceivers: [vec4f(normalBias, view.eye.x, view.eye.y, view.eye.z), NONE, NONE, NONE],
 		},
 	};
 }
@@ -600,12 +635,12 @@ test "the spot's normal bias moves the receiver along its normal, scaled by its 
 	const split: LitBindings = spotSplit(spotLights(downSpot(true)), view, 0.0);
 	const left: Vec3f = vec3f(-1.4, 2.0, 0.0);
 	const right: Vec3f = vec3f(1.0, 0.0, 0.0);
-	const unbiased: float32 = spotShadowAt(left, right, split);
-	const across: float32 = spotShadowAt(vec3f(1.4, 2.0, 0.0), right, split);
+	const unbiased: float32 = spotShadowAt(left, right, split, 0);
+	const across: float32 = spotShadowAt(vec3f(1.4, 2.0, 0.0), right, split, 0);
 	assert unbiased != across;
-	assert spotShadowAt(left, right, spotReceiving(split, view, 0.0)) == unbiased;
-	assert spotShadowAt(left, right, spotReceiving(split, view, 1.15)) == across;
-	assert spotShadowAt(left, -right, spotReceiving(split, view, 0.2)) == unbiased;
+	assert spotShadowAt(left, right, spotReceiving(split, view, 0.0), 0) == unbiased;
+	assert spotShadowAt(left, right, spotReceiving(split, view, 1.15), 0) == across;
+	assert spotShadowAt(left, -right, spotReceiving(split, view, 0.2), 0) == unbiased;
 }
 
 test "a map packs its PCF scale only when it samples with Pcf" {

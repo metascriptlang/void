@@ -46,7 +46,7 @@ export function setLightShape(scene: Scene3D, id: NodeId3D, shape: LightShape): 
 	scene.lights[scene.payloadRow(id, NodeKind.Light, "setLightShape")].shape = shape;
 }
 
-// shadows.enabled's setter; collectLights keeps one caster per map.
+// shadows.enabled's setter; collectLights refuses a map more casters than SHADOW_CASTERS_MAX.
 export function setLightShadows(scene: Scene3D, id: NodeId3D, shadows: boolean): void {
 	scene.lights[scene.payloadRow(id, NodeKind.Light, "setLightShadows")].shadows = shadows;
 }

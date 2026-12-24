@@ -61,8 +61,8 @@ export struct LightInstance {
 	shape: LightShape;
 	// A positioned light's shadows.enabled (LightBuffer.hx:180-186): a spot casts the spot map,
 	// a point, rectangle or capsule the cube map, beside the sun's (spotShadow.ms, cubeShadow.ms).
-	// A directional with it set is LightError.UnshadowableLight, and a second caster of one map
-	// LightError.TooManyShadowedSpots or TooManyCubeCasters.
+	// A directional with it set is LightError.UnshadowableLight, and one caster of a map more than
+	// SHADOW_CASTERS_MAX LightError.TooManyShadowedSpots or TooManyCubeCasters.
 	shadows: boolean;
 	// SpotLight.cookie (SpotLight.hx:10, 119-126): a texture whose colour times its alpha the spot
 	// projects in place of its cone's falloff (shader3d.ms cookieAt). One spot of a frame has one;

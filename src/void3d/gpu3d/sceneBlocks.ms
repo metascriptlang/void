@@ -5,11 +5,8 @@ export const VERTEX_UNIFORM_SLOT: int32 = 0;
 export const VERTEX_UNIFORM_LENGTH: int32 = 28;
 export const LIGHT_UNIFORM_SLOT: int32 = 1;
 // Laid out as shader3d.ms LightParams: ambient, dirLight, dirColor, then the clusters, then the
-// cookie spot. ambient.w and dirColor.w name the records that cast the spot map and the cube map,
-// as record + 1 (0 none); LIGHT_COOKIE names the cookie spot the same way, followed by its
-// texture's id (store, index, generation), and the renderer writes LIGHT_COOKIE_MATRIX.
-export const LIGHT_SPOT_CASTER: int32 = 3;
-export const LIGHT_CUBE_CASTER: int32 = 11;
+// cookie spot. LIGHT_COOKIE names the cookie spot as record + 1 (0 none), followed by its texture's
+// id (store, index, generation), and the renderer writes LIGHT_COOKIE_MATRIX.
 export const LIGHT_CLUSTER_GRID: int32 = 12;
 export const LIGHT_CLUSTER_FACTORS: int32 = 16;
 export const LIGHT_CLUSTER_VIEW: int32 = 20;
@@ -22,7 +19,14 @@ export const LIGHT_DIR_COUNT: int32 = 48;
 export const LIGHT_FILL_LIGHTS: int32 = 52;
 export const LIGHT_FILL_COLORS: int32 = 80;
 export const LIGHT_FILL_MAX: int32 = 7;
-export const LIGHT_UNIFORM_LENGTH: int32 = 108;
+// The records that cast a shadow, named as the cookie spot is: float k names the caster of the
+// spot map's layer k, or of the cube map's six layers from 6k.
+export const LIGHT_SPOT_CASTERS: int32 = 108;
+export const LIGHT_CUBE_CASTERS: int32 = 112;
+// Heaps' forward buffer shadows two spots, and two points, a capsule and a rectangle
+// (LightBuffer.hx:14-18).
+export const SHADOW_CASTERS_MAX: int32 = 4;
+export const LIGHT_UNIFORM_LENGTH: int32 = 116;
 // A positioned light's record, following the block in collectLights' span: position and power,
 // colour and range, then shapeA..shapeD (kind in shapeA.w; a point light reads no shape).
 export const LIGHT_RECORD_TEXELS: int32 = 6;
@@ -42,22 +46,22 @@ export const SHADOW_CASCADE_VIEW: int32 = 72;
 // Each part's PCF scale in texels (h3d.pass.Shadows pcfScale), 0 for one compared texel.
 export const SHADOW_CASCADE_FILTER: int32 = 76;
 export const SHADOW_CASCADE_NORMAL_BIAS: int32 = SHADOW_CASCADE_FILTER + 1;
+// The spot map's part: a clip-to-map matrix a caster, then each caster's normal bias and position,
+// then the map's bias, opacity, size and filter.
 export const SHADOW_SPOT_BASE: int32 = 80;
-export const SHADOW_SPOT_LENGTH: int32 = 24;
-export const SHADOW_SPOT_BIAS: int32 = SHADOW_SPOT_BASE + 16;
-export const SHADOW_SPOT_OPACITY: int32 = SHADOW_SPOT_BASE + 17;
-export const SHADOW_SPOT_FILTER: int32 = SHADOW_SPOT_BASE + 19;
-export const SHADOW_SPOT_NORMAL_BIAS: int32 = SHADOW_SPOT_BASE + 20;
-export const SHADOW_SPOT_POSITION: int32 = SHADOW_SPOT_BASE + 21;
+export const SHADOW_SPOT_RECEIVERS: int32 = SHADOW_SPOT_BASE + SHADOW_CASTERS_MAX * 16;
+export const SHADOW_SPOT_BIAS: int32 = SHADOW_SPOT_RECEIVERS + SHADOW_CASTERS_MAX * 4;
+export const SHADOW_SPOT_OPACITY: int32 = SHADOW_SPOT_BIAS + 1;
+export const SHADOW_SPOT_FILTER: int32 = SHADOW_SPOT_BIAS + 3;
+// The cube map's part: each caster's position and near plane, then its far plane and normal bias,
+// then the map's bias, opacity, size and filter.
 export const SHADOW_CUBE_FACES: int32 = 6;
-export const SHADOW_CUBE_BASE: int32 = SHADOW_SPOT_BASE + SHADOW_SPOT_LENGTH;
-export const SHADOW_CUBE_BIAS: int32 = SHADOW_CUBE_BASE + SHADOW_CUBE_FACES * 16;
+export const SHADOW_CUBE_BASE: int32 = SHADOW_SPOT_BIAS + 4;
+export const SHADOW_CUBE_RANGES: int32 = SHADOW_CUBE_BASE + SHADOW_CASTERS_MAX * 4;
+export const SHADOW_CUBE_BIAS: int32 = SHADOW_CUBE_RANGES + SHADOW_CASTERS_MAX * 4;
 export const SHADOW_CUBE_OPACITY: int32 = SHADOW_CUBE_BIAS + 1;
 export const SHADOW_CUBE_FILTER: int32 = SHADOW_CUBE_BIAS + 3;
-export const SHADOW_CUBE_POSITION: int32 = SHADOW_CUBE_BIAS + 4;
-export const SHADOW_CUBE_RANGE: int32 = SHADOW_CUBE_POSITION + 4;
-export const SHADOW_CUBE_NORMAL_BIAS: int32 = SHADOW_CUBE_RANGE + 2;
-export const SHADOW_UNIFORM_LENGTH: int32 = SHADOW_CUBE_RANGE + 4;
+export const SHADOW_UNIFORM_LENGTH: int32 = SHADOW_CUBE_BIAS + 4;
 // The shadow maps' view and sampler slots (dirShadow's `binding=`), past a material's: the sun's
 // map, then the spot's, then the cube's, which reads with the spot's sampler.
 export const SHADOW_VIEW_SLOT: int32 = 4;

@@ -6,7 +6,7 @@ import {
 import { SpotLightShape, angularWeight } from "../void3d/lightShape";
 import { DrawContext } from "../void3d/draw";
 import { NO_TEXTURE } from "../void3d/texture";
-import { LIGHT_UNIFORM_LENGTH, LIGHT_RECORD_SHAPE } from "../void3d/gpu3d";
+import { LIGHT_UNIFORM_LENGTH, LIGHT_RECORD_SHAPE, LIGHT_SPOT_CASTERS } from "../void3d/gpu3d";
 
 const NO_SHAPE: LightShape = {
 	angle: 0.0, verticalAngle: 0.0, falloff: 0.0, width: 0.0, height: 0.0, length: 0.0,
@@ -68,18 +68,18 @@ test "a spot whose falloff reaches its half angle is a hard edge, a step at the 
 	if (inside.ok && outside.ok) { assert inside.value == 1.0 && outside.value == 0.0; }
 }
 
-test "setLightShadows turns a spot's map on and off and keeps one caster per map" {
+test "setLightShadows turns a spot's shadow on and off, and the block names every caster in order" {
 	const scene = Scene3D.create(DrawContext.withUniformCapacity(0));
 	defer closeScene(scene);
 	const first = placed(scene, spotOf(1.0, 0.2));
 	const second = placed(scene, spotOf(1.0, 0.2));
 	let values: Vec<float32> = [];
-	assert collectLights(scene, values).ok && values[3] == 0.0;
+	const named: int32 = LIGHT_SPOT_CASTERS;
+	assert collectLights(scene, values).ok && values[named] == 0.0;
 	setLightShadows(scene, second, true);
-	assert collectLights(scene, values).ok && values[3] == 2.0;
+	assert collectLights(scene, values).ok && values[named] == 2.0 && values[named + 1] == 0.0;
 	setLightShadows(scene, first, true);
-	const two = collectLights(scene, values);
-	assert !two.ok && two.error == LightError.TooManyShadowedSpots;
+	assert collectLights(scene, values).ok && values[named] == 1.0 && values[named + 1] == 2.0;
 	setLightShadows(scene, second, false);
-	assert collectLights(scene, values).ok && values[3] == 1.0;
+	assert collectLights(scene, values).ok && values[named] == 1.0 && values[named + 1] == 0.0;
 }
