@@ -498,6 +498,13 @@ const CHECKS: Check[] = [
 	{ name: "fog", runs: passes("fog: ", [[], ["VOID_FOG_OFF=1"]]) },
 	{ name: "ssr", runs: oneControl("ssr", ["the floor does not show the wall where its mirror does"], "VOID_SSR_OFF") },
 	{ name: "screenColour", runs: passes("screen colour: ") },
+	{
+		name: "screenDepth",
+		runs: [
+			...passes("screen depth: "),
+			refused(["the wall did not cut the label behind it"], ["VOID_SCREEN_DEPTH_OFF=1"], "1"),
+		],
+	},
 	{ name: "graphicsLine", runs: passes("graphicsLine: ") },
 	{ name: "particleFade", runs: particleFade() },
 	{ name: "particleGpuTarget", runs: passes("particle gpu target:") },
