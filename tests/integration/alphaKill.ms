@@ -1,20 +1,19 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec4, vec3 } from "../../src/math/math3d";
 import { FilterMode, Wrap } from "../../src/gpu/state";
-import { Material, MaterialKind, UniformBlock, alphaKillFor } from "../../src/void3d/material";
+import { Material, MaterialKind, alphaKillFor } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addQuad, addTexturedQuad } from "../../src/void3d/meshData";
 import {
 	TextureData, TextureId, TextureUploadError, NO_TEXTURE,
 } from "../../src/void3d/texture";
 import {
-	Program, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, MATERIAL_ALPHA_KILL,
-	MATERIAL_DOUBLE_SIDED, MATERIAL_SOLID, UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	Program, MATERIAL_UNIFORM_LENGTH, MATERIAL_ALPHA_KILL, MATERIAL_DOUBLE_SIDED, MATERIAL_SOLID,
+	UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, addTexture, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
+	addMaterial, addTexture,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError,
 	addMeshNode, addLightNode, setAmbient, refresh, collectLights,
@@ -34,6 +33,7 @@ import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -106,12 +106,9 @@ function material(
 	values: Readonly<Span<float32>>,
 	image: TextureId,
 ): MaterialId {
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
-	if (!reserved.ok) { unreachable; }
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const block = materialBlock(context, values);
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.ofKind(program, kind), texture: image, uniforms: reserved.value,
+		...Material.ofKind(program, kind), texture: image, uniforms: block,
 	});
 	if (added.ok) { return added.value; }
 	fail(`a material was refused: ${added.error.toString()}`);

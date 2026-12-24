@@ -1,17 +1,15 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { RenderState, Stencil, StencilOp, Compare } from "../../src/gpu/state";
-import { Material, Phase, UniformBlock } from "../../src/void3d/material";
+import { Material, Phase } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addQuad } from "../../src/void3d/meshData";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
-	LIGHT_UNIFORM_LENGTH,
+	Program, ProgramKey, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
+	addMaterial,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightError,
 	addMeshNode, setAmbient, refresh, collectLights,
@@ -27,6 +25,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -72,15 +71,11 @@ function testing(): Stencil {
 }
 
 function material(stencil: Stencil | null, layer: int32): MaterialId {
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
-	if (!reserved.ok) { unreachable; }
-	const values: Vec<float32> = [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const block = materialBlock(context, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const pass: RenderState = RenderState.defaults().withStencil(control ? null : stencil);
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.keyed(ProgramKey.of(Program.Lit), pass, Phase.Opaque),
-		uniforms: reserved.value, layer: layer,
+		uniforms: block, layer: layer,
 	});
 	if (added.ok) { return added.value; }
 	console.log(`FAIL material stencil: a material was refused: ${added.error.toString()}`);

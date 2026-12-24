@@ -10,11 +10,11 @@ import {
 	Material, Phase, pbrBlock,
 } from "../../src/void3d/material";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, PBR_MATERIAL_UNIFORM_LENGTH,
+	Program, ProgramKey, MATERIAL_UNIFORM_LENGTH, PBR_MATERIAL_UNIFORM_LENGTH,
 	VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, storesMorphs,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MaterialId, MeshId, addMeshData, addMaterial, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MaterialId, MeshId, addMeshData, addMaterial,
 } from "../../src/void3d/draw";
 import { MorphTarget, MorphData, create as createMorph } from "../../src/void3d/morphGeometry";
 import {
@@ -32,6 +32,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -105,10 +106,9 @@ function uploaded(data: MeshData): MeshId {
 }
 
 function added(key: ProgramKey, values: Vec<float32>): MaterialId {
-	const block = reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
-	if (!block.ok || !writeUniforms(context, block.value, values).ok) { unreachable; }
 	const material = addMaterial(context, {
-		...Material.keyed(key, RenderState.defaults(), Phase.Opaque), uniforms: block.value,
+		...Material.keyed(key, RenderState.defaults(), Phase.Opaque),
+		uniforms: materialBlock(context, values),
 	});
 	if (material.ok) { return material.value; }
 	unreachable;

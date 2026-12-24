@@ -2,21 +2,20 @@ import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3, quatBetween, linearToSrgb } from "../../src/math/math3d";
 import { RenderState, FilterMode, Wrap } from "../../src/gpu/state";
 import { makeImage, makeSampler, makeTextureView } from "../../src/gpu/door";
-import { Material, Phase, UniformBlock, pbrBlock } from "../../src/void3d/material";
+import { Material, Phase, pbrBlock } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
 import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
 import {
 	PbrResponseError, PbrSurface, pbrDielectricF0,
 } from "../../src/void3d/pbrResponse";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
-	PBR_MATERIAL_UNIFORM_LENGTH, PBR_SPECULAR, PBR_REFLECTANCE,
+	Program, ProgramKey, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, PBR_MATERIAL_UNIFORM_LENGTH,
+	PBR_SPECULAR, PBR_REFLECTANCE,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, addTexture, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
+	addMaterial, addTexture,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightError, LightInstance, LightKind,
 	addMeshNode, addLightNode, setAmbient, refresh, collectLights,
@@ -34,6 +33,7 @@ import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
 import { channelsWithin } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -121,13 +121,10 @@ function material(): MaterialId {
 	values[PBR_SPECULAR + 1] = 1.0;
 	values[PBR_SPECULAR + 2] = 1.0;
 	values[PBR_REFLECTANCE] = 1.0;
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
-	if (!reserved.ok) { unreachable; }
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const reserved = materialBlock(context, values);
 	const plain: Material = {
 		...Material.keyed(key, RenderState.defaults(), Phase.Opaque),
-		texture: white(), uniforms: reserved.value,
+		texture: white(), uniforms: reserved,
 	};
 	const halves: uint32[] = [0xFF000000, 0xFFFFFFFF];
 	const made: Result<MaterialId, MaterialError> = addMaterial(context, control ? plain : {

@@ -7,17 +7,17 @@ import {
 import { SurfaceTexel } from "../../src/void3d/shader3d";
 import { AppMaterialFamily, appMaterial, blockSlot } from "../../src/void3d/appMaterial";
 import {
-	Material, Phase, TypedBlock, UniformBlock, withSegments, withSegmentTextures,
+	Material, Phase, TypedBlock, withSegments, withSegmentTextures,
 } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
 import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, UNLIT_MATERIAL_UNIFORM_LENGTH,
-	VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	Program, ProgramKey, UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
+	LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, addTexture, reserveBlock, reserveUniforms, writeBlock, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
+	addMaterial, addTexture, reserveBlock, writeBlock,
 } from "../../src/void3d/draw";
 import { UniformError } from "../../src/void3d/uniformPool";
 import {
@@ -34,6 +34,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -139,10 +140,7 @@ function init(): void {
 	if (voidCaptureBackend() == 0) { voidCaptureExit(3); }
 	gfxSetup();
 	const values: Vec<float32> = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
-	if (!reserved.ok) { unreachable; }
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const reserved = materialBlock(context, values);
 	const glow: Result<TypedBlock<RaysBlock>, UniformError> =
 		reserveBlock<RaysBlock>(context, raysFamily.blockSlot());
 	if (!glow.ok) { unreachable; }
@@ -154,7 +152,7 @@ function init(): void {
 	const stock: Material = {
 		...Material.keyed(ProgramKey.of(Program.UnlitTextured),
 			RenderState.defaults().withBlendMode(BlendMode.Add), Phase.Additive),
-		texture: rays, uniforms: reserved.value,
+		texture: rays, uniforms: reserved,
 	};
 	const added: Result<MaterialId, MaterialError> = addMaterial(context,
 		stock.withSegments(raysFamily, glow.value.block).withSegmentTextures([rays, border]));

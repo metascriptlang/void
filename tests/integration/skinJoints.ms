@@ -6,16 +6,14 @@ import { SkinPalette, create as createPalette } from "../../src/void3d/skinPalet
 import { SkinPose, bind as bindPose, syncSkinPose } from "../../src/void3d/skinPose";
 import { SkinGeometry, bind as bindGeometry } from "../../src/void3d/skinGeometry";
 import {
-	Program, ProgramKey, withSkin, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
+	Program, ProgramKey, withSkin, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
 	LIGHT_UNIFORM_LENGTH, storesMorphs,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
+	addMaterial,
 } from "../../src/void3d/draw";
 import { MorphData, MorphTarget, create as createMorph, rebased } from "../../src/void3d/morphGeometry";
-import { UniformBlock } from "../../src/void3d/material";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError,
 	SceneMorph, addGroup, addMeshNode, addSkinMeshNode, addMorphMeshNode, addSkinMorphMeshNode,
@@ -34,6 +32,7 @@ import {
 	voidCaptureUniform,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -79,14 +78,9 @@ function fail(message: string): void {
 }
 
 function litMaterial(key: ProgramKey): MaterialId {
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
-	if (!reserved.ok) { unreachable; }
-	if (!writeUniforms(context, reserved.value, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]).ok) {
-		unreachable;
-	}
+	const block = materialBlock(context, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.ofKind(Program.Lit, MaterialKind.Opaque), program: key, uniforms: reserved.value,
+		...Material.ofKind(Program.Lit, MaterialKind.Opaque), program: key, uniforms: block,
 	});
 	if (added.ok) { return added.value; }
 	console.log(`FAIL skin joints: the material was refused: ${added.error.toString()}`);

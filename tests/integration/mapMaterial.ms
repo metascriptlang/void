@@ -1,21 +1,19 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3, quatBetween, linearToSrgb, srgbToLinear } from "../../src/math/math3d";
 import { RenderState, FilterMode, Wrap } from "../../src/gpu/state";
-import { Material, Phase, UniformBlock } from "../../src/void3d/material";
+import { Material, Phase } from "../../src/void3d/material";
 import {
 	MeshData, MeshError, Rgba, Uv, addTexturedVertex, addTriangle, addTangents,
 } from "../../src/void3d/meshData";
 import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
-	LIGHT_UNIFORM_LENGTH,
+	Program, ProgramKey, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 	EMISSIVE_COLOR, EMISSIVE_STRENGTH, EMISSIVE_LENGTH, emissiveBase,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, addTexture, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
+	addMaterial, addTexture,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightError, LightInstance, LightKind,
 	addMeshNode, addLightNode, setAmbient, refresh, collectLights,
@@ -35,6 +33,7 @@ import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -118,12 +117,9 @@ function materialFor(key: ProgramKey, strength: float32, colour: Vec3): Material
 		block[base + EMISSIVE_COLOR + 2] = colour.z;
 		block[base + EMISSIVE_STRENGTH] = strength;
 	}
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, block.length as int32);
-	if (!reserved.ok) { unreachable; }
-	if (!writeUniforms(context, reserved.value, block).ok) { unreachable; }
+	const reserved = materialBlock(context, block);
 	const keyed: Material = Material.keyed(drawn, RenderState.defaults(), Phase.Opaque);
-	return { ...keyed, uniforms: reserved.value };
+	return { ...keyed, uniforms: reserved };
 }
 
 // A quad facing the camera, counter-clockwise; `mirrored` runs u from right to left.

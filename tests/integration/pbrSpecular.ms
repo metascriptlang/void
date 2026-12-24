@@ -3,24 +3,20 @@ import {
 	Mat4, Vec3, Vec4, vec3, vec4, quatBetween, identity, linearToSrgb,
 } from "../../src/math/math3d";
 import { RenderState } from "../../src/gpu/state";
-import {
-	Material, Phase, UniformBlock, pbrBlock, appendColorTransform,
-} from "../../src/void3d/material";
+import { Material, Phase, pbrBlock, appendColorTransform } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addQuad } from "../../src/void3d/meshData";
 import {
 	PbrResponseError, PbrSurface, pbrDielectricF0, pbrDefaultDielectricF0,
 } from "../../src/void3d/pbrResponse";
 import { materialColorMatrixRaw, ColorMatrixError } from "../../src/void3d/colorMatrixPass";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
-	LIGHT_UNIFORM_LENGTH, PBR_MATERIAL_UNIFORM_LENGTH, PBR_SPECULAR, PBR_REFLECTANCE,
-	COLOR_TRANSFORM_LENGTH,
+	Program, ProgramKey, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	PBR_MATERIAL_UNIFORM_LENGTH, PBR_SPECULAR, PBR_REFLECTANCE, COLOR_TRANSFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
+	addMaterial,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError,
 	addMeshNode, addLightNode, setAmbient, refresh, collectLights,
@@ -38,6 +34,7 @@ import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
 import { apart, channelsWithin } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -134,12 +131,9 @@ function expectedBytes(at: Vec3, f0: Vec3): Vec3 {
 }
 
 function added(key: ProgramKey, values: Vec<float32>): MaterialId {
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
-	if (!reserved.ok) { unreachable; }
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const block = materialBlock(context, values);
 	const made: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.keyed(key, RenderState.defaults(), Phase.Opaque), uniforms: reserved.value,
+		...Material.keyed(key, RenderState.defaults(), Phase.Opaque), uniforms: block,
 	});
 	if (made.ok) { return made.value; }
 	stop(`a material was refused: ${made.error.toString()}`);

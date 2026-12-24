@@ -6,20 +6,18 @@ import { RenderTarget } from "../../src/gpu/target";
 import { setup2d } from "../../src/void2d/draw";
 import { rgba } from "../../src/void2d/types";
 import "../../src/void2d/render";
-import { Material, Phase, UniformBlock } from "../../src/void3d/material";
+import { Material, Phase } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
 import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH,
-	UNLIT_MATERIAL_UNIFORM_LENGTH, MOVING_UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
-	LIGHT_UNIFORM_LENGTH,
+	Program, ProgramKey, MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_UNIFORM_LENGTH,
+	MOVING_UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, HandleError,
 	addMeshData, addMaterial, addTexture, releaseMaterial, releaseMesh, releaseTexture,
-	reserveUniforms, writeUniforms,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
+import { liveRanges } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightError, addMeshNode, setLocal,
 	refresh, collectLights, closeScene,
@@ -44,6 +42,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { channel } from "../capture/pixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -124,15 +123,6 @@ function viewOf(): CameraView {
 	return accepted(cameraOf(stage).resolve(WIDTH, HEIGHT), "the camera");
 }
 
-function unlitBlock(): UniformBlock {
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, UNLIT_MATERIAL_UNIFORM_LENGTH);
-	if (!reserved.ok) { unreachable; }
-	const values: Vec<float32> = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
-	return reserved.value;
-}
-
 function unitQuad(): MeshId {
 	let data: MeshData = MeshData.withUvs();
 	const built: Result<int32, MeshError> = addTexturedQuad(
@@ -166,7 +156,8 @@ function init(): void {
 	backdrop = uploaded.value;
 	const wall: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.plain(Program.UnlitTextured, RenderState.defaults(), Phase.Opaque),
-		texture: backdrop, uniforms: unlitBlock(),
+		texture: backdrop,
+		uniforms: materialBlock(context, [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]),
 	});
 	if (!wall.ok) { unreachable; }
 	backdropMaterial = wall.value;
@@ -202,11 +193,7 @@ function readAsStraight(): void {
 	const row: int32 = scene.liveRow(own.node, "control");
 	const payload: int32 = scene.nodes[row].payload;
 	const pass: RenderState = RenderState.defaults();
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, UNLIT_MATERIAL_UNIFORM_LENGTH);
-	if (!reserved.ok) { unreachable; }
-	const white: Vec<float32> = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	if (!writeUniforms(context, reserved.value, white).ok) { unreachable; }
+	const block = materialBlock(context, [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const straight: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.plain(
 			Program.UnlitTextured,
@@ -215,7 +202,7 @@ function readAsStraight(): void {
 		),
 		texture0: own.target.asTexture(),
 		sampler0: context.textures[own.texture.index].sampler,
-		uniforms: reserved.value,
+		uniforms: block,
 	});
 	if (!straight.ok) { unreachable; }
 	scene.meshes[payload].material = straight.value;

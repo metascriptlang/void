@@ -1,26 +1,24 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3, quatBetween, identity } from "../../src/math/math3d";
 import {
-	Material, MaterialKind, Phase, ShadowCasting, ShadowCulling, UniformBlock, movingDefaults,
-	withShadowCulling,
+	Material, MaterialKind, Phase, ShadowCasting, ShadowCulling, movingDefaults, withShadowCulling,
 } from "../../src/void3d/material";
 import {
 	MeshData, MeshError, Rgba, LIT_VERTEX_STRIDE, addQuad, addTexturedQuad,
 	addSkinAttributes, vertexCount,
 } from "../../src/void3d/meshData";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
-	LIGHT_UNIFORM_LENGTH, MOVING_MATERIAL_UNIFORM_LENGTH, MOVING_DISSOLVE_THRESHOLD, movingBase,
-	EMISSIVE_COLOR, EMISSIVE_STRENGTH, MATERIAL_ALPHA_KILL, emissiveBase, withSkin,
+	Program, ProgramKey, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	MOVING_MATERIAL_UNIFORM_LENGTH, MOVING_DISSOLVE_THRESHOLD, movingBase, EMISSIVE_COLOR,
+	EMISSIVE_STRENGTH, MATERIAL_ALPHA_KILL, emissiveBase, withSkin,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, addTexture, reserveUniforms, writeUniforms, rebuildMeshes,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
+	addMaterial, addTexture, rebuildMeshes,
 } from "../../src/void3d/draw";
 import { TextureId, TextureUploadError, NO_TEXTURE } from "../../src/void3d/texture";
 import { FilterMode, Wrap, RenderState, BlendMode } from "../../src/gpu/state";
 import { contextGeneration } from "../../src/gpu/door";
-import { UniformError } from "../../src/void3d/uniformPool";
 import { textureViewAt } from "../../src/test/drawHelpers";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError,
@@ -49,6 +47,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -144,16 +143,12 @@ function material(
 	culling: ShadowCulling,
 	skinned: boolean = false,
 ): MaterialId {
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
-	if (!reserved.ok) { unreachable; }
-	const values: Vec<float32> = [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const block = materialBlock(context, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const base = Material.ofKind(Program.Lit, MaterialKind.Opaque).withShadows(cast, receive)
 		.withShadowCulling(culling);
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...base, program: skinned ? base.program.withSkin() : base.program,
-		uniforms: reserved.value,
+		uniforms: block,
 	});
 	if (added.ok) { return added.value; }
 	fail(`a material was refused: ${added.error.toString()}`);
@@ -200,10 +195,7 @@ function dissolvingCaster(): void {
 		values[emissiveBase(key) + EMISSIVE_COLOR + 2] = 1.0;
 		values[emissiveBase(key) + EMISSIVE_STRENGTH] = 1.0;
 	}
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
-	if (!reserved.ok) { unreachable; }
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const block = materialBlock(context, values);
 	const white: Result<TextureId, TextureUploadError> = addTexture(context, {
 		pixels: [0xFFFFFFFF], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
 	});
@@ -219,7 +211,7 @@ function dissolvingCaster(): void {
 		texture: white.value,
 		dissolveTexture: key.dissolve ? noise.value : NO_TEXTURE,
 		emissiveTexture: key.emissive ? white.value : NO_TEXTURE,
-		uniforms: reserved.value,
+		uniforms: block,
 	});
 	if (!added.ok) { fail(`the caster was refused: ${added.error.toString()}`); }
 	if (!added.ok) { return; }
@@ -254,10 +246,7 @@ function premultipliedCard(): void {
 		values = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
 		values[MATERIAL_ALPHA_KILL] = key.cutout ? 0.5 : 0.0;
 	}
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
-	if (!reserved.ok) { unreachable; }
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const block = materialBlock(context, values);
 	const base: Result<TextureId, TextureUploadError> = addTexture(context, melting ? {
 		pixels: [CARD_RED], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
 	} : {
@@ -276,7 +265,7 @@ function premultipliedCard(): void {
 		texture0: textureViewAt(context, base.value.index),
 		sampler0: context.textures[base.value.index].sampler,
 		dissolveTexture: melting ? noise.value : NO_TEXTURE,
-		uniforms: reserved.value,
+		uniforms: block,
 	});
 	if (!added.ok) { fail(`the card was refused: ${added.error.toString()}`); }
 	if (!added.ok) { return; }
@@ -301,10 +290,7 @@ function isUnlitGround(): boolean {
 
 function unlitGround(): void {
 	const values: Vec<float32> = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
-	if (!reserved.ok) { unreachable; }
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const block = materialBlock(context, values);
 	const base: Result<TextureId, TextureUploadError> = addTexture(context, {
 		pixels: [0xFFFFFFFF], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
 	});
@@ -314,7 +300,7 @@ function unlitGround(): void {
 			.withShadows(ShadowCasting.Off, true),
 		texture0: textureViewAt(context, base.value.index),
 		sampler0: context.textures[base.value.index].sampler,
-		uniforms: reserved.value,
+		uniforms: block,
 	});
 	if (!added.ok) { fail(`the unlit ground was refused: ${added.error.toString()}`); }
 	if (!added.ok) { return; }

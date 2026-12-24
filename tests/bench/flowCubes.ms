@@ -23,17 +23,14 @@ import { Bounds3D } from "../../src/void3d/bounds";
 import { gfxSetup } from "../../src/host/gpu";
 import { commit } from "../../src/gpu/door";
 import { RenderState } from "../../src/gpu/state";
-import { Material, Phase, ShadowCasting, UniformBlock, pbrBlock } from "../../src/void3d/material";
+import { Material, Phase, ShadowCasting, pbrBlock } from "../../src/void3d/material";
 import { PbrResponseError } from "../../src/void3d/pbrResponse";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, PBR_MATERIAL_UNIFORM_LENGTH,
-	VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	Program, ProgramKey, PBR_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MaterialId, MaterialError, addMaterial, reserveUniforms,
-	writeUniforms,
+	DrawContext, DrawItem, MaterialId, MaterialError, addMaterial,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import { CameraView } from "../../src/void3d/camera";
 import {
 	Renderer, RendererError, RENDERER_UNIFORM_LENGTH, beginFrame, setCameraPosition,
@@ -56,6 +53,7 @@ import { added, litShape } from "../../src/test/drawHelpers";
 import { positiveEnv } from "./frameTimeLog";
 import { SPHERE_RADIUS, cubesCamera, placed, spherePlacement } from "./cubesLayout";
 import { accepted } from "../harness/accepted";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -81,14 +79,11 @@ function whiteMaterial(): MaterialId {
 	const values: Result<Vec<float32>, PbrResponseError> =
 		pbrBlock(key, { metalness: 0.0, roughness: 0.5, occlusion: 1.0 });
 	if (!values.ok) { unreachable; }
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, PBR_MATERIAL_UNIFORM_LENGTH);
-	if (!reserved.ok) { unreachable; }
-	if (!writeUniforms(context, reserved.value, values.value).ok) { unreachable; }
+	const block = materialBlock(context, values.value);
 	const made: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.keyed(key, RenderState.defaults(), Phase.Opaque),
 		castShadows: env.get("FLOW_CUBES_SHADOW") == "1" ? ShadowCasting.On : ShadowCasting.Off,
-		uniforms: reserved.value,
+		uniforms: block,
 	});
 	if (made.ok) { return made.value; }
 	unreachable;

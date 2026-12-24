@@ -10,7 +10,6 @@ import { Material, MaterialKind, Phase, pbrBlock } from "../../src/void3d/materi
 import {
 	Program,
 	ProgramKey,
-	MATERIAL_UNIFORM_SLOT,
 	MATERIAL_UNIFORM_LENGTH,
 	PBR_MATERIAL_UNIFORM_LENGTH,
 	PBR_ROUGHNESS,
@@ -23,7 +22,6 @@ import {
 	MaterialId,
 	addMeshData,
 	addMaterial,
-	reserveUniforms,
 	writeUniforms,
 } from "../../src/void3d/draw";
 import { UniformBlock } from "../../src/void3d/material";
@@ -52,6 +50,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -170,14 +169,6 @@ function liftFloor(material: MaterialId): void {
 	const _drawn: int32 = refresh(scene, lifted);
 }
 
-function blockOf(values: Vec<float32>): UniformBlock {
-	const block = reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
-	if (!block.ok || !writeUniforms(context, block.value, values).ok) {
-		unreachable;
-	}
-	return block.value;
-}
-
 function floorMaterial(): MaterialId {
 	const key: ProgramKey = ProgramKey.of(Program.Lit).withPbr();
 	const made = pbrBlock(key, { metalness: 0.0, roughness: 0.5, occlusion: 1.0 });
@@ -185,7 +176,7 @@ function floorMaterial(): MaterialId {
 		unreachable;
 	}
 	floorValues = made.value;
-	const block = blockOf(floorValues);
+	const block = materialBlock(context, floorValues);
 	floorBlock = block;
 	const added = addMaterial(context, {
 		...Material.keyed(key, RenderState.defaults(), Phase.Opaque),
@@ -198,7 +189,7 @@ function floorMaterial(): MaterialId {
 }
 
 function wallMaterial(): MaterialId {
-	const block = blockOf([0.0, 0.0, MATERIAL_SOLID, 0.0, 1.0, 1.0, 1.0, 1.0]);
+	const block = materialBlock(context, [0.0, 0.0, MATERIAL_SOLID, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const added = addMaterial(context, {
 		...Material.ofKind(Program.Lit, MaterialKind.Opaque),
 		uniforms: block,

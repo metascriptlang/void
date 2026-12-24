@@ -1,18 +1,17 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { RenderState } from "../../src/gpu/state";
-import { Material, Phase, UniformBlock } from "../../src/void3d/material";
+import { Material, Phase } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addBox, addQuad } from "../../src/void3d/meshData";
 import { MeshOutlineError, outline, outlineBlock } from "../../src/void3d/meshOutline";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
-	LIGHT_UNIFORM_LENGTH, OUTLINE_UNIFORM_LENGTH,
+	Program, ProgramKey, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	OUTLINE_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
+	addMaterial,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightError,
 	addMeshNode, addOutlineNode, setAmbient, refresh, collectLights,
@@ -28,6 +27,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { tiltedView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -68,12 +68,9 @@ function stop(message: string): void {
 }
 
 function added(base: Material, values: Vec<float32>): MaterialId {
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
-	if (!reserved.ok) { unreachable; }
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const block = materialBlock(context, values);
 	const made: Result<MaterialId, MaterialError> =
-		addMaterial(context, { ...base, uniforms: reserved.value });
+		addMaterial(context, { ...base, uniforms: block });
 	if (made.ok) { return made.value; }
 	stop(`a material was refused: ${made.error.toString()}`);
 	unreachable;

@@ -12,16 +12,14 @@ import { drawScreen, closePrepare, openScreen } from "../../src/void3d/renderer"
 import { screenState } from "../../src/void3d/screenFx";
 import { RenderState } from "../../src/gpu/state";
 import { MeshData, MeshError, Rgba, addQuad } from "../../src/void3d/meshData";
-import { Material, Phase, UniformBlock } from "../../src/void3d/material";
+import { Material, Phase } from "../../src/void3d/material";
 import {
-	Program, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH,
-	VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	Program, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError,
-	addMeshData, addMaterial, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, addMeshData,
+	addMaterial, writeUniforms,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { ForwardOutlineSettings, OUTLINE_SCREEN_LAYOUT, fxaaCoverage } from "../../src/void3d/forwardOutline";
@@ -36,6 +34,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { channel } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -109,13 +108,9 @@ function init(): void {
 	if (voidCaptureBackend() == 0) { voidCaptureExit(3); }
 	if (FACTOR != 1 && FACTOR != 2) { fail("framebuffer factor needs 1 or 2"); }
 	gfxSetup();
-	const block: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
-	if (!block.ok) { unreachable; }
-	const values: Vec<float32> = [1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	if (!writeUniforms(context, block.value, values).ok) { unreachable; }
+	const block = materialBlock(context, [1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque), uniforms: block.value,
+		...Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque), uniforms: block,
 	});
 	if (!added.ok) { unreachable; }
 	material = added.value;

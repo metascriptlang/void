@@ -9,12 +9,11 @@ import { addGltfAssets, addGltfNodes, closeGltfAssets } from "../../src/void3d/g
 import { Material, MaterialKind } from "../../src/void3d/material";
 import { MeshData, addTexturedQuad } from "../../src/void3d/meshData";
 import {
-	LIGHT_UNIFORM_LENGTH, MATERIAL_UNIFORM_LENGTH, MATERIAL_UNIFORM_SLOT, Program,
-	UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
+	LIGHT_UNIFORM_LENGTH, MATERIAL_UNIFORM_LENGTH, Program, UNLIT_MATERIAL_UNIFORM_LENGTH,
+	VERTEX_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, addImageTexture, addMaterial, addMeshData, releaseTexture, reserveUniforms,
-	writeUniforms,
+	DrawContext, DrawItem, addImageTexture, addMaterial, addMeshData, releaseTexture,
 } from "../../src/void3d/draw";
 import {
 	NO_NODE_ID, NodeId3D, Scene3D, Transform3D, addGroup, addMeshNode, collectLights, refresh, remove, setAmbient,
@@ -25,6 +24,7 @@ import { FORWARD_UNIFORM_LENGTH, ForwardRenderer, renderFrame } from "../../src/
 import { voidCaptureBackend, voidCaptureGrab, voidCaptureExit } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -105,10 +105,10 @@ function fail(why: string): void {
 function placeQuad(entry: ImageEntry): void {
 	const texture = addImageTexture(context, entry, FilterMode.Nearest, Wrap.Clamp);
 	if (!texture.ok) { fail(`the image texture was refused: ${texture.error.toString()}`); return; }
-	const block = reserveUniforms(context, MATERIAL_UNIFORM_SLOT, UNLIT_MATERIAL_UNIFORM_LENGTH);
-	if (!block.ok || !writeUniforms(context, block.value, [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]).ok) { unreachable; }
+	const block = materialBlock(context, [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const material = addMaterial(context, {
-		...Material.ofKind(Program.UnlitTextured, MaterialKind.Opaque), texture: texture.value, uniforms: block.value,
+		...Material.ofKind(Program.UnlitTextured, MaterialKind.Opaque), texture: texture.value,
+		uniforms: block,
 	});
 	let mesh: MeshData = MeshData.withUvs();
 	const built = addTexturedQuad(mesh, vec3(-0.6, 1.4, 0.0), vec3(0.6, 1.4, 0.0), vec3(0.6, 2.6, 0.0),

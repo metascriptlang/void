@@ -2,20 +2,18 @@ import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { RenderState, FilterMode, Wrap } from "../../src/gpu/state";
 import { makeCubeImage, makeSampler, makeTextureView } from "../../src/gpu/door";
-import { Material, Phase, UniformBlock, pbrBlock } from "../../src/void3d/material";
+import { Material, Phase, pbrBlock } from "../../src/void3d/material";
 import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
 import {
 	MeshData, MeshError, Rgba, addQuad, addTexturedQuad, withUvs,
 } from "../../src/void3d/meshData";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, VERTEX_UNIFORM_LENGTH,
-	LIGHT_UNIFORM_LENGTH, PBR_MATERIAL_UNIFORM_LENGTH,
+	Program, ProgramKey, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, PBR_MATERIAL_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, addTexture, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
+	addMaterial, addTexture,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, addMeshNode, setAmbient, refresh, collectLights,
 	LightError,
@@ -37,6 +35,7 @@ import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
 import { apart } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -118,12 +117,9 @@ function texelTexture(texel: uint32): TextureId {
 
 function added(key: ProgramKey, texture: TextureId, cube: uint32, sampler: uint32): MaterialId {
 	const values: Vec<float32> = blockOf(key);
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
-	if (!reserved.ok) { unreachable; }
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const block = materialBlock(context, values);
 	let material: Material = {
-		...Material.keyed(key, RenderState.defaults(), Phase.Opaque), uniforms: reserved.value,
+		...Material.keyed(key, RenderState.defaults(), Phase.Opaque), uniforms: block,
 	};
 	if (key.program != Program.Lit) { material.texture = texture; }
 	if (key.cubeMap) {

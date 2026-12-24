@@ -2,21 +2,18 @@ import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3, srgbToLinear, linearToSrgb } from "../../src/math/math3d";
 import { RenderState, BlendMode, FilterMode, Wrap } from "../../src/gpu/state";
 import { PipelineCache, declaresBlock } from "../../src/gpu/pipeline";
-import { Material, Phase, UniformBlock } from "../../src/void3d/material";
+import { Material, Phase } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
 import { TextureData, TextureId, TextureUploadError, NO_TEXTURE } from "../../src/void3d/texture";
 import {
-	Program, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_UNIFORM_LENGTH,
-	UNLIT_MATERIAL_COLOR,
-	VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, LIGHT_UNIFORM_SLOT, doorProgram,
-	ProgramKey,
+	Program, MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_COLOR,
+	VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, LIGHT_UNIFORM_SLOT, doorProgram, ProgramKey,
 	Preset,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, addTexture, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
+	addMaterial, addTexture,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError, NO_NODE_ID,
 	addMeshNode, addLightNode, setAmbient, setLightPower, refresh, collectLights,
@@ -38,6 +35,7 @@ import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
 import { channel } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -90,16 +88,12 @@ export function configureUnlit(throughPixelArt: boolean): void {
 }
 
 function madeUntextured(): MaterialId {
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, UNLIT_MATERIAL_UNIFORM_LENGTH);
-	if (!reserved.ok) { unreachable; }
-	const values: Vec<float32> = [
-		0.0, 0.0, 0.0, 0.0, MATERIAL_TINT.x, MATERIAL_TINT.y, MATERIAL_TINT.z, 1.0,
-	];
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const block = materialBlock(
+		context, [0.0, 0.0, 0.0, 0.0, MATERIAL_TINT.x, MATERIAL_TINT.y, MATERIAL_TINT.z, 1.0],
+	);
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.plain(Program.UnlitTextured, RenderState.defaults(), Phase.Opaque),
-		texture: NO_TEXTURE, uniforms: reserved.value,
+		texture: NO_TEXTURE, uniforms: block,
 	});
 	if (added.ok) { return added.value; }
 	unreachable;
@@ -134,10 +128,6 @@ function checkUntextured(view: CameraView): void {
 
 function madeMaterial(image: TextureId, lit: boolean, tinted: boolean): MaterialId {
 	const program: Program = lit ? Program.LitTextured : Program.UnlitTextured;
-	const length: int32 = lit ? MATERIAL_UNIFORM_LENGTH : UNLIT_MATERIAL_UNIFORM_LENGTH;
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, length);
-	if (!reserved.ok) { unreachable; }
 	let values: Vec<float32> = [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
 	if (!lit) {
 		values = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
@@ -148,14 +138,13 @@ function madeMaterial(image: TextureId, lit: boolean, tinted: boolean): Material
 			values[UNLIT_MATERIAL_COLOR + 3] = MATERIAL_TINT.w;
 		}
 	}
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
 	let pass: RenderState = RenderState.defaults();
 	if (tinted) {
 		pass = pass.withDepth(false, pass.depthTest).withBlendMode(BlendMode.Alpha);
 	}
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.plain(program, pass, tinted ? Phase.Alpha : Phase.Opaque),
-		texture: image, uniforms: reserved.value,
+		texture: image, uniforms: materialBlock(context, values),
 	});
 	if (added.ok) { return added.value; }
 	unreachable;

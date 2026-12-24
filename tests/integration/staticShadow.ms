@@ -1,16 +1,14 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3, quatBetween } from "../../src/math/math3d";
-import { Material, MaterialKind, ShadowCasting, UniformBlock } from "../../src/void3d/material";
+import { Material, MaterialKind, ShadowCasting } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addQuad } from "../../src/void3d/meshData";
 import {
-	Program, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
-	LIGHT_UNIFORM_LENGTH,
+	Program, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
+	addMaterial,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError,
 	addMeshNode, addLightNode, setAmbient, setLocal, refresh, collectLights,
@@ -32,6 +30,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { tiltedView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -102,15 +101,11 @@ function makeShadow(): DirShadowMap {
 }
 
 function material(isStatic: boolean): MaterialId {
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
-	if (!reserved.ok) { unreachable; }
-	const values: Vec<float32> = [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const block = materialBlock(context, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.ofKind(Program.Lit, MaterialKind.Opaque).withShadows(ShadowCasting.On, true)
 			.withStaticShadows(isStatic),
-		uniforms: reserved.value,
+		uniforms: block,
 	});
 	if (added.ok) { return added.value; }
 	console.log(`FAIL static shadow: a material was refused: ${added.error.toString()}`);

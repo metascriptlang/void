@@ -5,15 +5,14 @@ import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3, translation } from "../../src/math/math3d";
 import { RenderState } from "../../src/gpu/state";
 import { MeshData, MeshError, Rgba, addQuad } from "../../src/void3d/meshData";
-import { Material, MaterialKind, UniformBlock } from "../../src/void3d/material";
+import { Material, MaterialKind } from "../../src/void3d/material";
 import {
-	Program, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	Program, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, addMeshData, addMaterial,
-	reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, addMeshData,
+	addMaterial,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import { setCameraView } from "../../src/void3d/renderer";
 import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame, setScalableAo,
@@ -27,6 +26,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -100,13 +100,11 @@ function box(): MeshId {
 }
 
 function material(): MaterialId {
-	const block: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
-	if (!block.ok) { unreachable; }
-	const values: Vec<float32> = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	if (!writeUniforms(context, block.value, values).ok) { unreachable; }
+	const block = materialBlock(context, [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const added: Result<MaterialId, MaterialError> =
-		addMaterial(context, { ...Material.ofKind(Program.Lit, MaterialKind.Opaque), uniforms: block.value });
+		addMaterial(context, {
+			...Material.ofKind(Program.Lit, MaterialKind.Opaque), uniforms: block,
+		});
 	if (added.ok) { return added.value; }
 	fail(`a material was refused: ${added.error.toString()}`);
 	unreachable;

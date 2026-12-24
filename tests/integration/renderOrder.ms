@@ -1,18 +1,16 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec4, vec3 } from "../../src/math/math3d";
 import { FilterMode, Wrap } from "../../src/gpu/state";
-import { Material, MaterialKind, UniformBlock } from "../../src/void3d/material";
+import { Material, MaterialKind } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
 import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
 import {
-	Program, MATERIAL_UNIFORM_SLOT, UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
-	LIGHT_UNIFORM_LENGTH,
+	Program, UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, addTexture, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
+	addMaterial, addTexture,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightError, NO_NODE_ID, addMeshNode, refresh,
 	collectLights, setRenderOrder,
@@ -33,6 +31,7 @@ import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
 import { green, red } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -101,14 +100,10 @@ function white(): TextureId {
 // Alpha here leaves depth unwritten, through the material's own pass, so a later order can
 // draw over a nearer quad.
 function material(kind: MaterialKind, color: Vec4, image: TextureId): MaterialId {
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, UNLIT_MATERIAL_UNIFORM_LENGTH);
-	if (!reserved.ok) { unreachable; }
-	const values: Vec<float32> = [0.0, 0.0, 0.0, 0.0, color.x, color.y, color.z, color.w];
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const block = materialBlock(context, [0.0, 0.0, 0.0, 0.0, color.x, color.y, color.z, color.w]);
 	const base: Material = Material.ofKind(Program.UnlitTextured, kind);
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...base, texture: image, uniforms: reserved.value,
+		...base, texture: image, uniforms: block,
 	});
 	if (added.ok) { return added.value; }
 	fail(`a material was refused: ${added.error.toString()}`);

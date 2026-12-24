@@ -1,16 +1,14 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec4, vec3, identity } from "../../src/math/math3d";
 import { Rgba } from "../../src/void3d/meshData";
-import { Material, MaterialKind, UniformBlock } from "../../src/void3d/material";
+import { Material, MaterialKind } from "../../src/void3d/material";
 import {
-	Program, MATERIAL_UNIFORM_SLOT, LINE_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
-	LIGHT_UNIFORM_LENGTH,
+	Program, LINE_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError,
-	addMeshData, addMaterial, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, addMeshData,
+	addMaterial,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import {
 	Graphics3D, GraphicsError, lineStyle, moveTo, lineTo, writeLineBlock,
@@ -22,6 +20,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -87,20 +86,12 @@ function graphicsOf(width: float32): Graphics3D {
 	return graphics;
 }
 
-function reserved(values: Readonly<Span<float32>>): UniformBlock {
-	const block: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, LINE_UNIFORM_LENGTH);
-	if (!block.ok) { unreachable; }
-	if (!writeUniforms(context, block.value, values).ok) { unreachable; }
-	return block.value;
-}
-
 function lineMaterial(graphics: Graphics3D): MaterialId {
 	let values: Vec<float32> = new Array(LINE_UNIFORM_LENGTH);
 	writeLineBlock(graphics, camera(), viewOf(), WHITE, values);
 	const id: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.ofKind(Program.Line, MaterialKind.Opaque),
-		uniforms: reserved(values),
+		uniforms: materialBlock(context, values),
 	});
 	if (id.ok) { return id.value; }
 	fail(`the line material was refused: ${id.error.toString()}`);

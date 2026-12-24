@@ -1,17 +1,15 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, Mat4, vec3, eulerQuat } from "../../src/math/math3d";
 import { RenderState } from "../../src/gpu/state";
-import { Material, Phase, UniformBlock } from "../../src/void3d/material";
+import { Material, Phase } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addBox } from "../../src/void3d/meshData";
 import {
-	Program, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH,
-	VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	Program, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError,
-	addMeshData, addMaterial, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, addMeshData,
+	addMaterial,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightError, NO_NODE_ID,
 	addGroup, addMeshNode, addCameraNode, setCameraOf, setActiveCamera, cameraOf,
@@ -31,6 +29,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
+import { materialBlock } from "../harness/materialBlock";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -88,13 +87,9 @@ export function initCameraRig(): void {
 		voidCaptureExit(3);
 	}
 	gfxSetup();
-	const block: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
-	if (!block.ok) { unreachable; }
-	const parameters: Vec<float32> = [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	if (!writeUniforms(context, block.value, parameters).ok) { unreachable; }
+	const block = materialBlock(context, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const material: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque), uniforms: block.value,
+		...Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque), uniforms: block,
 	});
 	if (!material.ok) { unreachable; }
 	const colours: Vec<Rgba> = [

@@ -4,17 +4,16 @@ import {
 } from "../../src/math/math3d";
 import { RenderState, FilterMode, Wrap } from "../../src/gpu/state";
 import { MeshData, MeshError, Rgba, addQuad, addTexturedQuad } from "../../src/void3d/meshData";
-import { Material, MaterialKind, Phase, UniformBlock } from "../../src/void3d/material";
+import { Material, MaterialKind, Phase } from "../../src/void3d/material";
 import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
 import {
-	Program, MATERIAL_UNIFORM_SLOT, UNLIT_MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_COLOR,
-	DECAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	Program, UNLIT_MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_COLOR, DECAL_UNIFORM_LENGTH,
+	VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, NO_MESH,
-	addMeshData, addMaterial, addTexture, reserveUniforms, writeUniforms,
+	addMeshData, addMaterial, addTexture,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { DecalOverlay, DecalError, DecalPass, decalBlock } from "../../src/void3d/decal";
 import { setExposure } from "../../src/void3d/renderer";
@@ -25,6 +24,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit, voidCaptureEnvInt,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -192,14 +192,6 @@ function white(): TextureId {
 	unreachable;
 }
 
-function reserved(length: int32, values: Readonly<Span<float32>>): UniformBlock {
-	const block: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, length);
-	if (!block.ok) { unreachable; }
-	if (!writeUniforms(context, block.value, values).ok) { unreachable; }
-	return block.value;
-}
-
 function added(material: Material): MaterialId {
 	const id: Result<MaterialId, MaterialError> = addMaterial(context, material);
 	if (id.ok) { return id.value; }
@@ -212,7 +204,7 @@ function backdrop(texture: TextureId): MaterialId {
 	for (let i = 0; i < 4; i++) { values[UNLIT_MATERIAL_COLOR + i] = i == 3 ? 1.0 : BACK; }
 	return added({
 		...Material.plain(Program.UnlitTextured, RenderState.defaults(), Phase.Opaque),
-		texture: texture, uniforms: reserved(UNLIT_MATERIAL_UNIFORM_LENGTH, values),
+		texture: texture, uniforms: materialBlock(context, values),
 	});
 }
 
@@ -222,7 +214,7 @@ function toneItem(texture: TextureId, at: Stage, phase: Phase): MaterialId {
 	values[UNLIT_MATERIAL_COLOR + 3] = 1.0;
 	return added({
 		...Material.plain(Program.UnlitTextured, RenderState.defaults(), phase),
-		texture: texture, uniforms: reserved(UNLIT_MATERIAL_UNIFORM_LENGTH, values),
+		texture: texture, uniforms: materialBlock(context, values),
 	});
 }
 
@@ -231,7 +223,7 @@ function veilMaterial(texture: TextureId): MaterialId {
 	const values: Vec<float32> = new Array(UNLIT_MATERIAL_UNIFORM_LENGTH);
 	return added({
 		...Material.ofKind(Program.UnlitTextured, MaterialKind.Alpha), texture: texture,
-		uniforms: reserved(UNLIT_MATERIAL_UNIFORM_LENGTH, values),
+		uniforms: materialBlock(context, values),
 	});
 }
 
@@ -245,7 +237,7 @@ function decal(texture: TextureId, at: Stage): MaterialId {
 	if (!block.ok) { unreachable; }
 	return added({
 		...Material.decal(at.pass), texture: texture,
-		uniforms: reserved(DECAL_UNIFORM_LENGTH, block.value),
+		uniforms: materialBlock(context, block.value),
 	});
 }
 

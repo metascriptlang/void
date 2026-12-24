@@ -1,16 +1,15 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Mat4, Vec3, Vec4, vec3, identity } from "../../src/math/math3d";
 import { FilterMode, Wrap } from "../../src/gpu/state";
-import { Material, UniformBlock } from "../../src/void3d/material";
+import { Material } from "../../src/void3d/material";
 import {
-	MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addDynamicMeshData, addMaterial, addTexture, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addDynamicMeshData,
+	addMaterial, addTexture,
 } from "../../src/void3d/draw";
 import { TextureId, TextureUploadError } from "../../src/void3d/texture";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, LightError, setAmbient, refresh, collectLights,
 } from "../../src/void3d/scene";
@@ -29,6 +28,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { tiltedView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -89,13 +89,9 @@ function redTexture(): TextureId {
 
 function init(): void {
 	gfxSetup();
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
-	if (!reserved.ok) { unreachable; }
-	const values: Vec<float32> = [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const block = materialBlock(context, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const made: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.trail(redTexture()), uniforms: reserved.value,
+		...Material.trail(redTexture()), uniforms: block,
 	});
 	if (!made.ok) { stop(`the trail material was refused: ${made.error.toString()}`); }
 	if (!made.ok) { return; }

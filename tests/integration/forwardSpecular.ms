@@ -1,18 +1,17 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3, quatBetween, linearToSrgb } from "../../src/math/math3d";
 import { RenderState, FilterMode, Wrap } from "../../src/gpu/state";
-import { Material, Phase, UniformBlock, appendForwardSpecular } from "../../src/void3d/material";
+import { Material, Phase, appendForwardSpecular } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
 import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
-	LIGHT_UNIFORM_LENGTH, FORWARD_SPECULAR_LENGTH, MATERIAL_COLOR,
+	Program, ProgramKey, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	FORWARD_SPECULAR_LENGTH, MATERIAL_COLOR,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, addTexture, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
+	addMaterial, addTexture,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightError, LightInstance, LightKind,
 	addMeshNode, addLightNode, setAmbient, refresh, collectLights,
@@ -29,6 +28,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
 import { apart } from "../capture/pixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -105,13 +105,10 @@ function material(): MaterialId {
 	let values: Vec<float32> = new Array(MATERIAL_UNIFORM_LENGTH);
 	for (let i = 0; i < 4; i++) { values[MATERIAL_COLOR + i] = 1.0; }
 	if (!control) { appendForwardSpecular(values, key, vec3(1.0, 1.0, 1.0), AMOUNT, POWER); }
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
-	if (!reserved.ok) { unreachable; }
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const block = materialBlock(context, values);
 	const made: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.keyed(key, RenderState.defaults(), Phase.Opaque),
-		texture: white(), uniforms: reserved.value,
+		texture: white(), uniforms: block,
 	});
 	if (made.ok) { return made.value; }
 	console.log(`FAIL forward specular: the material was refused: ${made.error.toString()}`);

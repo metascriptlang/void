@@ -1,19 +1,18 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3, quatBetween } from "../../src/math/math3d";
 import { RenderState, FilterMode, Wrap } from "../../src/gpu/state";
-import { Material, Phase, UniformBlock, pbrBlock } from "../../src/void3d/material";
+import { Material, Phase, pbrBlock } from "../../src/void3d/material";
 import { PbrResponseError } from "../../src/void3d/pbrResponse";
 import { MeshData, MeshError, Rgba, addTexturedQuad, addTangents } from "../../src/void3d/meshData";
 import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
-	PBR_MATERIAL_UNIFORM_LENGTH, EMISSIVE_LENGTH, textureSlotMask, samplerSlotMask,
+	Program, ProgramKey, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, PBR_MATERIAL_UNIFORM_LENGTH,
+	EMISSIVE_LENGTH, textureSlotMask, samplerSlotMask,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, addTexture, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
+	addMaterial, addTexture,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightError, LightInstance, LightKind,
 	addMeshNode, addLightNode, setAmbient, refresh, collectLights,
@@ -31,6 +30,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { tiltedView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -92,10 +92,7 @@ function material(): MaterialId {
 	if (!values.ok) { unreachable; }
 	let block: Vec<float32> = values.value;
 	for (let i = 0; i < EMISSIVE_LENGTH; i++) { block.push(0.0); }
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, block.length as int32);
-	if (!reserved.ok) { unreachable; }
-	if (!writeUniforms(context, reserved.value, block).ok) { unreachable; }
+	const reserved = materialBlock(context, block);
 	const white: TextureId = texture([0xFFFFFFFF]);
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.keyed(key, RenderState.defaults(), Phase.Opaque),
@@ -104,7 +101,7 @@ function material(): MaterialId {
 		normalTexture: texture([FLAT_NORMAL]),
 		metalRoughTexture: texture([PACKED]),
 		occlusionTexture: white,
-		uniforms: reserved.value,
+		uniforms: reserved,
 	});
 	if (added.ok) { return added.value; }
 	fail(`the crowded material was refused: ${added.error.toString()}`);

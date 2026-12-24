@@ -4,16 +4,12 @@ import { Material, MaterialKind, pbrBlock } from "../../src/void3d/material";
 import { PbrResponseError } from "../../src/void3d/pbrResponse";
 import { MeshData, MeshError, Rgba, addQuad } from "../../src/void3d/meshData";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, PBR_MATERIAL_UNIFORM_LENGTH,
-	VERTEX_UNIFORM_LENGTH,
-	LIGHT_UNIFORM_LENGTH,
+	Program, ProgramKey, PBR_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
+	addMaterial,
 } from "../../src/void3d/draw";
-import { UniformBlock } from "../../src/void3d/material";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError,
 	addMeshNode, addLightNode, setAmbient, refresh, collectLights, setLocal,
@@ -30,6 +26,7 @@ import {
 	voidCaptureUniform,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -71,13 +68,9 @@ function litMaterial(): MaterialId {
 		pbrBlock(key, { metalness: 0.0, roughness: 0.5, occlusion: 1.0 }) :
 		Result.ok([4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	if (!values.ok) { unreachable; }
-	const length: int32 = pbr ? PBR_MATERIAL_UNIFORM_LENGTH : MATERIAL_UNIFORM_LENGTH;
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, length);
-	if (!reserved.ok) { unreachable; }
-	if (!writeUniforms(context, reserved.value, values.value).ok) { unreachable; }
+	const block = materialBlock(context, values.value);
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.ofKind(Program.Lit, MaterialKind.Opaque), program: key, uniforms: reserved.value,
+		...Material.ofKind(Program.Lit, MaterialKind.Opaque), program: key, uniforms: block,
 	});
 	if (added.ok) { return added.value; }
 	console.log(`FAIL kept rows: the material was refused: ${added.error.toString()}`);

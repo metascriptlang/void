@@ -7,15 +7,13 @@ import {
 } from "../../src/gpu/door";
 import { boundingSphereRadius } from "../../src/void3d/bounds";
 import { MeshData, Rgba, addVertex, addTriangle } from "../../src/void3d/meshData";
-import { Material, Phase, UniformBlock } from "../../src/void3d/material";
+import { Material, Phase } from "../../src/void3d/material";
 import {
-	Program, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH,
-	VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	Program, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, NO_MESH,
-	addMeshData, addMaterial, reserveUniforms, writeUniforms,
-	releaseMesh, releaseMaterial, closeContext, rebuildMeshes,
+	DrawContext, DrawItem, MeshId, MaterialId, NO_MESH, addMeshData, addMaterial, releaseMesh,
+	releaseMaterial, closeContext, rebuildMeshes,
 } from "../../src/void3d/draw";
 import {
 	Scene3D, NodeId3D, Transform3D, addMeshNode, addLodMeshNode, setForcedLod, remove, closeScene,
@@ -36,6 +34,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -114,14 +113,10 @@ function appendGroup(ref data: MeshData, group: int32): void {
 }
 
 function materialAt(amount: float32): MaterialId {
-	const block = reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
-	if (!block.ok) { unreachable; }
-	const owned: UniformBlock = block.value;
-	const values: Vec<float32> = [4.0, amount, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	if (!writeUniforms(context, owned, values).ok) { unreachable; }
+	const block = materialBlock(context, [4.0, amount, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const made = addMaterial(context, {
 		...Material.plain(Program.Lit, RenderState.defaults().withCulling(Face.None), Phase.Opaque),
-		uniforms: owned,
+		uniforms: block,
 	});
 	if (made.ok) { return made.value; }
 	unreachable;

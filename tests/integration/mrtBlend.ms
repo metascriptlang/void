@@ -5,19 +5,17 @@ import { PixelFormat, LoadAction, endPass, commit } from "../../src/gpu/door";
 import {
 	RenderTarget, ColorAttachment, Sampler, NO_DEPTH, SWAPCHAIN_LAYOUT, beginPass, beginScreenPass,
 } from "../../src/gpu/target";
-import { Material, Phase, UniformBlock } from "../../src/void3d/material";
+import { Material, Phase } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
 import { TextureData, TextureId, TextureUploadError, TextureAlpha } from "../../src/void3d/texture";
 import {
-	Program, MATERIAL_UNIFORM_SLOT, UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
-	LIGHT_UNIFORM_LENGTH,
+	Program, UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 	ProgramKey,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, addTexture, addTargetTexture, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
+	addMaterial, addTexture, addTargetTexture,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError,
 	addMeshNode, addLightNode, setAmbient, refresh, collectLights,
@@ -34,6 +32,7 @@ import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -103,14 +102,10 @@ function material(
 	pass: RenderState,
 	phase: Phase,
 ): MaterialId {
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, UNLIT_MATERIAL_UNIFORM_LENGTH);
-	if (!reserved.ok) { unreachable; }
-	const values: Vec<float32> = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const block = materialBlock(context, [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.keyed(program, pass, phase),
-		texture: image, uniforms: reserved.value,
+		texture: image, uniforms: block,
 	});
 	if (added.ok) { return added.value; }
 	fail(`a material was refused: ${added.error.toString()}`);

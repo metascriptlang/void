@@ -24,7 +24,6 @@ import {
 	VertexLayout,
 	vertexLayoutOf,
 	pipelineFor,
-	MATERIAL_UNIFORM_SLOT,
 	MATERIAL_UNIFORM_LENGTH,
 	VERTEX_UNIFORM_LENGTH,
 	LIGHT_UNIFORM_LENGTH,
@@ -39,12 +38,9 @@ import {
 	MeshUploadError,
 	addMeshData,
 	addMaterial,
-	reserveUniforms,
-	writeUniforms,
 } from "../../src/void3d/draw";
-import { Material, Phase, UniformBlock } from "../../src/void3d/material";
+import { Material, Phase } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addBox } from "../../src/void3d/meshData";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Transform3D,
 	Scene3D,
@@ -75,6 +71,7 @@ import {
 	voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -194,15 +191,10 @@ function check(axis: string, ok: boolean, detail: string): void {
 }
 
 function litMaterial(): MaterialId {
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(contextB, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
-	if (!reserved.ok) { unreachable; }
-	const levels: Vec<float32> = [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	const written: Result<int32, UniformError> = writeUniforms(contextB, reserved.value, levels);
-	if (!written.ok) { unreachable; }
+	const block = materialBlock(contextB, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const plain: Material = Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque);
 	const added: Result<MaterialId, MaterialError> =
-		addMaterial(contextB, { ...plain, uniforms: reserved.value });
+		addMaterial(contextB, { ...plain, uniforms: block });
 	if (!added.ok) { unreachable; }
 	return added.value;
 }

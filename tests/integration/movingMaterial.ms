@@ -1,28 +1,25 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { RenderState, FilterMode, Wrap, Face } from "../../src/gpu/state";
-import {
-	Material, MaterialKind, Phase, UniformBlock, movingDefaults, passFor,
-} from "../../src/void3d/material";
+import { Material, MaterialKind, Phase, movingDefaults, passFor } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
 import {
 	TextureData, TextureId, TextureUploadError, NO_TEXTURE,
 } from "../../src/void3d/texture";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, UNLIT_MATERIAL_COLOR, VERTEX_UNIFORM_LENGTH,
-	LIGHT_UNIFORM_LENGTH, MOVING_UV_MATRIX, MOVING_UV_OFFSET, MOVING_UV_SCROLL,
-	MOVING_BACK_UV_MATRIX, MOVING_BACK_UV_OFFSET, MOVING_DISSOLVE_THRESHOLD,
-	MOVING_DISSOLVE_EDGE_WIDTH, MOVING_DISSOLVE_EDGE_COLOR, MOVING_UNLIT_MATERIAL_UNIFORM_LENGTH,
+	Program, ProgramKey, UNLIT_MATERIAL_COLOR, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	MOVING_UV_MATRIX, MOVING_UV_OFFSET, MOVING_UV_SCROLL, MOVING_BACK_UV_MATRIX,
+	MOVING_BACK_UV_OFFSET, MOVING_DISSOLVE_THRESHOLD, MOVING_DISSOLVE_EDGE_WIDTH,
+	MOVING_DISSOLVE_EDGE_COLOR, MOVING_UNLIT_MATERIAL_UNIFORM_LENGTH,
 	MOVING_MATERIAL_UNIFORM_LENGTH, MOVING_FLIPBOOK_COLUMNS, MOVING_FLIPBOOK_ROWS,
-	MOVING_FLIPBOOK_FRAMES, MOVING_FLIPBOOK_SPEED, MOVING_FLIPBOOK_START_TIME, MOVING_FLIPBOOK_LOOP,
-	MOVING_FLIPBOOK_BLEND, MOVING_FADE_NEAR_START, MOVING_FADE_NEAR_END, MOVING_COLOR_KEY,
-	MOVING_SINUS_SPEED, MOVING_SINUS_AMPLITUDE, movingBase,
+	MOVING_FLIPBOOK_FRAMES, MOVING_FLIPBOOK_SPEED, MOVING_FLIPBOOK_START_TIME,
+	MOVING_FLIPBOOK_LOOP, MOVING_FLIPBOOK_BLEND, MOVING_FADE_NEAR_START, MOVING_FADE_NEAR_END,
+	MOVING_COLOR_KEY, MOVING_SINUS_SPEED, MOVING_SINUS_AMPLITUDE, movingBase,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addMaterial, addTexture, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
+	addMaterial, addTexture,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightError,
 	addMeshNode, setAmbient, refresh, collectLights,
@@ -43,6 +40,7 @@ import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -142,14 +140,11 @@ function blendedFor(
 	if (control) {
 		block = [unlit ? 0.0 : 4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
 	}
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, block.length as int32);
-	if (!reserved.ok) { unreachable; }
-	if (!writeUniforms(context, reserved.value, block).ok) { unreachable; }
+	const reserved = materialBlock(context, block);
 	const faces: RenderState = RenderState.defaults().withCulling(front ? Face.Back : Face.None);
 	const pass: RenderState = blended ? passFor(MaterialKind.Alpha, faces) : faces;
 	const phase: Phase = blended ? Phase.Alpha : Phase.Opaque;
-	return { ...Material.keyed(drawn, pass, phase), uniforms: reserved.value };
+	return { ...Material.keyed(drawn, pass, phase), uniforms: reserved };
 }
 
 // The key's block with the unlit colour white, or the lit block's ramp levels at 4.

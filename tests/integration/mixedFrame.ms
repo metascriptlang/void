@@ -23,7 +23,6 @@ import {
 	VertexLayout,
 	doorProgram,
 	doorLayout,
-	MATERIAL_UNIFORM_SLOT,
 	MATERIAL_UNIFORM_LENGTH,
 	VERTEX_UNIFORM_LENGTH,
 	LIGHT_UNIFORM_LENGTH,
@@ -32,9 +31,8 @@ import {
 } from "../../src/void3d/gpu3d";
 import { endPass, commit } from "../../src/gpu/door";
 import { RenderState, BlendMode } from "../../src/gpu/state";
-import { Material, Phase, UniformBlock } from "../../src/void3d/material";
+import { Material, Phase } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addBox } from "../../src/void3d/meshData";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	DrawContext,
 	DrawItem,
@@ -44,8 +42,6 @@ import {
 	MeshUploadError,
 	addMeshData,
 	addMaterial,
-	reserveUniforms,
-	writeUniforms,
 } from "../../src/void3d/draw";
 import {
 	Transform3D,
@@ -81,6 +77,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { channel } from "../capture/pixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 
@@ -128,15 +125,10 @@ function fail(message: string): void {
 }
 
 function litMaterial(): MaterialId {
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
-	if (!reserved.ok) { unreachable; }
-	const levels: Vec<float32> = [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	const written: Result<int32, UniformError> = writeUniforms(context, reserved.value, levels);
-	if (!written.ok) { unreachable; }
+	const block = materialBlock(context, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const plain: Material = Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque);
 	const added: Result<MaterialId, MaterialError> =
-		addMaterial(context, { ...plain, uniforms: reserved.value });
+		addMaterial(context, { ...plain, uniforms: block });
 	if (!added.ok) { unreachable; }
 	return added.value;
 }

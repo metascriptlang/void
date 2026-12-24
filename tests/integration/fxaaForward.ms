@@ -4,11 +4,9 @@ import { Face, RenderState } from "../../src/gpu/state";
 import { Material, Phase } from "../../src/void3d/material";
 import { MeshData, Rgba, addVertex, addTriangle } from "../../src/void3d/meshData";
 import {
-	Program, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	Program, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
-import {
-	DrawContext, DrawItem, addMeshData, addMaterial, reserveUniforms, writeUniforms,
-} from "../../src/void3d/draw";
+import { DrawContext, DrawItem, addMeshData, addMaterial } from "../../src/void3d/draw";
 import {
 	Scene3D, Transform3D, addMeshNode, setAmbient, refresh, collectLights,
 } from "../../src/void3d/scene";
@@ -22,6 +20,7 @@ import {
 	voidCaptureSlotsDiffer,
 } from "../capture/capture.h";
 import { flatView } from "../harness/views";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -65,13 +64,10 @@ function init(): void {
 	if (!made.ok) { fail(`create ${made.error.toString()}`); unreachable; }
 	renderer = made.value;
 	if (kind == 2) { setOutlineBlend(made.value, 0.01); }
-	const block = reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
-	if (!block.ok) { unreachable; }
-	const values: Vec<float32> = [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	if (!writeUniforms(context, block.value, values).ok) { unreachable; }
+	const block = materialBlock(context, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const material = addMaterial(context, {
 		...Material.plain(Program.Lit, RenderState.defaults().withCulling(Face.None), Phase.Opaque),
-		uniforms: block.value,
+		uniforms: block,
 	});
 	let data: MeshData = MeshData.empty();
 	for (const p of [vec3(-1.2, -0.9, 0.0), vec3(1.2, -0.9, 0.0), vec3(0.5, 0.9, 0.0)]) {

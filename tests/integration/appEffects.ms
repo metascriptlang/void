@@ -10,11 +10,9 @@ import { PostInput, fullscreenVs } from "../../src/void3d/post3d";
 import { Material, Phase } from "../../src/void3d/material";
 import { MeshData, Rgba, addQuad } from "../../src/void3d/meshData";
 import {
-	Program, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	Program, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
-import {
-	DrawContext, DrawItem, MaterialId, addMeshData, addMaterial, reserveUniforms, writeUniforms,
-} from "../../src/void3d/draw";
+import { DrawContext, DrawItem, MaterialId, addMeshData, addMaterial } from "../../src/void3d/draw";
 import { Scene3D, Transform3D, addMeshNode, setAmbient, refresh, collectLights } from "../../src/void3d/scene";
 import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
@@ -30,6 +28,7 @@ import {
 } from "../capture/capture.h";
 import { flatView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -147,15 +146,12 @@ function fail(message: string): void {
 }
 
 function materialIn(phase: Phase): MaterialId {
-	const block = reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
-	if (!block.ok) { unreachable; }
-	const values: Vec<float32> = [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	if (!writeUniforms(context, block.value, values).ok) { unreachable; }
+	const block = materialBlock(context, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const plain: RenderState = RenderState.defaults().withCulling(Face.None);
 	const added = addMaterial(context, {
 		...Material.plain(Program.Lit,
 			phase == Phase.Opaque ? plain : plain.withDepth(false, Compare.Always), phase),
-		uniforms: block.value,
+		uniforms: block,
 	});
 	if (!added.ok) { unreachable; }
 	return added.value;

@@ -10,14 +10,12 @@ import {
 	liveViews,
 	liveSamplers,
 } from "../../src/gpu/door";
-import { Material, Phase, UniformBlock } from "../../src/void3d/material";
+import { Material, Phase } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, Uv, addTexturedCube } from "../../src/void3d/meshData";
 import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
 import { GpuTexture } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Program,
-	MATERIAL_UNIFORM_SLOT,
 	MATERIAL_UNIFORM_LENGTH,
 	VERTEX_UNIFORM_LENGTH,
 	LIGHT_UNIFORM_LENGTH,
@@ -36,8 +34,6 @@ import {
 	retainTexture,
 	releaseTexture,
 	releaseMaterial,
-	reserveUniforms,
-	writeUniforms,
 	rebuildMeshes,
 	rebuildTextures,
 	buryDoomed,
@@ -90,6 +86,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { channelOf, rgbOf } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -171,15 +168,11 @@ function quadrants(): TextureData {
 }
 
 function texturedMaterial(image: TextureId): MaterialId {
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
-	if (!reserved.ok) { unreachable; }
-	let levels: Vec<float32> = [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	if (!writeUniforms(context, reserved.value, levels).ok) { unreachable; }
+	const block = materialBlock(context, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const plain: Material =
 		Material.plain(Program.LitTextured, RenderState.defaults(), Phase.Opaque);
 	const added: Result<MaterialId, MaterialError> =
-		addMaterial(context, { ...plain, texture: image, uniforms: reserved.value });
+		addMaterial(context, { ...plain, texture: image, uniforms: block });
 	if (!added.ok) {
 		fail(`the textured material was refused: ${added.error.toString()}`);
 		unreachable;

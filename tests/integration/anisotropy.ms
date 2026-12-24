@@ -6,11 +6,11 @@ import { MeshData, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
 import { TextureId } from "../../src/void3d/texture";
 import { TextureMipData, TextureMipFilter, TextureMipLevel, create } from "../../src/void3d/textureMip";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, UNLIT_MATERIAL_UNIFORM_LENGTH,
-	VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	Program, ProgramKey, UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
+	LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, addMeshData, addMaterial, addTextureMip, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, addMeshData, addMaterial, addTextureMip,
 } from "../../src/void3d/draw";
 import {
 	Scene3D, Transform3D, addMeshNode, setAmbient, refresh, collectLights,
@@ -25,6 +25,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -92,13 +93,11 @@ function init(): void {
 	if (voidCaptureBackend() == 0) { voidCaptureExit(3); }
 	gfxSetup();
 	const values: Vec<float32> = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	const reserved = reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
-	if (!reserved.ok) { unreachable; }
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
+	const block = materialBlock(context, values);
 	const added = addMaterial(context, {
 		...Material.keyed(
 			ProgramKey.of(Program.UnlitTextured), RenderState.defaults(), Phase.Opaque),
-		texture: lines(), uniforms: reserved.value,
+		texture: lines(), uniforms: block,
 	});
 	if (!added.ok) { unreachable; }
 	let mesh: MeshData = MeshData.withUvs();

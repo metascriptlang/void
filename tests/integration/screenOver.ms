@@ -5,14 +5,12 @@ import { Compare, RenderState } from "../../src/gpu/state";
 import { Vec4, vec3 } from "../../src/math/math3d";
 import {
 	Program,
-	MATERIAL_UNIFORM_SLOT,
 	MATERIAL_UNIFORM_LENGTH,
 	VERTEX_UNIFORM_LENGTH,
 	LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
-import { Material, Phase, UniformBlock } from "../../src/void3d/material";
+import { Material, Phase } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addBox } from "../../src/void3d/meshData";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	DrawContext,
 	DrawItem,
@@ -22,8 +20,6 @@ import {
 	MeshUploadError,
 	addMeshData,
 	addMaterial,
-	reserveUniforms,
-	writeUniforms,
 } from "../../src/void3d/draw";
 import {
 	Transform3D,
@@ -66,6 +62,7 @@ import {
 	voidCaptureEnvInt,
 	voidCaptureExit,
 } from "../capture/capture.h";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 
@@ -135,12 +132,7 @@ function fail(message: string): void {
 }
 
 function litMaterial(): MaterialId {
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
-	if (!reserved.ok) { unreachable; }
-	const levels: Vec<float32> = [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	const written: Result<int32, UniformError> = writeUniforms(context, reserved.value, levels);
-	if (!written.ok) { unreachable; }
+	const block = materialBlock(context, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	let pass = RenderState.defaults();
 	if (voidCaptureEnvInt("VOID_SCREEN_OVER_PIXEL_ART", 0) != 0) {
 		pass.depthWrite = voidCaptureEnvInt("VOID_PIXEL_ART_DEPTH_WRITE", 1) != 0;
@@ -150,7 +142,7 @@ function litMaterial(): MaterialId {
 	}
 	const plain: Material = Material.plain(Program.Lit, pass, Phase.Opaque);
 	const added: Result<MaterialId, MaterialError> =
-		addMaterial(context, { ...plain, uniforms: reserved.value });
+		addMaterial(context, { ...plain, uniforms: block });
 	if (!added.ok) { unreachable; }
 	return added.value;
 }

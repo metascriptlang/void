@@ -4,17 +4,14 @@ import {
 } from "../../src/math/math3d";
 import { RenderState, BlendMode, FilterMode, Wrap } from "../../src/gpu/state";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
-import { Material, Phase, UniformBlock } from "../../src/void3d/material";
+import { Phase } from "../../src/void3d/material";
 import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
 import {
-	Program, MATERIAL_UNIFORM_SLOT, UNLIT_MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_COLOR,
-	VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError,
-	addMeshData, addMaterial, addTexture, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MeshUploadError, addMeshData, addTexture,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { ToneMode, setExposure, setToneMode } from "../../src/void3d/renderer";
@@ -32,6 +29,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
+import { unlitMaterial } from "../harness/unlitMaterial";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -91,31 +89,6 @@ function white(): TextureId {
 	unreachable;
 }
 
-function unlit(
-	texture: TextureId,
-	grey: float32,
-	alpha: float32,
-	pass: RenderState,
-	phase: Phase,
-): MaterialId {
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, UNLIT_MATERIAL_UNIFORM_LENGTH);
-	if (!reserved.ok) { unreachable; }
-	let values: Vec<float32> = new Array(UNLIT_MATERIAL_UNIFORM_LENGTH);
-	values[UNLIT_MATERIAL_COLOR] = grey;
-	values[UNLIT_MATERIAL_COLOR + 1] = grey;
-	values[UNLIT_MATERIAL_COLOR + 2] = grey;
-	values[UNLIT_MATERIAL_COLOR + 3] = alpha;
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
-	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.plain(Program.UnlitTextured, pass, phase),
-		texture: texture, uniforms: reserved.value,
-	});
-	if (added.ok) { return added.value; }
-	fail(`a material was refused: ${added.error.toString()}`);
-	unreachable;
-}
-
 function init(): void {
 	if (voidCaptureBackend() == 0) { voidCaptureExit(3); }
 	gfxSetup();
@@ -124,11 +97,11 @@ function init(): void {
 	const opaque: RenderState = RenderState.defaults();
 	const over: RenderState = opaque.withBlendMode(BlendMode.Alpha);
 	items.push({
-		mesh: quad, material: unlit(texture, BACK, 1.0, opaque, Phase.Opaque),
+		mesh: quad, material: unlitMaterial(context, texture, BACK, 1.0, opaque, Phase.Opaque),
 		world: scaling(5.0, 5.0, 1.0) * translation(0.0, 0.0, -1.0), order: 0,
 	});
 	items.push({
-		mesh: quad, material: unlit(texture, TOP, TOP_ALPHA, over, Phase.Alpha),
+		mesh: quad, material: unlitMaterial(context, texture, TOP, TOP_ALPHA, over, Phase.Alpha),
 		world: scaling(2.0, 2.0, 1.0), order: 0,
 	});
 }

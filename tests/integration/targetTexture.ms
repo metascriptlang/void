@@ -17,17 +17,15 @@ import {
 	TextureData, TextureId, TextureUploadError, TextureAlpha,
 } from "../../src/void3d/texture";
 import {
-	Program, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_UNIFORM_LENGTH,
-	VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
-	ProgramKey,
+	Program, MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
+	LIGHT_UNIFORM_LENGTH, ProgramKey,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	HandleError, addMeshData, addMaterial, addTexture, addTargetTexture, releaseMaterial,
-	releaseTexture, releaseUniforms, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, HandleError,
+	addMeshData, addMaterial, addTexture, addTargetTexture, releaseMaterial, releaseTexture,
+	releaseUniforms,
 } from "../../src/void3d/draw";
 import { loseTextureAt } from "../../src/test/drawHelpers";
-import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError,
 	addMeshNode, addLightNode, setAmbient, refresh, collectLights, closeScene,
@@ -45,6 +43,7 @@ import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -105,14 +104,8 @@ function fail(message: string): void {
 }
 
 function block(lit: boolean): UniformBlock {
-	const length: int32 = lit ? MATERIAL_UNIFORM_LENGTH : UNLIT_MATERIAL_UNIFORM_LENGTH;
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, length);
-	if (!reserved.ok) { unreachable; }
-	const values: Vec<float32> = lit ? [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0] :
-		[0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
-	return reserved.value;
+	return materialBlock(context, lit ?
+		[4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0] : [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 }
 
 function premultipliedPass(): RenderState {

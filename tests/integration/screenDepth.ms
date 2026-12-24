@@ -17,11 +17,9 @@ import { Material, MaterialKind } from "../../src/void3d/material";
 import { MATERIAL_SOLID } from "../../src/void3d/materialBlock";
 import { MeshData, Rgba, addQuad } from "../../src/void3d/meshData";
 import {
-	Program, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	Program, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
-import {
-	DrawContext, DrawItem, addMeshData, addMaterial, reserveUniforms, writeUniforms,
-} from "../../src/void3d/draw";
+import { DrawContext, DrawItem, addMeshData, addMaterial } from "../../src/void3d/draw";
 import {
 	NodeId3D, Scene3D, Transform3D, addGroup, addMeshNode, collectLights, refresh, setAmbient, setLocal,
 } from "../../src/void3d/scene";
@@ -37,6 +35,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { capturedAt } from "../capture3d/viewPixels";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -113,12 +112,10 @@ function wall(): void {
 	if (!addQuad(data, vec3(-3.0, -2.0, 0.0), vec3(0.0, -2.0, 0.0), vec3(0.0, 2.0, 0.0), vec3(-3.0, 2.0, 0.0),
 		vec3(0.0, 0.0, 1.0), WHITE).ok) { unreachable; }
 	const mesh = addMeshData(context, data);
-	const block = reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
-	if (!mesh.ok || !block.ok) { unreachable; }
-	const values: Vec<float32> = [0.0, 0.0, MATERIAL_SOLID, 0.0, 1.0, 1.0, 1.0, 1.0];
-	if (!writeUniforms(context, block.value, values).ok) { unreachable; }
+	if (!mesh.ok) { unreachable; }
+	const block = materialBlock(context, [0.0, 0.0, MATERIAL_SOLID, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const material = addMaterial(context,
-		{ ...Material.ofKind(Program.Lit, MaterialKind.Opaque), uniforms: block.value });
+		{ ...Material.ofKind(Program.Lit, MaterialKind.Opaque), uniforms: block });
 	if (!material.ok) { unreachable; }
 	if (!addMeshNode(scene, scene.rootId(), Transform3D.identity(), mesh.value, material.value).ok) { unreachable; }
 }

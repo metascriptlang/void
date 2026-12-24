@@ -5,17 +5,15 @@ import { beginScreenPass } from "../../src/gpu/target";
 import { endPass, commit } from "../../src/gpu/door";
 import { Texture, TextureError } from "../../src/gpu/texture";
 import { MeshData, MeshError, Rgba, addQuad } from "../../src/void3d/meshData";
-import { Material, Phase, UniformBlock, pbrBlock } from "../../src/void3d/material";
+import { Material, Phase, pbrBlock } from "../../src/void3d/material";
 import { PbrResponseError } from "../../src/void3d/pbrResponse";
 import {
-	Program, ProgramKey, MATERIAL_UNIFORM_SLOT, PBR_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
-	LIGHT_UNIFORM_LENGTH,
+	Program, ProgramKey, PBR_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError,
-	addMeshData, addMaterial, reserveUniforms, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, addMeshData,
+	addMaterial,
 } from "../../src/void3d/draw";
-import { UniformError } from "../../src/void3d/uniformPool";
 import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
 import { attachEnvironment, markChanged, setCameraPosition } from "../../src/void3d/renderer";
 import { Environment, EnvironmentError } from "../../src/void3d/environment";
@@ -29,6 +27,7 @@ import {
 	voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { materialBlock } from "../harness/materialBlock";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -78,13 +77,10 @@ function pbrMaterial(): MaterialId {
 	const values: Result<Vec<float32>, PbrResponseError> =
 		pbrBlock(key, { metalness: 0.0, roughness: 0.5, occlusion: 1.0 });
 	if (!values.ok) { unreachable; }
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, PBR_MATERIAL_UNIFORM_LENGTH);
-	if (!reserved.ok) { unreachable; }
-	if (!writeUniforms(context, reserved.value, values.value).ok) { unreachable; }
+	const block = materialBlock(context, values.value);
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.keyed(key, RenderState.defaults(), Phase.Opaque),
-		uniforms: reserved.value,
+		uniforms: block,
 	});
 	if (added.ok) { return added.value; }
 	unreachable;
