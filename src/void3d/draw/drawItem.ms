@@ -1,4 +1,4 @@
-import { familyOf, slotIn } from "../appMaterial";
+import { AppMaterialFamily, familyOf, slotIn } from "../appMaterial";
 import { writePalette } from "../skinPalette";
 import {
 	VertexLayout,
@@ -19,7 +19,13 @@ import { applyStencilReference } from "../../gpu/draw";
 import { RenderState } from "../../gpu/state";
 import { Texture } from "../../gpu/texture";
 import { TextureId, TextureAlpha } from "../texture";
-import { Material, UniformBlock, MATERIAL_TEXTURE_ROLES, colorRole } from "../material";
+import {
+	Material,
+	NO_UNIFORMS,
+	UniformBlock,
+	MATERIAL_TEXTURE_ROLES,
+	colorRole,
+} from "../material";
 import { TargetLayout } from "../../gpu/target";
 import { holds } from "../uniformPool";
 import {
@@ -115,6 +121,8 @@ export function drawItem(
 }
 
 // A caster draws with h3d.mat.Material's "shadow" Pass state, not the material's main pass.
+// `family` draws the item with its programs in place of the material's own, and no block or
+// texture of theirs.
 export function drawItemWith(
 	context: DrawContext,
 	item: Readonly<DrawItem>,
@@ -123,6 +131,7 @@ export function drawItemWith(
 	targets: TargetLayout,
 	globals: Readonly<Span<UniformBlock>>,
 	scene: SceneTexture,
+	family: AppMaterialFamily | null = null,
 ): void {
 	context.requireOpen("drawItemWith");
 	let rowOffset: int32 = NOT_STAGED;
@@ -132,7 +141,7 @@ export function drawItemWith(
 		stageRows(context, 1);
 		writeItemRow(context.rows, 0, item);
 	}
-	drawStaged(context, item, 1, rowOffset, program, state, targets, globals, scene);
+	drawStaged(context, item, 1, rowOffset, program, state, targets, globals, scene, 0, family);
 }
 
 // The items at `batch`, neighbours that differ only in their world matrices, as one instanced
@@ -208,9 +217,40 @@ function drawStaged(
 	globals: Readonly<Span<UniformBlock>>,
 	scene: SceneTexture,
 	kept: uint32 = 0,
+	family: AppMaterialFamily | null = null,
 ): void {
 	requireHeld(context, item, globals);
-	const material: Material = context.materials[item.material.index];
+	if (family !== null) {
+		const drawnAs: Material = {
+			...context.materials[item.material.index],
+			appFamily: family.id,
+			appBlock: NO_UNIFORMS,
+			appTextures: [],
+		};
+		drawStagedAs(
+			context, item, drawnAs, staged, rowOffset, program, state, targets, globals, scene, kept,
+		);
+		return;
+	}
+	drawStagedAs(
+		context, item, context.materials[item.material.index], staged, rowOffset, program, state,
+		targets, globals, scene, kept,
+	);
+}
+
+function drawStagedAs(
+	context: DrawContext,
+	item: Readonly<DrawItem>,
+	material: Material,
+	staged: int32,
+	rowOffset: int32,
+	program: ProgramKey,
+	state: RenderState,
+	targets: TargetLayout,
+	globals: Readonly<Span<UniformBlock>>,
+	scene: SceneTexture,
+	kept: uint32,
+): void {
 	const mesh: GpuMesh = context.meshes[item.mesh.index];
 	requireDrawable(context, item, mesh, program, staged);
 	const run = item.instances;
