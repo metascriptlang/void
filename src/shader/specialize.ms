@@ -76,7 +76,9 @@ function copyExpr(r: Remap, e: ShaderExpr): ShaderExpr {
 		ExprKind.Resource | ExprKind.BlockMember => r.resources[e.index],
 		ExprKind.Call => r.functions[e.index],
 		ExprKind.Workgroup => r.workgroups[e.index],
-		_ => e.index,
+		ExprKind.Literal | ExprKind.Local | ExprKind.Param | ExprKind.Unary | ExprKind.Binary |
+			ExprKind.Conditional | ExprKind.Intrinsic | ExprKind.Construct | ExprKind.Convert |
+			ExprKind.Field | ExprKind.Swizzle | ExprKind.Index | ExprKind.Private => e.index,
 	};
 	c.components = e.components.slice(0);
 	return c;

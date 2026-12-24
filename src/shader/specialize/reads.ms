@@ -117,7 +117,9 @@ function walkExpr(w: Walk, e: ShaderExpr): void {
 		ExprKind.Private => {
 			if (note(w.reads.privates, e.index)) { walkType(w, m.privates[e.index].type); }
 		},
-		_ => {},
+		ExprKind.Literal | ExprKind.Local | ExprKind.Param | ExprKind.Unary | ExprKind.Binary |
+			ExprKind.Conditional | ExprKind.Construct | ExprKind.Convert | ExprKind.Field |
+			ExprKind.Swizzle | ExprKind.Index => {},
 	}
 	for (const o of e.operands) { walkExpr(w, o); }
 }

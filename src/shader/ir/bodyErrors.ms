@@ -47,7 +47,9 @@ function referenceErrors(c: Checker, e: ShaderExpr, f: ShaderFunction, owner: st
 			inRange(c, e.index, m.workgroups.length as int32, "workgroup variable", owner),
 		ExprKind.Private =>
 			inRange(c, e.index, m.privates.length as int32, "private variable", owner),
-		_ => {},
+		ExprKind.Literal | ExprKind.Unary | ExprKind.Binary | ExprKind.Conditional |
+			ExprKind.Intrinsic | ExprKind.Construct | ExprKind.Convert | ExprKind.Field |
+			ExprKind.Swizzle | ExprKind.Index => {},
 	}
 }
 

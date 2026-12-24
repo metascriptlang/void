@@ -30,7 +30,9 @@ export function shiftExpr(o: Offsets, e: ShaderExpr): void {
 		ExprKind.Resource | ExprKind.BlockMember => { e.index = o.resources[e.index]; },
 		ExprKind.Call => { e.index += o.functions; },
 		ExprKind.Workgroup => { e.index += o.workgroups; },
-		_ => {},
+		ExprKind.Literal | ExprKind.Local | ExprKind.Param | ExprKind.Unary | ExprKind.Binary |
+			ExprKind.Conditional | ExprKind.Intrinsic | ExprKind.Construct | ExprKind.Convert |
+			ExprKind.Field | ExprKind.Swizzle | ExprKind.Index | ExprKind.Private => {},
 	}
 	for (const operand of e.operands) { shiftExpr(o, operand); }
 }
