@@ -22,6 +22,9 @@ import {
 	vulkanSubmitReady,
 } from "./vulkan.h";
 import { STAGE_COLOR_ATTACHMENT_OUTPUT } from "./conv";
+import {
+	FrameTime, closeFrameTime, noFrameTime, openFrameTime, readFrameTime, stampEnd, stampStart, takeFrameMs,
+} from "./frameTime";
 import { stop } from "../types.ms";
 
 @passC("-I../../../deps/vulkan-headers/include");
@@ -68,6 +71,7 @@ export struct CommandQueue {
 	holding: boolean;
 	waitPending: boolean;
 	screen: boolean;
+	time: FrameTime;
 }
 
 export function closedQueue(): CommandQueue {
@@ -90,6 +94,7 @@ export function closedQueue(): CommandQueue {
 		holding: false,
 		waitPending: false,
 		screen: false,
+		time: noFrameTime(),
 	};
 }
 
@@ -105,6 +110,7 @@ export function closeQueue(ref q: CommandQueue): void {
 	for (const submission of q.submissions) { released(q, submission); }
 	for (const framebuffer of q.framebuffers) { vulkanFramebufferDestroy(framebuffer); }
 	for (const frame of q.frames) { frameReleased(frame); }
+	closeFrameTime(q.time);
 	if (q.pool != 0) { vulkanCommandPoolDestroy(q.pool); }
 	q = closedQueue();
 	vulkanRecordInto(0, 0);
@@ -388,7 +394,8 @@ export function queueEndFrame(ref q: CommandQueue, present: uint64, ref serial: 
 	if (ready != VULKAN_OK) { return ready; }
 	const slot = q.open;
 	let buffers: Vec<uint64> = [];
-	let code = ended(q, buffers);
+	let code = recorded(q) ? stampEnd(q.time, slot) : VULKAN_OK;
+	if (code == VULKAN_OK) { code = ended(q, buffers); }
 	const wait = q.waitPending ? q.frames[slot].acquire : 0;
 	if (code == VULKAN_OK) { code = submitted(q, buffers, wait, present, q.frames[slot].fence, false); }
 	if (code == VULKAN_OK) {
@@ -445,8 +452,10 @@ export function queueFramesCreate(ref q: CommandQueue, count: int32): int32 {
 		}
 		q.frames.push(frame);
 	}
-	return VULKAN_OK;
+	return openFrameTime(q.time, count);
 }
+
+export function queueFrameMs(ref q: CommandQueue): float64 { return takeFrameMs(q.time); }
 
 export function queueFrameBegin(ref q: CommandQueue, slot: uint32, waitSerial: uint64): int32 {
 	const at = slot as int32;
@@ -458,6 +467,7 @@ export function queueFrameBegin(ref q: CommandQueue, slot: uint32, waitSerial: u
 		stop(`vulkan: vulkanFrameBegin slot ${slot} was last submitted at serial ${last}; waiting on ${waitSerial} of ${q.submitted} leaves it in flight`);
 	}
 	let code = waitThrough(q, waitSerial);
+	if (code == VULKAN_OK) { code = readFrameTime(q.time, at); }
 	if (code != VULKAN_OK) { return code; }
 	let fences: Vec<uint64> = [q.frames[at].fence];
 	for (let i = 0; i < q.frames[at].flushesTaken; i++) { fences.push(q.frames[at].flushFences[i]); }
@@ -473,6 +483,10 @@ export function queueFrameBegin(ref q: CommandQueue, slot: uint32, waitSerial: u
 	q.screen = false;
 	let commands: uint64 = 0;
 	code = frameBuffer(q, commands);
+	if (code == VULKAN_OK) {
+		vulkanRecordInto(commands, 0);
+		code = stampStart(q.time, at);
+	}
 	if (code != VULKAN_OK) {
 		q.open = -1;
 		return code;

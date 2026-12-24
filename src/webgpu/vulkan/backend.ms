@@ -20,7 +20,7 @@ import * as resources from "./resources";
 import * as pass from "./pass";
 import * as pipelines from "./pipeline";
 import { FRAMES_IN_FLIGHT, FrameRing, beginFrame, endFrame, newFrameRing, openFrames } from "./frame";
-import { closedBuffers, computeBuffer, frameAcquireSemaphore, frameAcquired, frameUsed } from "./queue";
+import { closedBuffers, computeBuffer, frameAcquireSemaphore, frameAcquired, frameUsed, queueFrameMs } from "./queue";
 import { QUERY_TIMESTAMP, formatInfo } from "./conv";
 import {
 	KeptPipelines,
@@ -244,6 +244,9 @@ export function endWindowFrame(image: uint64, present: uint64): void {
 
 // Whether the open window frame has work of its own, submitted or still to submit.
 export function windowFrameUsed(): boolean { return frameUsed(r.commandQueue); }
+
+// GPU time of the window frames finished since the last call, 0 where the device cannot tell.
+export function takeWindowFrameMs(): float64 { return queueFrameMs(r.commandQueue); }
 
 // Once per frame the host offers, drawn or not, so a still screen counts as quiet too.
 export function keepQuietPipelines(): void {

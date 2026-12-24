@@ -163,6 +163,7 @@
 	X(vkCmdPipelineBarrier) \
 	X(vkCreateQueryPool) \
 	X(vkDestroyQueryPool) \
+	X(vkGetQueryPoolResults) \
 	X(vkCmdResetQueryPool) \
 	X(vkCmdBeginQuery) \
 	X(vkCmdEndQuery) \
@@ -1764,6 +1765,12 @@ int32_t vulkanCmdTimestamp(uint64_t pool, uint32_t index, uint32_t ending) {
 	vkd.vkCmdResetQueryPool(commands, native, index, 1);
 	vkd.vkCmdWriteTimestamp(commands, ending ? VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, native, index);
 	return VULKAN_OK;
+}
+
+int32_t vulkanQueryTicks(uint64_t pool, uint32_t first, uint32_t count, uint64_t *ticks) {
+	VkResult result = vkd.vkGetQueryPoolResults(s_vk.device, HANDLE_IN(VkQueryPool, pool), first, count,
+		sizeof *ticks * count, ticks, sizeof *ticks, VK_QUERY_RESULT_64_BIT);
+	return result == VK_SUCCESS ? VULKAN_OK : failCall("vkGetQueryPoolResults", result);
 }
 
 int32_t vulkanCmdResetQuery(uint64_t pool, uint32_t index) {
