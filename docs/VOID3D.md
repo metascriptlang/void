@@ -6379,38 +6379,39 @@ regenerated shaders and the goldens on the GPU.
 
 ### Cube shadows: point, rectangle and capsule lights, as built so far (2026-10-25)
 
-One point, rectangle or capsule light per frame casts the cube map, beside one spot. The shape
-follows Heaps' `h3d.pass.CubeShadowMap`, which `PointShadowMap`, `RectangleShadowMap` and
+Up to four point, rectangle or capsule lights of a frame cast the cube map, beside up to four
+spots ("Several casters a map" below). The shape follows Heaps' `h3d.pass.CubeShadowMap`, which `PointShadowMap`, `RectangleShadowMap` and
 `CapsuleShadowMap` all extend: six faces, each drawn by a square 90-degree camera from the
 light's position (`Camera.setCubeMap`'s forward and up per face, +Y looking with up -Z and -Y
 with up +Z), far the light's range, near the kind's: `PointLight.zNear` and `CapsuleLight.zNear`
 0.02, `RectangleShadowMap`'s 0.01 (`cubeShadow.ms` `cubeShadowViews`). The receiver picks the
 face by the largest axis of the light-to-receiver vector, which is the face a cube lookup selects
-(Heaps samples its cube map, Bevy's `fetch_point_shadow` its cube array), then projects through
-that face's matrix and reads the stored depth (`shader3d.ms` `cubeShadowAt`).
+(Heaps samples its cube map, Bevy's `fetch_point_shadow` its cube array), finds its place on that
+face as the cube lookup does (`cubeFaceUv`) and reads the stored depth (`shader3d.ms`
+`cubeShadowAt`).
 
 - The comparison is Heaps' for a cube, not the spot's: `CubeShadowMap.isUsingWorldDist` stores
   the distance to the light over the range and `ShadowSampling.compareDepth` tests
   `zMax - bias > depth * range`, the bias in world units. The map here holds the face's depth,
   so the lookup turns it back into the distance along the face's axis from the near and far
-  planes the block carries (`SHADOW_CUBE_RANGE`), takes it on to the receiver's ray, and
-  compares both over the range. The bias is packed as is (`packCube`). Comparing in stored depth
+  planes the block carries (`SHADOW_CUBE_BASE`, `SHADOW_CUBE_RANGES`), takes it on to the receiver's ray, and
+  compares both over the range. The bias is packed as is (`packCubes`). Comparing in stored depth
   with the bias scaled into it, as the spot does, swallowed every shadow on the GPU: with a near
   of 0.02 the depths of a caster 2 away and of a receiver 3 away differ by 0.003, under the 0.01
   bias.
 
 - The faces are six layers of the door's `ArrayTarget`, the idiom cascades and the spot already
-  use, not a depth cube. Drawing and lookup share the same six matrices, so the cube-face
+  use, not a depth cube. The lookup follows the six cameras' own right and up, so the cube-face
   orientation rules of each backend never enter; a cube would add a second target kind and a
   per-backend face table for the same result.
-- The block (`gpu3d.ms` `SHADOW_CUBE_*`) carries the six map matrices, bias, opacity and size,
-  and the light's position; it follows the spot's part, and `carryShadows` copies it into the
-  block of the first attached map. The map binds at view 12 and reads with the spot's sampler.
-- The light block's header names the casters: `ambient.w` holds the spot caster's record + 1,
-  `dirColor.w` the cube caster's (`LIGHT_SPOT_CASTER`, `LIGHT_CUBE_CASTER`, 0 for none), and a
-  record's shadow is read only when its index is named (`recordShadowAt`). A per-record flag
+- The block (`gpu3d.ms` `SHADOW_CUBE_*`) carries each caster's position, near and far planes and
+  normal bias, then the map's bias, opacity, size and filter; it follows the spot's part, and
+  `carryShadows` copies it into the block of the first attached map. The map binds at view 12 and reads with the spot's sampler.
+- The light block names the casters: `spotCasters` and `cubeCasters` hold each caster's record + 1
+  (`LIGHT_SPOT_CASTERS`, `LIGHT_CUBE_CASTERS`, 0 for none), and a record's shadow is read only when
+  its index is named (`recordShadowAt`). A per-record flag
   cannot carry it, because a rectangle record's shape slots are all taken. `collectLights`
-  refuses a second caster of one map (`TooManyShadowedSpots`, `TooManyCubeCasters`), and the
+  refuses a fifth caster of one map (`TooManyShadowedSpots`, `TooManyCubeCasters`), and the
   frame refuses a header naming no record of the right kind or a caster with no range past its
   near (`BadShadowSpot`, `BadCubeShadow`) and a caster with no attached map
   (`SpotShadowUnattached`, `CubeShadowUnattached`).
@@ -6422,6 +6423,22 @@ Pinned by `cubeShadowCheck.ms` (the six faces, the rectangle's and capsule's nea
 header and the refusals, a packed block read back by `cubeShadowAt` per face, the world-unit bias
 around the receiver's distance, the named record of each kind, the carried block) and on the GPU
 by `tests/integration/lightShadows.ms` (gate3d `light-shadows`).
+
+#### Several casters a map (2026-12-24)
+
+A map holds a layer a spot, or six layers a cube caster, and grows to the most casters a frame has
+shown (`dirShadowMap.ms` `fitted`). The k-th name of the light block is the caster of layer k, or of
+the layers from 6k, as Bevy indexes its spot layers and its cube array by the light's own place
+among the shadowed ones (`bevy_pbr/src/render/light.rs`, `shadows.wesl`).
+
+`SHADOW_CASTERS_MAX` is four of each kind: every caster costs a pass, or six, over the casters it
+sees, and a slot in the shadow block. Heaps' forward buffer shadows two spots, and two points, a
+capsule and a rectangle, which is four cube casters (`LightBuffer.hx:14-18`). A scene past the limit
+is refused by name; Bevy drops the shadow of the lights past its own limit instead, which leaves the
+author with a light that silently stops casting.
+
+A cube caster carries no matrices: six a caster would be 1536 bytes of the block for four, where its
+position and planes give the same texel (`cubeShadowCheck.ms` compares the two at 200 directions).
 
 ### Spot cookies, as built (2026-10-26)
 
@@ -6450,7 +6467,7 @@ texture's id, not the texture.
 - The texture is read at level 0 (`textureSampleLevel`): the clustered loop runs in non-uniform
   control flow, where WGSL refuses a sample that takes its level from derivatives. A mipmapped
   cookie therefore reads its top level only, where Heaps' deferred pass would filter by distance.
-- One spot per frame carries a cookie, as one spot casts the spot shadow; `collectLights` refuses
+- One spot per frame carries a cookie; `collectLights` refuses
   a second (`TooManyCookieSpots`) and a cookie on any other kind (`UncookableLight`). The light
   block's header names it as the casters are named: `LIGHT_COOKIE` holds its record + 1 and the
   texture id's store, index and generation as floats, exact below 2^24, so a larger id is refused
