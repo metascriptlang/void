@@ -51,11 +51,13 @@ export function setExposure(renderer: Renderer, stops: float32): void {
 // Null clears it. A fogged frame without an eye (setCameraPosition) is refused.
 export function setFog(renderer: Renderer, fog: DistanceFog | null): void {
 	if (renderer.closed) { stopOnClosed("setFog"); }
-	const refusal: string = fog === null ? ""
-		: renderer.preset == Preset.PixelArt ? "the pixel-art look has a fog of its own" : fogRefusal(fog);
-	if (refusal != "") {
-		console.log(`void3d: setFog: ${refusal}`);
-		unreachable;
+	if (fog !== null) {
+		const refusal: string = renderer.preset == Preset.PixelArt ?
+			"the pixel-art look has a fog of its own" : fogRefusal(fog);
+		if (refusal != "") {
+			console.log(`void3d: setFog: ${refusal}`);
+			unreachable;
+		}
 	}
 	renderer.fog = fog;
 	renderer.changed = true;
