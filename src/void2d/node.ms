@@ -27,13 +27,7 @@ import { releaseIconPlacement, releaseIconTile } from "./icon";
 import { FontId } from "./font";
 import { Align, TextRun, TextStyle, Truncate, WrapAffinity } from "./textLayout";
 import { TextDirection } from "./textDirection";
-import {
-	ImageStyle,
-	NO_IMAGE_STYLE,
-	allocateImageStyle,
-	updateImageStyle,
-	releaseImageStyle,
-} from "./imageStyle";
+import { NO_IMAGE_STYLE, releaseImageStyle } from "./imageStyle";
 import {
 	DrawKind,
 	Changed,
@@ -139,6 +133,7 @@ export {
 export { setTile, tileGroup, setTiles, appendTiles, setRange, count } from "./node/tiles";
 export { dropPictureMask, graphics, clear } from "./node/graphics";
 export { rect, setBoxStyle, setBackground, clearBackground } from "./node/box";
+export { sprite, setImageStyle, imageStyleOf } from "./node/image";
 export { TextHighlight } from "./labelText";
 
 const LAST_GENERATION: int32 = 2147483647;
@@ -355,12 +350,6 @@ export function layoutSetFrame(
 	h: float32,
 ): void {
 	n.setPosition(x, y).setSize(w, h);
-}
-
-export function sprite(this s: Scene2D, t: Tile): NodeRef {
-	const i: int32 = s.sized(DrawKind.Sprite, NO_IMAGE_STYLE, t.w, t.h);
-	s.contents[i] = { ...s.contents[i], tile: t };
-	return s.refOf(i);
 }
 
 export function label(this s: Scene2D, text: string, size: float32, color: Color): NodeRef {
@@ -641,41 +630,6 @@ export function setPaused(this n: NodeRef, paused: boolean): NodeRef {
 	const s: Scene2D = n.scene;
 	s.anims[s.payloads[i]] = { ...s.anims[s.payloads[i]], paused: paused };
 	return n;
-}
-
-export function setImageStyle(this n: NodeRef, style: ImageStyle): NodeRef {
-	const i: int32 = n.liveRow("setImageStyle");
-	const s: Scene2D = n.scene;
-	const kind: DrawKind = s.kinds[i];
-	if (kind !== DrawKind.Sprite && kind !== DrawKind.Anim) {
-		console.log(
-			`void2d: setImageStyle asked of a ${kind.toString()} node; only a Sprite or an ` +
-			"Anim has an image style",
-		);
-		unreachable;
-	}
-	const current: int32 = s.imageStyleOf(i);
-	let next: int32 = current;
-	if (current == NO_IMAGE_STYLE) {
-		next = allocateImageStyle(style);
-	} else {
-		updateImageStyle(current, style);
-	}
-	if (kind === DrawKind.Anim) {
-		s.anims[s.payloads[i]].imageStyle = next;
-	} else {
-		s.payloads[i] = next;
-	}
-	s.markChanged(i, Changed.Content);
-	return n;
-}
-
-export function imageStyleOf(this s: Scene2D, i: int32): int32 {
-	match (s.kinds[i]) {
-		DrawKind.Sprite => { return s.payloads[i]; },
-		DrawKind.Anim => { return s.anims[s.payloads[i]].imageStyle; },
-		_ => { return NO_IMAGE_STYLE; },
-	}
 }
 
 function labelEntry(n: NodeRef, call: string): int32 {
