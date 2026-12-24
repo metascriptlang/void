@@ -4,6 +4,7 @@ import { Scene2D } from "./store";
 import { NodeRef, refOf, liveRow, markChanged, requireKind } from "./nodeRef";
 import { newRow } from "./rows";
 import { putContent } from "./content";
+import { stop } from "../stop";
 
 export function tileGroup(this s: Scene2D): NodeRef {
 	const row: TileGroupRow = {
@@ -80,8 +81,7 @@ function putTile(this s: Scene2D, i: int32, index: int32, cell: TileCell): void 
 	const p: int32 = s.payloads[i];
 	const count: int32 = s.tileCells[p].length as int32;
 	if (index < 0 || index >= count) {
-		console.log(`void2d: setTile(${index}) on tile group ${i}, which holds ${count} tiles`);
-		unreachable;
+		stop(`setTile(${index}) on tile group ${i}, which holds ${count} tiles`);
 	}
 	if (s.tileCells[p][index] == cell) { return; }
 	const kept: boolean = sameShape(s.tileCells[p][index], cell);
@@ -109,11 +109,8 @@ export function setTile(this n: NodeRef, index: int32, cell: TileCell): NodeRef 
 export function setRange(this n: NodeRef, first: int32, count: int32): NodeRef {
 	const i: int32 = n.tileGroupRow("setRange");
 	if (first < 0 || count < 0) {
-		console.log(
-			`void2d: setRange(${first}, ${count}) on tile group ${i}: a range starts at tile 0 ` +
-			"or later and holds 0 tiles or more",
-		);
-		unreachable;
+		stop(`setRange(${first}, ${count}) on tile group ${i}: a range starts at tile 0 ` +
+			"or later and holds 0 tiles or more");
 	}
 	const s: Scene2D = n.scene;
 	const p: int32 = s.payloads[i];

@@ -1,9 +1,9 @@
 import { Homography2D, homographyOfMatrix3d, identityHomography } from "../homography";
 import { NodeRef, liveRow, putProjection } from "./nodeRef";
+import { stop } from "../stop";
 
 function stopOnMatrix3d(what: string): void {
-	console.log(`void2d: setTransform3d ${what}`);
-	unreachable;
+	stop(`setTransform3d ${what}`);
 }
 
 // CSS transform-style flat (CSS Transforms 2 §6): the subtree is flattened into the node's plane,

@@ -5,6 +5,7 @@ import { DrawKind, Changed, Scroll2D } from "./records";
 import { NO_NODE_2D, NO_PAYLOAD, Scene2D } from "./store";
 import { NodeRef, refOf, liveRow, markChanged, requireKind } from "./nodeRef";
 import { sized } from "./rows";
+import { stop } from "../stop";
 
 const NO_SCROLL: Scroll2D = {
 	x: 0.0, y: 0.0, bounded: false, bounds: { xMin: 0.0, yMin: 0.0, xMax: 0.0, yMax: 0.0 },
@@ -80,9 +81,8 @@ export function setMaskRadii(this n: NodeRef, radii: CornerRadii): NodeRef {
 	requireKind(n, i, DrawKind.Mask, "setMaskRadii", "corner radii");
 	if (radii.topLeft < 0.0 || radii.topRight < 0.0 || radii.bottomRight < 0.0
 			|| radii.bottomLeft < 0.0) {
-		console.log(`void2d: setMaskRadii takes radii of zero or more, not ${radii.topLeft}, ` +
+		stop(`setMaskRadii takes radii of zero or more, not ${radii.topLeft}, ` +
 			`${radii.topRight}, ${radii.bottomRight}, ${radii.bottomLeft}`);
-		unreachable;
 	}
 	const s: Scene2D = n.scene;
 	if (n.scroll().radii == radii) { return n; }

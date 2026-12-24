@@ -4,6 +4,7 @@ import { DrawKind, Changed, Content2D } from "./records";
 import { NO_PAYLOAD, Scene2D } from "./store";
 import { NodeRef, refOf, liveRow, markChanged, requireKind } from "./nodeRef";
 import { newRow, sized } from "./rows";
+import { stop } from "../stop";
 
 export function content(this n: NodeRef): Content2D {
 	return n.scene.contents[n.liveRow("content")];
@@ -27,8 +28,7 @@ export function setSize(this n: NodeRef, w: float32, h: float32): NodeRef {
 }
 
 function stopOnBadIconSize(w: float32, h: float32): void {
-	console.log(`void2d: icon asked for a ${w}x${h} box; both sides must be zero or more`);
-	unreachable;
+	stop(`icon asked for a ${w}x${h} box; both sides must be zero or more`);
 }
 
 export function icon(this s: Scene2D, id: IconId, w: float32, h: float32, color: Color): NodeRef {

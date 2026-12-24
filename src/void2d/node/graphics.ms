@@ -6,6 +6,7 @@ import { Scene2D } from "./store";
 import { NodeRef, refOf, liveRow, markChanged } from "./nodeRef";
 import { newRow } from "./rows";
 import { reshape } from "./tiles";
+import { stop } from "../stop";
 
 export function dropPictureMask(m: GraphicsMesh): void {
 	if (m.maskTile >= 0) { releasePictureMask(m.maskTile); }
@@ -36,11 +37,8 @@ export function clear(this n: NodeRef): NodeRef {
 	const s: Scene2D = n.scene;
 	const kind: DrawKind = s.kinds[i];
 	if (kind !== DrawKind.Graphics && kind !== DrawKind.TileGroup) {
-		console.log(
-			`void2d: clear asked of a ${kind.toString()} node; only a Graphics or a TileGroup ` +
-			"can be cleared",
-		);
-		unreachable;
+		stop(`clear asked of a ${kind.toString()} node; only a Graphics or a TileGroup ` +
+			"can be cleared");
 	}
 	const p: int32 = s.payloads[i];
 	if (kind === DrawKind.TileGroup) {

@@ -5,6 +5,7 @@ import { Changed } from "./records";
 import { Scene2D } from "./store";
 import { NodeRef, liveRow, markChanged } from "./nodeRef";
 import { SMOOTH_CLAMP_SAMPLER, samplerAt } from "./shader";
+import { stop } from "../stop";
 
 export function filterChain(this n: NodeRef): FilterChain {
 	return n.scene.filters[n.liveRow("filterChain")];
@@ -56,11 +57,10 @@ export function shaderFilter(
 		inputParam >= count || inputParam < -1 || sourceParam >= count || sourceParam < -1 ||
 		(inputParam >= 0 && inputParam == sourceParam) ||
 		(samplers.length > 0 && (samplers.length as int32) != given)) {
-		console.log(`void2d: shaderFilter '${shaderName(shader.index)}' takes a block of ` +
+		stop(`shaderFilter '${shaderName(shader.index)}' takes a block of ` +
 			`${floats} floats and ${count} textures, given ${block.length} floats, ${given} ` +
 			`textures besides input param ${inputParam} and source param ${sourceParam}, ` +
 			`${samplers.length} samplers`);
-		unreachable;
 	}
 	let copy: Vec<float32> = [];
 	for (let k: int32 = 0; k < floats; k++) { copy.push(block[k]); }

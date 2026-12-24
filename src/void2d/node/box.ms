@@ -12,6 +12,7 @@ import { NO_PAYLOAD, Scene2D } from "./store";
 import { NodeRef, refOf, liveRow, markChanged } from "./nodeRef";
 import { sized } from "./rows";
 import { putPaint } from "./paint";
+import { stop } from "../stop";
 
 export function rect(this s: Scene2D, w: float32, h: float32, color: Color): NodeRef {
 	const i: int32 = s.sized(DrawKind.Rect, NO_BOX_STYLE, w, h);
@@ -34,9 +35,8 @@ export function setBoxStyle(this n: NodeRef, style: BoxStyle): NodeRef {
 }
 
 function stopOnUnpaintable(call: string, actual: DrawKind): void {
-	console.log(`void2d: ${call} asked of a ${actual.toString()} node; ` +
+	stop(`${call} asked of a ${actual.toString()} node; ` +
 		"only a Group or a Rect can take a background");
-	unreachable;
 }
 
 function takePaintable(this n: NodeRef, i: int32, call: string): void {

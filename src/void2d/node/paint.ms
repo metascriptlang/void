@@ -6,18 +6,16 @@ import { claimRow } from "../freeRows";
 import { Changed, NO_COLOR_MATRIX_ROW, Paint2D } from "./records";
 import { Scene2D } from "./store";
 import { NodeRef, liveRow, markChanged } from "./nodeRef";
+import { stop } from "../stop";
 
 export function paint(this n: NodeRef): Paint2D { return n.scene.paints[n.liveRow("paint")]; }
 
 function stopOnMovedColorMatrix(): void {
-	console.log("void2d: setPaint cannot move a node's color matrix row; " +
-		"setColorMatrix sets the matrix");
-	unreachable;
+	stop("setPaint cannot move a node's color matrix row; setColorMatrix sets the matrix");
 }
 
 function stopOnMovedShader(): void {
-	console.log("void2d: setPaint cannot move a node's shader row; setShader sets the shader");
-	unreachable;
+	stop("setPaint cannot move a node's shader row; setShader sets the shader");
 }
 
 export function putPaint(this s: Scene2D, i: int32, p: Paint2D): void {

@@ -3,15 +3,15 @@ import { DrawKind } from "./records";
 import { NO_NODE_2D, View2D, Scene2D } from "./store";
 import { NodeRef, liveRow } from "./nodeRef";
 import { ownScroll } from "./mask";
+import { stop } from "../stop";
 
 // h2d.Interactive.shape: hitTest answers by this polygon (non-zero winding), in the node's own
 // units, instead of by its rectangle; no points gives the rectangle back.
 export function setHitShape(this n: NodeRef, points: Readonly<Span<Vec2>>): NodeRef {
 	const i: int32 = n.liveRow("setHitShape");
 	if (n.scene.kinds[i] === DrawKind.Mask || points.length == 1 || points.length == 2) {
-		console.log(`void2d: setHitShape on node ${i} takes no points or at least 3, not ` +
+		stop(`setHitShape on node ${i} takes no points or at least 3, not ` +
 			`${points.length}, and no Mask, which is hit by its rect and setMaskRadii`);
-		unreachable;
 	}
 	if (points.length == 0) {
 		n.scene.hitShapes.delete(i);

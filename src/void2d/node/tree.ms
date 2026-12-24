@@ -5,6 +5,7 @@ import { NO_NODE_2D, NO_PAYLOAD, Scene2D } from "./store";
 import { NodeRef, refOf, liveRow, markChanged } from "./nodeRef";
 import { dropPictureMask } from "./graphics";
 import { releaseLayout } from "./layout";
+import { stop } from "../stop";
 
 export function settle(this s: Scene2D, parent: int32, at: int32): void {
 	const child: int32 = s.children[parent][at];
@@ -81,20 +82,13 @@ export function addChildAt(this n: NodeRef, c: NodeRef, index: int32): NodeRef {
 	const child: int32 = c.liveRow("addChildAt");
 	const s: Scene2D = n.scene;
 	if (c.scene !== s) {
-		console.log(`void2d: addChild of node ${child} from another scene under node ${parent}`);
-		unreachable;
+		stop(`addChild of node ${child} from another scene under node ${parent}`);
 	}
-	if (child == s.root) {
-		console.log(`void2d: addChild of the scene root under node ${parent}`);
-		unreachable;
-	}
+	if (child == s.root) { stop(`addChild of the scene root under node ${parent}`); }
 	let up: int32 = parent;
 	while (up != NO_NODE_2D) {
 		if (up == child) {
-			console.log(
-				`void2d: addChild would put node ${child} under node ${parent}, which is inside it`,
-			);
-			unreachable;
+			stop(`addChild would put node ${child} under node ${parent}, which is inside it`);
 		}
 		up = s.parents[up];
 	}
@@ -162,8 +156,7 @@ export function getChildAt(this n: NodeRef, index: int32): NodeRef {
 	const i: int32 = n.liveRow("getChildAt");
 	const count: int32 = n.scene.children[i].length as int32;
 	if (index < 0 || index >= count) {
-		console.log(`void2d: getChildAt(${index}) on node ${i}, which has ${count} children`);
-		unreachable;
+		stop(`getChildAt(${index}) on node ${i}, which has ${count} children`);
 	}
 	return n.scene.refOf(n.scene.children[i][index]);
 }

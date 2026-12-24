@@ -10,6 +10,7 @@ import { Shader2D, shaderBlockFloats, shaderName, shaderTextureCount } from "../
 import { Changed, NO_SHADER_ROW } from "./records";
 import { Scene2D } from "./store";
 import { NodeRef, liveRow, markChanged } from "./nodeRef";
+import { stop } from "../stop";
 
 export const SMOOTH_CLAMP_SAMPLER: int32 = 2;
 
@@ -18,9 +19,8 @@ export function samplerAt(
 ): int32 {
 	const sampler: int32 = samplers.length > 0 ? samplers[k] : SMOOTH_CLAMP_SAMPLER;
 	if (sampler < 0 || sampler > 3) {
-		console.log(`void2d: ${call} '${shaderName(shader.index)}' given sampler ${sampler}; ` +
+		stop(`${call} '${shaderName(shader.index)}' given sampler ${sampler}; ` +
 			"a sampler index is 0 to 3");
-		unreachable;
 	}
 	return sampler;
 }
@@ -53,10 +53,9 @@ export function setShader(
 	const count: int32 = shaderTextureCount(shader.index);
 	if ((block.length as int32) != floats || (textures.length as int32) != count ||
 		(samplers.length > 0 && (samplers.length as int32) != count)) {
-		console.log(`void2d: shader '${shaderName(shader.index)}' takes a block of ${floats} ` +
+		stop(`shader '${shaderName(shader.index)}' takes a block of ${floats} ` +
 			`floats and ${count} textures with their samplers, given ${block.length} floats, ` +
 			`${textures.length} textures, ${samplers.length} samplers`);
-		unreachable;
 	}
 	const bound: AppTexture[] = [];
 	for (let t: int32 = 0; t < count; t++) {

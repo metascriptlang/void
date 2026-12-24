@@ -6,6 +6,7 @@ when (voidProfiler) {
 }
 import { DrawKind, Changed, Local2D } from "./records";
 import { NO_NODE_2D, NodeId2D, Scene2D } from "./store";
+import { stop } from "../stop";
 
 // msc emits the copy of a NodeRef into this module's C file, and --release links without LTO: the
 // setters an animation runs each frame stay here, where clang can inline the handle they return.
@@ -27,18 +28,12 @@ export function isLive(this n: NodeRef): boolean {
 
 export function liveRow(this n: NodeRef, call: string): int32 {
 	if (n.isLive()) { return n.id.index; }
-	if (n.scene.closed) {
-		console.log(`void2d: ${call} on node ${n.id.index} of a closed scene`);
-		unreachable;
-	}
+	if (n.scene.closed) { stop(`${call} on node ${n.id.index} of a closed scene`); }
 	const i: int32 = n.id.index;
 	const rows: int32 = n.scene.generations.length as int32;
 	const now: int32 = i >= 0 && i < rows ? n.scene.generations[i] : 0;
-	console.log(
-		`void2d: ${call} on stale node ${i}: the handle has generation ${n.id.generation}, ` +
-		`the row ${now}`,
-	);
-	unreachable;
+	stop(`${call} on stale node ${i}: the handle has generation ${n.id.generation}, ` +
+		`the row ${now}`);
 	return i;
 }
 
@@ -47,11 +42,7 @@ export function requireKind(
 ): void {
 	const actual: DrawKind = n.scene.kinds[i];
 	if (actual === kind) { return; }
-	console.log(
-		`void2d: ${call} asked of a ${actual.toString()} node; ` +
-		`only a ${kind.toString()} has ${what}`,
-	);
-	unreachable;
+	stop(`${call} asked of a ${actual.toString()} node; only a ${kind.toString()} has ${what}`);
 }
 
 export function kind(this n: NodeRef): DrawKind { return n.scene.kinds[n.liveRow("kind")]; }

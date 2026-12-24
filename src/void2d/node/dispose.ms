@@ -10,6 +10,7 @@ import { defaultOrder, defaultPaint, noLayout } from "./rows";
 import { emptyMesh } from "./graphics";
 import { releaseLayout } from "./layout";
 import { detach } from "./tree";
+import { stop } from "../stop";
 
 const LAST_GENERATION: int32 = 2147483647;
 const NO_FRAMES: Tile[] = [];
@@ -79,10 +80,7 @@ function freeRow(this s: Scene2D, i: int32): void {
 export function dispose(this n: NodeRef): void {
 	const top: int32 = n.liveRow("dispose");
 	const s: Scene2D = n.scene;
-	if (top == s.root) {
-		console.log("void2d: dispose asked of the scene root");
-		unreachable;
-	}
+	if (top == s.root) { stop("dispose asked of the scene root"); }
 	s.freeSubtree(top);
 }
 

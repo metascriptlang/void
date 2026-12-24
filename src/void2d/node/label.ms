@@ -25,6 +25,7 @@ import { DrawKind, Changed } from "./records";
 import { Scene2D } from "./store";
 import { NodeRef, refOf, liveRow, markChanged, requireKind } from "./nodeRef";
 import { newRow } from "./rows";
+import { stopIn } from "../stop";
 
 export function label(this s: Scene2D, text: string, size: float32, color: Color): NodeRef {
 	const payload: int32 = allocateLabelText();
@@ -233,8 +234,7 @@ export function setForceWidth(this n: NodeRef, cell: float32): NodeRef {
 export function setOutline(this n: NodeRef, width: float32, color: Color): NodeRef {
 	const i: int32 = n.labelRow("setOutline");
 	if (!(width >= 0.0)) {
-		console.log(`void2d text outline: setOutline width ${width} is not zero or above`);
-		unreachable;
+		stopIn("text outline", `setOutline width ${width} is not zero or above`);
 	}
 	setLabelOutline(n.scene.payloads[i], width, color);
 	n.scene.markChanged(i, Changed.Text);

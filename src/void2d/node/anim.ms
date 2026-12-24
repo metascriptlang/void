@@ -5,6 +5,7 @@ import { DrawKind, Changed, NO_FRAME, AnimFrames } from "./records";
 import { Scene2D } from "./store";
 import { NodeRef, refOf, liveRow, markChanged, requireKind } from "./nodeRef";
 import { sized } from "./rows";
+import { stop } from "../stop";
 
 export function frameIndex(this a: AnimFrames): int32 {
 	if ((a.frames.length as int32) == 0) { return NO_FRAME; }
@@ -70,10 +71,7 @@ function landing(this a: AnimFrames, dt: float32): AnimLanding {
 }
 
 export function advanceAnim(this s: Scene2D, payload: int32, dt: float32): void {
-	if (dt < 0.0) {
-		console.log(`void2d: an Anim was advanced by ${dt} s; time only moves forward`);
-		unreachable;
-	}
+	if (dt < 0.0) { stop(`an Anim was advanced by ${dt} s; time only moves forward`); }
 	if (s.anims[payload].paused || (s.anims[payload].frames.length as int32) == 0) { return; }
 	s.anims[payload].clock = s.anims[payload].clock + dt * s.anims[payload].speed;
 	const landed: AnimLanding = s.anims[payload].landing(dt);
@@ -96,9 +94,7 @@ export function animDueSeconds(this a: AnimFrames): float32 {
 	let nudge: float32 = (due > 0.000001 ? due : 0.000001) * 0.0000001;
 	for (let k: int32 = 0; a.landing(due).current == a.current; k++) {
 		if (k == 64) {
-			console.log(`void2d: an Anim on frame ${a.current} with ${a.carryMs} ms carried ` +
-				"never changes frame");
-			unreachable;
+			stop(`an Anim on frame ${a.current} with ${a.carryMs} ms carried never changes frame`);
 		}
 		due = due + nudge;
 		nudge = nudge * 2.0;
@@ -134,10 +130,7 @@ export function setFrame(this n: NodeRef, index: int32): NodeRef {
 	const s: Scene2D = n.scene;
 	const p: int32 = s.payloads[i];
 	const len: int32 = s.anims[p].frames.length as int32;
-	if (index < 0 || index >= len) {
-		console.log(`void2d: setFrame(${index}) on an Anim of ${len} frames`);
-		unreachable;
-	}
+	if (index < 0 || index >= len) { stop(`setFrame(${index}) on an Anim of ${len} frames`); }
 	const shown: int32 = s.anims[p].frameIndex();
 	s.anims[p].current = index;
 	s.anims[p].carryMs = 0.0;
@@ -153,13 +146,11 @@ export function setFrameDelays(this n: NodeRef, delaysMs: Vec<int32>): NodeRef {
 	const count: int32 = delaysMs.length as int32;
 	const len: int32 = s.anims[p].frames.length as int32;
 	if (count != 0 && count != len) {
-		console.log(`void2d: setFrameDelays got ${count} delays for an Anim of ${len} frames`);
-		unreachable;
+		stop(`setFrameDelays got ${count} delays for an Anim of ${len} frames`);
 	}
 	for (let k: int32 = 0; k < count; k++) {
 		if (delaysMs[k] <= 0) {
-			console.log(`void2d: setFrameDelays frame ${k} has a delay of ${delaysMs[k]} ms`);
-			unreachable;
+			stop(`setFrameDelays frame ${k} has a delay of ${delaysMs[k]} ms`);
 		}
 	}
 	s.anims[p].delaysMs = delaysMs;
@@ -174,10 +165,7 @@ export function setFrames(this n: NodeRef, frames: Tile[]): NodeRef {
 	const delays: int32 = s.anims[p].delaysMs.length as int32;
 	const len: int32 = frames.length as int32;
 	if (delays != 0 && delays != len) {
-		console.log(
-			`void2d: setFrames got ${len} frames for an Anim holding ${delays} frame delays`,
-		);
-		unreachable;
+		stop(`setFrames got ${len} frames for an Anim holding ${delays} frame delays`);
 	}
 	s.anims[p].frames = frames;
 	s.anims[p].current = 0;
@@ -189,10 +177,7 @@ export function setFrames(this n: NodeRef, frames: Tile[]): NodeRef {
 
 export function setFps(this n: NodeRef, fps: float32): NodeRef {
 	const i: int32 = n.animRow("setFps");
-	if (!(fps >= 0.0)) {
-		console.log(`void2d: setFps(${fps}) on an Anim; a frame rate is 0 or more`);
-		unreachable;
-	}
+	if (!(fps >= 0.0)) { stop(`setFps(${fps}) on an Anim; a frame rate is 0 or more`); }
 	const p: int32 = n.scene.payloads[i];
 	n.scene.anims[p].fps = fps;
 	n.scene.anims[p].carryMs = 0.0;
@@ -201,10 +186,7 @@ export function setFps(this n: NodeRef, fps: float32): NodeRef {
 
 export function setSpeed(this n: NodeRef, speed: float32): NodeRef {
 	const i: int32 = n.animRow("setSpeed");
-	if (speed < 0.0) {
-		console.log(`void2d: setSpeed(${speed}) on an Anim; a speed is 0 or more`);
-		unreachable;
-	}
+	if (speed < 0.0) { stop(`setSpeed(${speed}) on an Anim; a speed is 0 or more`); }
 	n.scene.anims[n.scene.payloads[i]].speed = speed;
 	return n;
 }
