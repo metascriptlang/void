@@ -141,21 +141,19 @@ function sineOfAcute(angle: float32): float32 {
 		0.16666667) * s + 1.0) * angle;
 }
 
+// Below it the two are one rotation in float32, and the sines' quotient has no digits left
+// (glam's Quat::slerp, sse2/quat.rs:655-657 at 0.34.2; Heaps' Quat.hx gives up at 0.0001, where a
+// plain lerp is 2.5e-5 short of a unit).
+const SLERP_LEAST: float32 = 1.1920929e-7;
+
 export function slerp(this a: Quat, b: Quat, k: float32): Quat {
-	let cosTheta: float32 = a.dot(b);
-	let target: Quat = b;
-	if (cosTheta < 0.0) {
-		cosTheta = -cosTheta;
-		target = { x: -b.x, y: -b.y, z: -b.z, w: -b.w };
-	}
-	let keep: float32 = 1.0 - k;
-	let toward: float32 = k;
-	if (1.0 - cosTheta > 0.0001) {
-		const omega: float32 = acosOfPositive(cosTheta);
-		const inverseSine: float32 = 1.0 / sineOfAcute(omega);
-		keep = sineOfAcute((1.0 - k) * omega) * inverseSine;
-		toward = sineOfAcute(k * omega) * inverseSine;
-	}
+	const cosTheta: float32 = Math.abs(a.dot(b)) as float32;
+	if (!(1.0 - cosTheta > SLERP_LEAST)) { return a.nlerp(b, k); }
+	const target: Quat = a.dot(b) < 0.0 ? { x: -b.x, y: -b.y, z: -b.z, w: -b.w } : b;
+	const omega: float32 = acosOfPositive(cosTheta);
+	const inverseSine: float32 = 1.0 / sineOfAcute(omega);
+	const keep: float32 = sineOfAcute((1.0 - k) * omega) * inverseSine;
+	const toward: float32 = sineOfAcute(k * omega) * inverseSine;
 	return {
 		x: keep * a.x + toward * target.x,
 		y: keep * a.y + toward * target.y,

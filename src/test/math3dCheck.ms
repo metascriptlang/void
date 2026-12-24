@@ -188,6 +188,18 @@ test "slerp keeps to the sines of its angle at every angle up to a half turn" {
 	}
 }
 
+test "slerp of keys a degree or less apart stays a unit quaternion on its way" {
+	for (const degrees of [0.0001, 0.01, 0.1, 0.5, 1.0, 1.6, 1.7]) {
+		const half: float64 = degrees * Math.PI / 360.0;
+		const near: Quat = { x: 0.0, y: Math.sin(half) as float32, z: 0.0, w: Math.cos(half) as float32 };
+		for (const k of [0.25, 0.5, 0.75]) {
+			const turned: Quat = identityQuat().slerp(near, k as float32);
+			assert Math.abs(Math.sqrt(turned.dot(turned)) - 1.0) < 0.0000005;
+			assert Math.abs((turned.y as float64) - Math.sin(half * k)) < 0.0000005;
+		}
+	}
+}
+
 test "slerp takes the short way when quats point apart" {
 	const a: Quat = identityQuat();
 	const b: Quat = axisAngle(vec3(0.0, 1.0, 0.0), 0.8);
