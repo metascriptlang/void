@@ -1,0 +1,104 @@
+// The depth-only passes' programs and their draws: a shadow map's from its light, the ambient
+// occlusion's from the camera.
+import {
+	Program, ProgramKey, ProgramError, castIn, programRow, uniformBlockLength, withStoredJoints,
+} from "./gpu3d";
+import { PixelFormat } from "../gpu/door";
+import { RenderState } from "../gpu/state";
+import { TargetLayout } from "../gpu/target";
+import { Material, UniformBlock } from "./material";
+import { familyOf, programFor } from "./appMaterial";
+import {
+	DrawContext, DrawItem, NO_SCENE_TEXTURE, drawnFor, drawBatchWith, drawItemWith, endListRows, sameBatch,
+	stageListRows,
+} from "./draw";
+
+export const DEPTH_LAYOUT: TargetLayout = {
+	color0: PixelFormat.None,
+	color1: PixelFormat.None,
+	color2: PixelFormat.None,
+	color3: PixelFormat.None,
+	depth: PixelFormat.Depth,
+	sampleCount: 1,
+};
+
+// Both are indexed like the context's materials; `checked` is resolve's per-call memo.
+export struct DepthPrograms {
+	keys: Vec<ProgramKey>;
+	checked: Vec<boolean>;
+}
+
+export function none(this typeof DepthPrograms): DepthPrograms { return { keys: [], checked: [] }; }
+
+// Finds the depth program of each material that `draws` keeps an item of, and answers how many
+// items that is.
+export function resolve(
+	this ref programs: DepthPrograms,
+	context: DrawContext,
+	items: Readonly<Span<DrawItem>>,
+	draws: (item: Readonly<DrawItem>, material: Readonly<Material>) => boolean,
+): Result<int32, ProgramError> {
+	const materials: int32 = context.materials.length as int32;
+	while ((programs.keys.length as int32) < materials) {
+		programs.keys.push(ProgramKey.of(Program.Lit));
+		programs.checked.push(false);
+	}
+	for (let m = 0; m < materials; m++) { programs.checked[m] = false; }
+	let count: int32 = 0;
+	for (let i = 0; i < (items.length as int32); i++) {
+		const at: int32 = items[i].material.index;
+		if (!draws(items[i], context.materials[at])) { continue; }
+		if (!programs.checked[at]) {
+			programs.keys[at] = try depthProgram(context.materials[at]);
+			programs.checked[at] = true;
+		}
+		count = count + 1;
+	}
+	return Result.ok(count);
+}
+
+function depthProgram(material: Readonly<Material>): Result<ProgramKey, ProgramError> {
+	const cast: ProgramKey = try castIn(material.program);
+	const family: int32 = material.appFamily;
+	const key: ProgramKey = cast.withStoredJoints(family);
+	if (family != 0 && familyOf(family).programFor(programRow(key)) < 0) {
+		return Result.err(ProgramError.AppMaterialRow);
+	}
+	const block: Readonly<UniformBlock> = material.uniforms;
+	if (block.length > 0 && block.length < uniformBlockLength(key, block.slot)) {
+		return Result.err(ProgramError.BlockShort);
+	}
+	return Result.ok(key);
+}
+
+export function keyFor(this programs: Readonly<DepthPrograms>, item: Readonly<DrawItem>): ProgramKey {
+	return drawnFor(programs.keys[item.material.index], false, item.morph !== null);
+}
+
+// The items of `order` into the open pass, neighbours that differ only in world as one draw.
+export function drawDepths(
+	context: DrawContext,
+	items: Readonly<Span<DrawItem>>,
+	order: Readonly<Span<int32>>,
+	programs: Readonly<DepthPrograms>,
+	globals: Readonly<Span<UniformBlock>>,
+	stateOf: (material: Readonly<Material>) => RenderState,
+): void {
+	stageListRows(context, items, order);
+	const count: int32 = order.length as int32;
+	let i: int32 = 0;
+	while (i < count) {
+		const first: int32 = order[i];
+		const program: ProgramKey = programs.keyFor(items[first]);
+		const state: RenderState = stateOf(context.materials[items[first].material.index]);
+		let end: int32 = i + 1;
+		while (end < count && items[first].sameBatch(items[order[end]])) { end = end + 1; }
+		if (end - i == 1) {
+			drawItemWith(context, items[first], program, state, DEPTH_LAYOUT, globals, NO_SCENE_TEXTURE);
+		} else {
+			drawBatchWith(context, items, order[i..end], program, state, DEPTH_LAYOUT, globals, NO_SCENE_TEXTURE);
+		}
+		i = end;
+	}
+	endListRows(context);
+}

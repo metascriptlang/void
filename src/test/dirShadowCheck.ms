@@ -69,6 +69,7 @@ import {
 	castsAll,
 } from "../void3d/dirShadowMap";
 import { Bounds3D } from "../void3d/bounds";
+import { keyFor } from "../void3d/depthDraw";
 import {
 	CameraBasis, Camera3D, CameraView, CameraError, CameraProjection, ProjectionKind,
 } from "../void3d/camera";
@@ -367,6 +368,18 @@ test "castsAll returns the error of the first failing item in item order" {
 	assert !again.ok && again.error == ProgramError.BlockShort;
 }
 
+test "a mesh the GPU morphs casts its morphed shape, not the one it rests in" {
+	const context: DrawContext = DrawContext.withUniformCapacity(DIR_SHADOW_UNIFORM_LENGTH);
+	const map: Result<DirShadowMap, ShadowError> = DirShadowMap.create(context, 64);
+	assert map.ok;
+	if (!map.ok) { return; }
+	const none: UniformBlock = { store: 0, slot: 0, offset: 0, length: 0, generation: 0 };
+	const rigid: DrawItem = itemOf(context, castingMaterial(context, ProgramKey.of(Program.Lit), none));
+	const bent: DrawItem = { ...rigid, morph: { descriptor: 1, slab: 0, bounds: Bounds3D.empty() } };
+	assert map.value.castsAll([rigid, bent]).ok;
+	assert !map.value.cast.keyFor(rigid).morphed && map.value.cast.keyFor(bent).morphed;
+}
+
 test "castsAll keys each material once, counts every caster, and rereads a changed material" {
 	const context: DrawContext = DrawContext.withUniformCapacity(DIR_SHADOW_UNIFORM_LENGTH);
 	const map: Result<DirShadowMap, ShadowError> = DirShadowMap.create(context, 64);
@@ -382,15 +395,15 @@ test "castsAll keys each material once, counts every caster, and rereads a chang
 	];
 	const counted: Result<int32, ProgramError> = map.value.castsAll(items);
 	assert counted.ok && counted.value == 3;
-	assert map.value.cast[lit.index] == castAs(ProgramKey.of(Program.Lit));
+	assert map.value.cast.keys[lit.index] == castAs(ProgramKey.of(Program.Lit));
 	const textured: ProgramKey = ProgramKey.of(Program.LitTextured);
 	context.materials[lit.index].program = textured;
 	const later: MaterialId = castingMaterial(context, ProgramKey.of(Program.UnlitTextured), none);
 	items.push(itemOf(context, later));
 	const recounted: Result<int32, ProgramError> = map.value.castsAll(items);
 	assert recounted.ok && recounted.value == 4;
-	assert map.value.cast[lit.index] == castAs(textured);
-	assert map.value.cast[later.index] == castAs(ProgramKey.of(Program.UnlitTextured));
+	assert map.value.cast.keys[lit.index] == castAs(textured);
+	assert map.value.cast.keys[later.index] == castAs(ProgramKey.of(Program.UnlitTextured));
 }
 
 test "a frame with a shadow map refuses a caster with no shadow output before it writes" {

@@ -10,13 +10,7 @@ export { ShadowSamplingKind } from "./shadowSamplingKind";
 import { Vec3, Vec4, Mat4, vec3, vec4, identity } from "../math/math3d";
 import { STEP_SHADOW_SETUP, STEP_SHADOW_CASTERS, STEP_SHADOW_CULL, stepClock, endStep } from "./frameSteps";
 import {
-	Program,
-	ProgramKey,
 	ProgramError,
-	castIn,
-	withStoredJoints,
-	programRow,
-	uniformBlockLength,
 	VERTEX_UNIFORM_SLOT,
 	VERTEX_UNIFORM_LENGTH,
 	SHADOW_UNIFORM_SLOT,
@@ -47,25 +41,19 @@ import { FilterMode, Wrap, RenderState } from "../gpu/state";
 import { Feature, hasFeature } from "../gpu/feature";
 import {
 	ColorAttachment,
-	TargetLayout,
 	Sampler,
 	beginPass,
 } from "../gpu/target";
 import { ArrayTarget } from "../gpu/arrayTarget";
 import { Material, UniformBlock, Phase, ShadowCasting, shadowFace } from "./material";
-import { familyOf, programFor } from "./appMaterial";
+import { DEPTH_LAYOUT, DepthPrograms, drawDepths, none, resolve } from "./depthDraw";
 import {
 	DrawContext,
 	DrawItem,
 	SceneTexture,
-	NO_SCENE_TEXTURE,
 	reserveUniforms,
 	writeUniforms,
-	drawBatchWith,
-	drawItemWith,
 	localBounds,
-	stageListRows,
-	endListRows,
 } from "./draw";
 import { UniformError, ownRange, disownRange } from "./uniformPool";
 import {
@@ -132,9 +120,7 @@ export interface DirShadowMap {
 	sampler: Sampler;
 	casters: PassList;
 	layerCasters: PassList;
-	// Both are indexed like the context's materials; castChecked is castsAll's per-call memo.
-	cast: Vec<ProgramKey>;
-	castChecked: Vec<boolean>;
+	cast: DepthPrograms;
 	cameraBlock: UniformBlock;
 	shadowBlock: UniformBlock;
 	cameraValues: Vec<float32>;
@@ -156,15 +142,6 @@ export const DIR_SHADOW_UNIFORM_LENGTH: int32 = VERTEX_UNIFORM_LENGTH + SHADOW_U
 export const DEFAULT_SHADOW_BIAS: float32 = 0.01;
 
 const TEXEL_DIAGONAL: float32 = Math.SQRT2 as float32;
-
-export const SHADOW_LAYOUT: TargetLayout = {
-	color0: PixelFormat.None,
-	color1: PixelFormat.None,
-	color2: PixelFormat.None,
-	color3: PixelFormat.None,
-	depth: PixelFormat.Depth,
-	sampleCount: 1,
-};
 
 const FAR_DEPTH: float32 = 1.0;
 // DirShadowMap.calcShadowBounds widens the box by 1% (bounds.scaleCenter(1.01)).
@@ -252,8 +229,7 @@ function buildMap(
 		sampler: { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: 0, generation: 0 },
 		casters: PassList.forPhase(Phase.Opaque),
 		layerCasters: PassList.forPhase(Phase.Opaque),
-		cast: [],
-		castChecked: [],
+		cast: DepthPrograms.none(),
 		cameraBlock: cameraBlock,
 		shadowBlock: shadowBlock,
 		cameraValues: zeroed(VERTEX_UNIFORM_LENGTH),
@@ -270,37 +246,8 @@ export function castsAll(
 	items: Readonly<Span<DrawItem>>,
 ): Result<int32, ProgramError> {
 	if (shadow.closed) { stopOnClosed("castsAll"); }
-	const context: DrawContext = shadow.context;
-	const materials: int32 = context.materials.length as int32;
-	while ((shadow.cast.length as int32) < materials) {
-		shadow.cast.push(ProgramKey.of(Program.Lit));
-		shadow.castChecked.push(false);
-	}
-	for (let m = 0; m < materials; m++) { shadow.castChecked[m] = false; }
-	let count: int32 = 0;
-	for (let i = 0; i < (items.length as int32); i++) {
-		const at: int32 = items[i].material.index;
-		if (context.materials[at].castShadows == ShadowCasting.Off || items[i].notShadowCaster) {
-			continue;
-		}
-		if (!shadow.castChecked[at]) {
-			const cast: Result<ProgramKey, ProgramError> = castIn(context.materials[at].program);
-			if (!cast.ok) { return Result.err(cast.error); }
-			const family: int32 = context.materials[at].appFamily;
-			const key: ProgramKey = cast.value.withStoredJoints(family);
-			if (family != 0 && familyOf(family).programFor(programRow(key)) < 0) {
-				return Result.err(ProgramError.AppMaterialRow);
-			}
-			const block: Readonly<UniformBlock> = context.materials[at].uniforms;
-			if (block.length > 0 && block.length < uniformBlockLength(key, block.slot)) {
-				return Result.err(ProgramError.BlockShort);
-			}
-			shadow.cast[at] = key;
-			shadow.castChecked[at] = true;
-		}
-		count = count + 1;
-	}
-	return Result.ok(count);
+	return shadow.cast.resolve(shadow.context, items, (item, material) =>
+		material.castShadows != ShadowCasting.Off && !item.notShadowCaster);
 }
 
 // The light block holds the direction toward the light (scene.ms collectLights).
@@ -1025,7 +972,7 @@ function drawLayers(
 			layer, LoadAction.Clear, FAR_DEPTH, StoreAction.Store,
 		));
 		if (copied) {
-			drawDepthCopy(shadow.copy, shadow.staticTarget.asTexture(), SHADOW_LAYOUT);
+			drawDepthCopy(shadow.copy, shadow.staticTarget.asTexture(), DEPTH_LAYOUT);
 		}
 		const castStart: float64 = stepClock();
 		drawCasters(shadow, items);
@@ -1058,33 +1005,12 @@ export function casterState(this material: Readonly<Material>): RenderState {
 	return RenderState.defaults().withCulling(material.shadowFace());
 }
 
-// The collected casters into the open pass, neighbours that differ only in world as one draw.
 function drawCasters(shadow: DirShadowMap, items: Readonly<Span<DrawItem>>): void {
-	const context: DrawContext = shadow.context;
 	const clamp: boolean = castersClamp(shadow);
-	stageListRows(context, items, shadow.layerCasters.indices[0..shadow.layerCasters.count]);
-	let i: int32 = 0;
-	while (i < shadow.layerCasters.count) {
-		const index: int32 = shadow.layerCasters.indices[i];
-		const at: int32 = items[index].material.index;
-		const state: RenderState = context.materials[at].casterState().withDepthClamp(clamp);
-		let end: int32 = i + 1;
-		while (end < shadow.layerCasters.count &&
-			items[index].sameBatch(items[shadow.layerCasters.indices[end]])) {
-			end = end + 1;
-		}
-		if (end - i == 1) {
-			drawItemWith(context, items[index], shadow.cast[at], state, SHADOW_LAYOUT,
-				shadow.globals, NO_SCENE_TEXTURE);
-		} else {
-			drawBatchWith(
-				context, items, shadow.layerCasters.indices[i..end], shadow.cast[at], state,
-				SHADOW_LAYOUT, shadow.globals, NO_SCENE_TEXTURE,
-			);
-		}
-		i = end;
-	}
-	endListRows(context);
+	drawDepths(
+		shadow.context, items, shadow.layerCasters.indices[0..shadow.layerCasters.count], shadow.cast, shadow.globals,
+		(material) => material.casterState().withDepthClamp(clamp),
+	);
 }
 
 export function sceneTexture(this shadow: DirShadowMap): SceneTexture {
