@@ -35,43 +35,41 @@ export function requireOpenShadows(renderer: Renderer, call: string): void {
 	requireOpenShadow(renderer.cubeShadow, call);
 }
 
-export function attachShadow(renderer: Renderer, shadow: DirShadowMap | null): void {
-	if (renderer.closed) { stopOnClosed("attachShadow"); }
-	if (shadow !== null && shadow.context !== renderer.context) { stopOnForeignShadow(); }
-	if (shadow !== null && shadow.isClosed()) { stopOnClosedShadow("attachShadow"); }
-	if (shadow !== null && shadow.kind != ShadowKind.Sun) {
-		stopOnWrongShadow("attachShadow", shadow.kind);
-	}
-	renderer.shadow = shadow;
+function requireShadow(
+	renderer: Renderer,
+	call: string,
+	shadow: DirShadowMap | null,
+	kind: ShadowKind,
+): void {
+	if (renderer.closed) { stopOnClosed(call); }
+	if (shadow === null) { return; }
+	if (shadow.context !== renderer.context) { stopOnForeignShadow(); }
+	requireOpenShadow(shadow, call);
+	if (shadow.kind != kind) { stopOnWrongShadow(call, shadow.kind); }
+}
+
+function takeShadow(renderer: Renderer, shadow: DirShadowMap | null): void {
 	castWithFrame(renderer, shadow);
 	refreshGlobals(renderer);
 	renderer.changed = true;
+}
+
+export function attachShadow(renderer: Renderer, shadow: DirShadowMap | null): void {
+	requireShadow(renderer, "attachShadow", shadow, ShadowKind.Sun);
+	renderer.shadow = shadow;
+	takeShadow(renderer, shadow);
 }
 
 export function attachSpotShadow(renderer: Renderer, shadow: DirShadowMap | null): void {
-	if (renderer.closed) { stopOnClosed("attachSpotShadow"); }
-	if (shadow !== null && shadow.context !== renderer.context) { stopOnForeignShadow(); }
-	if (shadow !== null && shadow.isClosed()) { stopOnClosedShadow("attachSpotShadow"); }
-	if (shadow !== null && shadow.kind != ShadowKind.Spot) {
-		stopOnWrongShadow("attachSpotShadow", shadow.kind);
-	}
+	requireShadow(renderer, "attachSpotShadow", shadow, ShadowKind.Spot);
 	renderer.spotShadow = shadow;
-	castWithFrame(renderer, shadow);
-	refreshGlobals(renderer);
-	renderer.changed = true;
+	takeShadow(renderer, shadow);
 }
 
 export function attachCubeShadow(renderer: Renderer, shadow: DirShadowMap | null): void {
-	if (renderer.closed) { stopOnClosed("attachCubeShadow"); }
-	if (shadow !== null && shadow.context !== renderer.context) { stopOnForeignShadow(); }
-	if (shadow !== null && shadow.isClosed()) { stopOnClosedShadow("attachCubeShadow"); }
-	if (shadow !== null && shadow.kind != ShadowKind.Cube) {
-		stopOnWrongShadow("attachCubeShadow", shadow.kind);
-	}
+	requireShadow(renderer, "attachCubeShadow", shadow, ShadowKind.Cube);
 	renderer.cubeShadow = shadow;
-	castWithFrame(renderer, shadow);
-	refreshGlobals(renderer);
-	renderer.changed = true;
+	takeShadow(renderer, shadow);
 }
 
 // The map whose block reaches the programs: the first of the sun's, the spot's and the point's,
