@@ -11,15 +11,14 @@
 // sampler or colour pipeline. The reason is recorded with the command, so a T1 snapshot says
 // `break: view` rather than leaving a count to be explained.
 
+export { premultipliedBlend, preparePipelines } from "./draw/pipelines";
 import {
-	void2dSetup, void2dWhiteView, void2dSetDpiScale, void2dFrameBegin,
-	void2dGlyphPageView, void2dGlyphUploadCount, void2dGlyphUploadBytes, void2dSetTextGamma,
-	void2dReplay, void2dReplayTargets, void2dReplayList,
-	void2dDrawCallCount, void2dUploadCount, void2dUploadBytes, void2dBuffersAlive,
-	void2dVertexBufferBytes, void2dDroppedFrames,
+	void2dSetup, void2dWhiteView, void2dSetDpiScale, void2dFrameBegin, void2dGlyphPageView,
+	void2dGlyphUploadCount, void2dGlyphUploadBytes, void2dSetTextGamma, void2dReplay,
+	void2dReplayTargets, void2dReplayList, void2dDrawCallCount, void2dUploadCount,
+	void2dUploadBytes, void2dBuffersAlive, void2dVertexBufferBytes, void2dDroppedFrames,
 	void2dAtlasImagesAlive, void2dFrameEnd, void2dFrameSerial, void2dFailPendingTargets,
 	void2dRememberContext, void2dActivateContext,
-	void2dSetPipeline,
 } from "./batcher";
 import { scissorMin, scissorMax, growthTarget as growthTargetOf } from "./coverage";
 import { setCommitHook } from "../gpu/frameCommit";
@@ -29,173 +28,44 @@ import { GlyphPageHandle } from "./glyphAtlas";
 import { gammaRatios, DEFAULT_TEXT_GAMMA, DEFAULT_TEXT_CONTRAST } from "./textGamma";
 import { UiInstance } from "./instance";
 import {
-	CommandKind, BreakReason,
-	COMMAND_FLOATS, EFFECT_FLOATS, VERTEX_FLOATS, NO_EFFECT,
-	CMD_KIND, CMD_BREAK, CMD_VERTEX_OFFSET, CMD_VERTEX_COUNT, CMD_VIEW, CMD_VIEW_HIGH, CMD_BLEND,
-	CMD_SAMPLER, CMD_EFFECT, CMD_CLIP_X, CMD_CLIP_U_X, CMD_ARG0, CMD_RT_MODE, CMD_CLEAR_R,
-	CMD_PIPELINE, CMD_CLIP_ROUND_U, CMD_SHADER, CMD_SHADER_BLOCK, NO_SHADER,
-	EFFECT_GRADIENT_META, EFFECT_GRADIENT_PARAMS, EFFECT_GRADIENT_COLOR0,
-	EFFECT_GRADIENT_COLOR1, EFFECT_GRADIENT_COLOR2, EFFECT_GRADIENT_STOPS, GRADIENT_RAMP_FLOATS,
-	SAMPLER_COUNT, SOURCE_PREMULTIPLIED, samplerIndex,
-	DrawContext2D, currentContext, useContext, useDefaultContext, isDefaultContext, uploaded,
-	spriteInstanceCount,
-	effectField, effectMatrix,
-	uiInstanceCount, pushUiInstance, pushUiInstancePart, recordUiDraw,
-	resetContext, commandCount, targetCommandCount, effectCount, vertexCount, pointCount, drawCommandCount,
-	targetDepth, renderTargetScaleNow, beginTargetList, endTargetList,
-	pushVertex as pushVertexRaw, repeatVertex, pushEffect, pushGradientEffect, recordProjectiveDraw, recordClip,
-	recordBlur, commandHomography,
-	Pipeline, NO_CLIP, Clip, MaskClip, NO_MASK_CLIP, NO_MASK, PaintIndex, pushMaskClip, maskClipAt,
-	RoundClip, NO_ROUND_CLIP, EMPTY_CLIP, instanceClipped, restateClip, scissorFormsDiffer,
-	ScopeRecord, NO_SCOPE, pushScope, scopeRow, resolveScopes,
-	pushSpriteInstance, putSpriteInstance, recordSpriteDraw, pipelineAt, runOffset, commandView,
-	Program2D, PROGRAMS_2D, BLEND_MODES, PIPELINE_SLOTS, pipelineWanted,
-	pipelineSlot, wantPipelineSlot, wantJoinedSprites, commandProgram,
-	commandPipelineSlot, wantedPipelineSlots, pushShaderBlock, shaderBlockField, AppTexture,
-	shaderRowView, shaderRowSampler, SAVED_RUN_FLOATS,
-	shareBlockRow, shareEffectRow,
+	CommandKind, BreakReason, COMMAND_FLOATS, VERTEX_FLOATS, NO_EFFECT, CMD_KIND, CMD_BREAK,
+	CMD_BLEND, CMD_SAMPLER, CMD_EFFECT, CMD_PIPELINE, CMD_SHADER, CMD_SHADER_BLOCK, NO_SHADER,
+	EFFECT_GRADIENT_META, EFFECT_GRADIENT_PARAMS, EFFECT_GRADIENT_COLOR0, EFFECT_GRADIENT_COLOR1,
+	EFFECT_GRADIENT_COLOR2, EFFECT_GRADIENT_STOPS, GRADIENT_RAMP_FLOATS, SOURCE_PREMULTIPLIED,
+	samplerIndex, DrawContext2D, currentContext, useContext, useDefaultContext, isDefaultContext,
+	uploaded, spriteInstanceCount, effectField, effectMatrix, uiInstanceCount, pushUiInstance,
+	pushUiInstancePart, recordUiDraw, resetContext, commandCount, targetCommandCount, effectCount,
+	vertexCount, pointCount, drawCommandCount, targetDepth, renderTargetScaleNow, beginTargetList,
+	endTargetList, pushVertex as pushVertexRaw, repeatVertex, pushEffect, pushGradientEffect,
+	recordProjectiveDraw, recordClip, recordBlur, commandHomography, Pipeline, NO_CLIP, Clip,
+	MaskClip, NO_MASK_CLIP, NO_MASK, PaintIndex, pushMaskClip, maskClipAt, RoundClip, NO_ROUND_CLIP,
+	EMPTY_CLIP, instanceClipped, restateClip, scissorFormsDiffer, ScopeRecord, NO_SCOPE, pushScope,
+	scopeRow, resolveScopes, pushSpriteInstance, putSpriteInstance, recordSpriteDraw, pipelineAt,
+	runOffset, commandView, wantPipelineSlot, wantJoinedSprites, commandPipelineSlot,
+	pushShaderBlock, shaderBlockField, AppTexture, shaderRowView, shaderRowSampler,
+	SAVED_RUN_FLOATS, shareBlockRow, shareEffectRow,
 } from "./displayList";
 import { Bounds2D, Vec2, Color, Tile, Transform2D, Smooth, rgba } from "./types";
 import { Homography2D, identityHomography } from "./homography";
-import { zeroFlags } from "./zeros";
 import { CornerRadii } from "./boxStyle";
 import { roundedRectDistance } from "./sdf";
 import { Mat4 } from "../math/math3d";
 import { sqrtf } from "../math/mat4";
 import { NO_COLOR_MATRIX } from "./effect";
 import {
-	PassState, PixelFormat, passState, frameIndex, contextGeneration, endPass, imageAlive, viewAlive,
-	startAskedPipelines, beginScreenPassWith,
+	PassState, PixelFormat, passState, frameIndex, endPass, imageAlive, viewAlive,
+	beginScreenPassWith,
 } from "../gpu/door";
 import { doorBeginColorPass, doorBlankScreenPass } from "../gpu/doorGpu.ms";
 import { OpeningFill, openingFill } from "./openingFill";
-import {
-	layoutBase, shaderBlockFloats, shaderName, shaderProgramBase, shaderTextureCount,
-} from "./programs.ms";
+import { shaderBlockFloats, shaderName, shaderTextureCount } from "./programs.ms";
 when (voidProfiler) {
 	import { profilerSetup, profilerCollect, profilerFrameOpened } from "./frameMarks";
 }
-import {
-	IndexType, PipelineCache, PipelineStanding, pipelineAhead, pipelineFor,
-} from "../gpu/pipeline";
-import { RenderState, Face, Compare, Blend, BlendMode } from "../gpu/state";
-import { RenderTarget, TargetLayout, SWAPCHAIN_LAYOUT } from "../gpu/target";
+import { BlendMode } from "../gpu/state";
+import { RenderTarget } from "../gpu/target";
 import { fbWidth, fbHeight } from "../host/gpu";
-
-const OFFSCREEN_LAYOUT: TargetLayout = {
-	color0: PixelFormat.Rgba8,
-	color1: PixelFormat.None,
-	color2: PixelFormat.None,
-	color3: PixelFormat.None,
-	depth: PixelFormat.None,
-	sampleCount: 1,
-};
-
-let pipelines: PipelineCache = PipelineCache.empty();
-let resolvedPipelines: Vec<boolean> = zeroFlags(PIPELINE_SLOTS);
-
-function premultipliedSource(factor: Blend): Blend {
-	return factor == Blend.SourceAlpha ? Blend.One : factor;
-}
-
-export function premultipliedBlend(mode: BlendMode): RenderState {
-	const straight: RenderState = RenderState.defaults()
-		.withCulling(Face.None)
-		.withDepth(false, Compare.Always)
-		.withBlendMode(mode);
-	if (mode == BlendMode.Erase) { return straight.withBlend(Blend.Zero, Blend.OneMinusSourceAlpha); }
-	return {
-		...straight,
-		blendSource: premultipliedSource(straight.blendSource),
-		blendAlphaSource: premultipliedSource(straight.blendAlphaSource),
-	};
-}
-
-// The batcher draws the instanced programs over its four-corner unit quad and a mesh by the frame's
-// own indices; the blur and a joined sprite run take their six vertices in order.
-function indexTypeOf(program: Program2D): IndexType {
-	return match (program) {
-		Program2D.Sprite => IndexType.Uint16,
-		Program2D.Ui => IndexType.Uint16,
-		Program2D.SpritePlain => IndexType.Uint16,
-		Program2D.UiPlain => IndexType.Uint16,
-		Program2D.Vertex => IndexType.Uint32,
-		Program2D.VertexPlain => IndexType.Uint32,
-		Program2D.VertexProjective => IndexType.Uint32,
-		Program2D.Blur => IndexType.None,
-		Program2D.SpriteMulti => IndexType.None,
-		Program2D.SpriteMultiPlain => IndexType.None,
-	};
-}
-
-struct SlotPipeline {
-	program: int32;
-	layout: int32;
-	indices: IndexType;
-	state: RenderState;
-	targets: TargetLayout;
-}
-
-function slotPipeline(slot: int32): SlotPipeline {
-	const program: int32 = (slot % PIPELINE_SLOTS) / (BLEND_MODES * 2);
-	return {
-		program: shaderProgramBase(slot / PIPELINE_SLOTS) + program,
-		layout: layoutBase + program,
-		indices: indexTypeOf(program as Program2D),
-		state: premultipliedBlend((slot % BLEND_MODES) as BlendMode),
-		targets: (slot / BLEND_MODES) % 2 == 1 ? OFFSCREEN_LAYOUT : SWAPCHAIN_LAYOUT,
-	};
-}
-
-function forgetLostPipelines(): void {
-	if (contextGeneration() == pipelines.generation) { return; }
-	for (let slot: int32 = 0; slot < (resolvedPipelines.length as int32); slot++) { resolvedPipelines[slot] = false; }
-}
-
-function resolvePipelines(): void {
-	const slots: int32 = wantedPipelineSlots();
-	while ((resolvedPipelines.length as int32) < slots) { resolvedPipelines.push(false); }
-	forgetLostPipelines();
-	for (let slot: int32 = 0; slot < slots; slot++) {
-		if (resolvedPipelines[slot] || !pipelineWanted(slot)) { continue; }
-		const p = slotPipeline(slot);
-		void2dSetPipeline(slot, pipelineFor(
-			pipelines, p.program, p.layout, p.indices != IndexType.None, p.state, p.targets, p.indices,
-		));
-		resolvedPipelines[slot] = true;
-	}
-}
-
-// Whether the slot's pipeline is left to be made here, by resolvePipelines.
-function prepareSlot(slot: int32): boolean {
-	const p = slotPipeline(slot);
-	const standing: PipelineStanding = pipelineAhead(
-		pipelines, p.program, p.layout, p.indices != IndexType.None, p.state, p.targets, p.indices,
-	);
-	if (standing == PipelineStanding.Waits) { return false; }
-	wantPipelineSlot(slot);
-	return true;
-}
-
-const PREPARED_PROGRAMS: Vec<Program2D> = [
-	Program2D.UiPlain, Program2D.VertexPlain, Program2D.SpritePlain,
-	Program2D.Vertex, Program2D.Sprite, Program2D.Ui,
-];
-
-export function preparePipelines(modes: Readonly<Span<BlendMode>>): void {
-	forgetLostPipelines();
-	let left = false;
-	for (let target: int32 = 0; target < 2; target++) {
-		for (const program of PREPARED_PROGRAMS) {
-			for (const mode of modes) {
-				if (prepareSlot(pipelineSlot(program as int32, target, mode as int32))) { left = true; }
-			}
-		}
-	}
-	if (prepareSlot(pipelineSlot(Program2D.Blur as int32, 1, BlendMode.None as int32))) { left = true; }
-	startAskedPipelines();
-	if (left) { resolvePipelines(); }
-}
+import { resolvePipelines } from "./draw/pipelines";
 
 function pushVertex(
 	x: float32, y: float32, u: float32, v: float32,
@@ -204,7 +74,6 @@ function pushVertex(
 	const ctx: DrawContext2D = currentContext();
 	return pushVertexRaw(x - ctx.originX, y - ctx.originY, u, v, r, g, b, a);
 }
-
 
 export function drawCallCount(): int32 { return void2dDrawCallCount(); }
 export function uploadCount(): int32 { return void2dUploadCount(); }
@@ -250,7 +119,6 @@ export function growthTarget(have: int32, need: int32): int32 {
 export function recordedDrawCount(): int32 { return drawCommandCount(); }
 export function recordedCommandCount(): int32 { return commandCount(); }
 export function recordedVertexCount(): int32 { return vertexCount(); }
-
 
 function clearEffect(): void {
 	const ctx: DrawContext2D = currentContext();
@@ -494,7 +362,6 @@ export function splitRun(): boolean {
 	return true;
 }
 
-
 export function closeLaneRun(): boolean {
 	const ctx: DrawContext2D = currentContext();
 	ctx.laneRunWasOpen = ctx.runOpen;
@@ -576,7 +443,6 @@ export function setup2d(): void {
 	when (voidSdfText) { setSdfRegime(true); }
 	setTextGamma(DEFAULT_TEXT_GAMMA, DEFAULT_TEXT_CONTRAST);
 }
-
 
 // h2d has no DPI concept; void2d needs one because snapping and the pixel-exact text regime
 // are stated per device pixel. The logical size is a float — the `as int32` truncation that
@@ -1080,7 +946,6 @@ export function pushRoundedClip(
 	applyClip(d);
 	return supported;
 }
-
 
 export function inScope(): boolean {
 	const l: DrawContext2D = currentContext();
