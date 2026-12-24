@@ -130,12 +130,12 @@ sokol's WebGPU backend does for it:
   reach the shader through the pipeline's group 0 with one dynamic offset per block (sokol's
   uniform system, `_sg_wgpu_uniform_system_*`, `sokol_gfx.h:18387`). sokol sizes it once
   (`sg_desc.uniform_buffer_size`, 4 MiB); Void starts it at 64 KiB and doubles it when a frame
-  fills it (`growUniformRing` in `src/gpu/doorGpu.ms`), because its three frame copies of 4 MiB
+  fills it (`growUniformRing` in `src/gpu/doorGpu/uniforms.ms`), because its three frame copies of 4 MiB
   cost 1.3 to 2.6 ms before the first present on D3D12 (`docs/GPU-MS.md`, the creation-cost table
   of 2026-11-12). A block applied before a growth stays in the old buffer until the frame's
   submit, and a draw whose blocks sit in both binds a group made for that frame.
 - **Textures and samplers** of a draw become a group 1 bind group looked up in a cache keyed
-  by the pipeline and the bound ids (`doorGpu.ms` `cacheGroup`). Keys of one hash live side by side
+  by the pipeline and the bound ids (`doorGpu/bindGroups.ms` `cacheGroup`). Keys of one hash live side by side
   and a full cache gives up the group used longest ago, bgfx's `StateCacheLru` (`renderer.h:578-600`
   @0d1856c). sokol's cache keeps one key a bucket and replaces it (`:18754`, `:18868-18925`), which
   the door did until 2026-12-22: with 1024 buckets, 100 live keys then remade about 8 groups every

@@ -2464,7 +2464,7 @@ its own threads on both sides. `present.ms` is timed at different points in the 
 
 Three changes, measured beside main `136b98fa` and the sokol tree `0cc6351b`, msc `746ddd7bf0c` on every side.
 
-**The uniform ring starts at 64 KiB and doubles when a frame fills it** (`growUniformRing` in `src/gpu/doorGpu.ms`).
+**The uniform ring starts at 64 KiB and doubles when a frame fills it** (`growUniformRing` in `src/gpu/doorGpu/uniforms.ms`).
 On D3D12 a transient uniform buffer gets one upload-heap copy per frame slot when it is made
 (`createBuffer` in `src/webgpu/d3d12/resources.ms`), inside `doorSetup`, so the ring costs nothing inside
 firstPaint and a firstPaint A/B cannot see it (`win-ring1.log`: every row of VM = main and VR = the change inside

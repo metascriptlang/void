@@ -7441,7 +7441,7 @@ of multiplying campfire configurations.
   (273 `TEXT_*` constants) and 9,184,966 B of descriptor functions, about 23 KB each, because the
   JS emit writes every `GPUShaderBinding` literal with all its fields; 158 of the 393 binding
   lists are distinct. Every program is reachable: `gpu3d.ms` `registerPrograms` runs at module
-  init and `doorGpu.ms` `doorRegisterPrograms` calls `source(i)` for each program to derive its
+  init and `doorGpu/programs.ms` `doorRegisterPrograms` calls `source(i)` for each program to derive its
   masks, and `programModules.ms` `gpu3dShaderModule` reads every program from one data table (`src/shader/moduleTable.ms`).
   Campfire draws about five programs (pixelArtLit, pixelArtBillboardCutout,
   pixelArtParticleCutout, pixelArtPost, pixelArtBlit; read from the source, not instrumented),
@@ -7463,7 +7463,7 @@ of multiplying campfire configurations.
   UnderRealm's duel mount on Chrome (release, 1440x900@2) spent 431 ms of a ~950 ms frame in
   `programModuleFor` (ur-online's CPU profile, ledger `~/metascript/.wt/traces/void-worker/web-program-first-draw.md`).
   Three steps followed. A material's binding masks come from a generated reflection table per web arm
-  (`programModules/{wgsl,glsl300es}Reflection.ms`, `doorGpu.ms` `doorRegisterReflectedPrograms`),
+  (`programModules/{wgsl,glsl300es}Reflection.ms`, `doorGpu/programs.ms` `doorRegisterReflectedPrograms`),
   as Godot's web export takes the layout from translation at load and compiles at first bind
   (`drivers/gles3/storage/material_storage.cpp:2259-2336`, `shader_gles3.h:182-213` @e7cfa29): frame
   ~950 -> ~650 ms, ~90 KB of table data per web build. A stage's IR text is parsed once per process
@@ -8009,7 +8009,7 @@ reflectance (`pbr_functions.wesl:278-285`, `pbr_material.rs:1221`), and the thre
 white and 0.5, so every existing material and glTF material reads 0.04 to the bit, Heaps' constant
 (`PropsImport.hx:74`). glTF `KHR_materials_specular` is not parsed, so the importer keeps the
 default. Not built: Heaps' `SpecularTexture`, a sampled map, because the door's 15 view slots
-(`doorGpu.ms` `VIEW_SLOTS`, under WebGPU's 16 sampled textures per stage) are all named by
+(`doorGpu/slots.ms` `DOOR_VIEW_SLOTS`, under WebGPU's 16 sampled textures per stage) are all named by
 `gpu3d.ms`; it needs a slot freed or shared first.
 
 **Colour transform.** `ProgramKey.withColorTransform()` (bit 21) runs Heaps' `ColorMatrix`
