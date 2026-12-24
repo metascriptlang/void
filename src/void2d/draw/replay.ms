@@ -26,35 +26,35 @@ import { finishRecording } from "./run";
 export function flushTargets(): void {
 	const ctx: DrawContext2D = currentContext();
 	finishRecording();
-	const l: DrawContext2D = currentContext();
 	resolveScopes();
-	const targets: int32 = l.targetsPending ? targetCommandCount() : 0;
-	wantJoinedSprites(l.commands, commandCount(), -1);
-	wantJoinedSprites(l.targetCommands, targets, -1);
+	const targets: int32 = ctx.targetsPending ? targetCommandCount() : 0;
+	wantJoinedSprites(ctx.commands, commandCount(), -1);
+	wantJoinedSprites(ctx.targetCommands, targets, -1);
 	resolvePipelines();
-	void2dSetDpiScale(l.frameDpi);
-	l.targetsPending = false;
-	if (isDefaultContext(l)) {
+	void2dSetDpiScale(ctx.frameDpi);
+	ctx.targetsPending = false;
+	if (isDefaultContext(ctx)) {
 		ctx.frameLive = void2dReplayTargets(
-			l.commands, commandCount(), l.targetCommands, targets,
-			l.effects, effectCount(), l.blocks,
-			l.scopeValues, l.scopeTotal,
-			l.points, pointCount(), l.indices, vertexCount(),
-			l.spriteInstances, spriteInstanceCount(),
-			l.uiInstances, uiInstanceCount(),
+			ctx.commands, commandCount(), ctx.targetCommands, targets,
+			ctx.effects, effectCount(), ctx.blocks,
+			ctx.scopeValues, ctx.scopeTotal,
+			ctx.points, pointCount(), ctx.indices, vertexCount(),
+			ctx.spriteInstances, spriteInstanceCount(),
+			ctx.uiInstances, uiInstanceCount(),
 		);
 	} else {
 		ctx.frameLive = void2dReplayList(
-			l.id, l.commands, commandCount(), l.targetCommands, targets,
-			l.effects, effectCount(), l.blocks,
-			l.scopeValues, l.scopeTotal,
-			l.points, pointCount(), l.indices, vertexCount(), l.uploadAll || l.dirtyVertices,
-			l.spriteInstances, spriteInstanceCount(), l.uploadAll || l.dirtySprites,
-			l.uiInstances, uiInstanceCount(),
-			l.dirtyUi, l.uploadAll ? -1 : l.dirtyUiTotal,
+			ctx.id, ctx.commands, commandCount(), ctx.targetCommands, targets,
+			ctx.effects, effectCount(), ctx.blocks,
+			ctx.scopeValues, ctx.scopeTotal,
+			ctx.points, pointCount(), ctx.indices, vertexCount(),
+			ctx.uploadAll || ctx.dirtyVertices,
+			ctx.spriteInstances, spriteInstanceCount(), ctx.uploadAll || ctx.dirtySprites,
+			ctx.uiInstances, uiInstanceCount(),
+			ctx.dirtyUi, ctx.uploadAll ? -1 : ctx.dirtyUiTotal,
 		);
 	}
-	void2dRememberContext(l.id, l.frameLive);
+	void2dRememberContext(ctx.id, ctx.frameLive);
 	uploaded();
 	ctx.targetsFlushed = true;
 }

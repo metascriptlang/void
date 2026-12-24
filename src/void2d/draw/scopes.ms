@@ -15,7 +15,6 @@ export function inScope(): boolean {
 
 export function enterCamera(row: int32, dx: float32, dy: float32): void {
 	const ctx: DrawContext2D = currentContext();
-	const l: DrawContext2D = currentContext();
 	const record: ScopeRecord = {
 		row: row,
 		parent: NO_SCOPE,
@@ -27,8 +26,8 @@ export function enterCamera(row: int32, dx: float32, dy: float32): void {
 		w: ctx.fbW,
 		h: ctx.fbH,
 	};
-	l.scopeNow = pushScope(record);
-	l.cameraScope = l.scopeNow;
+	ctx.scopeNow = pushScope(record);
+	ctx.cameraScope = ctx.scopeNow;
 }
 
 // A view's viewport scissors everything its camera scope holds (the scope rect is what the replay
