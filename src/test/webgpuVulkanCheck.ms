@@ -42,7 +42,10 @@ import {
 	endWindowFrame,
 	screenPassBegins,
 	submittedSerial,
+	takeWindowFrameMs,
 } from "../webgpu/vulkan/backend.ms";
+import { frameTicks } from "../webgpu/vulkan/frameTime";
+import { FRAMES_IN_FLIGHT } from "../webgpu/vulkan/frame";
 import {
 	vulkanAdapterDriverVersion,
 	vulkanAdapterSelect,
@@ -1359,6 +1362,44 @@ test "timestamps around a render pass and an empty compute pass resolve to non-d
 	assert times[1] >= times[0];
 	assert times[2] >= times[1];
 	set.destroy();
+	assert validationErrorsAfterClose(device) == 0;
+}
+
+test "a frame's ticks begin where the frame before ended, when that came later, across a counter that wraps" {
+	assert frameTicks(100, 150, 0, 64) == 50;
+	assert frameTicks(100, 150, 90, 64) == 50;
+	assert frameTicks(100, 150, 120, 64) == 30;
+	assert frameTicks(250, 10, 255, 8) == 11;
+	assert frameTicks(250, 10, 240, 8) == 16;
+}
+
+function clearedFrame(device: GPUDevice, target: GPUTexture): void {
+	beginWindowFrame();
+	screenPassBegins();
+	const encoder = device.createCommandEncoder();
+	encoder.beginRenderPass(clearingPass(target.createView({ label: null }), { id: 0 })).end();
+	device.queue.submit(encoder.finish());
+	endWindowFrame(0, 0);
+}
+
+test "a window frame's GPU time is read when its slot comes round, and taken once" {
+	const device = openDevice();
+	const target = clearTarget(device, "rgba8unorm");
+	for (let i = 0; i < FRAMES_IN_FLIGHT; i++) {
+		clearedFrame(device, target);
+		assert takeWindowFrameMs() == 0.0;
+	}
+	clearedFrame(device, target);
+	assert takeWindowFrameMs() > 0.0;
+	assert takeWindowFrameMs() == 0.0;
+	for (let i = 0; i < FRAMES_IN_FLIGHT * 2; i++) {
+		beginWindowFrame();
+		endWindowFrame(0, 0);
+	}
+	const _rest = takeWindowFrameMs();
+	beginWindowFrame();
+	endWindowFrame(0, 0);
+	assert takeWindowFrameMs() == 0.0;
 	assert validationErrorsAfterClose(device) == 0;
 }
 
