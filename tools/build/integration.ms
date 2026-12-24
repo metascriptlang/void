@@ -101,8 +101,8 @@ function unsmoothed(samples: string): Run {
 function viewSamples(hostOs: string): Run[] {
 	const onMesa: boolean = hostOs == "linux";
 	return [
-		...passes("view samples: ", [["VOID_VIEW_SAMPLES=1"]]),
-		...(onMesa ? [unsmoothed("4")] : passes("view samples: ", [["VOID_VIEW_SAMPLES=4"]])),
+		...passes("view samples: ", [["VOID_VIEW_SAMPLES=1"], ["VOID_VIEW_SAMPLES=1", "VOID_VIEW_DEPTH=1"]]),
+		...(onMesa ? [unsmoothed("4")] : passes("view samples: ", [["VOID_VIEW_SAMPLES=4"], ["VOID_VIEW_SAMPLES=4", "VOID_VIEW_DEPTH=1"]])),
 		// Apple GPUs stop at 4 and Mesa's software device has no 2, each by name.
 		{
 			env: ["VOID_VIEW_SAMPLES=2"],

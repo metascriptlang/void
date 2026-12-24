@@ -1,5 +1,5 @@
 import {
-	embedRegister, viewCreate, viewFrame, viewSwapChain, setViewSampleCount,
+	embedRegister, viewCreate, viewFrame, viewSwapChain, setScreenDepth, setViewSampleCount,
 	fbWidth, fbHeight, gfxSetup, ViewId,
 } from "../../src/host/gpu";
 import { setup2d, begin2d, fillQuad } from "../../src/void2d/draw";
@@ -13,7 +13,7 @@ import {
 	LIGHT_UNIFORM_LENGTH,
 	Program,
 } from "../../src/void3d/gpu3d";
-import { endPass, commit, environmentSampleCount } from "../../src/gpu/door";
+import { endPass, commit, environmentSampleCount, screenHasDepth } from "../../src/gpu/door";
 import { RenderState, BlendMode } from "../../src/gpu/state";
 import { Material, Phase, UniformBlock } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addBox } from "../../src/void3d/meshData";
@@ -83,6 +83,7 @@ const QUAD_BOTTOM: int32 = 90;
 const RESOLVED_LOW: int32 = 40;
 const RESOLVED_HIGH: int32 = 215;
 const RESOLVED_ENOUGH: int32 = 40;
+const asksDepth: boolean = voidCaptureEnvInt("VOID_VIEW_DEPTH", 0) != 0;
 
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH,
@@ -185,6 +186,8 @@ function frameView(): void {
 	const overlay = currentContext();
 	overlay.prepare();
 	beginScreenPass(SCREEN_CLEAR);
+	check(screenHasDepth() == asksDepth, asksDepth ? "a screen depth was asked for and there is none" :
+		"there is a screen depth nobody asked for");
 	drawToScreen(forward);
 	overlay.drawScreen();
 	endPass();
@@ -208,6 +211,7 @@ function resolvedEdgePixels(): int32 {
 
 function run(samples: int32, late: boolean): int32 {
 	if (!late) { setViewSampleCount(samples); }
+	if (asksDepth) { setScreenDepth(true); }
 	embedRegister(initView, frameView);
 	const view: ViewId = viewCreate(0 as int64, WIDTH, HEIGHT, 1.0);
 	if (late) { setViewSampleCount(samples); }
@@ -258,6 +262,7 @@ function frameApp(): void {
 }
 
 when (ios) {
+	if (asksDepth) { setScreenDepth(true); }
 	voidRunConfigured(WIDTH, HEIGHT, appSamples, 0, initApp, frameApp);
 } else {
 	voidCaptureExit(run(
