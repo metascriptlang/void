@@ -32,6 +32,12 @@ import { physicalDrawingOf } from "./physical";
 import { GltfTextureRoles, NO_ROLES, gltfTextureRoles, madeMaterial } from "./materials";
 import { skinnedMorph } from "./skins";
 
+// How the nodes of a document draw a mesh.
+enum MeshUse {
+	Plain,
+	Skinned,
+}
+
 function undone(
 	context: DrawContext,
 	assets: GltfAssets,
@@ -54,26 +60,28 @@ export function addGltfAssets(
 		return Result.err(GltfSceneError.BadSetup);
 	}
 	if (!isConsistent(data)) { return Result.err(GltfSceneError.InvalidData); }
-	let usage: Vec<int32> = [];
-	for (let mesh = 0; mesh < data.meshes.length; mesh++) { usage.push(0); }
+	let uses: Vec<BitSet<MeshUse>> = [];
+	for (let mesh = 0; mesh < data.meshes.length; mesh++) { uses.push(0 as BitSet<MeshUse>); }
 	let hasSkin: boolean = false;
 	for (const node of data.nodes) {
 		if (node.skin === null) {
-			if (node.mesh >= 0 && node.mesh < usage.length) { usage[node.mesh] |= 1; }
+			if (node.mesh >= 0 && node.mesh < uses.length) {
+				uses[node.mesh] = uses[node.mesh].incl(MeshUse.Plain);
+			}
 			continue;
 		}
 		hasSkin = true;
 		for (const mesh of node.skinMeshes) {
-			if (mesh < 0 || mesh >= usage.length || mesh >= data.skinMeshes.length) {
+			if (mesh < 0 || mesh >= uses.length || mesh >= data.skinMeshes.length) {
 				return Result.err(GltfSceneError.InvalidData);
 			}
 			if (data.skinMeshes[mesh] === null) { return Result.err(GltfSceneError.InvalidData); }
-			usage[mesh] |= 2;
+			uses[mesh] = uses[mesh].incl(MeshUse.Skinned);
 		}
 	}
 	if (hasSkin && !validateGltfGraph(data).ok) { return Result.err(GltfSceneError.InvalidData); }
-	for (let mesh = 0; mesh < usage.length; mesh++) {
-		if ((usage[mesh] & 2) == 0) { continue; }
+	for (let mesh = 0; mesh < uses.length; mesh++) {
+		if (!uses[mesh].has(MeshUse.Skinned)) { continue; }
 		const material: int32 = data.meshMaterials[mesh];
 		const source: GltfMaterial = material == DEFAULT_MATERIAL
 			? DEFAULT_SOURCE : data.materials[material];
@@ -137,10 +145,12 @@ export function addGltfAssets(
 	for (let i = 0; i < (data.meshes.length as int32); i++) {
 		const material: int32 = data.meshMaterials[i];
 		const index: int32 = material == DEFAULT_MATERIAL ? defaultIndex : material;
+		const skinned: boolean = uses[i].has(MeshUse.Skinned);
+		const onlySkinned: boolean = skinned && !uses[i].has(MeshUse.Plain);
 		let skinMaterial: MaterialId | null = null;
 		let skinMesh: MeshId | null = null;
 		let skinShape: SkinShape | null = null;
-		if ((usage[i] & 2) != 0) {
+		if (skinned) {
 			const cached = skinMaterials[index];
 			if (cached !== null) {
 				skinMaterial = cached;
@@ -162,7 +172,7 @@ export function addGltfAssets(
 		}
 		let primary: MeshData = data.meshes[i];
 		let primaryMaterial: MaterialId = assets.materials[index];
-		if (usage[i] == 2) {
+		if (onlySkinned) {
 			const source = data.skinMeshes[i];
 			if (source === null || skinMaterial === null) {
 				return undone(context, assets, GltfSceneError.InvalidData);
@@ -173,9 +183,9 @@ export function addGltfAssets(
 		const added: Result<MeshId, MeshUploadError> = addMeshData(context, primary);
 		if (!added.ok) { return undone(context, assets, GltfSceneError.MeshRefused); }
 		assets.meshes.push(added.value);
-		if (usage[i] == 2) {
+		if (onlySkinned) {
 			skinMesh = added.value;
-		} else if ((usage[i] & 2) != 0) {
+		} else if (skinned) {
 			const source = data.skinMeshes[i];
 			if (source === null) { return undone(context, assets, GltfSceneError.InvalidData); }
 			const uploaded = addMeshData(context, source.mesh);
@@ -184,9 +194,9 @@ export function addGltfAssets(
 			skinMesh = uploaded.value;
 		}
 		if (skinMesh !== null) {
-			const skinned = data.skinMeshes[i];
-			if (skinned === null) { return undone(context, assets, GltfSceneError.InvalidData); }
-			const shape = SkinShape.of(skinned.mesh, skinned.influences);
+			const source = data.skinMeshes[i];
+			if (source === null) { return undone(context, assets, GltfSceneError.InvalidData); }
+			const shape = SkinShape.of(source.mesh, source.influences);
 			if (!shape.ok) { return undone(context, assets, GltfSceneError.InvalidData); }
 			skinShape = shape.value;
 		}
