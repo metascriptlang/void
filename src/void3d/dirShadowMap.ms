@@ -6,7 +6,7 @@
 // face (shader3d.ms cubeShadowAt).
 
 import { ShadowSamplingKind } from "./shadowSamplingKind";
-import { Vec3, Vec4, Mat4, vec3, vec4, identity } from "../math/math3d";
+import { Vec3, Mat4, vec3, vec4, identity } from "../math/math3d";
 import {
 	STEP_SHADOW_SETUP,
 	STEP_SHADOW_CASTERS,
@@ -16,7 +16,6 @@ import {
 } from "./frameSteps";
 import {
 	ProgramError,
-	SHADOW_UNIFORM_LENGTH,
 	SHADOW_CASCADE_FAR,
 	SHADOW_CASCADE_INFO,
 	SHADOW_CASCADE_VIEW,
@@ -85,6 +84,7 @@ import {
 	rangedShadowBounds,
 	staticShadowBounds,
 } from "./dirShadowMap/sunBox";
+import { TEXEL_DIAGONAL, filterScaleOf, writeVec4 } from "./dirShadowMap/block";
 
 export { ShadowSamplingKind } from "./shadowSamplingKind";
 export {
@@ -117,10 +117,9 @@ export {
 	rangedShadowBounds,
 	staticShadowBounds,
 } from "./dirShadowMap/sunBox";
+export { carryShadows } from "./dirShadowMap/block";
 
 const SHADOW_PASS_NAMES: readonly string[] = ["sun shadow", "spot shadow", "cube shadow"];
-
-export const TEXEL_DIAGONAL: float32 = Math.SQRT2 as float32;
 
 const FAR_DEPTH: float32 = 1.0;
 
@@ -408,22 +407,6 @@ export function packSun(
 	shadow.shadowValues[SHADOW_CASCADE_NORMAL_BIAS] = shadow.normalBias * TEXEL_DIAGONAL;
 }
 
-// The PCF scale a part of the block carries: 0 reads one texel.
-export function filterScaleOf(shadow: DirShadowMap): float32 {
-	if (shadow.samplingKind == ShadowSamplingKind.None) { return 0.0; }
-	if (shadow.samplingKind == ShadowSamplingKind.Pcf5 && shadow.kind != ShadowKind.Sun) {
-		console.log(`void3d: a ${shadow.kind.toString()} shadow map samples with Pcf5, which ` +
-			"only a sun map has; a spot or cube map takes None or Pcf");
-		unreachable;
-	}
-	if (!(shadow.pcfScale > 0.0) || !Number.isFinite(shadow.pcfScale)) {
-		console.log(`void3d: a Pcf shadow map with pcfScale ${shadow.pcfScale}; it must be ` +
-			"a positive number of texels");
-		unreachable;
-	}
-	return shadow.pcfScale;
-}
-
 // One layer fitted to the casters in view (calcShadowBounds), or one per cascade.
 function sunLayers(
 	shadow: DirShadowMap,
@@ -519,13 +502,6 @@ export function drawSpotShadows(
 	return drawLocalLayers(shadow, items, bases, clips, casters.value.length > 0);
 }
 
-export function writeVec4(values: Span<float32>, at: int32, v: Vec4): void {
-	values[at] = v.x;
-	values[at + 1] = v.y;
-	values[at + 2] = v.z;
-	values[at + 3] = v.w;
-}
-
 // CubeShadowMap.draw: six faces a casting light, each a layer, or cleared layers with no shadow when
 // no light of the light block casts the cube map.
 export function drawCubeShadows(
@@ -579,26 +555,6 @@ export function packCubes(
 	}
 	writeVec4(shadow.shadowValues, SHADOW_CUBE_BIAS, vec4(shadow.bias,
 		casters.length > 0 ? shadow.opacity : 0.0, shadow.size as float32, filterScaleOf(shadow)));
-}
-
-// The frame applies one shadow block, the first of the sun's, the spot's and the point's maps:
-// it takes the spot's and the point's parts from their maps, or zeros them, so a map detached
-// since the last frame shades nothing.
-export function carryShadows(
-	owner: DirShadowMap,
-	spot: DirShadowMap | null,
-	point: DirShadowMap | null,
-): void {
-	if (owner.closed) { stopOnClosed("carryShadows"); }
-	for (let i = SHADOW_SPOT_BASE; i < SHADOW_UNIFORM_LENGTH; i++) {
-		const from: DirShadowMap | null = i < SHADOW_CUBE_BASE ? spot : point;
-		let value: float32 = 0.0;
-		if (from !== null) { value = from.shadowValues[i]; }
-		owner.shadowValues[i] = value;
-	}
-	const written: Result<int32, UniformError> =
-		writeUniforms(owner.context, owner.shadowBlock, owner.shadowValues);
-	if (!written.ok) { stopOnLostBlocks(); }
 }
 
 // The array with a layer per clip at least, made again when the size changed, a clip has no layer or
