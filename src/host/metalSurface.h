@@ -17,6 +17,7 @@ typedef struct {
 	void *view;
 	void *drawable;
 	void *msaa;
+	void *depth;
 	int w, h;
 } VoidMetalSurface;
 
@@ -29,6 +30,6 @@ void voidMetalSurfaceSize(VoidMetalSurface *s, int w, int h);
 
 VoidMetalSurface *voidMetalViewsScreen(void);
 // Each driver's screen: voidMetalViewsScreen, or on macOS the window while voidRun drives it.
-const VoidMetalSurface *voidMetalScreen(void);
+VoidMetalSurface *voidMetalScreen(void);
 
 #endif

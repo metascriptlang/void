@@ -120,10 +120,11 @@ void voidDriverPresent(void) {
 void voidPlatformDeviceEnsure(void) {
 	if (voidDriver == VOID_DRIVER_WINDOW) voidFail("voidViewCreate: this process already runs an X11 window through voidRun");
 	if (voidDriver == VOID_DRIVER_VIEWS) return;
-	voidLinuxViewsStart(voidViewsSampleCount());
+	voidLinuxViewsStart(voidViewsSampleCount(), voidScreenDepth());
 	oglSetUseHooks(voidLinuxUseBegin, voidLinuxUseEnd);
 	voidLinuxUseBegin();
-	doorSetup(NULL, NULL, DOOR_PIXEL_FORMAT_RGBA8, DOOR_PIXEL_FORMAT_NONE, voidViewsSampleCount());
+	doorSetup(NULL, NULL, DOOR_PIXEL_FORMAT_RGBA8,
+		voidScreenDepth() ? DOOR_PIXEL_FORMAT_DEPTH : DOOR_PIXEL_FORMAT_NONE, voidViewsSampleCount());
 	voidLinuxUseEnd();
 	if (!doorValid()) voidFail("doorSetup on the views' GL context failed");
 	voidDriver = VOID_DRIVER_VIEWS;

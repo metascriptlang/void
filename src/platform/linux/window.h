@@ -33,7 +33,7 @@ typedef struct {
 	int w, h;
 } VoidLinuxView;
 
-void voidLinuxViewsStart(int sampleCount);
+void voidLinuxViewsStart(int sampleCount, int depth);
 void voidLinuxViewInit(VoidLinuxView *v, unsigned long parent, int w, int h);
 void voidLinuxViewResize(VoidLinuxView *v, int w, int h);
 void voidLinuxViewMakeCurrent(const VoidLinuxView *v);

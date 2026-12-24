@@ -57,7 +57,7 @@ static int egl_boot(void) {
 		EGL_SURFACE_TYPE, EGL_WINDOW_BIT | EGL_PBUFFER_BIT,
 		EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
 		EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
-		EGL_DEPTH_SIZE, 0,
+		EGL_DEPTH_SIZE, voidScreenDepth() ? 24 : 0,
 		EGL_SAMPLE_BUFFERS, samples > 1 ? 1 : 0,
 		EGL_SAMPLES, samples > 1 ? samples : 0,
 		EGL_NONE
@@ -71,9 +71,10 @@ static int egl_boot(void) {
 	return g_ctx != EGL_NO_CONTEXT;
 }
 
-// The EGL config has no depth buffer, so the screen pipelines are made without depth.
+// The screen pipelines are made for the depth buffer egl_boot asked the EGL config for.
 static void setupDoor(void) {
-	doorSetup(NULL, NULL, DOOR_PIXEL_FORMAT_RGBA8, DOOR_PIXEL_FORMAT_NONE, voidViewsSampleCount());
+	doorSetup(NULL, NULL, DOOR_PIXEL_FORMAT_RGBA8,
+		voidScreenDepth() ? DOOR_PIXEL_FORMAT_DEPTH : DOOR_PIXEL_FORMAT_NONE, voidViewsSampleCount());
 	if (!doorValid()) voidFail("doorSetup on the EGL context failed");
 }
 

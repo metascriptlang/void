@@ -49,6 +49,7 @@ export class Views {
 	inited: boolean = false;
 	deviceMade: boolean = false;
 	samples: int32 = 1;
+	depth: boolean = false;
 	initClosure: () => void = (): void => {};
 	frameClosure: () => void = (): void => {};
 	pumpClosure: () => void = (): void => {};
@@ -106,6 +107,18 @@ export class Views {
 	}
 
 	sampleCount(): int32 { return this.samples; }
+
+	// Asks every screen this process opens for a depth buffer, which costs a screen its memory and is what
+	// drawDepthToScreen fills. Linux, Windows, Vulkan and browser windows have one unasked.
+	setDepth(asked: boolean): void {
+		if (this.deviceMade) {
+			this.platform.fail(
+				`setScreenDepth(${asked}) after the first gfxSetup or voidViewCreate: ` +
+					`the device's pipelines are already made ${this.depth ? "with" : "without"} a screen depth`,
+			);
+		}
+		this.depth = asked;
+	}
 
 	ensureDevice(): void {
 		this.platform.deviceEnsure();

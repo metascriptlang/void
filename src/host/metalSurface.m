@@ -29,7 +29,8 @@ void voidMetalDeviceMake(void) {
 }
 
 void voidMetalDoorSetup(int samples) {
-	doorSetup((__bridge void *)s_device, NULL, DOOR_PIXEL_FORMAT_BGRA8, DOOR_PIXEL_FORMAT_NONE, samples);
+	doorSetup((__bridge void *)s_device, NULL, DOOR_PIXEL_FORMAT_BGRA8,
+		voidScreenDepth() ? DOOR_PIXEL_FORMAT_DEPTH : DOOR_PIXEL_FORMAT_NONE, samples);
 	if (!doorValid()) voidFail("doorSetup on the Metal device failed");
 }
 
@@ -130,6 +131,7 @@ void voidPlatformSurfaceDestroy(void *surface) {
 	if (s_presented == s) s_presented = NULL;
 	if (s->drawable) CFRelease(s->drawable);
 	releaseMsaa(s);
+	if (s->depth) CFRelease(s->depth);
 	if (s->view) {
 		[(__bridge CAMetalLayer *)s->layer removeFromSuperlayer];
 		CFRelease(s->view);
@@ -164,4 +166,31 @@ void *voidSwapchainResolveView(void) {
 	return s->msaa ? drawableTexture(s->drawable) : NULL;
 }
 
-void *voidSwapchainDepthStencilView(void) { return NULL; }
+static id<MTLTexture> makeDepth(const VoidMetalSurface *s, int samples) {
+	MTLTextureDescriptor *desc = [MTLTextureDescriptor
+		texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float
+		width:(NSUInteger)s->w height:(NSUInteger)s->h mipmapped:NO];
+	if (samples > 1) {
+		desc.textureType = MTLTextureType2DMultisample;
+		desc.sampleCount = (NSUInteger)samples;
+	}
+	desc.usage = MTLTextureUsageRenderTarget;
+	desc.storageMode = MTLStorageModePrivate;
+#if !TARGET_OS_SIMULATOR
+	if ([s_device supportsFamily:MTLGPUFamilyApple1]) desc.storageMode = MTLStorageModeMemoryless;
+#endif
+	id<MTLTexture> texture = [s_device newTextureWithDescriptor:desc];
+	if (!texture) voidFail("the Metal device could not make a %dx%d screen depth at %d samples", s->w, s->h, samples);
+	return texture;
+}
+
+void *voidSwapchainDepthStencilView(void) {
+	if (!voidScreenDepth()) return NULL;
+	VoidMetalSurface *s = voidMetalScreen();
+	const id<MTLTexture> held = (__bridge id<MTLTexture>)s->depth;
+	if (held.width != (NSUInteger)s->w || held.height != (NSUInteger)s->h) {
+		if (s->depth) CFRelease(s->depth);
+		s->depth = (void *)CFBridgingRetain(makeDepth(s, voidSwapchainSampleCount()));
+	}
+	return s->depth;
+}

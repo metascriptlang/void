@@ -115,6 +115,9 @@ export class HostDriver {
 	sampleCount(): int32 {
 		return this.absent("sampleCount");
 	}
+	screenDepth(): boolean {
+		return this.absent("screenDepth");
+	}
 	fbWidth(): int32 {
 		return this.absent("fbWidth");
 	}
@@ -181,7 +184,7 @@ function sampleCount(): int32 {
 }
 
 function doorOpen(): void {
-	const depth = driver == Driver.Window ? PixelFormat.Depth : PixelFormat.None;
+	const depth = driver == Driver.Window || viewsDriver.screenDepth() ? PixelFormat.Depth : PixelFormat.None;
 	doorSetup(null, null, canvasColor() as int32, depth as int32, sampleCount());
 }
 

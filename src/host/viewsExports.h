@@ -9,6 +9,8 @@ typedef int VoidViewId;
 
 void voidViewsSetSampleCount(int count);
 int voidViewsSampleCount(void);
+// Whether the app asked for a depth buffer on the screens that have none unasked (views.ms setDepth).
+int voidScreenDepth(void);
 VoidViewId voidViewCreate(long long native, int w, int h, float scale);
 void voidViewResize(VoidViewId v, int w, int h, float scale);
 int voidViewReady(VoidViewId v);

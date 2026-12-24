@@ -309,6 +309,8 @@ typedef struct {
 	WGPUTextureView view;
 	WGPUTexture msaa;
 	WGPUTextureView msaaView;
+	WGPUTexture depth;
+	WGPUTextureView depthView;
 #else
 	EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context;
 #endif
@@ -352,7 +354,8 @@ void voidPlatformDeviceEnsure(void) {
 }
 
 static void setupViewsGfx(void) {
-	doorSetup(s_device, NULL, doorColorFormat(s_format), DOOR_PIXEL_FORMAT_NONE, voidViewsSampleCount());
+	doorSetup(s_device, NULL, doorColorFormat(s_format),
+		voidScreenDepth() ? DOOR_PIXEL_FORMAT_DEPTH : DOOR_PIXEL_FORMAT_NONE, voidViewsSampleCount());
 	if (!doorValid()) voidFail("doorSetup on the WebGPU device failed");
 }
 
@@ -368,32 +371,39 @@ static void configure(WebSurface *s) {
 	wgpuSurfaceConfigure(s->surface, &c);
 }
 
-static void dropMsaa(WebSurface *s) {
+static void dropAttachments(WebSurface *s) {
 	if (s->msaaView) wgpuTextureViewRelease(s->msaaView);
 	if (s->msaa) wgpuTextureRelease(s->msaa);
-	s->msaaView = NULL;
-	s->msaa = NULL;
+	if (s->depthView) wgpuTextureViewRelease(s->depthView);
+	if (s->depth) wgpuTextureRelease(s->depth);
+	s->msaaView = s->depthView = NULL;
+	s->msaa = s->depth = NULL;
 }
 
-// sokol_app's own WebGPU swapchain does the same: the pass renders into a multisampled texture
-// and resolves into the canvas texture (sokol_app.h _sapp_wgpu_create_swapchain).
-static void makeMsaa(WebSurface *s) {
-	dropMsaa(s);
-	const int samples = voidViewsSampleCount();
-	if (samples == 1) return;
+static WGPUTextureView makeAttachment(const WebSurface *s, WGPUTexture *texture, WGPUTextureFormat format, int samples) {
 	WGPUTextureDescriptor desc = {0};
 	desc.usage = WGPUTextureUsage_RenderAttachment;
 	desc.dimension = WGPUTextureDimension_2D;
 	desc.size.width = (uint32_t)s->w;
 	desc.size.height = (uint32_t)s->h;
 	desc.size.depthOrArrayLayers = 1;
-	desc.format = s_format;
+	desc.format = format;
 	desc.mipLevelCount = 1;
 	desc.sampleCount = (uint32_t)samples;
-	s->msaa = wgpuDeviceCreateTexture(s_device, &desc);
-	if (!s->msaa) voidFail("the %dx%d target at %d samples failed", s->w, s->h, samples);
-	s->msaaView = wgpuTextureCreateView(s->msaa, NULL);
-	if (!s->msaaView) voidFail("the view of the %d-sample target failed", samples);
+	*texture = wgpuDeviceCreateTexture(s_device, &desc);
+	if (!*texture) voidFail("the %dx%d target at %d samples failed", s->w, s->h, samples);
+	const WGPUTextureView view = wgpuTextureCreateView(*texture, NULL);
+	if (!view) voidFail("the view of the %d-sample target failed", samples);
+	return view;
+}
+
+// sokol_app's own WebGPU swapchain does the same: the pass renders into a multisampled texture
+// and resolves into the canvas texture (sokol_app.h _sapp_wgpu_create_swapchain).
+static void makeAttachments(WebSurface *s) {
+	dropAttachments(s);
+	const int samples = voidViewsSampleCount();
+	if (samples > 1) s->msaaView = makeAttachment(s, &s->msaa, s_format, samples);
+	if (voidScreenDepth()) s->depthView = makeAttachment(s, &s->depth, WGPUTextureFormat_Depth32Float, samples);
 }
 
 static bool makeSurface(WebSurface *s) {
@@ -405,13 +415,13 @@ static bool makeSurface(WebSurface *s) {
 	s->surface = wgpuInstanceCreateSurface(s_instance, &desc);
 	if (!s->surface) return false;
 	configure(s);
-	makeMsaa(s);
+	makeAttachments(s);
 	return true;
 }
 
 static void resizeSurface(WebSurface *s) {
 	configure(s);
-	makeMsaa(s);
+	makeAttachments(s);
 }
 
 int voidPlatformSurfaceReady(void *surface) { (void)surface; return 1; }
@@ -444,7 +454,7 @@ int voidPlatformSurfacePresent(void *surface) {
 }
 
 static void dropSurface(WebSurface *s) {
-	dropMsaa(s);
+	dropAttachments(s);
 	wgpuSurfaceUnconfigure(s->surface);
 	wgpuSurfaceRelease(s->surface);
 }
@@ -465,7 +475,8 @@ void voidPlatformDeviceEnsure(void) {
 }
 
 static void setupViewsGfx(void) {
-	doorSetup(NULL, NULL, DOOR_PIXEL_FORMAT_RGBA8, DOOR_PIXEL_FORMAT_NONE, voidViewsSampleCount());
+	doorSetup(NULL, NULL, DOOR_PIXEL_FORMAT_RGBA8,
+		voidScreenDepth() ? DOOR_PIXEL_FORMAT_DEPTH : DOOR_PIXEL_FORMAT_NONE, voidViewsSampleCount());
 	if (!doorValid()) voidFail("doorSetup on the WebGL2 context failed");
 }
 
@@ -509,7 +520,7 @@ static bool makeSurface(WebSurface *s) {
 	attrs.alpha = true;
 	attrs.premultipliedAlpha = true;
 	attrs.antialias = voidViewsSampleCount() > 1;
-	attrs.depth = false;
+	attrs.depth = voidScreenDepth() != 0;
 	attrs.stencil = false;
 	s->context = emscripten_webgl_create_context(s->selector, &attrs);
 	if (s->context <= 0) return false;
@@ -624,8 +635,8 @@ void *voidSwapchainResolveView(void) {
 }
 
 void *voidSwapchainDepthStencilView(void) {
-	if (voidDriverFor("beginPass") == VOID_DRIVER_VIEWS) return NULL;
 #if defined(VOID_WGPU)
+	if (voidDriverFor("beginPass") == VOID_DRIVER_VIEWS) return ((const WebSurface *)voidViewsCurrentSurface())->depthView;
 	return voidWebDepthStencilView();
 #else
 	return NULL;

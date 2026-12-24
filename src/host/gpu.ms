@@ -125,6 +125,7 @@ when ((macos || (windows && !voidGlCore) || linux || ios || android) && !voidDum
 		exportDeviceEnsure,
 		exportRegister,
 		exportSetSampleCount,
+		exportSetScreenDepth,
 		exportSkipFrame,
 		exportViewCreate,
 		exportViewDestroy,
@@ -141,6 +142,7 @@ when ((macos || (windows && !voidGlCore) || linux || ios || android) && !voidDum
 		exportRegister(init, frame);
 	}
 	export function setViewSampleCount(count: int32): void { exportSetSampleCount(count); }
+	export function setScreenDepth(asked: boolean): void { exportSetScreenDepth(asked); }
 	export function viewsDeviceEnsure(): void { exportDeviceEnsure(); }
 	export function viewCreate(native: int64, w: int32, h: int32, scale: float32): ViewId {
 		return exportViewCreate(native, w, h, scale);

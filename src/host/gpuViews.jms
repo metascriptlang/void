@@ -118,6 +118,9 @@ class ViewsDriver extends HostDriver {
 	sampleCount(): int32 {
 		return views.sampleCount();
 	}
+	screenDepth(): boolean {
+		return views.depth;
+	}
 	fbWidth(): int32 {
 		return views.fbWidth();
 	}
@@ -199,6 +202,9 @@ export function embedRegister(init: () => void, frame: () => void): void {
 
 export function setViewSampleCount(count: int32): void {
 	views.setSampleCount(count);
+}
+export function setScreenDepth(asked: boolean): void {
+	views.setDepth(asked);
 }
 export function currentView(): ViewId {
 	return views.currentView;

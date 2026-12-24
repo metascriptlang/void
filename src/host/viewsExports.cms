@@ -19,6 +19,7 @@ extern function voidPlatformSurfaceAcquire(surface: Ptr<void> | null): int32;
 extern function voidPlatformSurfacePresent(surface: Ptr<void> | null): int32;
 extern function voidPlatformSurfaceDestroy(surface: Ptr<void> | null): void;
 extern function doorContextGeneration(): int32;
+extern function doorValid(): int32;
 extern function voidPlatformSurfaceNative(surface: Ptr<void> | null): int64;
 
 class CPlatform extends ViewsPlatform {
@@ -80,6 +81,14 @@ export function exportSetSampleCount(count: int32): void { views.setSampleCount(
 
 @exportName("voidViewsSampleCount")
 export function exportSampleCount(): int32 { return views.sampleCount(); }
+
+export function exportSetScreenDepth(asked: boolean): void {
+	if (doorValid() != 0) { views.deviceMade = true; }
+	views.setDepth(asked);
+}
+
+@exportName("voidScreenDepth")
+export function exportScreenDepth(): int32 { return views.depth ? 1 : 0; }
 
 @exportName("voidViewsDeviceEnsure")
 export function exportDeviceEnsure(): void {

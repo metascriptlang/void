@@ -5,7 +5,7 @@
 @compile("./bridge.c");
 @compile("./bridgeWeb.c");
 import "../gpu/doorExports";
-import { exportCurrentView, exportRegister, exportSetSampleCount } from "./viewsExports";
+import { exportCurrentView, exportRegister, exportSetSampleCount, exportSetScreenDepth } from "./viewsExports";
 @compile("./appWindowPlatform.c");
 import "./appWindowExports";
 import "../platform/web/imeInputExports";
@@ -49,6 +49,7 @@ export function embedRegister(init: () => void, frame: () => void): void {
 	voidWebInstall();
 }
 export function setViewSampleCount(count: int32): void { exportSetSampleCount(count); }
+export function setScreenDepth(asked: boolean): void { exportSetScreenDepth(asked); }
 export function currentView(): ViewId { return exportCurrentView(); }
 
 export * from "./gpuCommon";

@@ -172,7 +172,7 @@ int voidPlatformSurfaceReady(void *surface) {
 
 long long voidPlatformSurfaceNative(void *surface) { return (long long)(intptr_t)((VoidMetalSurface *)surface)->layer; }
 
-const VoidMetalSurface *voidMetalScreen(void) {
+VoidMetalSurface *voidMetalScreen(void) {
 	if (voidDriverFor("beginPass") == VOID_DRIVER_WINDOW) return &s_window;
 	return voidMetalViewsScreen();
 }

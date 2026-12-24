@@ -40,4 +40,4 @@ void voidGfxSetup(void) {
 
 void voidDriverPresent(void) { voidViewsPresent(); }
 
-const VoidMetalSurface *voidMetalScreen(void) { return voidMetalViewsScreen(); }
+VoidMetalSurface *voidMetalScreen(void) { return voidMetalViewsScreen(); }

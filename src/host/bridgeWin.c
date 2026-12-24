@@ -283,7 +283,7 @@ void voidPlatformRunInit(msClosure init) { voidCallClosure(init); }
 
 #if defined(VOID_D3D12)
 static void setupViewsGfx(void) {
-	setupDoor(DOOR_PIXEL_FORMAT_NONE, voidViewsSampleCount());
+	setupDoor(voidScreenDepth() ? DOOR_PIXEL_FORMAT_DEPTH : DOOR_PIXEL_FORMAT_NONE, voidViewsSampleCount());
 }
 
 void *voidPlatformSurfaceCreate(const void *native, int w, int h) {

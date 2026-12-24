@@ -54,7 +54,7 @@ export function depthSeen(this renderer: ForwardRenderer): SceneDepth {
 // The depth of the frame last prepared into the open screen pass of `screenWidth` x `screenHeight`
 // pixels, so that what is drawn there after it is cut by the scene: a 2D node at FollowedPlace.depth, as
 // Heaps' h2d tests the depth buffer h3d filled. False where there is none to cut by: until the frame
-// after the first call (depthSeen), and on a host whose screen has no depth buffer (Android's GL).
+// after the first call (depthSeen), and on a screen with no depth buffer, which setScreenDepth asks for.
 export function drawDepthToScreen(
 	renderer: ForwardRenderer, screenWidth: int32, screenHeight: int32,
 ): boolean {

@@ -2464,7 +2464,7 @@ static void bindViewsApi(void) {
 #endif
 }
 
-void voidLinuxViewsStart(int sampleCount) {
+void voidLinuxViewsStart(int sampleCount, int depth) {
 	memset(&s, 0, sizeof s);
 	s.views = true;
 	XInitThreads();
@@ -2487,6 +2487,7 @@ void voidLinuxViewsStart(int sampleCount) {
 		EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
 #endif
 		EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
+		EGL_DEPTH_SIZE, depth ? 24 : 0,
 		EGL_SAMPLE_BUFFERS, samples > 0 ? 1 : 0,
 		EGL_SAMPLES, samples,
 		EGL_NONE,
@@ -2590,7 +2591,8 @@ static void giveContextBack(void) {
 	}
 }
 #else
-void voidLinuxViewsStart(int sampleCount) {
+void voidLinuxViewsStart(int sampleCount, int depth) {
+	(void)depth;
 	memset(&s, 0, sizeof s);
 	s.views = true;
 	s.desc.sampleCount = sampleCount;
