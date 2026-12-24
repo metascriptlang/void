@@ -191,7 +191,7 @@ function mipSize(size: int32, level: int32): int32 {
 }
 
 // Environment.getCubeMatrix, as the three rows faceDirection reads.
-function writeFace(environment: Environment, face: int32): void {
+function writeFace(this environment: Environment, face: int32): void {
 	const rows: float32[] = match (face) {
 		0 => [0.0, 0.0, -1.0, 0.0, -1.0, 0.0, 1.0, 0.0, 0.0],
 		1 => [0.0, 0.0, 1.0, 0.0, -1.0, 0.0, -1.0, 0.0, 0.0],
@@ -209,7 +209,11 @@ function writeFace(environment: Environment, face: int32): void {
 }
 
 function writeBake(
-	environment: Environment, x: float32, count: float32, sourceWidth: int32, drawnWidth: int32,
+	this environment: Environment,
+	x: float32,
+	count: float32,
+	sourceWidth: int32,
+	drawnWidth: int32,
 ): void {
 	environment.params[PARAM_BAKE] = x;
 	environment.params[PARAM_BAKE + 1] = count;
@@ -221,14 +225,14 @@ const CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
 
 // One fullscreen draw of `program` into face `face` of mip `level` of `target`, reading `view`.
 function bakeFace(
-	environment: Environment,
+	this environment: Environment,
 	program: EnvironmentProgram,
 	target: CubeTarget,
 	face: int32,
 	level: int32,
 	view: uint32,
 ): void {
-	writeFace(environment, face);
+	environment.writeFace(face);
 	const colors: ColorAttachment[] = [target.asColor(face, level, LoadAction.DontCare, CLEAR)];
 	beginPass(colors, NO_DEPTH, "environment");
 	const id: int32 = programOf(program);
@@ -246,14 +250,14 @@ function bakeFace(
 }
 
 function bakeCube(
-	environment: Environment,
+	this environment: Environment,
 	program: EnvironmentProgram,
 	target: CubeTarget,
 	level: int32,
 	view: uint32,
 ): void {
 	for (let face = 0; face < CUBE_FACES; face++) {
-		bakeFace(environment, program, target, face, level, view);
+		environment.bakeFace(program, target, face, level, view);
 	}
 }
 
@@ -262,7 +266,7 @@ function radianceSamples(roughness: float32): float32 {
 	return (32 * (1 << ((roughness * 4.0) as int32))) as float32;
 }
 
-function allocateGpu(environment: Environment): void {
+function allocateGpu(this environment: Environment): void {
 	if (environment.triangle == 0) { environment.triangle = makeScreenTriangle(); }
 	if (environment.sampler == 0) {
 		environment.sampler = makeSamplerEx(FilterMode.Linear as int32, FilterMode.Linear as int32,
@@ -275,7 +279,7 @@ function allocateGpu(environment: Environment): void {
 	environment.specular.allocate();
 }
 
-function sourceView(environment: Environment): uint32 {
+function sourceView(this environment: Environment): uint32 {
 	const source = environment.source;
 	if (source !== null) { return source.asView(); }
 	const cube = environment.sourceCube;
@@ -286,7 +290,7 @@ function sourceView(environment: Environment): uint32 {
 // Environment.compute with equiToCube before it; call outside any pass, before the frame's draws.
 export function compute(this environment: Environment): void {
 	if (environment.closed) { stopOnClosedEnvironment("compute"); }
-	allocateGpu(environment);
+	environment.allocateGpu();
 	const env: CubeTarget = environment.env;
 	const size: int32 = env.size;
 	const source = environment.source;
@@ -296,38 +300,38 @@ export function compute(this environment: Environment): void {
 	environment.params[PARAM_SOURCE + 2] = environment.hdrMax;
 	environment.params[PARAM_SOURCE + 3] = encoded ? 1.0 : 0.0;
 
-	writeBake(environment, 0.0, 0.0, size, size);
-	environment.bakedView = sourceView(environment);
+	environment.writeBake(0.0, 0.0, size, size);
+	environment.bakedView = environment.sourceView();
 	const first: EnvironmentProgram =
 		source !== null ? EnvironmentProgram.Panorama : EnvironmentProgram.Resample;
-	bakeCube(environment, first, env, 0, environment.bakedView);
+	environment.bakeCube(first, env, 0, environment.bakedView);
 
 	// A cube cannot be read while one of its own mips is drawn, so each mip goes through the
 	// scratch cube, whose mip k - 1 is the env's mip k.
 	for (let level = 1; level < env.levels; level++) {
 		const width: int32 = mipSize(size, level);
-		writeBake(environment, (level - 1) as float32, 0.0, size, width);
-		bakeCube(environment, EnvironmentProgram.Resample, environment.scratch, level - 1,
+		environment.writeBake((level - 1) as float32, 0.0, size, width);
+		environment.bakeCube(EnvironmentProgram.Resample, environment.scratch, level - 1,
 			env.asTexture());
-		writeBake(environment, (level - 1) as float32, 0.0, size, width);
-		bakeCube(environment, EnvironmentProgram.Resample, env, level,
+		environment.writeBake((level - 1) as float32, 0.0, size, width);
+		environment.bakeCube(EnvironmentProgram.Resample, env, level,
 			environment.scratch.asTexture());
 	}
 
 	const baked: uint32 = env.asTexture();
-	writeBake(environment, 0.0, IRRADIANCE_SAMPLES, size, environment.diffSize);
-	bakeCube(environment, EnvironmentProgram.Irradiance, environment.diffuse, 0, baked);
+	environment.writeBake(0.0, IRRADIANCE_SAMPLES, size, environment.diffSize);
+	environment.bakeCube(EnvironmentProgram.Irradiance, environment.diffuse, 0, baked);
 
 	const specular: CubeTarget = environment.specular;
 	const matched: float32 =
 		Math.max(Math.log2((size as float64) / (specular.size as float64)), 0.0) as float32;
-	writeBake(environment, matched, 0.0, size, specular.size);
-	bakeCube(environment, EnvironmentProgram.Resample, specular, 0, baked);
+	environment.writeBake(matched, 0.0, size, specular.size);
+	environment.bakeCube(EnvironmentProgram.Resample, specular, 0, baked);
 	for (let level = 1; level < specular.levels; level++) {
 		const roughness: float32 = (level as float32) / (environment.specLevels() as float32);
-		writeBake(environment, roughness, radianceSamples(roughness), size,
+		environment.writeBake(roughness, radianceSamples(roughness), size,
 			mipSize(specular.size, level));
-		bakeCube(environment, EnvironmentProgram.Radiance, specular, level, baked);
+		environment.bakeCube(EnvironmentProgram.Radiance, specular, level, baked);
 	}
 }
 
