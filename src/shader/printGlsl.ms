@@ -39,14 +39,18 @@ class EntryPrinter extends GlslPrinter {
 
 	assignment(s: ShaderStmt): string { return this.assignmentText(s); }
 
-	turnPosition(): string { return "gl_Position.y *= " + this.targetRows("x") + ";"; }
+	// WebGPU's clip space in GL's: y by the way the target's rows run, z from 0..w to -w..w.
+	toGlClip(): string[] {
+		return ["gl_Position.y *= " + this.targetRows("x") + ";",
+			"gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;"];
+	}
 
 	bodyText(stmts: ShaderStmt[]): string {
 		const text = super.bodyText(stmts);
 		if (!this.inEntry) { return text; }
 		if (this.stage == ShaderStage.Vertex) {
 			const returned = stmts.length > 0 && stmts[stmts.length - 1].kind == StmtKind.Return;
-			return returned ? text : text + "    " + this.turnPosition() + "\n";
+			return returned ? text : text + this.toGlClip().map((line) => "    " + line + "\n").join("");
 		}
 		return this.pixelPosition == "" ? text : "    " + this.pixelPosition +
 			" = vec4(gl_FragCoord.x, " + this.targetRows("y") + " - " + this.targetRows("x") +
@@ -55,7 +59,7 @@ class EntryPrinter extends GlslPrinter {
 
 	statement(s: ShaderStmt): void {
 		if (s.kind == StmtKind.Return && this.inEntry && this.stage == ShaderStage.Vertex) {
-			this.emit(this.turnPosition());
+			for (const line of this.toGlClip()) { this.emit(line); }
 		}
 		if (s.kind == StmtKind.Let && isUniformLoad(s.expr)) {
 			this.fencedLoad(s, WORKGROUP_BARRIER);

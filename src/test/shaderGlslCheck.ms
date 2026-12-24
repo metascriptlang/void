@@ -142,7 +142,8 @@ test "a pass into a texture turns the picture, and the canvas height puts a pixe
 	for (const target of TARGETS) {
 		const vs = printed(blurModule(), 0, [0, 1], target);
 		assert vs.includes("uniform highp vec4 targetRows;\n");
-		assert vs.endsWith("    gl_Position.y *= targetRows.x;\n    return;\n}\n");
+		assert vs.endsWith("    gl_Position.y *= targetRows.x;\n" +
+			"    gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;\n    return;\n}\n");
 		const fs = printed(fragmentModule(), 0, [0], target);
 		assert fs.includes("uniform highp vec4 targetRows;\n") && fs.includes("\nvec4 pixelPosition;\n");
 		assert fs.includes("void main()\n{\n    pixelPosition = vec4(gl_FragCoord.x, targetRows.y - " +

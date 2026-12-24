@@ -1372,12 +1372,12 @@ export function shutdown(): void {
 export function adapterInfo(): GPUAdapterInfo {
 	when (webgl2 || android || (linux && voidGles3)) {
 		return {
-			backend: "gles3", originTopLeft: true, depthZeroToOne: false, device: deviceName,
+			backend: "gles3", originTopLeft: true, depthZeroToOne: true, device: deviceName,
 			isFallbackAdapter: rendersOnCpu,
 		};
 	} else {
 		return {
-			backend: "glcore", originTopLeft: true, depthZeroToOne: false, device: deviceName,
+			backend: "glcore", originTopLeft: true, depthZeroToOne: true, device: deviceName,
 			isFallbackAdapter: rendersOnCpu,
 		};
 	}
