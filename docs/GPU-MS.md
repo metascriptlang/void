@@ -454,7 +454,7 @@ wgpu ran nowhere, so each item below names what to run on your side.
   | phase | D3D11 | GL | wgpu | Metal |
   |---|---|---|---|---|
   | P1 members | done | done | done | stops by name |
-  | P2 copies, mapped reads | done | done | copies done; `mapAsync` stops (no ASYNCIFY) | stops |
+  | P2 copies, mapped reads | done | done | done; a mapped read is answered in a later frame (`mapState`) | stops |
   | P3 compute, storage | done | done (core 4.3, GLES 3.1; WebGL2 stops) | done | stops |
   | P4 limits, labels, debug groups, queries | done | done (WebGL2/GLES: no timestamps, occlusion 0/1) | done | stops |
 

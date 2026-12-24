@@ -202,6 +202,7 @@ them. A caller that arrives gets a row above.
 | `drawIndexedIndirect`, `multiDrawIndexedIndirect`, `doorDrawIndirect` | `indirect` has no match | D3D12, Vulkan and Metal "two indexed indirect records in one call honour firstIndex, baseVertex and firstInstance" |
 | timestamp writes, occlusion queries, `resolveQuerySet` | `timestamp`, `occlusion` have no match | D3D12 and GL "two timestamps around a render pass…"; D3D12, GL and Metal "an occlusion query counts samples…" |
 | `doorReadTexture` (any texture, door level) | no readback | D3D12 "the door reads a cleared bgra8 target back as RGBA…" |
+| `GPUBuffer.mapState`, `doorStartRead`/`doorFinishRead`: a readback nobody waits for, the only kind a browser's WebGPU has | no readback | `doorUniformCheck` compares its bytes with the waiting read's on D3D12 and Metal; `scripts/webViews.mjs` "first view reads a rgba8 target back" on wasm and JS, WebGPU and WebGL2 |
 
 ## Native calls
 
