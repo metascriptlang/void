@@ -1,21 +1,6 @@
-import {
-	Program,
-	ProgramKey,
-	LIGHT_UNIFORM_LENGTH,
-	LIGHT_COOKIE_MATRIX,
-	FRAME_UNIFORM_LENGTH,
-	FRAME_TIME,
-	FRAME_EXPOSURE,
-	FRAME_LINEAR,
-	FRAME_TONE_MODE,
-	FRAME_CAMERA_POSITION,
-	FRAME_OCCLUDED,
-	forFrameLights,
-	storesMorphs,
-} from "../gpu3d";
-import { NO_TEXTURE } from "../texture";
+import { Program, ProgramKey, forFrameLights, storesMorphs } from "../gpu3d";
 import { drawPendingMips } from "../mipGeneration";
-import { Vec3, Mat4, writeTo } from "../../math/math3d";
+import { Mat4 } from "../../math/math3d";
 import { contextGeneration } from "../../gpu/door";
 import { Environment, compute, isCurrent } from "../environment";
 import {
@@ -60,13 +45,12 @@ import {
 import { CameraView } from "../camera";
 import { ClusterAssignment } from "../clusters";
 import { ClusterFrameError, assignFrame, holdsShapedLight, uploadFrame } from "../clusterFrame";
-import { writeFog } from "../fog";
 import { RendererError, meshError } from "./errors";
-import { ToneMode, Renderer, stopOnClosed } from "./state";
+import { Renderer, stopOnClosed } from "./state";
 import { requireOpenShadows } from "./shadows";
 import { ItemsChecked, checkItems, castersRefusal } from "./itemChecks";
-import { viewMatches, CookieMap, LightsAsked, checkLights } from "./lightChecks";
-import { frameTime, exposureMultiplier, writeEnvironment } from "./frameBlocks";
+import { viewMatches, LightsAsked, checkLights } from "./lightChecks";
+import { writeLightValues, writeFrameBlocks } from "./frameBlocks";
 import { makeStandIns } from "./standIns";
 
 // Starts a frame: uploads the camera and lights, adopts a new GPU context if there is one and fills
@@ -115,48 +99,14 @@ export function beginFrame(
 	const cameraWritten: Result<int32, UniformError> =
 		writeUniforms(context, renderer.cameraBlock, camera);
 	if (!cameraWritten.ok) { return Result.err(RendererError.CameraBlockLength); }
-	for (let i = 0; i < LIGHT_UNIFORM_LENGTH; i++) { renderer.lightValues[i] = lights[i]; }
-	const matrixPart: Span<float32> =
-		renderer.lightValues[LIGHT_COOKIE_MATRIX..LIGHT_COOKIE_MATRIX + 16];
-	const cookie: CookieMap | null = asked.cookie;
-	if (cookie !== null) {
-		cookie.matrix.writeTo(matrixPart, 0);
-	} else {
-		for (let i = 0; i < 16; i++) { matrixPart[i] = 0.0; }
-	}
-	renderer.cookie = cookie === null ? NO_TEXTURE : cookie.texture;
+	writeLightValues(renderer, lights, asked.cookie);
 	const assigned: Result<ClusterAssignment, ClusterFrameError> = renderer.clusters.assignFrame(
 		lights, view, renderer.lightValues);
 	if (!assigned.ok) { return Result.err(RendererError.ClusterAssign); }
 	const lightsWritten: Result<int32, UniformError> =
 		writeUniforms(context, renderer.lightBlock, renderer.lightValues);
 	if (!lightsWritten.ok) { return Result.err(RendererError.LightBlockLength); }
-	renderer.time = renderer.time + renderer.elapsedTime;
-	renderer.frameValues[FRAME_TIME] = frameTime(renderer.time, renderer.timeWrap);
-	renderer.frameValues[FRAME_EXPOSURE] = exposureMultiplier(renderer.exposure);
-	renderer.frameValues[FRAME_LINEAR] = renderer.linearOutput ? 1.0 : 0.0;
-	renderer.frameValues[FRAME_TONE_MODE] = renderer.toneMode as float32;
-	renderer.frameValues[FRAME_OCCLUDED] = renderer.occluded ? 1.0 : 0.0;
-	const eye: Vec3 | null = renderer.cameraPosition;
-	if (eye !== null) {
-		renderer.frameValues[FRAME_CAMERA_POSITION] = eye.x;
-		renderer.frameValues[FRAME_CAMERA_POSITION + 1] = eye.y;
-		renderer.frameValues[FRAME_CAMERA_POSITION + 2] = eye.z;
-	}
-	writeEnvironment(renderer);
-	writeFog(renderer.frameValues, renderer.fog, exposureMultiplier(renderer.exposure));
-	if (!writeUniforms(context, renderer.frameBlock, renderer.frameValues).ok) { unreachable; }
-	for (let i = 0; i < FRAME_UNIFORM_LENGTH; i++) {
-		renderer.lateFrameValues[i] = renderer.frameValues[i];
-	}
-	writeFog(renderer.lateFrameValues, null, 1.0);
-	renderer.lateFrameValues[FRAME_OCCLUDED] = 0.0;
-	renderer.lateFrameValues[FRAME_EXPOSURE] = 1.0;
-	renderer.lateFrameValues[FRAME_LINEAR] = 0.0;
-	renderer.lateFrameValues[FRAME_TONE_MODE] = ToneMode.Linear as float32;
-	if (!writeUniforms(context, renderer.lateFrameBlock, renderer.lateFrameValues).ok) {
-		unreachable;
-	}
+	writeFrameBlocks(renderer);
 	while ((renderer.drawn.length as int32) < (renderer.pairs.length as int32)) {
 		renderer.drawn.push(ProgramKey.of(Program.Lit));
 	}
