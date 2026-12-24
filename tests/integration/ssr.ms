@@ -4,7 +4,8 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, identity, vec3 } from "../../src/math/math3d";
 import { RenderState } from "../../src/gpu/state";
-import { MeshData, Rgba, addQuad } from "../../src/void3d/meshData";
+import { MeshData, Rgba, addQuad, stride, vertexCount } from "../../src/void3d/meshData";
+import { MorphData, MorphTarget, create as createMorph } from "../../src/void3d/morphGeometry";
 import { Material, MaterialKind, Phase, pbrBlock } from "../../src/void3d/material";
 import {
 	Program,
@@ -37,6 +38,13 @@ import {
 import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import {
+	Scene3D,
+	Transform3D,
+	addMorphMeshNode,
+	bindSceneMorph,
+	refresh,
+} from "../../src/void3d/scene";
+import {
 	voidCaptureBackend,
 	voidCaptureGrab,
 	voidCapturePixel,
@@ -57,6 +65,7 @@ extern function voidRunConfigured(
 struct Stage {
 	name: string;
 	roughness: float32;
+	morphed: boolean;
 }
 
 const WIDTH: int32 = 321;
@@ -68,9 +77,10 @@ const WALL_Z: float32 = -3.0;
 const NEAR_ENOUGH: float32 = 12.0;
 const FRAMES: int32 = 2;
 const STAGES: Vec<Stage> = [
-	{ name: "a mirror", roughness: 0.02 },
-	{ name: "a rough floor", roughness: 0.9 },
-	{ name: "a floor between", roughness: 0.45 },
+	{ name: "a mirror", roughness: 0.02, morphed: false },
+	{ name: "a rough floor", roughness: 0.9, morphed: false },
+	{ name: "a floor between", roughness: 0.45, morphed: false },
+	{ name: "a mirror a morph lifts", roughness: 0.02, morphed: true },
 ];
 const off: boolean = voidCaptureEnvInt("VOID_SSR_OFF", 0) != 0;
 const context: DrawContext = DrawContext.withUniformCapacity(
@@ -80,6 +90,8 @@ let forward: ForwardRenderer | null = null;
 let floorBlock: UniformBlock | null = null;
 let floorValues: Vec<float32> = [];
 let items: Vec<DrawItem> = [];
+let floors: Vec<DrawItem> = [];
+let lifted: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 let stage: int32 = 0;
@@ -108,6 +120,53 @@ function quad(
 		unreachable;
 	}
 	items.push({ mesh: mesh.value, material: material, world: identity(), order: 0 });
+}
+
+// The floor half a unit low, and the morph that lifts it to where the flat one is.
+function liftFloor(material: MaterialId): void {
+	let base: MeshData = context.meshData[items[0].mesh.index].copy();
+	let sources: Vec<int32> = [];
+	let lift: MorphTarget = { positions: [], normals: [], tangents: [] };
+	const step: int32 = base.stride();
+	for (let vertex = 0; vertex < base.vertexCount(); vertex++) {
+		base.vertices[vertex * step + 1] -= 0.5;
+		for (const offset of [0.0 as float32, 0.5 as float32, 0.0 as float32]) {
+			lift.positions.push(offset);
+		}
+		sources.push(vertex);
+	}
+	const mesh = addMeshData(context, base.copy());
+	const data = MorphData.createMorph(
+		[
+			{
+				base: base,
+				sourceVertexCount: sources.length as int32,
+				sourceVertices: sources,
+				targets: [lift],
+			},
+		],
+		1,
+	);
+	if (!mesh.ok || !data.ok) {
+		unreachable;
+	}
+	const scene: Scene3D = Scene3D.create(context);
+	const morph = bindSceneMorph(data.value, [1.0]);
+	if (
+		!morph.ok ||
+		!addMorphMeshNode(
+			scene,
+			scene.rootId(),
+			Transform3D.identity(),
+			mesh.value,
+			material,
+			morph.value,
+			0,
+		).ok
+	) {
+		unreachable;
+	}
+	const _drawn: int32 = refresh(scene, lifted);
 }
 
 function blockOf(values: Vec<float32>): UniformBlock {
@@ -199,6 +258,8 @@ function init(): void {
 		{ red: 0.05, green: 0.05, blue: 0.3, alpha: 1.0 },
 		floor,
 	);
+	floors.push(items[0]);
+	liftFloor(floor);
 	quad(
 		vec3(-6.0, 0.0, WALL_Z),
 		vec3(0.0, 0.0, WALL_Z),
@@ -231,6 +292,7 @@ function open(): void {
 	if (block === null) {
 		unreachable;
 	}
+	items[0] = STAGES[stage].morphed ? lifted[0] : floors[0];
 	floorValues[PBR_ROUGHNESS] = STAGES[stage].roughness;
 	if (!writeUniforms(context, block, floorValues).ok) {
 		unreachable;

@@ -6315,7 +6315,7 @@ What differs in the making, and why the picture does not:
 - **Fragment stages for its compute shader.** Every store of `SSR.main` but its debug drawing is to
   the invocation's own pixel, so a pass with two colour outputs writes the same texels, and WebGL2
   has no compute.
-- **The surfaces are drawn once more** (`mirrorSurfaces.ms`), where Heaps reads its G-buffer: the
+- **The surfaces are drawn once more** (`mirrorSurfaces.ms`, `surfaceNormals.ms`), where Heaps reads its G-buffer: the
   pbr items smoother than 0.7, over the scene's depth, into an Rgba16f target of normals with the
   roughness in `w`. Hide's own SSR draws its mask so (`hrt/prefab/rfx/SSR.hx` `drawMask` at
   `691af124`), and Heaps' forward renderer its normals (`h3d/scene/fwd/Renderer.hx` `NormalPass`).

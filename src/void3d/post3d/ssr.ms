@@ -279,7 +279,7 @@ export function ssrTraceFs(input: PostInput, b: SsrBindings): SsrOutput {
 	const size = b.ssrParams.ssrSize.xy;
 	const depth = ssrDepthAt(b, pixel);
 	const surface = textureLoad(b.ssrNormal, pixel, 0);
-	const roughness = surface.w;
+	const roughness = surface.w * 2.0 - 1.0;
 	if (depth >= 1.0 || roughness <= 0.0 || roughness >= SSR_ROUGHEST) {
 		return { color: vec4f(0.0), level: vec4f(0.0) };
 	}

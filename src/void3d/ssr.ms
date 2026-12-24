@@ -363,9 +363,8 @@ function stopOnSettings(settings: SsrSettings): void {
 // h3d.pass.SSR on an HDR preset: the lit frame mirrored in its own opaque pbr surfaces, whole below
 // a roughness of 0.5 and gone at 0.7; null turns it off, as made. A smooth surface shows the
 // reflection in place of its own colour, as Heaps', so raise the roughness of one that should not
-// mirror. Only what the frame shows can be reflected, and a mesh whose morph the GPU moves reflects
-// nothing. A frame with it on draws its smooth surfaces once more and needs the camera view of
-// setCameraView (ForwardError.ClusterViewUnset). False, and nothing is reflected, on a device that
+// mirror. Only what the frame shows can be reflected. A frame with it on draws its smooth surfaces
+// once more and needs the camera view of setCameraView (ForwardError.ClusterViewUnset). False, and nothing is reflected, on a device that
 // cannot render R32f.
 export function setSsr(renderer: ForwardRenderer, settings: SsrSettings | null): boolean {
 	if (renderer.isClosed()) {

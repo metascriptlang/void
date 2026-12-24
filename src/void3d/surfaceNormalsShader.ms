@@ -1,6 +1,7 @@
-// What a reflection asks of the surface it leaves: the world normal, encoded as `n * 0.5 + 0.5`,
-// and in w the roughness pbrShade takes, above the 0 of a texel nothing drew on. Heaps writes both
-// in its G-buffer (h3d/scene/pbr/Renderer.hx textures.normal and textures.pbr).
+// What the passes after the scene ask of a surface: the world normal, encoded as `n * 0.5 + 0.5`,
+// and in w the roughness pbrShade takes, from 0.5 for a mirror to 1, where a texel nothing drew on
+// is 0; the outline (post3d/outline.ms) asks for no more than w above 0.5. Heaps writes both in its
+// G-buffer (h3d/scene/pbr/Renderer.hx textures.normal and textures.pbr).
 import { Vec3f, Vec4f, discard, max, normalize, textureSample, vec4f } from "../shader/std";
 import {
 	LitBindings,
@@ -20,23 +21,23 @@ import {
 	uvMotionOf,
 } from "./shader3d";
 
-function mirrorTexel(normal: Vec3f, roughness: float32): Vec4f {
-	return vec4f(normal * 0.5 + 0.5, max(roughness, 0.01));
+function normalsTexel(normal: Vec3f, roughness: float32): Vec4f {
+	return vec4f(normal * 0.5 + 0.5, 0.5 + 0.5 * max(roughness, 0.01));
 }
 
 // A cutout's threshold is its block's, and a material that does not cut holds 0 there.
-export function mirrorLitFs(input: LitFragmentInput, b: LitBindings, key: LitKey): Vec4f {
+export function normalsLitFs(input: LitFragmentInput, b: LitBindings, key: LitKey): Vec4f {
 	const params = materialOf(b, key);
 	if (tintedSurface(b, key, input.baseColor).a < params.w) {
 		discard();
 	}
-	return mirrorTexel(
+	return normalsTexel(
 		facingNormal(normalize(input.worldNormal), params.z, input.frontFacing),
 		pbrOf(b, key).y,
 	);
 }
 
-export function mirrorLitTexturedFs(
+export function normalsLitTexturedFs(
 	input: LitTexturedFragmentInput,
 	b: LitBindings,
 	key: LitKey,
@@ -78,5 +79,5 @@ export function mirrorLitTexturedFs(
 	if (tintedSurface(b, key, input.baseColor).a * alpha < params.w) {
 		discard();
 	}
-	return mirrorTexel(normal, roughness);
+	return normalsTexel(normal, roughness);
 }

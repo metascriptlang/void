@@ -113,7 +113,7 @@ function pictureOf(
 				0.5 as float32,
 				(seen.floor ? 1.0 : 0.5) as float32,
 				(seen.floor ? 0.5 : 1.0) as float32,
-				seen.floor ? roughness : 1.0 as float32,
+				(seen.floor ? 0.5 + 0.5 * roughness : 1.0) as float32,
 			]) {
 				normals.push(v);
 			}
