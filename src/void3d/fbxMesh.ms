@@ -335,7 +335,8 @@ export function skinOf(
 				document,
 			);
 			clusters.push({
-				bone: bone, fromBone: try affineIn(bytes, cluster.node, "Transform"),
+				bone: bone,
+				fromBone: try affineIn(bytes, cluster.node, "Transform"),
 				boundAt: try affineIn(bytes, cluster.node, "TransformLink"),
 			});
 		}

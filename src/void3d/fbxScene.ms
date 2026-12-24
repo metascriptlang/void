@@ -79,7 +79,8 @@ export function readFbxScene(bytes: Readonly<Span<uint8>>): Result<FbxScene, str
 		settings: emptyNode(),
 		templates: new Map<string, FbxNode>(),
 		ticksPerSecond: ticksOf(tree),
-		ascii: tree.ascii, creator: "",
+		ascii: tree.ascii,
+		creator: "",
 		objects: [
 			{
 				id: 0,

@@ -131,7 +131,8 @@ export function spaceOf(scene: FbxScene): Affine {
 	return {
 		x: axisColumn(0, right, rightSign, up, upSign, frontSign),
 		y: axisColumn(1, right, rightSign, up, upSign, frontSign),
-		z: axisColumn(2, right, rightSign, up, upSign, frontSign), origin: ZERO3,
+		z: axisColumn(2, right, rightSign, up, upSign, frontSign),
+		origin: ZERO3,
 	};
 }
 
@@ -150,12 +151,19 @@ function rootModel(scene: FbxScene, document: ModelDocument): FbxModel {
 	const index = document.node(node);
 	document.roots.push(index);
 	return {
-		object: ROOT, parent: -1, children: [], pivots: pivotsOf(scene, scene.objects[ROOT]),
+		object: ROOT,
+		parent: -1,
+		children: [],
+		pivots: pivotsOf(scene, scene.objects[ROOT]),
 		rest: { translation: ZERO3, degrees: ZERO3, scale: ONE3 },
 		takesNoScale: false,
 		scaleFrom: -1,
 		inner: index,
-		outer: index, mirrored: sign < 0.0, positionSign: 1.0, scaleSign: 1.0, world: space,
+		outer: index,
+		mirrored: sign < 0.0,
+		positionSign: 1.0,
+		scaleSign: 1.0,
+		world: space,
 	};
 }
 
@@ -259,7 +267,10 @@ function unplaced(
 		document.leaveOut(`the spheric rotation of "${object.name}", read as x, y, z`);
 	}
 	return {
-		object: index, parent: parent, children: [], pivots: pivotsOf(scene, object),
+		object: index,
+		parent: parent,
+		children: [],
+		pivots: pivotsOf(scene, object),
 		rest: {
 			translation: real3Property(scene, object, "Lcl Translation", ZERO3),
 			degrees: real3Property(scene, object, "Lcl Rotation", ZERO3),
@@ -272,7 +283,11 @@ function unplaced(
 				: inherit == Inherit.Componentwise
 					? parent
 					: models[parent].scaleFrom,
-		inner: -1, outer: -1, mirrored: false, positionSign: 1.0, scaleSign: 1.0,
+		inner: -1,
+		outer: -1,
+		mirrored: false,
+		positionSign: 1.0,
+		scaleSign: 1.0,
 		world: { x: ONE3, y: ONE3, z: ONE3, origin: ZERO3 },
 	};
 }

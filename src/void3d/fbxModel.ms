@@ -127,7 +127,10 @@ function plainSurface(build: FbxBuild): FbxSurface {
 		textured: false,
 		normalMapped: false,
 		place: UV_AS_WRITTEN,
-		set: "", occluded: false, occlusionPlace: UV_AS_WRITTEN, occlusionSet: "",
+		set: "",
+		occluded: false,
+		occlusionPlace: UV_AS_WRITTEN,
+		occlusionSet: "",
 	};
 	build.plain = surface;
 	return surface;
@@ -187,7 +190,8 @@ function meshOf(
 			uvSet: setNamed(drawable, surface.set),
 			secondUvSet: surface.occluded ? setNamed(drawable, surface.occlusionSet) : -1,
 			// The decoder makes no tangents for a mesh that morphs.
-			tangents: surface.normalMapped && drawable.shapeCount > 0, mirrored: mirrored,
+			tangents: surface.normalMapped && drawable.shapeCount > 0,
+			mirrored: mirrored,
 		};
 		const primitive = primitiveOf(
 			build.document,
@@ -435,7 +439,10 @@ function readModel(bytes: Readonly<Span<uint8>>, document: ModelDocument): Resul
 	const moved = scaledObjects(stacks);
 	const models = try modelsOf(scene, document, (object: int32): boolean => moved.has(object));
 	const build: FbxBuild = {
-		scene: scene, document: document, models: models, modelOf: new Map<int32, int32>(),
+		scene: scene,
+		document: document,
+		models: models,
+		modelOf: new Map<int32, int32>(),
 		drawables: new Map<int32, FbxDrawable>(),
 		surfaces: new Map<int32, FbxSurface>(),
 		plain: null,

@@ -226,7 +226,8 @@ export function curveOf(
 		}
 		const time = (ticks[i] as float64) / ticksPerSecond;
 		const k: Neighbours = {
-			timeBefore: i > 0 ? (ticks[i - 1] as float64) / ticksPerSecond : time, time: time,
+			timeBefore: i > 0 ? (ticks[i - 1] as float64) / ticksPerSecond : time,
+			time: time,
 			timeAfter: i + 1 < count ? (ticks[i + 1] as float64) / ticksPerSecond : time,
 			valueBefore: i > 0 ? values[i - 1] : values[i],
 			value: values[i],
@@ -278,7 +279,8 @@ export function curveOf(
 			join: join,
 			leftWidth: leftWidth,
 			leftHeight: finite(leftWidth * slopes.left),
-			rightWidth: rightWidth, rightHeight: finite(rightWidth * slopes.right),
+			rightWidth: rightWidth,
+			rightHeight: finite(rightWidth * slopes.right),
 		});
 		slopes.left = nextSlope;
 		weightLeft = nextWeight;

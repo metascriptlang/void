@@ -182,17 +182,20 @@ function uriOf(
 }
 
 function placeOf(scene: FbxScene, texture: FbxObject, document: ModelDocument): UvPlace {
-	const pose = poseWith({
+	const pose = poseWith(
+		{
 			order: { first: 0, second: 1, third: 2 },
 			before: NO_TURN,
 			after: NO_TURN,
 			turnOffset: ZERO3,
-		turnPivot: real3Property(scene, texture, "TextureRotationPivot", ZERO3), scaleOffset: ZERO3,
-		scalePivot: real3Property(scene, texture, "TextureScalingPivot", ZERO3),
+			turnPivot: real3Property(scene, texture, "TextureRotationPivot", ZERO3),
+			scaleOffset: ZERO3,
+			scalePivot: real3Property(scene, texture, "TextureScalingPivot", ZERO3),
 		},
 		real3Property(scene, texture, "Translation", ZERO3),
 		real3Property(scene, texture, "Rotation", ZERO3),
-		real3Property(scene, texture, "Scaling", ONE3));
+		real3Property(scene, texture, "Scaling", ONE3),
+	);
 	if (wholeProperty(scene, texture, "UVSwap", 0) != 0) {
 		document.leaveOut(`the swapped axes of texture "${texture.name}"`);
 	}
@@ -413,8 +416,11 @@ export function surfaceOf(
 		}
 	}
 	return {
-		material: document.material(look), textured: first !== null, normalMapped: normal !== null,
-		place: first === null ? UV_AS_WRITTEN : first.place, set: first === null ? "" : first.set,
+		material: document.material(look),
+		textured: first !== null,
+		normalMapped: normal !== null,
+		place: first === null ? UV_AS_WRITTEN : first.place,
+		set: first === null ? "" : first.set,
 		occluded: look.occlusionSet == 1,
 		occlusionPlace: occlusion === null ? UV_AS_WRITTEN : occlusion.place,
 		occlusionSet: occlusion === null ? "" : occlusion.set,
