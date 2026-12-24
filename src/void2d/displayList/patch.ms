@@ -4,6 +4,7 @@ import { VERTEX_FLOATS } from "./rowFields";
 import { PaintIndex } from "./records";
 import { NO_WATCHED_ROW, activeContext } from "./context";
 import { growTo, growWords } from "./grow";
+import { stop } from "../stop";
 
 export function limitWrites(end: PaintIndex): void {
 	activeContext.limited = true;
@@ -81,8 +82,7 @@ function lastDiff<T>(
 	for (let r: int32 = records - 1; r >= 0; r--) {
 		if (recordDiffers(a, aAt + r * stride, b, bAt + r * stride, stride)) { return r; }
 	}
-	console.log("void2d: lastDiff found no differing record after firstDiff found one");
-	unreachable;
+	stop("lastDiff found no differing record after firstDiff found one");
 }
 
 export function addDirtyUi(from: int32, to: int32): void {
@@ -124,8 +124,7 @@ export function noteRange(a: PaintIndex, b: PaintIndex): void {
 		if (a.uiInstances < 0 || uiEnd > NOTE_WORD_INDEX_MAX ||
 			savedUiEnd > NOTE_WORD_INDEX_MAX || uiEnd > activeContext.uiInstances.length ||
 			savedUiEnd > activeContext.savedUi.length) {
-			console.log("void2d: incomplete or unaddressable UI span in noteRange");
-			unreachable;
+			stop("incomplete or unaddressable UI span in noteRange");
 		}
 	}
 	const ui: int32 = b.uiInstances - a.uiInstances;
@@ -159,8 +158,7 @@ export function noteRange(a: PaintIndex, b: PaintIndex): void {
 export function skipUiInstances(count: int32): void {
 	const to: int32 = activeContext.uiInstanceTotal + count;
 	if (!activeContext.limited || to > activeContext.limit.uiInstances) {
-		console.log("void2d: UI records skipped outside a node's own range");
-		unreachable;
+		stop("UI records skipped outside a node's own range");
 	}
 	if (activeContext.segmented && activeContext.uiInstanceTotal > activeContext.segmentStart) {
 		addDirtyUi(activeContext.segmentStart, activeContext.uiInstanceTotal);

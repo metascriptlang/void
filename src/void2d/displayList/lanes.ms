@@ -14,6 +14,7 @@ import { growTo, growWords } from "./grow";
 import {
 	isDraw, pipelineAt, offsetField, countField, runOffset, runCount, sameRun, breakBetween,
 } from "./runs";
+import { stop } from "../stop";
 
 const PLACE_FIELDS: int32[] = [
 	CMD_CLIP_X, CMD_CLIP_Y, CMD_CLIP_W, CMD_CLIP_H, CMD_RT_MODE, CMD_CLIP_U_X, CMD_CLIP_U_Y,
@@ -99,11 +100,8 @@ function permuteStream(pipeline: Pipeline, lo: int32, c0: int32): void {
 		}
 	}
 	if (covered != total - lo) {
-		console.log(
-			`void2d: a lane region's ${pipeline.toString()} runs cover ${covered} of its ` +
-			`${total - lo} records`,
-		);
-		unreachable;
+		stop(`a lane region's ${pipeline.toString()} runs cover ${covered} of its ` +
+			`${total - lo} records`);
 	}
 	match (pipeline) {
 		Pipeline.Sprite => {

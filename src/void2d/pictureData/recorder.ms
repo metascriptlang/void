@@ -5,6 +5,7 @@ import { floatBits } from "../floatBits";
 import { PathVerb, StrokeStyle, checkDashes } from "../stroke";
 import { PaintKind, Paint, IDENTITY, unitFocal } from "./paint";
 import { FNV_OFFSET, mix, mixColor, mixMatrix } from "./hash";
+import { stop } from "../stop";
 
 // A stroke draw keeps the recorder's matrix: its width and dashes are in the space before that
 // matrix, as CGContextStrokePath strokes in user space under the current CTM.
@@ -47,8 +48,7 @@ export function create(this typeof PictureRecorder): PictureRecorder {
 }
 
 function refuse(call: string, what: string): never {
-	console.log(`void2d: PictureRecorder.${call}: ${what}`);
-	unreachable;
+	stop(`PictureRecorder.${call}: ${what}`);
 }
 
 function open(r: PictureRecorder, call: string): void {

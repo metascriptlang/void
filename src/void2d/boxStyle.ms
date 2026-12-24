@@ -1,6 +1,7 @@
 import { Color, rgba } from "./types";
 import { GradientSpace } from "./gradient";
 import { claimRow } from "./freeRows";
+import { stop } from "./stop";
 
 export const NO_BOX_STYLE: int32 = -1;
 
@@ -138,8 +139,7 @@ export function solidFill(): BoxFill {
 }
 
 function stopOnBadFill(call: string, what: string): void {
-	console.log(`void2d: ${call} ${what}`);
-	unreachable;
+	stop(`${call} ${what}`);
 }
 
 // GPUI's `linear_gradient` (color.rs:865) over the box, `angle` in CSS degrees (0 runs up,

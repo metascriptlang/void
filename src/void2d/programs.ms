@@ -17,7 +17,7 @@ import {
 	MAX_APP_TEXTURES, PROGRAMS_2D, Program2D, SHADER_BLOCK_FLOATS, SHADER_TEXTURE_FLOATS,
 	refuseSpriteJoin,
 } from "./displayList";
-import { stopIn } from "./stop";
+import { stop, stopIn } from "./stop";
 
 const VERTEX: DoorAttribute[3] = [
 	{ location: 0, format: "float32x2", buffer: 0 },
@@ -239,8 +239,7 @@ export function registerShader2d(
 
 function requireShader(shader: int32): void {
 	if (shader < 0 || shader >= (shaderBases.length as int32)) {
-		console.log(`void2d: no registered shader ${shader}`);
-		unreachable;
+		stop(`no registered shader ${shader}`);
 	}
 }
 

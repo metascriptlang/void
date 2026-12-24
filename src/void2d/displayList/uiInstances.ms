@@ -9,6 +9,7 @@ import { Clip } from "./records";
 import { activeContext } from "./context";
 import { growWords } from "./grow";
 import { addDirtyUi } from "./patch";
+import { stop } from "../stop";
 
 function uiSlot(): int32 {
 	if (!activeContext.limited || activeContext.uiInstanceTotal < activeContext.limit.uiInstances) {
@@ -124,9 +125,7 @@ function pushUiWords(record: uint32[31]): void {
 
 export function recolourUiInstance(index: int32, fill: Color): void {
 	if (index < 0 || index >= activeContext.uiInstanceTotal) {
-		console.log(`void2d: recolour of UI record ${index} outside the ` +
-			`${activeContext.uiInstanceTotal} written`);
-		unreachable;
+		stop(`recolour of UI record ${index} outside the ${activeContext.uiInstanceTotal} written`);
 	}
 	const at: int32 = index * UI_WORDS + WORD_UI_COLOR_FILL;
 	const packed: uint32 = packColor(fill);

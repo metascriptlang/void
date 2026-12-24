@@ -3,6 +3,7 @@ import { FillRule } from "./rule";
 import { NO_ID, EdgeData, EventQueue } from "./eventQueue";
 import { MonotoneTessellator } from "./monotone";
 import { ActiveEdge, PendingEdge, ActiveEdgeScan } from "./activeEdge";
+import { stop } from "../stop";
 
 const FILL_TOLERANCE: float32 = 0.1;
 
@@ -17,8 +18,7 @@ export enum SweepFault {
 }
 
 export function refuse(message: string): never {
-	console.log(`void2d: fill tessellation ${message}`);
-	unreachable;
+	stop(`fill tessellation ${message}`);
 }
 
 export struct FillTessellation {

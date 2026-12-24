@@ -1,5 +1,6 @@
 import { Vec2, vec2 } from "../types";
 import { FillTessellation } from "../fillTessellator";
+import { stop } from "../stop";
 
 export struct ResolvedFill {
 	points: Vec2[];
@@ -125,9 +126,8 @@ function boundaryLoops(p: Readonly<Span<Vec2>>, edges: BoundaryEdge[]): int32[][
 			}
 			if (next == first) { break; }
 			if (next < 0 || used[next]) {
-				console.log(`void2d: fill boundary broke at vertex ${edges[at].to}: the sweep's ` +
+				stop(`fill boundary broke at vertex ${edges[at].to}: the sweep's ` +
 					"triangles do not close");
-				unreachable;
 			}
 			at = next;
 		}

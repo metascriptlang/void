@@ -7,6 +7,7 @@ import {
 import { TextDirection } from "../textDirection";
 import { Bounds2D } from "../types";
 import { shapeIfChanged } from "./sync";
+import { stop } from "../stop";
 
 function shapedPayload(n: NodeRef, call: string): int32 {
 	const i: int32 = n.labelRow(call);
@@ -73,8 +74,7 @@ export function characterAt(this n: NodeRef, x: float32, y: float32): int32 {
 export function textBox(this n: NodeRef, run: int32): Bounds2D | null {
 	const entry: LabelText = labelTexts[shapedPayload(n, "textBox")];
 	if (run < 0 || run >= (entry.runs.length as int32)) {
-		console.log(`void2d: textBox of run ${run}, and the label has ${entry.runs.length}`);
-		unreachable;
+		stop(`textBox of run ${run}, and the label has ${entry.runs.length}`);
 	}
 	return entry.layout.boxOfRun(run, entry.runs[run].box);
 }

@@ -2,6 +2,7 @@ import { NodeRef, GraphicsMesh, DrawKind, Changed } from "../node";
 import { Vec2, Color, vec2, rgba } from "../types";
 import { EDGE_FLOATS, FRINGE_HALF_WIDTH } from "../draw";
 import { countMeshIndex } from "./records";
+import { stop } from "../stop";
 
 export const NO_NORMAL: Vec2 = vec2(0.0, 0.0);
 
@@ -137,10 +138,7 @@ export function meshOf(g: NodeRef, call: string): GraphicsMesh {
 	const i: int32 = g.liveRow(call);
 	const kind: DrawKind = g.scene.kinds[i];
 	if (kind !== DrawKind.Graphics) {
-		console.log(
-			`void2d: ${call} asked of a ${kind.toString()} node; only a Graphics has a mesh`,
-		);
-		unreachable;
+		stop(`${call} asked of a ${kind.toString()} node; only a Graphics has a mesh`);
 	}
 	g.scene.markChanged(i, Changed.Content);
 	return g.scene.meshes[g.scene.payloads[i]];

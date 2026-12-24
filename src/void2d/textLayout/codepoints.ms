@@ -1,6 +1,7 @@
 import { TextStyle } from "../textStyle";
 import { FontId } from "../font";
 import { OBJECT_REPLACEMENT, NO_RUN, NO_TEXT_BOX, TextRun } from "./runs";
+import { stop } from "../stop";
 
 export const SPACE: int32 = 32;
 export const NEWLINE: int32 = 10;
@@ -85,10 +86,7 @@ export function unitEnd(this cp: Codepoint): int32 {
 ): void {
 	let total: int32 = 0;
 	for (const run of runs) { total = total + run.len; }
-	if (total != units) {
-		console.log(`void2d: text runs cover ${total} UTF-16 units of a text of ${units}`);
-		unreachable;
-	}
+	if (total != units) { stop(`text runs cover ${total} UTF-16 units of a text of ${units}`); }
 	let run: int32 = 0;
 	let runEnd: int32 = runs.length > 0 ? runs[0].len : 0;
 	for (let i = 0; i < (cps.length as int32); i++) {
@@ -97,21 +95,15 @@ export function unitEnd(this cp: Codepoint): int32 {
 			runEnd = runEnd + runs[run].len;
 		}
 		if (runEnd < cps[i].unitEnd()) {
-			console.log(
-				`void2d: text run ${run + 1} starts inside the surrogate pair at ${cps[i].index}`,
-			);
-			unreachable;
+			stop(`text run ${run + 1} starts inside the surrogate pair at ${cps[i].index}`);
 		}
 		cps[i].run = run;
 		cps[i].font = runs[run].font;
 		if (runs[run].size > 0.0) { cps[i].size = runs[run].size; }
 		cps[i].box = cps[i].value == OBJECT_REPLACEMENT && runs[run].len == 1;
 		if (!cps[i].box && runs[run].box != NO_TEXT_BOX) {
-			console.log(
-				`void2d: text run ${run} holds a box and covers ${runs[run].len} UTF-16 units ` +
-				`from ${cps[i].index}, not one U+FFFC`,
-			);
-			unreachable;
+			stop(`text run ${run} holds a box and covers ${runs[run].len} UTF-16 units ` +
+				`from ${cps[i].index}, not one U+FFFC`);
 		}
 	}
 }
@@ -119,10 +111,7 @@ export function unitEnd(this cp: Codepoint): int32 {
 export function refuseBreaksOutside(breaks: Readonly<Span<int32>>, units: int32): void {
 	for (const at of breaks) {
 		if (at < 0 || at >= units) {
-			console.log(
-				`void2d: shaping break ${at} falls outside the text's ${units} UTF-16 units`,
-			);
-			unreachable;
+			stop(`shaping break ${at} falls outside the text's ${units} UTF-16 units`);
 		}
 	}
 }
@@ -140,11 +129,7 @@ export function refuseBreaksOutside(breaks: Readonly<Span<int32>>, units: int32)
 		if (lo < count && cps[lo].index == at) {
 			cps[lo].shapingBreak = true;
 		} else if (lo > 0 && cps[lo - 1].unitEnd() > at) {
-			console.log(
-				`void2d: shaping break ${at} falls inside the surrogate pair ` +
-				`at ${cps[lo - 1].index}`,
-			);
-			unreachable;
+			stop(`shaping break ${at} falls inside the surrogate pair at ${cps[lo - 1].index}`);
 		}
 	}
 }

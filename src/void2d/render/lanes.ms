@@ -10,6 +10,7 @@ import { paintIndex, splitRun, closeLaneRun, restoreLaneRun, reopenLast } from "
 import { Bounds2D, vec2, emptyBounds } from "../types";
 import { BlendMode } from "../../gpu/state";
 import { shiftedBounds } from "./bounds";
+import { stop } from "../stop";
 
 let overlapRows: Vec<int32> = [];
 let overlapBoxes: Vec<Bounds2D> = [];
@@ -62,11 +63,8 @@ when (debug) {
 				const bb: Bounds2D = overlapBoxes[b];
 				if (ba.xMin < bb.xMax && bb.xMin < ba.xMax &&
 					ba.yMin < bb.yMax && bb.yMin < ba.yMax) {
-					console.log(
-						`void2d: node ${parent} promised setNoOverlap, but its children ` +
-						`${overlapRows[a]} and ${overlapRows[b]} overlap`,
-					);
-					unreachable;
+					stop(`node ${parent} promised setNoOverlap, but its children ` +
+						`${overlapRows[a]} and ${overlapRows[b]} overlap`);
 				}
 			}
 		}

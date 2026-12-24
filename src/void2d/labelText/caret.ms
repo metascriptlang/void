@@ -2,6 +2,7 @@ import { WrapAffinity } from "../textLayout";
 import { Color } from "../types";
 import { LabelText, NO_CURSOR } from "./records";
 import { labelTexts } from "./table";
+import { stop } from "../stop";
 
 export function setLabelCursor(
 	index: int32,
@@ -50,10 +51,7 @@ export function blinkDueSeconds(entry: LabelText): float32 {
 	) as float32;
 	let nudge: float32 = (clock + due) * 0.0000001;
 	for (let k: int32 = 0; blinkPeriods(clock + due, period) == now; k++) {
-		if (k == 64) {
-			console.log(`void2d: a caret at ${clock} s of a ${period} s blink never flips`);
-			unreachable;
-		}
+		if (k == 64) { stop(`a caret at ${clock} s of a ${period} s blink never flips`); }
 		due = due + nudge;
 		nudge = nudge * 2.0;
 	}

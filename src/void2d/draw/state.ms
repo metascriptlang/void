@@ -6,6 +6,7 @@ import { Smooth } from "../types";
 import { Homography2D, identityHomography } from "../homography";
 import { shaderBlockFloats, shaderName, shaderTextureCount } from "../programs.ms";
 import { closeRun, openRun } from "./run";
+import { stop } from "../stop";
 
 function sameBlock(
 	ctx: DrawContext2D, block: Readonly<Span<float32>>, textures: Readonly<Span<AppTexture>>,
@@ -30,22 +31,18 @@ export function setShader(
 	const floats: int32 = shaderBlockFloats(shader);
 	const count: int32 = shaderTextureCount(shader);
 	if ((textures.length as int32) != count) {
-		console.log(`void2d: shader '${shaderName(shader)}' takes ${count} textures, ` +
-			`given ${textures.length}`);
-		unreachable;
+		stop(`shader '${shaderName(shader)}' takes ${count} textures, given ${textures.length}`);
 	}
 	for (const t of textures) {
 		if (t.sampler < 0 || t.sampler > 3) {
-			console.log(`void2d: shader '${shaderName(shader)}' given sampler ${t.sampler}; ` +
+			stop(`shader '${shaderName(shader)}' given sampler ${t.sampler}; ` +
 				"a sampler index is 0 to 3");
-			unreachable;
 		}
 	}
 	const rowed: boolean = floats > 0 || count > 0;
 	if ((block.length as int32) != floats) {
-		console.log(`void2d: shader '${shaderName(shader)}' takes a block of ${floats} floats, ` +
+		stop(`shader '${shaderName(shader)}' takes a block of ${floats} floats, ` +
 			`given ${block.length}`);
-		unreachable;
 	}
 	if (shader == ctx.curShader && (!rowed || sameBlock(ctx, block, textures))) {
 		if (rowed) { shareBlockRow(ctx.curBlock); }
@@ -99,9 +96,7 @@ export function setSampler(smooth: Smooth, tileWrap: boolean): void {
 // is applied to the corners instead.
 export function setHomography(m: Homography2D): void {
 	if (m.g == 0.0 && m.h == 0.0) {
-		console.log("void2d: setHomography takes a projective map; " +
-			"apply an affine one to the corners");
-		unreachable;
+		stop("setHomography takes a projective map; apply an affine one to the corners");
 	}
 	const ctx: DrawContext2D = currentContext();
 	closeRun();

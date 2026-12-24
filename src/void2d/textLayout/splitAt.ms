@@ -1,13 +1,13 @@
 import { reflectLine } from "./bidiRows";
 import { LaidGlyph, LineBox, LayoutBidi, TextLayout, emptyLayoutBidi } from "./layout";
 import { lineWidthOf } from "./rowGlyphs";
+import { stop } from "../stop";
 
 // GPUI's ShapedLine::split_at (line.rs:193-380): one line cut in two at `index` without being
 // shaped again; the right half starts at x 0.
 export function splitAt(this l: TextLayout, index: int32): [TextLayout, TextLayout] {
 	if ((l.lines.length as int32) != 1) {
-		console.log(`void2d: splitAt cuts one line, and this layout has ${l.lines.length}`);
-		unreachable;
+		stop(`splitAt cuts one line, and this layout has ${l.lines.length}`);
 	}
 	const line: LineBox = l.lines[0];
 	const end: int32 = line.firstGlyph + line.glyphCount;

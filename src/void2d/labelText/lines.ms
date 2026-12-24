@@ -3,6 +3,7 @@ import { LineShapes, LineWrap, NO_GLYPH } from "../textLayout";
 import { Placing, placeGlyphs } from "./glyphs";
 import { LabelText, NOT_EMITTED, PlacedGlyph, PlacedLine } from "./records";
 import { releasePlacement } from "./table";
+import { stop } from "../stop";
 
 let previousPlaced: Vec<PlacedGlyph> = [];
 let previousLines: Vec<PlacedLine> = [];
@@ -140,11 +141,7 @@ function carryGlyphs(
 		k = k + 1;
 	}
 	if (k - start != previousLines[old].count) {
-		console.log(
-			`void2d: a kept line placed ${previousLines[old].count} glyphs and now draws ` +
-			`${k - start}`,
-		);
-		unreachable;
+		stop(`a kept line placed ${previousLines[old].count} glyphs and now draws ${k - start}`);
 	}
 }
 

@@ -4,6 +4,7 @@ import {
 	restateClip, scissorFormsDiffer, recordSpriteDraw,
 } from "../displayList";
 import { BlendMode } from "../../gpu/state";
+import { stop } from "../stop";
 
 // Close the open run as one Draw command. Called when the state changes, when a clip moves,
 // and at the end of the bracket — never in the middle of a primitive.
@@ -126,7 +127,6 @@ export function projecting(ctx: DrawContext2D): boolean {
 }
 
 function stopOnProjectedInstances(what: string): void {
-	console.log(`void2d: a ${what} instance drawn inside setHomography; only vertex quads ` +
+	stop(`a ${what} instance drawn inside setHomography; only vertex quads ` +
 		"(imageQuad, drawImage, drawRect) draw through a homography");
-	unreachable;
 }

@@ -4,6 +4,7 @@ import { FillRule, DEFAULT_FILL_RULE } from "../fillTessellator";
 import { meshOf, UvMap, vtx } from "./mesh";
 import { EdgeLimit, contourFill, outlineFill } from "./contour";
 import { rectPoints, RECT_TRIS } from "./points";
+import { stop } from "../stop";
 
 // h2d.Graphics.drawTile — textured rect (tile mapped to the rect). Sets the node's view.
 export function fillTexRect(
@@ -62,11 +63,8 @@ export function fillTexTriangles(
 	const target: GraphicsMesh = meshOf(g, "fillTexTriangles");
 	const n: int32 = pts.length as int32;
 	if (n % 3 != 0 || (uvs.length as int32) != n || (colors.length as int32) != n) {
-		console.log(
-			`void2d: fillTexTriangles got ${n} points, ${uvs.length} uvs, ` +
-			`${colors.length} colours; give one uv and colour per point, three points a triangle`,
-		);
-		unreachable;
+		stop(`fillTexTriangles got ${n} points, ${uvs.length} uvs, ` +
+			`${colors.length} colours; give one uv and colour per point, three points a triangle`);
 	}
 	target.source = t.source;
 	target.alphaPremultiplied = t.alphaPremultiplied;

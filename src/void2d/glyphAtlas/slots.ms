@@ -21,6 +21,7 @@ import {
 import { AtlasError } from "./errors";
 import { addPage } from "./pages";
 import { TileBox, TileSpot, forget, inked, release } from "./tiles";
+import { stopIn } from "../stop";
 
 // Gives a placed tile's slot back to its page with its texels zeroed, so a later tile there, or
 // one beside it sampling its 1 px gutter, reads no stale coverage.
@@ -31,10 +32,7 @@ function freeSlot(this atlas: GlyphAtlas, index: int32): void {
 	const corner: int32 = t.y * atlas.pageSize + t.x;
 	const slot: ShelfAllocation | null = atlas.pages[p].allocations.get(corner);
 	if (slot == null) {
-		console.log(
-			`void2d glyph atlas: tile ${index} at ${t.x},${t.y} on page ${p} holds no slot`,
-		);
-		unreachable;
+		stopIn("glyph atlas", `tile ${index} at ${t.x},${t.y} on page ${p} holds no slot`);
 	}
 	atlas.pages[p].slots.deallocate(slot.id, slot.generation);
 	atlas.pages[p].allocations.delete(corner);

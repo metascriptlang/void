@@ -10,6 +10,7 @@ import { holdBytes, pathRead } from "./files";
 import { addRegisteredFace } from "./registered";
 import { forgetResolutions } from "./resolutions";
 import { Font, FontError, FontFeature, FontStyle, SizeAdjust } from "./types";
+import { stop } from "../stop";
 
 export const DEFAULT_FONT_FAMILY: string = "Inter";
 const REGULAR_WEIGHT: int32 = 400;
@@ -164,8 +165,7 @@ function fontIndex(font: FontId): int32 {
 	ensureDefaultFont();
 	const index: int32 = font as int32;
 	if (index < 0 || index >= (fonts.length as int32)) {
-		console.log(`void2d: font id ${index} was not made by addFont or resolveFont`);
-		unreachable;
+		stop(`font id ${index} was not made by addFont or resolveFont`);
 	}
 	return index;
 }

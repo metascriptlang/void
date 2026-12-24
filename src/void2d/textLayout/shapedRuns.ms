@@ -1,6 +1,7 @@
 import { TextStyle } from "../textStyle";
 import { Codepoint } from "./codepoints";
 import { BidiRuns } from "./layout";
+import { stop } from "../stop";
 
 when (voidShaper) {
 	import { FontFeature, fontFeatures } from "../font";
@@ -96,12 +97,9 @@ when (voidShaper) {
 				: direction;
 			if (g.direction != expected) {
 				const at: int32 = cps[from + g.index].index;
-				console.log(
-					`void2d: the shaper ran the text at UTF-16 index ${at} ` +
+				stop(`the shaper ran the text at UTF-16 index ${at} ` +
 					`${directionName(g.direction)} where BiDi resolved ` +
-					`level ${levelAt(bidi, from)}`,
-				);
-				unreachable;
+					`level ${levelAt(bidi, from)}`);
 			}
 			glyphs.push(g);
 		}

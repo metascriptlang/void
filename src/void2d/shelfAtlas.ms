@@ -2,6 +2,8 @@
 // of etagere's AtlasAllocator (nical/etagere 10672e1fff2f, src/allocator.rs) with its default
 // options (one column, alignment 1, horizontal shelves).
 
+import { stop } from "./stop";
+
 const NONE: int32 = -1;
 const SHELF_SPLIT_THRESHOLD: int32 = 8;
 const ITEM_SPLIT_THRESHOLD: int32 = 8;
@@ -50,8 +52,7 @@ export interface ShelfAtlas {
 }
 
 function refuse(what: string): never {
-	console.log(`void2d: shelf atlas: ${what}`);
-	unreachable;
+	stop(`shelf atlas: ${what}`);
 }
 
 export function create(this typeof ShelfAtlas, width: int32, height: int32): ShelfAtlas {

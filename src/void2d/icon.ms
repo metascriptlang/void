@@ -17,6 +17,7 @@ import {
 	svgMaskParse,
 	svgMaskRasterize,
 } from "./svgMask";
+import { stopIn } from "./stop";
 
 export type IconId = distinct int32;
 @delegate export function `==`(this a: IconId, b: IconId): boolean;
@@ -76,8 +77,7 @@ export function registerIcon(source: string): Result<IconId, SvgMaskRefusal> {
 }
 
 function stopOnUnknownIcon(call: string, icon: IconId): void {
-	console.log(`void2d icon: ${call}: icon ${icon as int32} is not registered`);
-	unreachable;
+	stopIn("icon", `${call}: icon ${icon as int32} is not registered`);
 }
 
 export function requireIcon(icon: IconId, call: string): void {

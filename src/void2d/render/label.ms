@@ -21,6 +21,7 @@ import { BlendMode } from "../../gpu/state";
 import { axisAligned, snapStroke } from "../snap";
 import { faded } from "./colours";
 import { segmentBox, emitRunBox, emitDecorations, emitHighlights } from "./marks";
+import { stop } from "../stop";
 
 export const deviceGrid: Transform2D = trs2d(0.0, 0.0, 0.0, 1.0, 1.0);
 
@@ -145,9 +146,7 @@ function recolourLine(
 		written++;
 	}
 	if (written != line.emitCount) {
-		console.log(`void2d: a recoloured line holds ${written} glyph records, ` +
-			`not ${line.emitCount}`);
-		unreachable;
+		stop(`a recoloured line holds ${written} glyph records, not ${line.emitCount}`);
 	}
 }
 
@@ -226,9 +225,7 @@ export function emitLabel(s: Scene2D, i: int32, world: Transform2D, col: Color, 
 		? text.placedLines[lineCount - 1].first + text.placedLines[lineCount - 1].count
 		: 0;
 	if (placedEnd != (text.placed.length as int32)) {
-		console.log(`void2d: a label's lines hold ${placedEnd} of its ` +
-			`${text.placed.length} glyphs`);
-		unreachable;
+		stop(`a label's lines hold ${placedEnd} of its ${text.placed.length} glyphs`);
 	}
 	for (let pass: int32 = 0; pass < passes; pass++) {
 		if (pass == 1 && scaled) { setSampler(Smooth.On, false); }

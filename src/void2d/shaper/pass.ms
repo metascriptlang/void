@@ -17,6 +17,7 @@ import { KB_LANGUAGE_DONT_KNOW } from "../kb/languages";
 import { ShapeFont, shapeFontFor } from "./fonts";
 import { shapeManualRuns } from "./manualRuns";
 import { ShapeDirection, ShapedGlyph } from "./types";
+import { stopIn } from "../stop";
 
 when (c && (macos || ios)) {
 	import { CoreTextFault, shapeWithCoreText } from "./coreText";
@@ -40,8 +41,7 @@ let breakNext: boolean = false;
 let refusedFaces: Vec<int32> = new Array(0);
 
 function stopShaping(what: string, reason: string): never {
-	console.log(`void2d shaper: ${what}: ${reason}`);
-	unreachable;
+	stopIn("shaper", `${what}: ${reason}`);
 }
 
 function endPass(): void {
@@ -253,8 +253,7 @@ export function shaperEnd(): int32 {
 export function shaperGlyph(index: int32): ShapedGlyph {
 	const count = shaped.length as int32;
 	if (index < 0 || index >= count) {
-		console.log(`void2d shaper: glyph ${index} is outside the ${count} of the last pass`);
-		unreachable;
+		stopIn("shaper", `glyph ${index} is outside the ${count} of the last pass`);
 	}
 	return shaped[index];
 }

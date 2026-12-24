@@ -21,6 +21,7 @@ import {
 	refuseKey,
 	retainEmpty,
 } from "./tiles";
+import { stopIn } from "../stop";
 
 export const SUBPIXEL_VARIANTS: int32 = 4;
 
@@ -96,12 +97,9 @@ function packWith(this key: GlyphKey, quanta: int32): uint64 {
 export function packed(this key: GlyphKey): uint64 {
 	const quanta: int32 = key.sizeQuanta();
 	if (!key.fitsWith(quanta)) {
-		console.log(
-			`void2d glyph atlas: a key of size ${key.sizePx} px and outline lane ${key.outline} ` +
+		stopIn("glyph atlas", `a key of size ${key.sizePx} px and outline lane ${key.outline} ` +
 			`does not fit the packed key (size quanta 0..${SIZE_QUANTA_MAX}, ` +
-			`lane 0..${OUTLINE_LANE_MAX})`,
-		);
-		unreachable;
+			`lane 0..${OUTLINE_LANE_MAX})`);
 	}
 	return key.packWith(quanta);
 }

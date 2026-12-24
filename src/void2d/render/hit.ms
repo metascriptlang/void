@@ -6,6 +6,7 @@ import { NO_BOX_STYLE, CornerRadii, boxStyles } from "../boxStyle";
 import { unproject } from "../homography";
 import { localBounds } from "./extents";
 import { shapeIfChanged, meshBounds } from "./sync";
+import { stop } from "../stop";
 
 function hitLocal(s: Scene2D, i: int32, ref p: Vec2, view: Transform2D): boolean {
 	if (!s.orders[i].visible) { return false; }
@@ -71,8 +72,7 @@ export function hitTest(this n: NodeRef, p: Vec2): boolean {
 // (h2d `interactiveCamera`); hitTest itself goes through the primary view.
 export function hitTestIn(this n: NodeRef, v: View2D, p: Vec2): boolean {
 	if (!n.scene.holdsView(v)) {
-		console.log(`void2d: hitTestIn on node ${n.id.index} through a view of another scene`);
-		unreachable;
+		stop(`hitTestIn on node ${n.id.index} through a view of another scene`);
 	}
 	return hitThrough(n, v, p, "hitTestIn");
 }

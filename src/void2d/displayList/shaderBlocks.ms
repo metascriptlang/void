@@ -2,6 +2,7 @@ import { SHADER_BLOCK_FLOATS } from "./rowFields";
 import { activeContext } from "./context";
 import { growTo } from "./grow";
 import { openRow, settleRow } from "./patch";
+import { stop } from "../stop";
 
 export const MAX_APP_TEXTURES: int32 = 4;
 export const SHADER_TEXTURE_FLOATS: int32 = 3;
@@ -58,9 +59,8 @@ export function pushShaderBlock(
 ): int32 {
 	const tail: int32 = textureTail(textures.length as int32);
 	if ((textures.length as int32) > MAX_APP_TEXTURES || (block.length as int32) > tail) {
-		console.log(`void2d: a shader block of ${block.length} floats with ${textures.length} ` +
+		stop(`a shader block of ${block.length} floats with ${textures.length} ` +
 			`textures, past the ${tail} a block row holds before its texture tail`);
-		unreachable;
 	}
 	const row: int32 = blockSlot();
 	const base: int32 = row * SHADER_BLOCK_FLOATS;

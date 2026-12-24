@@ -17,6 +17,7 @@ import {
 } from "./rowGlyphs";
 import { tallestFaces, rowHeight } from "./rowMetrics";
 import { pushTruncated } from "./truncate";
+import { stop } from "../stop";
 
 export function wrapsAt(
 	shaped: ShapedText, style: TextStyle, options: LineOptions, cellWidths: Readonly<Span<uint8>>,
@@ -110,8 +111,7 @@ export function wrapParagraph(
 ): void {
 	const onGrid: boolean = options.forceWidth > 0.0;
 	if (onGrid && (shaped.boxes.length as int32) > 0) {
-		console.log("void2d: a text box has its own width and cannot sit on a cell grid");
-		unreachable;
+		stop("a text box has its own width and cannot sit on a cell grid");
 	}
 	const elides: boolean = options.truncate != Truncate.None;
 	let lineStart: int32 = start;
