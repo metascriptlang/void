@@ -1,7 +1,7 @@
 import { GPURenderPassEncoder, GPU_MAX_VERTEX_BUFFERS } from "../../webgpu/types.ms";
 import { DOOR_BINDING_LENGTH } from "../doorWords.ms";
 import { stop } from "../stop";
-import { DOOR_MAX_COLOR_ATTACHMENTS, VIEW_SLOTS } from "./slots";
+import { DOOR_MAX_COLOR_ATTACHMENTS, DOOR_VIEW_SLOTS } from "./slots";
 
 export const PASS_VIEW_SLOTS: int32 = 5;
 
@@ -23,7 +23,7 @@ struct AppliedBindings {
 	valid: boolean;
 	words: uint32[DOOR_BINDING_LENGTH];
 	offsets: int32[GPU_MAX_VERTEX_BUFFERS];
-	storage: DoorStorageBinding[VIEW_SLOTS];
+	storage: DoorStorageBinding[DOOR_VIEW_SLOTS];
 }
 
 export let applied: AppliedBindings = { valid: false };

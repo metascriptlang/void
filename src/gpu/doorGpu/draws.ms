@@ -21,7 +21,7 @@ import {
 	usePipeline,
 } from "./openPass";
 import { pipelineIndex, pipelines } from "./pipelines";
-import { DOOR_UNIFORM_SLOTS } from "./slots";
+import { DOOR_UNIFORM_SLOTS, readsSlot } from "./slots";
 import {
 	DOOR_STAT_DRAWS,
 	DOOR_STAT_PIPELINES,
@@ -66,7 +66,7 @@ export function doorStencilReference(): uint8 { return stencilReference; }
 function requireAppliedBlocks(): void {
 	const mask = pipelines[current].uniformMask;
 	for (let s = 0; s < DOOR_UNIFORM_SLOTS; s++) {
-		if ((mask & ((1 as uint32) << (s as uint32))) != 0 && uniformStamps[s] == 0) {
+		if (readsSlot(mask, s) && uniformStamps[s] == 0) {
 			stop("draw with a pipeline that declares a uniform block at slot " + String(s) +
 				" and none was applied since the pipeline was set");
 		}

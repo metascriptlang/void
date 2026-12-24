@@ -7,18 +7,24 @@ import {
 } from "../../webgpu/types.ms";
 import { device } from "./device";
 import { forgetApplied } from "./openPass";
-import { SAMPLER_BINDING_BASE, SAMPLER_SLOTS, VIEW_SLOTS } from "./slots";
+import {
+	DOOR_SAMPLER_BINDING_BASE,
+	DOOR_SAMPLER_SLOTS,
+	DOOR_VIEW_SLOTS,
+	readsSlot,
+	slotBit,
+} from "./slots";
 import { countGroupMade } from "./stats";
 
 const BIND_GROUP_CACHE: int32 = 1024;
 
 export struct BindKey {
 	pipeline: uint32;
-	views: uint32[VIEW_SLOTS];
-	samplers: uint32[SAMPLER_SLOTS];
+	views: uint32[DOOR_VIEW_SLOTS];
+	samplers: uint32[DOOR_SAMPLER_SLOTS];
 	storage: uint32;
-	offsets: int64[VIEW_SLOTS];
-	sizes: int64[VIEW_SLOTS];
+	offsets: int64[DOOR_VIEW_SLOTS];
+	sizes: int64[DOOR_VIEW_SLOTS];
 }
 
 struct BindEntry {
@@ -43,15 +49,15 @@ export function forgetBindGroups(): void {
 
 function sameKey(a: BindKey, b: BindKey): boolean {
 	if (a.pipeline != b.pipeline) { return false; }
-	for (let i = 0; i < VIEW_SLOTS; i++) {
+	for (let i = 0; i < DOOR_VIEW_SLOTS; i++) {
 		if (a.views[i] != b.views[i]) { return false; }
 	}
-	for (let i = 0; i < SAMPLER_SLOTS; i++) {
+	for (let i = 0; i < DOOR_SAMPLER_SLOTS; i++) {
 		if (a.samplers[i] != b.samplers[i]) { return false; }
 	}
 	if (a.storage != b.storage) { return false; }
 	if (a.storage == 0) { return true; }
-	for (let i = 0; i < VIEW_SLOTS; i++) {
+	for (let i = 0; i < DOOR_VIEW_SLOTS; i++) {
 		if (a.offsets[i] != b.offsets[i] || a.sizes[i] != b.sizes[i]) { return false; }
 	}
 	return true;
@@ -59,9 +65,9 @@ function sameKey(a: BindKey, b: BindKey): boolean {
 
 function keyHash(key: BindKey): int32 {
 	let h: uint32 = key.pipeline * 2654435761;
-	for (let i = 0; i < VIEW_SLOTS; i++) { h = (h ^ key.views[i]) * 16777619; }
-	for (let i = 0; i < SAMPLER_SLOTS; i++) { h = (h ^ key.samplers[i]) * 16777619; }
-	for (let i = 0; i < VIEW_SLOTS && key.storage != 0; i++) {
+	for (let i = 0; i < DOOR_VIEW_SLOTS; i++) { h = (h ^ key.views[i]) * 16777619; }
+	for (let i = 0; i < DOOR_SAMPLER_SLOTS; i++) { h = (h ^ key.samplers[i]) * 16777619; }
+	for (let i = 0; i < DOOR_VIEW_SLOTS && key.storage != 0; i++) {
 		h = (h ^ (key.offsets[i] as uint32)) * 16777619;
 		h = (h ^ (key.sizes[i] as uint32)) * 16777619;
 	}
@@ -140,15 +146,15 @@ export function doorStorageGroup(
 	samplers: Readonly<Span<uint32>>,
 ): GPUBindGroup {
 	let key: BindKey = { pipeline: pipeline.id, storage: buffers };
-	for (let i = 0; i < VIEW_SLOTS; i++) {
-		const bit = (1 as uint32) << (i as uint32);
+	for (let i = 0; i < DOOR_VIEW_SLOTS; i++) {
+		const bit = slotBit(i);
 		if (((buffers | views) & bit) != 0) { key.views[i] = resources[i]; }
 		if ((buffers & bit) == 0) { continue; }
 		if (i < offsets.length) { key.offsets[i] = offsets[i]; }
 		if (i < sizes.length) { key.sizes[i] = sizes[i]; }
 	}
-	for (let i = 0; i < SAMPLER_SLOTS; i++) {
-		if ((samplerSlots & ((1 as uint32) << (i as uint32))) != 0) { key.samplers[i] = samplers[i]; }
+	for (let i = 0; i < DOOR_SAMPLER_SLOTS; i++) {
+		if (readsSlot(samplerSlots, i)) { key.samplers[i] = samplers[i]; }
 	}
 	const held = cachedGroup(key);
 	if (held.id != 0) { return held; }
@@ -157,8 +163,8 @@ export function doorStorageGroup(
 		layout: pipeline.getBindGroupLayout(GPU_RESOURCE_GROUP),
 	} as GPUBindGroupDescriptor;
 	let n = 0;
-	for (let i = 0; i < VIEW_SLOTS; i++) {
-		const bit = (1 as uint32) << (i as uint32);
+	for (let i = 0; i < DOOR_VIEW_SLOTS; i++) {
+		const bit = slotBit(i);
 		if ((buffers & bit) != 0) {
 			descriptor.entries[n] = {
 				binding: i,
@@ -172,10 +178,10 @@ export function doorStorageGroup(
 			n++;
 		}
 	}
-	for (let i = 0; i < SAMPLER_SLOTS; i++) {
-		if ((samplerSlots & ((1 as uint32) << (i as uint32))) == 0) { continue; }
+	for (let i = 0; i < DOOR_SAMPLER_SLOTS; i++) {
+		if (!readsSlot(samplerSlots, i)) { continue; }
 		descriptor.entries[n] = {
-			binding: SAMPLER_BINDING_BASE + i,
+			binding: DOOR_SAMPLER_BINDING_BASE + i,
 			sampler: { id: key.samplers[i] },
 		};
 		n++;

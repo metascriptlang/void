@@ -18,7 +18,7 @@ import { stop } from "../stop";
 import { device } from "./device";
 import { current, pass, screenDropped, stopInComputePass } from "./openPass";
 import { pipelines } from "./pipelines";
-import { DOOR_UNIFORM_SLOTS } from "./slots";
+import { DOOR_UNIFORM_SLOTS, readsSlot } from "./slots";
 import { DOOR_STAT_UNIFORM_APPLIES, DOOR_STAT_UNIFORM_RING_BYTES, countStat } from "./stats";
 
 const UNIFORM_RING_FIRST_BYTES: int64 = 64 * 1024;
@@ -97,7 +97,7 @@ function uniformGroupOn(
 	let entries = { label: "uniforms", layout } as GPUBindGroupDescriptor;
 	let n = 0;
 	for (let slot = 0; slot < DOOR_UNIFORM_SLOTS; slot++) {
-		if ((mask & ((1 as uint32) << (slot as uint32))) == 0) { continue; }
+		if (!readsSlot(mask, slot)) { continue; }
 		const ring: GPUBuffer = { id: rings[slot] != 0 ? rings[slot] : uniformRing.id };
 		entries.entries[n] = { binding: slot, buffer: ring, size: blockBytes[slot] as int64 };
 		n++;
@@ -107,7 +107,7 @@ function uniformGroupOn(
 
 export function doorUniformRingsMixed(mask: uint32, rings: Readonly<Span<uint32>>): boolean {
 	for (let slot = 0; slot < DOOR_UNIFORM_SLOTS; slot++) {
-		if ((mask & ((1 as uint32) << (slot as uint32))) == 0) { continue; }
+		if (!readsSlot(mask, slot)) { continue; }
 		if (rings[slot] != 0 && rings[slot] != uniformRing.id) { return true; }
 	}
 	return false;
@@ -148,7 +148,7 @@ export function doorApplyUniformsOf<T>(slot: int32, data: Readonly<Span<T>>): vo
 	uniformStamps[slot] = uniformStampCounter;
 	let n = 0;
 	for (let s = 0; s < DOOR_UNIFORM_SLOTS; s++) {
-		if ((pipelines[current].uniformMask & ((1 as uint32) << (s as uint32))) == 0) { continue; }
+		if (!readsSlot(pipelines[current].uniformMask, s)) { continue; }
 		dynamicOffsets[n] = uniformOffsets[s];
 		n++;
 	}

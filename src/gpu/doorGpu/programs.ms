@@ -6,7 +6,7 @@ import {
 } from "../../webgpu/types.ms";
 import { stop } from "../stop";
 import { device } from "./device";
-import { DOOR_UNIFORM_SLOTS, SAMPLER_BINDING_BASE, VIEW_SLOTS } from "./slots";
+import { DOOR_SAMPLER_BINDING_BASE, DOOR_UNIFORM_SLOTS, DOOR_VIEW_SLOTS, slotBit } from "./slots";
 
 export struct DoorProgram {
 	source: (index: int32) => GPUShaderModuleDescriptor;
@@ -70,19 +70,19 @@ function deriveProgram(program: int32): void {
 	let bytes: int32[DOOR_UNIFORM_SLOTS] = [0, 0, 0, 0, 0, 0, 0, 0];
 	for (const binding of reflected.bindings) {
 		if (binding.kind == "uniform") {
-			uniformMask |= (1 as uint32) << (binding.binding as uint32);
+			uniformMask |= slotBit(binding.binding);
 			bytes[binding.binding] = binding.size;
 		} else if (binding.kind == "texture") {
-			textureMask |= (1 as uint32) << (binding.binding as uint32);
+			textureMask |= slotBit(binding.binding);
 		} else if (binding.kind == "sampler" && binding.binding != DUMMY_SAMPLER_BINDING) {
-			const slot = binding.binding - SAMPLER_BINDING_BASE;
-			samplerMask |= (1 as uint32) << (slot as uint32);
+			const slot = binding.binding - DOOR_SAMPLER_BINDING_BASE;
+			samplerMask |= slotBit(slot);
 		} else if (binding.kind == "storage-buffer") {
-			if (binding.binding < 0 || binding.binding >= VIEW_SLOTS) {
+			if (binding.binding < 0 || binding.binding >= DOOR_VIEW_SLOTS) {
 				stop(`program ${record.index} reads a storage buffer at binding ${binding.binding}; ` +
-					`the door takes slots 0..${VIEW_SLOTS - 1}`);
+					`the door takes slots 0..${DOOR_VIEW_SLOTS - 1}`);
 			}
-			storageMask |= (1 as uint32) << (binding.binding as uint32);
+			storageMask |= slotBit(binding.binding);
 		}
 	}
 	programs[program] = {
