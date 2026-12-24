@@ -18,11 +18,11 @@ import {
 	addMesh,
 	releaseMesh,
 	HandleError,
-	reserveUniforms,
 	hasMesh,
 	requireOpen,
 } from "../draw";
-import { UniformError, ownRange, disownRange, fits } from "../uniformPool";
+import { UniformError, disownRange, fits } from "../uniformPool";
+import { reserveOwned } from "../ownedBlock";
 import { PassList } from "../passList";
 import { screenMesh } from "../screenFx";
 import { ResidentRows, releaseResidentRows } from "../residentRows";
@@ -35,15 +35,6 @@ import { closeStandIns } from "./standIns";
 // Floats of the uniform pool the core reserves: camera, lights, the frame block and the late one.
 export const RENDERER_UNIFORM_LENGTH: int32 =
 	VERTEX_UNIFORM_LENGTH + LIGHT_UNIFORM_LENGTH + FRAME_UNIFORM_LENGTH + FRAME_UNIFORM_LENGTH;
-
-// createDrawing checked that the pool fits the block, and the renderer owns it, so nothing but
-// the renderer can release it.
-function reserveOwned(context: DrawContext, slot: int32, length: int32): UniformBlock {
-	const reserved: Result<UniformBlock, UniformError> = reserveUniforms(context, slot, length);
-	if (!reserved.ok) { unreachable; }
-	if (!ownRange(context.uniforms, reserved.value).ok) { unreachable; }
-	return reserved.value;
-}
 
 // Reserves the camera, light and frame blocks and adds the screen triangle's mesh to `context`. No
 // GPU object is made here: the first beginFrame makes them. It draws the core's programs.
