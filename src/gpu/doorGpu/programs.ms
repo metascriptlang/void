@@ -1,6 +1,7 @@
 import { createShaderModule, destroy } from "../../webgpu/device.ms";
 import {
 	DUMMY_SAMPLER_BINDING,
+	GPUShaderBinding,
 	GPUShaderModule,
 	GPUShaderModuleDescriptor,
 } from "../../webgpu/types.ms";
@@ -60,40 +61,37 @@ export function doorRegisterReflectedPrograms(
 	return base;
 }
 
-function deriveProgram(program: int32): void {
-	const record = programs[program];
-	const reflected = record.reflection(record.index);
-	let uniformMask: uint32 = 0;
-	let textureMask: uint32 = 0;
-	let samplerMask: uint32 = 0;
-	let storageMask: uint32 = 0;
-	let bytes: int32[DOOR_UNIFORM_SLOTS] = [0, 0, 0, 0, 0, 0, 0, 0];
-	for (const binding of reflected.bindings) {
-		if (binding.kind == "uniform") {
-			uniformMask |= slotBit(binding.binding);
-			bytes[binding.binding] = binding.size;
-		} else if (binding.kind == "texture") {
-			textureMask |= slotBit(binding.binding);
-		} else if (binding.kind == "sampler" && binding.binding != DUMMY_SAMPLER_BINDING) {
-			const slot = binding.binding - DOOR_SAMPLER_BINDING_BASE;
-			samplerMask |= slotBit(slot);
-		} else if (binding.kind == "storage-buffer") {
-			if (binding.binding < 0 || binding.binding >= DOOR_VIEW_SLOTS) {
-				stop(`program ${record.index} reads a storage buffer at binding ${binding.binding}; ` +
+function takeBinding(this ref record: DoorProgram, binding: GPUShaderBinding): void {
+	const kind = binding.kind;
+	if (kind == null) { return; }
+	const at = binding.binding;
+	match (kind) {
+		"uniform" => {
+			record.uniformMask |= slotBit(at);
+			record.uniformBytes[at] = binding.size;
+		},
+		"texture" => { record.textureMask |= slotBit(at); },
+		"storage-texture" => {},
+		"sampler" => {
+			if (at != DUMMY_SAMPLER_BINDING) {
+				record.samplerMask |= slotBit(at - DOOR_SAMPLER_BINDING_BASE);
+			}
+		},
+		"storage-buffer" => {
+			if (at < 0 || at >= DOOR_VIEW_SLOTS) {
+				stop(`program ${record.index} reads a storage buffer at binding ${at}; ` +
 					`the door takes slots 0..${DOOR_VIEW_SLOTS - 1}`);
 			}
-			storageMask |= slotBit(binding.binding);
-		}
+			record.storageMask |= slotBit(at);
+		},
 	}
-	programs[program] = {
-		...record,
-		derived: true,
-		uniformMask,
-		uniformBytes: bytes,
-		textureMask,
-		samplerMask,
-		storageMask,
-	};
+}
+
+function deriveProgram(program: int32): void {
+	const reflected = programs[program].reflection(programs[program].index);
+	let derived: DoorProgram = { ...programs[program], derived: true };
+	for (const binding of reflected.bindings) { derived.takeBinding(binding); }
+	programs[program] = derived;
 }
 
 export function programPlace(program: int32): int32 {

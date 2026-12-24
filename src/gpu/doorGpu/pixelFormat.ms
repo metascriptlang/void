@@ -37,31 +37,35 @@ export function isDepthFormat(format: PixelFormat): boolean {
 }
 
 export function textureFormatOf(format: PixelFormat): GPUTextureFormat {
-	if (format == PixelFormat.Rgba8) { return "rgba8unorm"; }
-	if (format == PixelFormat.Depth) { return "depth32float"; }
-	if (format == PixelFormat.Bgra8) { return "bgra8unorm"; }
-	if (format == PixelFormat.DepthStencil) { return "depth24plus-stencil8"; }
-	if (format == PixelFormat.Rgba16f) { return "rgba16float"; }
-	if (format == PixelFormat.R8) { return "r8unorm"; }
-	if (format == PixelFormat.Rgba32f) { return "rgba32float"; }
-	if (format == PixelFormat.Rgba32ui) { return "rgba32uint"; }
-	if (format == PixelFormat.R16f) { return "r16float"; }
-	if (format == PixelFormat.R32f) { return "r32float"; }
-	if (format == PixelFormat.Rg16f) { return "rg16float"; }
-	if (format == PixelFormat.Rg32f) { return "rg32float"; }
-	if (format == PixelFormat.Rgb10a2) { return "rgb10a2unorm"; }
-	if (format == PixelFormat.Rg11b10) { return "rg11b10ufloat"; }
-	if (format == PixelFormat.Bc1) { return "bc1-rgba-unorm"; }
-	if (format == PixelFormat.Bc3) { return "bc3-rgba-unorm"; }
-	if (format == PixelFormat.Bc4) { return "bc4-r-unorm"; }
-	if (format == PixelFormat.Bc5) { return "bc5-rg-unorm"; }
-	if (format == PixelFormat.Bc7) { return "bc7-rgba-unorm"; }
-	if (format == PixelFormat.Etc2Rgb8) { return "etc2-rgb8unorm"; }
-	if (format == PixelFormat.Etc2Rgba8) { return "etc2-rgba8unorm"; }
-	if (format == PixelFormat.EacR11) { return "eac-r11unorm"; }
-	if (format == PixelFormat.EacRg11) { return "eac-rg11unorm"; }
-	if (format == PixelFormat.Astc4x4) { return "astc-4x4-unorm"; }
-	stop("PixelFormat " + format.toString() + " names no texture format");
+	return match (format) {
+		PixelFormat.Rgba8 => "rgba8unorm",
+		PixelFormat.Depth => "depth32float",
+		PixelFormat.Bgra8 => "bgra8unorm",
+		PixelFormat.DepthStencil => "depth24plus-stencil8",
+		PixelFormat.Rgba16f => "rgba16float",
+		PixelFormat.R8 => "r8unorm",
+		PixelFormat.Rgba32f => "rgba32float",
+		PixelFormat.Rgba32ui => "rgba32uint",
+		PixelFormat.R16f => "r16float",
+		PixelFormat.R32f => "r32float",
+		PixelFormat.Rg16f => "rg16float",
+		PixelFormat.Rg32f => "rg32float",
+		PixelFormat.Rgb10a2 => "rgb10a2unorm",
+		PixelFormat.Rg11b10 => "rg11b10ufloat",
+		PixelFormat.Bc1 => "bc1-rgba-unorm",
+		PixelFormat.Bc3 => "bc3-rgba-unorm",
+		PixelFormat.Bc4 => "bc4-r-unorm",
+		PixelFormat.Bc5 => "bc5-rg-unorm",
+		PixelFormat.Bc7 => "bc7-rgba-unorm",
+		PixelFormat.Etc2Rgb8 => "etc2-rgb8unorm",
+		PixelFormat.Etc2Rgba8 => "etc2-rgba8unorm",
+		PixelFormat.EacR11 => "eac-r11unorm",
+		PixelFormat.EacRg11 => "eac-rg11unorm",
+		PixelFormat.Astc4x4 => "astc-4x4-unorm",
+		PixelFormat.None | PixelFormat.Default => {
+			stop(`PixelFormat ${format.toString()} names no texture format`);
+		},
+	};
 }
 
 export function pixelFormatOf(format: GPUTextureFormat | null, role: string): PixelFormat {

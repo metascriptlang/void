@@ -20,16 +20,21 @@ export function mipSide(size: int32, level: int32): int32 {
 }
 
 export function texelBytes(format: GPUTextureFormat): int64 {
-	if (format == "rgba8unorm" || format == "bgra8unorm" || format == "depth32float" ||
-		format == "depth24plus-stencil8") { return 4; }
-	if (format == "rgba16float" || format == "rg32float") { return 8; }
-	if (format == "r8unorm") { return 1; }
-	if (format == "r16float") { return 2; }
-	if (format == "rg16float" || format == "r32float" || format == "rgb10a2unorm" ||
-		format == "rg11b10ufloat") { return 4; }
-	if (format == "rgba32float" || format == "rgba32uint") { return 16; }
-	if (isCompressedFormat(format)) { stop("a texel of " + format + " has no whole number of bytes"); }
-	stop("no texel size for texture format " + format);
+	return match (format) {
+		"r8unorm" => 1,
+		"r16float" => 2,
+		"rgba8unorm" | "bgra8unorm" | "depth32float" | "depth24plus-stencil8" | "rg16float" |
+			"r32float" | "rgb10a2unorm" | "rg11b10ufloat" => 4,
+		"rgba16float" | "rg32float" => 8,
+		"rgba32float" | "rgba32uint" => 16,
+		_ => {
+			stop(
+				isCompressedFormat(format)
+					? `a texel of ${format} has no whole number of bytes`
+					: `no texel size for texture format ${format}`,
+			);
+		},
+	};
 }
 
 // The bytes of every mip level of every layer; depth24plus-stencil8 counts its nominal 4 bytes,
