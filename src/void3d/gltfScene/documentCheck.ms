@@ -29,8 +29,12 @@ function namesItsMaps(physical: Readonly<GltfPhysical>, textureCount: int32): bo
 		physical.white < 0 || physical.white >= textureCount) {
 		return false;
 	}
-	for (const map of physical.maps) { if (map.texture < 0 || map.texture >= textureCount) { return false; } }
-	for (const at of physical.roles) { if (at < NO_MAP || at >= physical.maps.length) { return false; } }
+	for (const map of physical.maps) {
+		if (map.texture < 0 || map.texture >= textureCount) { return false; }
+	}
+	for (const at of physical.roles) {
+		if (at < NO_MAP || at >= physical.maps.length) { return false; }
+	}
 	return true;
 }
 

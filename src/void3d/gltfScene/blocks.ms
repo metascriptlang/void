@@ -62,7 +62,8 @@ export function pbrValuesOf(
 	program: ProgramKey,
 ): Result<Vec<float32>, GltfSceneError> {
 	// A GltfPhysical has its factors in its own block, and this one is only the key's.
-	const pbr: GltfPbr | null = source.physical === null ? source.pbr : { metallic: 1.0, roughness: 1.0 };
+	const pbr: GltfPbr | null =
+		source.physical === null ? source.pbr : { metallic: 1.0, roughness: 1.0 };
 	if (pbr === null) { return Result.err(GltfSceneError.PbrValueRefused); }
 	const properties = PbrProperties.gltfMap(pbr.metallic, pbr.roughness);
 	if (!properties.ok) { return Result.err(GltfSceneError.PbrValueRefused); }

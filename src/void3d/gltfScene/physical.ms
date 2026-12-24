@@ -25,14 +25,20 @@ export function physicalDrawingOf(): PhysicalDrawing | null { return physicalDra
 
 // A material from a GltfPhysical, its key's own block in `material` already.
 export function physicalMaterial(
-	assets: GltfAssets, index: int32, physical: Readonly<GltfPhysical>, material: Material, flags: float32,
+	assets: GltfAssets,
+	index: int32,
+	physical: Readonly<GltfPhysical>,
+	material: Material,
+	flags: float32,
 ): Result<Material, GltfSceneError> {
 	const context: DrawContext = assets.context;
 	const drawing = physicalDrawing;
 	if (drawing === null) { return Result.err(GltfSceneError.PhysicalOff); }
 	let textures: Vec<TextureId> = [];
 	for (let map = 0; map < PHYSICAL_MAPS; map++) {
-		textures.push(assets.textures[map < physical.maps.length ? physical.maps[map].texture : physical.white]);
+		textures.push(assets.textures[
+			map < physical.maps.length ? physical.maps[map].texture : physical.white
+		]);
 	}
 	const base: TextureId = textures[0];
 	textures.shift();
@@ -50,5 +56,7 @@ export function physicalMaterial(
 	let values: Vec<float32> = new Array(PHYSICAL_PARAMS_LENGTH);
 	drawing.write(physical, flags, values);
 	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
-	return Result.ok(shown.withSegments(drawing.family(), reserved.value).withSegmentTextures(textures));
+	return Result.ok(shown
+		.withSegments(drawing.family(), reserved.value)
+		.withSegmentTextures(textures));
 }

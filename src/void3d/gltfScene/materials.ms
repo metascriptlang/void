@@ -69,7 +69,8 @@ export function madeMaterial(
 	if (!reserved.ok) { return Result.err(GltfSceneError.UniformsFull); }
 	const written: Result<int32, UniformError> = writeUniforms(context, reserved.value, values);
 	if (!written.ok) { unreachable; }
-	const sided: RenderState = doubleSided || source.lines ? { ...setup.pass, culling: Face.None } : setup.pass;
+	const sided: RenderState =
+		doubleSided || source.lines ? { ...setup.pass, culling: Face.None } : setup.pass;
 	const kind: MaterialKind = kindOf(source.alphaMode);
 	const pass: RenderState = passFor(kind, sided);
 	let material: Material = {
@@ -85,7 +86,8 @@ export function madeMaterial(
 	};
 	const physical = source.physical;
 	if (physical !== null) {
-		const shaded = physicalMaterial(assets, index, physical, material, values[MATERIAL_DOUBLE_SIDED]);
+		const shaded =
+			physicalMaterial(assets, index, physical, material, values[MATERIAL_DOUBLE_SIDED]);
 		if (!shaded.ok) {
 			if (!releaseUniforms(context, reserved.value).ok) { unreachable; }
 			return Result.err(shaded.error);

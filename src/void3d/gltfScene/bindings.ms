@@ -8,8 +8,8 @@ export struct GltfMeshBinding {
 	skinMaterial: MaterialId | null;
 	// The skin mesh's bind shape, shared by every instance; without it each builds its own.
 	skinShape: SkinShape | null;
-	// The morph whose first primitive this is, over the skin meshes of its primitives: one for every
-	// instance, so that they draw the targets of one mesh.
+	// The morph whose first primitive this is, over the skin meshes of its primitives: one for
+	// every instance, so that they draw the targets of one mesh.
 	skinMorph: Readonly<MorphData> | null;
 	mesh: MeshId;
 	material: MaterialId;

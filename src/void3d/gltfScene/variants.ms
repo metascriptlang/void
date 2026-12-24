@@ -4,8 +4,8 @@ import { GltfSceneError } from "./error";
 import { GltfMeshBinding, GltfNodeBinding } from "./bindings";
 import { unlitMesh } from "./meshMaterials";
 
-// KHR_materials_variants: every node the variant changes shows its material, and every other its own;
-// `variant` null shows the document as it loaded. How many nodes changed what they show.
+// KHR_materials_variants: every node the variant changes shows its material, and every other its
+// own; `variant` null shows the document as it loaded. How many nodes changed what they show.
 export function showGltfVariant(
 	scene: Scene3D,
 	data: GltfData,

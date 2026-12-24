@@ -35,7 +35,8 @@ export function gltfProgramOf(source: GltfMaterial, receiveShadows: boolean = tr
 	}
 	if (source.unlit) {
 		const unlit: ProgramKey = Material.ofKind(Program.UnlitTextured, kind).program;
-		const moved: ProgramKey = source.uvTransform != IDENTITY_TEXTURE_TRANSFORM ? unlit.withUvTransform() : unlit;
+		const moved: ProgramKey =
+			source.uvTransform != IDENTITY_TEXTURE_TRANSFORM ? unlit.withUvTransform() : unlit;
 		return receiveShadows ? moved.withShadowed() : moved;
 	}
 	const lit: Program =
