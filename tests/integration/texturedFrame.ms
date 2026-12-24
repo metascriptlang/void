@@ -272,8 +272,7 @@ export function initTextured(): void {
 		addTexturedCube(data, vec3(edge, edge, edge), true, WHITE);
 	if (!built.ok) { unreachable; }
 	const material: MaterialId = texturedMaterial(texture);
-	const placed = placedMesh(scene, Transform3D.identity(), data, material);
-	cube = placed;
+	cube = placedMesh(scene, Transform3D.identity(), data, material);
 	setPickable(scene, cube, true);
 	if (holders(releaseTexture(context, texture)) != 1) { fail("the loader's hold was not one"); }
 	const light: LightInstance = {
