@@ -2,7 +2,7 @@
 // and IrradShader (h3d/scene/pbr/Environment.hx), sampled as Bevy's generate.rs filters its
 // cubes (light_probe/environment_filter.wesl): every sample reads the source cube at the mip
 // whose texel covers the sample's solid angle, so a few dozen samples stand for Heaps' 4096.
-// tools/genShaders.ms writes their GLSL; src/test/environmentShaderCheck.ms runs them on the CPU.
+// environment.ms makes a program of each; src/test/environmentShaderCheck.ms runs them on the CPU.
 
 import {
 	Sampler,
