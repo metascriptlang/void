@@ -66,6 +66,8 @@ const DOWN: Quat = axisAngle(vec3(1.0, 0.0, 0.0), RIGHT_ANGLE);
 const lightCase: Case = voidCaptureEnvInt("VOID_LIGHT_SHADOW_CASE", 0) as Case;
 const pcf: boolean = voidCaptureEnvInt("VOID_LIGHT_SHADOW_PCF", 0) != 0;
 const control: boolean = voidCaptureEnvInt("VOID_LIGHT_SHADOW_CONTROL", 0) != 0;
+// Another caster of the same map, out of reach of this ground and collected before the light above it.
+const second: boolean = voidCaptureEnvInt("VOID_LIGHT_SHADOW_SECOND", 0) != 0;
 const biased: boolean = voidCaptureEnvInt("VOID_LIGHT_SHADOW_NORMAL_BIAS", 0) != 0;
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + 2 * DIR_SHADOW_UNIFORM_LENGTH + 2 * MATERIAL_UNIFORM_LENGTH,
@@ -81,7 +83,7 @@ let stage: int32 = 0;
 
 function fail(message: string): void {
 	const mode: string = (pcf ? " pcf" : "") + (control ? " control" : "") +
-		(biased ? " normal bias" : "");
+		(biased ? " normal bias" : "") + (second ? " second" : "");
 	console.log(`FAIL light shadow: ${lightCase.toString()}${mode} stage ${stage}: ${message}`);
 	voidCaptureExit(1);
 }
@@ -152,6 +154,11 @@ function init(): void {
 		kind: kindOf(), color: vec3(1.0, 1.0, 1.0), radius: 8.0, power: 1.0, priority: 0,
 		shape: shape, shadows: !control,
 	};
+	if (second) {
+		const _far: NodeId3D = addLightNode(scene, scene.rootId(), {
+			...Transform3D.identity(), position: vec3(30.0, LIGHT_HEIGHT, 0.0), rotation: DOWN,
+		}, light);
+	}
 	const _light: NodeId3D = addLightNode(scene, scene.rootId(), {
 		...Transform3D.identity(), position: vec3(0.0, LIGHT_HEIGHT, 0.0), rotation: DOWN,
 	}, light);

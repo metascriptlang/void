@@ -231,6 +231,7 @@ function lightShadows(): Run[] {
 				`VOID_LIGHT_SHADOW_NORMAL_BIAS=${bias}`,
 			]);
 		}
+		envs.push([`VOID_LIGHT_SHADOW_CASE=${light}`, "VOID_LIGHT_SHADOW_SECOND=1"]);
 	}
 	return passes("light shadow: ", envs);
 }

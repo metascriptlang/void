@@ -31,7 +31,8 @@ VOID_DIR_SHADOW_CASE=17,VOID_DIR_SHADOW_CASE=16&VOID_DIR_SHADOW_PCF5=1
 	forwardOutline:VOID_OUTLINE_FRAMEBUFFER_FACTOR=2,VOID_OUTLINE_STENCIL=1
 	particleVisual:VOID_PARTICLE_VISUAL_PIXEL_ART=1 particleMesh:VOID_PARTICLE_MESH_PIXEL_ART=1
 	lightShadows:VOID_LIGHT_SHADOW_CASE=1,VOID_LIGHT_SHADOW_CASE=2,VOID_LIGHT_SHADOW_CASE=3,\
-VOID_LIGHT_SHADOW_CASE=1&VOID_LIGHT_SHADOW_PCF=1
+VOID_LIGHT_SHADOW_CASE=1&VOID_LIGHT_SHADOW_PCF=1,VOID_LIGHT_SHADOW_SECOND=1,\
+VOID_LIGHT_SHADOW_CASE=1&VOID_LIGHT_SHADOW_SECOND=1
 	meshLod:VOID_MESH_LOD_INDEX32=1,VOID_MESH_LOD_OUTLINE=1,\
 VOID_MESH_LOD_INDEX32=1&VOID_MESH_LOD_OUTLINE=1
 	specularTexture:- forwardSpecular:- meshInstances:- skinJoints:- doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:- pictureMask:- externalImageCopy:- imageLoad:- gltfLoad:- mipFrame:- anisotropy:- fxaaForward:VOID_FXAA_CASE=1,VOID_FXAA_CASE=2 appEffects:VOID_EFFECTS_HDR=1 blockFrame:- blockImage:- gltfBlocks:- gltfOffFrame:- pictureOffFrame:- physicalMaterials:- particleGpuTarget:- particleCapture:-"
