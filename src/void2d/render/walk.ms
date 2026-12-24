@@ -2,23 +2,20 @@ import { Scene2D, NodeRef, DrawKind, NO_SLOT, NO_NODE_2D } from "../node";
 import { Homography2D, clippedBounds, identityHomography } from "../homography";
 import { PaintState, markPaintState } from "../displayList";
 import {
-	imageQuad, setHomography, clearHomography, setEffect, setSampler, clearShader, popClip,
-	beginTarget, endTarget, currentRenderScale, leaveScope, inScope,
+	setHomography, clearHomography, popClip, beginTarget, endTarget, currentRenderScale, leaveScope,
+	inScope,
 } from "../draw";
-import {
-	Bounds2D, FilterKind, Smooth, vec2, rgba, premultipliedTargetTile, emptyBounds,
-} from "../types";
+import { Bounds2D, FilterKind, emptyBounds } from "../types";
 import { BlendMode } from "../../gpu/state";
 import { FilterPlan, planFilter } from "../filterPlan";
 import { RenderTarget } from "../../gpu/target";
-import { NO_COLOR_MATRIX } from "../effect";
 import { transparent } from "./colours";
 import { filteredUnseen } from "./unseen";
 import { drawOwn } from "./row";
 import { pushMask, enterScopeOf } from "./scopes";
 import { planeRow, worldProjection, invertible } from "./bounds";
 import { acquireTarget } from "./targetPool";
-import { blurTargetPooled, filterStage, compositeFilter } from "./filterStep";
+import { blurTargetPooled, filterStage, compositePlane, compositeFilter } from "./filterStep";
 
 export function throughTarget(s: Scene2D, i: int32): boolean {
 	return s.filters[i].steps.length > 0 || s.projected(i);
@@ -135,12 +132,7 @@ export function drawFiltered(s: Scene2D, i: int32, a: float32, vw: float32, vh: 
 
 	if (last < 0) {
 		setHomography(toScreen);
-		setEffect(NO_COLOR_MATRIX, rgba(0.0, 0.0, 0.0, 0.0), rgba(0.0, 0.0, 0.0, 0.0));
-		clearShader();
-		setSampler(Smooth.On, false);
-		imageQuad(premultipliedTargetTile(rt, rtW as float32, rtH as float32), vec2(xMin, yMin),
-			vec2(xMin + logicalW, yMin), vec2(xMin + logicalW, yMin + logicalH),
-			vec2(xMin, yMin + logicalH), rgba(1.0, 1.0, 1.0, a * s.paints[i].alpha), blend);
+		compositePlane(rt, plan, xMin, yMin, a * s.paints[i].alpha, blend);
 		clearHomography();
 		return;
 	}
