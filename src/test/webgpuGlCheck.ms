@@ -20,8 +20,8 @@ import {
 	GPUTextureUsage,
 	GPUTextureView,
 } from "../webgpu/types.ms";
-import { requestDevice } from "../webgpu/device.ms";
-import { nativeTexture, bindStats } from "../webgpu/gl/backend.ms";
+import "../webgpu/device.ms";
+import { bindStats } from "../webgpu/gl/backend.ms";
 import {
 	BLUE,
 	GREEN,
@@ -46,11 +46,7 @@ import {
 	flatPipeline,
 	stencilPipeline,
 } from "./webgpuFixtures.ms";
-import { glWindowError, glWindowOpen, glWindowReadback } from "./glWindow.h";
-
-@passL("-lopengl32");
-@passL("-lgdi32");
-@passL("-luser32");
+import { openGlDevice, readGlPixels } from "./glTestDevice";
 
 const WHITE: uint32 = 0xFFFFFFFF;
 const GLES3_FRAGMENT_UNIFORM_BYTES: int64 = 896 * 4;
@@ -68,23 +64,8 @@ const UINT_FRAGMENT_GLSL = "#version 430\nlayout(binding = 0) uniform usampler2D
 const WHITE_FRAGMENT_GLSL = "#version 430\nlayout(location = 0) out vec4 frag_color;\nvoid main() { frag_color = vec4(1.0); }\n";
 const COMPARE_FRAGMENT_GLSL = "#version 430\nlayout(binding = 0) uniform sampler2DShadow depth_smp;\nlayout(location = 0) out vec4 frag_color;\nvoid main() { frag_color = vec4(texture(depth_smp, vec3(0.25, 0.5, 0.75)), texture(depth_smp, vec3(0.75, 0.5, 0.75)), texture(depth_smp, vec3(0.5, 0.5, 0.75)), 1.0); }\n";
 
-function stopOnGl(message: string): void {
-	console.log(`webgpuGlCheck: ${message}`);
-	unreachable;
-}
-
 function openDevice(): GPUDevice {
-	if (glWindowOpen() != 1) {
-		const error: string = glWindowError() as string;
-		stopOnGl(error);
-	}
-	return requestDevice({
-		device: null,
-		context: null,
-		colorFormat: "rgba8unorm",
-		depthFormat: "depth32float",
-		sampleCount: 1,
-	});
+	return openGlDevice("webgpuGlCheck");
 }
 
 function flatShader(device: GPUDevice): GPUShaderModule {
@@ -149,9 +130,7 @@ function fullScreenQuad(device: GPUDevice): GPUBuffer {
 }
 
 function readPixels(texture: GPUTexture): Vec<uint8> {
-	let pixels: Vec<uint8> = new Array(SIZE * SIZE * 4);
-	if (glWindowReadback(nativeTexture(texture), pixels[0], SIZE, SIZE) != 1) { stopOnGl("the glReadPixels readback failed"); }
-	return pixels;
+	return readGlPixels("webgpuGlCheck", texture);
 }
 
 function drawTriangle(device: GPUDevice, sampleCount: int32, dynamicOffset: uint32): Vec<uint8> {

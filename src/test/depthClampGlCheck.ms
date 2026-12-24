@@ -2,61 +2,16 @@ import {
 	GPUBuffer,
 	GPUDevice,
 	GPURenderPipeline,
-	GPURenderPipelineDescriptor,
 	GPUShaderModule,
-	GPUShaderModuleDescriptor,
 	GPUTexture,
 } from "../webgpu/types.ms";
-import { requestDevice } from "../webgpu/device.ms";
-import { nativeTexture } from "../webgpu/gl/backend.ms";
-import { BLUE, GREEN, SIZE, clearingPass, colourTarget, pixel, vertexBuffer } from "./webgpuFixtures.ms";
-import { glWindowError, glWindowOpen, glWindowReadback } from "./glWindow.h";
+import "../webgpu/device.ms";
+import { BLUE, GREEN, colourTarget, pixel, vertexBuffer } from "./webgpuFixtures.ms";
+import { drawGreen, greenDescriptor, greenShader, openGlDevice } from "./glTestDevice";
 
-@passL("-lopengl32");
-@passL("-lgdi32");
-@passL("-luser32");
-
-const VERTEX_GLSL = "#version 430\nlayout(location = 0) in vec3 position;\nvoid main() { gl_Position = vec4(position, 1.0); }\n";
-const FRAGMENT_GLSL = "#version 430\nlayout(location = 0) out vec4 frag_color;\nvoid main() { frag_color = vec4(0.0, 1.0, 0.0, 1.0); }\n";
-
-function stopOnGl(message: string): void {
-	console.log(`depthClampGlCheck: ${message}`);
-	unreachable;
-}
-
-function openDevice(): GPUDevice {
-	if (glWindowOpen() != 1) {
-		const error: string = glWindowError() as string;
-		stopOnGl(error);
-	}
-	return requestDevice({
-		device: null,
-		context: null,
-		colorFormat: "rgba8unorm",
-		depthFormat: "depth32float",
-		sampleCount: 1,
-	});
-}
-
-function farShader(device: GPUDevice): GPUShaderModule {
-	let descriptor: GPUShaderModuleDescriptor = {
-		label: "far",
-		vertexCode: VERTEX_GLSL,
-		vertexEntryPoint: "",
-		fragmentCode: FRAGMENT_GLSL,
-		fragmentEntryPoint: "",
-	};
-	descriptor.attributes[0] = { location: 0, nativeName: "position", semanticIndex: 0 };
-	return device.createShaderModule(descriptor);
-}
 
 function farPipeline(device: GPUDevice, module: GPUShaderModule, clamp: boolean): GPURenderPipeline {
-	let descriptor: GPURenderPipelineDescriptor = { label: "far" };
-	descriptor.vertex.module = module;
-	descriptor.vertex.buffers[0].arrayStride = 12;
-	descriptor.vertex.buffers[0].attributes[0] = { format: "float32x3", offset: 0, shaderLocation: 0 };
-	descriptor.fragment.module = module;
-	descriptor.fragment.targets[0].format = "rgba8unorm";
+	let descriptor = greenDescriptor(module, "far");
 	descriptor.primitive.unclippedDepth = clamp;
 	return device.createRenderPipeline(descriptor);
 }
@@ -74,28 +29,18 @@ function quads(device: GPUDevice): GPUBuffer {
 }
 
 function drawFar(device: GPUDevice, pipeline: GPURenderPipeline, vertices: GPUBuffer, target: GPUTexture): Vec<uint8> {
-	const view = target.createView({ label: null });
-	const encoder = device.createCommandEncoder();
-	const pass = encoder.beginRenderPass(clearingPass(view, { id: 0 }));
-	pass.setPipeline(pipeline);
-	pass.setVertexBuffer(0, vertices, 0);
-	pass.draw(12, 1, 0, 0);
-	pass.end();
-	device.queue.submit(encoder.finish());
-	let pixels: Vec<uint8> = new Array(SIZE * SIZE * 4);
-	if (glWindowReadback(nativeTexture(target), pixels[0], SIZE, SIZE) != 1) { stopOnGl("the glReadPixels readback failed"); }
-	return pixels;
+	return drawGreen("depthClampGlCheck", device, pipeline, vertices, 12, target);
 }
 
 test "a GL core context advertises depth-clip-control" {
-	const device = openDevice();
+	const device = openGlDevice("depthClampGlCheck");
 	assert device.features().has("depth-clip-control");
 	device.destroy();
 }
 
 test "a primitive in front of the near plane or past the far plane draws with unclippedDepth and is clipped without it" {
-	const device = openDevice();
-	const module = farShader(device);
+	const device = openGlDevice("depthClampGlCheck");
+	const module = greenShader(device, "far");
 	const vertices = quads(device);
 	const clamped = drawFar(device, farPipeline(device, module, true), vertices, colourTarget(device, 1));
 	assert pixel(clamped, 16, 32) == GREEN;
@@ -107,8 +52,8 @@ test "a primitive in front of the near plane or past the far plane draws with un
 }
 
 test "a clamped pipeline followed by an unclamped one leaves no clamp behind" {
-	const device = openDevice();
-	const module = farShader(device);
+	const device = openGlDevice("depthClampGlCheck");
+	const module = greenShader(device, "far");
 	const vertices = quads(device);
 	const clamped = farPipeline(device, module, true);
 	const plain = farPipeline(device, module, false);
