@@ -8092,6 +8092,8 @@ programs, the physical one and the decals mix it before the tone map.
   a surface whose flags hold `MATERIAL_UNFOGGED` (Bevy's `fog_enabled: false`). An additive surface adds the
   fog's colour, as Bevy's does.
 - The pixel-art preset keeps its own depth fog, and `setFog` refuses it.
+- `fogCheck` runs the shader on the CPU; `tests/integration/fog.ms`, a row of `msc build readback`, holds a floor at three
+  distances under three falloffs, and an unfogged wall, to the shares worked out from the formulas. It has not run yet.
 
 **Cube maps on every surface program (2026-12-23).** `withCubeMap` also takes UnlitTextured and the pbr Lit and
 LitTextured keys, and the pixel-art preset and a frame with a normal target draw all of them but pbr: 54 rows more in
