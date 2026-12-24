@@ -162,15 +162,7 @@ import {
 	stepClock,
 	endStep,
 } from "./frameSteps";
-import {
-	DirShadowMap,
-	ShadowKind,
-	ShadowSamplingKind,
-	castsAll,
-	drawShadows,
-	carryShadows,
-	sceneTexture,
-} from "./dirShadowMap";
+import { DirShadowMap, ShadowSamplingKind, castsAll, sceneTexture } from "./dirShadowMap";
 import {
 	SpotShadowError,
 	NOT_A_RECORD,
@@ -197,6 +189,7 @@ import {
 import { writeFog } from "./fog";
 import { RendererError, meshError, materialError, castError } from "./renderer/errors";
 import { ToneMode, Renderer, stopOnClosed } from "./renderer/state";
+import { stopOnClosedShadow, shadowOwner } from "./renderer/shadows";
 
 export { RendererError, castError } from "./renderer/errors";
 export { ToneMode, Renderer, sceneDepthFormat, isClosed } from "./renderer/state";
@@ -220,6 +213,12 @@ export {
 	releasePrepared,
 } from "./renderer/prepared";
 export { pickMeshLods } from "./renderer/meshLods";
+export {
+	attachShadow,
+	attachSpotShadow,
+	attachCubeShadow,
+	drawShadowPass,
+} from "./renderer/shadows";
 
 // Floats of the uniform pool the core reserves: camera, lights, the frame block and the late one.
 export const RENDERER_UNIFORM_LENGTH: int32 =
@@ -332,65 +331,10 @@ export function createDrawing(
 	});
 }
 
-function stopOnForeignShadow(): void {
-	console.log("void3d: attachShadow with a shadow map of another draw context");
-	unreachable;
-}
-
 function stopOnCullRows(rows: int32, items: int32): void {
 	console.log(`void3d: beginFrame got ${rows} cull rows for ${items} ` +
 		"items; the rows describe the items their owner's refresh wrote");
 	unreachable;
-}
-
-function stopOnClosedShadow(call: string): void {
-	console.log(`void3d: ${call} with a shadow map that was closed`);
-	unreachable;
-}
-
-// A caster whose cut follows moving UVs reads the frame's time, as Heaps' shadow pass runs the
-// material's UV shaders with the scene's global time.
-function castWithFrame(renderer: Renderer, shadow: DirShadowMap | null): void {
-	if (shadow !== null) { shadow.globals = [shadow.cameraBlock, renderer.frameBlock]; }
-}
-
-export function attachShadow(renderer: Renderer, shadow: DirShadowMap | null): void {
-	if (renderer.closed) { stopOnClosed("attachShadow"); }
-	if (shadow !== null && shadow.context !== renderer.context) { stopOnForeignShadow(); }
-	if (shadow !== null && shadow.isClosed()) { stopOnClosedShadow("attachShadow"); }
-	if (shadow !== null && shadow.kind != ShadowKind.Sun) {
-		stopOnWrongShadow("attachShadow", shadow.kind);
-	}
-	renderer.shadow = shadow;
-	castWithFrame(renderer, shadow);
-	refreshGlobals(renderer);
-	renderer.changed = true;
-}
-
-export function attachSpotShadow(renderer: Renderer, shadow: DirShadowMap | null): void {
-	if (renderer.closed) { stopOnClosed("attachSpotShadow"); }
-	if (shadow !== null && shadow.context !== renderer.context) { stopOnForeignShadow(); }
-	if (shadow !== null && shadow.isClosed()) { stopOnClosedShadow("attachSpotShadow"); }
-	if (shadow !== null && shadow.kind != ShadowKind.Spot) {
-		stopOnWrongShadow("attachSpotShadow", shadow.kind);
-	}
-	renderer.spotShadow = shadow;
-	castWithFrame(renderer, shadow);
-	refreshGlobals(renderer);
-	renderer.changed = true;
-}
-
-export function attachCubeShadow(renderer: Renderer, shadow: DirShadowMap | null): void {
-	if (renderer.closed) { stopOnClosed("attachCubeShadow"); }
-	if (shadow !== null && shadow.context !== renderer.context) { stopOnForeignShadow(); }
-	if (shadow !== null && shadow.isClosed()) { stopOnClosedShadow("attachCubeShadow"); }
-	if (shadow !== null && shadow.kind != ShadowKind.Cube) {
-		stopOnWrongShadow("attachCubeShadow", shadow.kind);
-	}
-	renderer.cubeShadow = shadow;
-	castWithFrame(renderer, shadow);
-	refreshGlobals(renderer);
-	renderer.changed = true;
 }
 
 function makeStandIns(renderer: Renderer): void {
@@ -439,35 +383,6 @@ function writeEnvironment(renderer: Renderer): void {
 	renderer.frameValues[FRAME_ENV_LEVELS] = environment.specLevels() as float32;
 	renderer.frameValues[FRAME_ENV_COS] = Math.cos(environment.rotation as float64) as float32;
 	renderer.frameValues[FRAME_ENV_SIN] = Math.sin(environment.rotation as float64) as float32;
-}
-
-function stopOnWrongShadow(call: string, found: ShadowKind): void {
-	console.log(`void3d: ${call} with a ${found.toString()} shadow map; DirShadowMap.create ` +
-		"makes the sun's, createSpot the spot's and createCube the point's");
-	unreachable;
-}
-
-// The map whose block reaches the programs: the first of the sun's, the spot's and the point's,
-// with the others' parts carried in (dirShadowMap.ms carryShadows).
-function shadowOwner(renderer: Renderer): DirShadowMap | null {
-	const sun: DirShadowMap | null = renderer.shadow;
-	if (sun !== null) { return sun; }
-	const spot: DirShadowMap | null = renderer.spotShadow;
-	if (spot !== null) { return spot; }
-	return renderer.cubeShadow;
-}
-
-function shadowGlobals(renderer: Renderer, frame: UniformBlock): Vec<UniformBlock> {
-	const owner: DirShadowMap | null = shadowOwner(renderer);
-	if (owner !== null) {
-		return [renderer.cameraBlock, renderer.lightBlock, frame, owner.shadowBlock];
-	}
-	return [renderer.cameraBlock, renderer.lightBlock, frame];
-}
-
-function refreshGlobals(renderer: Renderer): void {
-	renderer.sceneGlobals = shadowGlobals(renderer, renderer.frameBlock);
-	renderer.lateGlobals = shadowGlobals(renderer, renderer.lateFrameBlock);
 }
 
 // h3d.shader.pbr.ToneMapping.set_exposure: exposureExp = Math.exp(exposure).
@@ -787,27 +702,6 @@ export function beginFrame(
 	sortByMaterial(renderer.overlay, items, renderer.drawn, context.materials);
 	const _sorted: float64 = endStep(STEP_SORT_OTHERS, stepStart);
 	return Result.ok(fresh);
-}
-
-export function drawShadowPass(
-	renderer: Renderer,
-	items: Readonly<Span<DrawItem>>,
-	camera: Readonly<Span<float32>>,
-	lights: Readonly<Span<float32>>,
-): int32 {
-	if (renderer.closed) { stopOnClosed("drawShadowPass"); }
-	const shadow: DirShadowMap | null = renderer.shadow;
-	const spotShadow: DirShadowMap | null = renderer.spotShadow;
-	const cubeShadow: DirShadowMap | null = renderer.cubeShadow;
-	let casters: int32 = 0;
-	if (shadow !== null) { casters = drawShadows(shadow, items, camera, lights); }
-	if (spotShadow !== null) { casters = casters + drawShadows(spotShadow, items, camera, lights); }
-	if (cubeShadow !== null) {
-		casters = casters + drawShadows(cubeShadow, items, camera, lights);
-	}
-	const owner: DirShadowMap | null = shadowOwner(renderer);
-	if (owner !== null) { carryShadows(owner, spotShadow, cubeShadow); }
-	return casters;
 }
 
 // A frame without one of the maps binds another in its slot: the absent light's part of the
