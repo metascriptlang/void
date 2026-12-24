@@ -3,12 +3,16 @@ import { DrawContext2D, currentContext, contextSerial } from "../displayList";
 import { RenderTarget } from "../../gpu/target";
 import { PixelFormat, contextGeneration } from "../../gpu/door";
 
-let poolTargets: Vec<RenderTarget> = [];
-let poolOwner: Vec<int32> = [];
-let poolSerial: Vec<int32> = [];
-let poolRow: Vec<int32> = [];
-let poolSeq: Vec<int32> = [];
-let poolClock: int32 = 0;
+struct PooledTarget {
+	target: RenderTarget;
+	owner: int32;
+	serial: int32;
+	row: int32;
+	order: int32;
+}
+
+let pool: Vec<PooledTarget> = [];
+let acquisitions: int32 = 0;
 let heldRow: int32 = NO_NODE_2D;
 let adoptFrom: int32 = -1;
 let adoptSerial: int32 = 0;
@@ -16,27 +20,18 @@ let adoptMissed: boolean = false;
 
 export function acquireFrameTarget(w: int32, h: int32): RenderTarget { return acquireTarget(w, h); }
 
-export function renderTargetsAlive(): int32 { return poolTargets.length as int32; }
+export function renderTargetsAlive(): int32 { return pool.length as int32; }
 
 export function closeContextTargets(id: int32): void {
 	let i: int32 = 0;
-	while (i < (poolTargets.length as int32)) {
-		if (poolOwner[i] != id) {
+	while (i < (pool.length as int32)) {
+		if (pool[i].owner != id) {
 			i = i + 1;
 			continue;
 		}
-		poolTargets[i].close();
-		const last: int32 = (poolTargets.length as int32) - 1;
-		poolTargets[i] = poolTargets[last];
-		poolOwner[i] = poolOwner[last];
-		poolSerial[i] = poolSerial[last];
-		poolRow[i] = poolRow[last];
-		poolSeq[i] = poolSeq[last];
-		poolTargets.pop();
-		poolOwner.pop();
-		poolSerial.pop();
-		poolRow.pop();
-		poolSeq.pop();
+		pool[i].target.close();
+		const tail: PooledTarget = pool.pop();
+		if (i < (pool.length as int32)) { pool[i] = tail; }
 	}
 }
 
@@ -55,50 +50,51 @@ export function releaseHold(): boolean {
 
 function adoptPoolContext(): void {
 	const generation: int32 = contextGeneration();
-	for (let i: int32 = 0; i < (poolTargets.length as int32); i++) {
-		if (poolTargets[i].generation == generation) { continue; }
-		poolTargets[i].resize(poolTargets[i].width, poolTargets[i].height);
+	for (let i: int32 = 0; i < (pool.length as int32); i++) {
+		if (pool[i].target.generation == generation) { continue; }
+		pool[i].target.resize(pool[i].target.width, pool[i].target.height);
 	}
 }
 
 function oldestHeld(): int32 {
 	let best: int32 = -1;
-	for (let i: int32 = 0; i < (poolTargets.length as int32); i++) {
-		if (poolOwner[i] != adoptFrom || poolSerial[i] != adoptSerial) { continue; }
-		if (poolRow[i] == heldRow && (best < 0 || poolSeq[i] < poolSeq[best])) { best = i; }
+	for (let i: int32 = 0; i < (pool.length as int32); i++) {
+		if (pool[i].owner != adoptFrom || pool[i].serial != adoptSerial) { continue; }
+		if (pool[i].row == heldRow && (best < 0 || pool[i].order < pool[best].order)) { best = i; }
 	}
 	return best;
 }
 
+function fits(this target: RenderTarget, w: int32, h: int32): boolean {
+	return target.width == w && target.height == h;
+}
+
 export function acquireTarget(w: int32, h: int32): RenderTarget {
 	adoptPoolContext();
-	const owner: DrawContext2D = currentContext();
+	const owner: int32 = currentContext().id;
+	const serial: int32 = contextSerial(owner);
 	if (adoptFrom >= 0) {
 		const held: int32 = oldestHeld();
-		if (held >= 0 && poolTargets[held].width == w && poolTargets[held].height == h) {
-			poolOwner[held] = owner.id;
-			poolSerial[held] = contextSerial(owner.id);
-			return poolTargets[held];
+		if (held >= 0 && pool[held].target.fits(w, h)) {
+			pool[held].owner = owner;
+			pool[held].serial = serial;
+			return pool[held].target;
 		}
 		adoptMissed = true;
 	}
-	for (let i: int32 = 0; i < (poolTargets.length as int32); i++) {
-		const free: boolean = contextSerial(poolOwner[i]) != poolSerial[i];
-		if (free && poolTargets[i].width == w && poolTargets[i].height == h) {
-			poolOwner[i] = owner.id;
-			poolSerial[i] = contextSerial(owner.id);
-			poolRow[i] = heldRow;
-			poolSeq[i] = poolClock;
-			poolClock = poolClock + 1;
-			return poolTargets[i];
+	for (let i: int32 = 0; i < (pool.length as int32); i++) {
+		const free: boolean = contextSerial(pool[i].owner) != pool[i].serial;
+		if (free && pool[i].target.fits(w, h)) {
+			pool[i].owner = owner;
+			pool[i].serial = serial;
+			pool[i].row = heldRow;
+			pool[i].order = acquisitions;
+			acquisitions = acquisitions + 1;
+			return pool[i].target;
 		}
 	}
 	const target: RenderTarget = RenderTarget.allocate(w, h, PixelFormat.Rgba8, true);
-	poolTargets.push(target);
-	poolOwner.push(owner.id);
-	poolSerial.push(contextSerial(owner.id));
-	poolRow.push(heldRow);
-	poolSeq.push(poolClock);
-	poolClock = poolClock + 1;
+	pool.push({ target: target, owner: owner, serial: serial, row: heldRow, order: acquisitions });
+	acquisitions = acquisitions + 1;
 	return target;
 }
