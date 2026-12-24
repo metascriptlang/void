@@ -4,8 +4,6 @@ import {
 } from "../void2d/coverage";
 import { COMMAND_FLOATS } from "../void2d/commandFields";
 
-const FNV_OFFSET: uint32 = 2166136261;
-const FNV_PRIME: uint32 = 16777619;
 const SEED: uint32 = 2463534242;
 const AREA_STEPS: float64 = 1048576.0;
 
@@ -47,20 +45,8 @@ const COVERAGE_PINS: string[] = [
 	"quad 7f9b55c3",
 ];
 
-class Digest {
-	h: uint32 = FNV_OFFSET;
-}
-
 class Source {
 	state: uint32 = SEED;
-}
-
-function mix(d: Digest, byte: int32): void {
-	d.h = (d.h ^ ((byte & 255) as uint32)) * FNV_PRIME;
-}
-
-function mixInt(d: Digest, value: int32): void {
-	for (let i: int32 = 0; i < 4; i++) { mix(d, (value >> (8 * i)) & 255); }
 }
 
 function mixArea(d: Digest, value: float64): void {
