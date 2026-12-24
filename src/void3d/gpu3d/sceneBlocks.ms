@@ -93,7 +93,7 @@ export const COOKIE_VIEW_SLOT: int32 = 13;
 export const COOKIE_SAMPLER_SLOT: int32 = 6;
 // The frame's ambient occlusion (ambientOcclusion.ms), read by every lit program while
 // FRAME_OCCLUDED is 1: a white texel where the frame has none.
-export const AMBIENT_OCCLUSION_VIEW_SLOT: int32 = 16;
+export const AMBIENT_OCCLUSION_VIEW_SLOT: int32 = 19;
 export const CLUSTER_SCENE_VIEWS: uint32 = (1 << (LIGHT_RECORDS_VIEW_SLOT as uint32)) |
 	(1 << (CLUSTER_RECORDS_VIEW_SLOT as uint32)) | (1 << (CLUSTER_INDICES_VIEW_SLOT as uint32)) |
 	(1 << (COOKIE_VIEW_SLOT as uint32)) | (1 << (AMBIENT_OCCLUSION_VIEW_SLOT as uint32));

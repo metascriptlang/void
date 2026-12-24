@@ -483,7 +483,7 @@ export struct LitBindings {
 	@binding(12) @sampleType(unfilterable_float) cubeShadowMap: Texture2dArray;
 	@binding(13) cookieTexture: Texture2d;
 	@binding(6) cookieSampler: Sampler;
-	@binding(16) ambientOcclusion: Texture2d;
+	@binding(19) ambientOcclusion: Texture2d;
 	@binding(0) baseTexture: Texture2d;
 	@binding(0) baseSampler: Sampler;
 	@binding(1) backTexture: Texture2d;
