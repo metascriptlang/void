@@ -4,14 +4,17 @@
 
 import { embedRegister, setViewSampleCount } from "../host/gpuViews";
 import { beginScreenPassWith, endPass, commit } from "../gpu/door";
+import { settleReadBack, startReadBack } from "./webReadBack";
 
 let clear: Vec<float32> = [0.1, 0.4];
 
 function init(): void {
 	if (clear.length == 2) { clear.push(0.9); }
+	startReadBack();
 }
 
 function frame(): void {
+	settleReadBack();
 	beginScreenPassWith(clear[0], clear[1], clear[2], 1.0);
 	endPass();
 	commit();

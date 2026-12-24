@@ -11,6 +11,7 @@ import { loadFont } from "../void2d/fontLoad";
 import { textWidth } from "../void2d/render";
 import { rgba } from "../void2d/types";
 import { beginScreenPassWith, endPass, commit } from "../gpu/door";
+import { settleReadBack, startReadBack } from "./webReadBack";
 import { loadImage, releaseImage } from "../assets/imageLoad";
 import { imageTexture, release } from "../assets/imageTexture";
 import { asView } from "../gpu/texture";
@@ -35,6 +36,7 @@ let clear: Vec<float32> = [0.1, 0.4];
 
 function init(): void {
 	if (clear.length == 2) { clear.push(0.9); }
+	startReadBack();
 	measureText();
 	showPictures();
 }
@@ -77,6 +79,7 @@ async function measureText(): Promise<void> {
 }
 
 function frame(): void {
+	settleReadBack();
 	beginScreenPassWith(clear[0], clear[1], clear[2], 1.0);
 	endPass();
 	commit();

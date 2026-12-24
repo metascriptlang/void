@@ -86,6 +86,9 @@ const multisampled = {
 	wgpu: () => 'window.msaaTargets > 0',
 };
 
+// WebGL2 has no BGRA8 to draw into.
+const drawable = { gl: ['rgba8'], wgpu: ['rgba8', 'bgra8'] };
+
 const released = {
 	gl: (id) => `document.getElementById('${id}').getContext('webgl2').isContextLost()`,
 	wgpu: (id) => `(() => { try { document.getElementById('${id}').getContext('webgpu').getCurrentTexture();
@@ -138,6 +141,14 @@ async function run(backend) {
 				const again = await centre(s, left);
 				if (since >= 10 && cleared(again)) console.log(`PASS ${backend} ${id} view draws again after a lost context is restored ${again}`);
 				else fail(`${id} view shows ${again} ${since} animation frames after its lost context was restored`);
+			}
+
+			// The page's init, which starts the reads, runs once for all its views.
+			for (const format of id === 'first' ? drawable[api(backend)] : []) {
+				const said = () => s.logs.find((line) => line.startsWith(`views: ${format} target read back`));
+				for (let waited = 0; waited < 10000 && !said(); waited += 100) await sleep(100);
+				if (said()?.endsWith(' true')) console.log(`PASS ${backend} ${id} view reads a ${format} target back`);
+				else fail(`${id} view did not read a ${format} target back: ${said() ?? 'nothing logged in 10 s'}`);
 			}
 
 			await evaluate(s, `window.stop(); window.rafAtStop = window.rafCalls; true`);
