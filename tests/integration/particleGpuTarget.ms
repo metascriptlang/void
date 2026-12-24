@@ -25,8 +25,9 @@ import {
 } from "../../src/void3d/particleWriter";
 import { LowResView } from "../../src/void3d/blit";
 import { ForwardRenderer, ForwardError, renderFrame } from "../../src/void3d/forwardRenderer";
-import { voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit } from "../capture/capture.h";
+import { voidCaptureBackend, voidCaptureGrab, voidCaptureExit } from "../capture/capture.h";
 import { flatView } from "../harness/views";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -152,8 +153,7 @@ function viewOf(): CameraView { return flatView(vec3(0.0, 0.0, 4.0), 0.02, WIDTH
 
 // Byte `shift` (24 red, 16 green) of the pixel over world (x, y).
 function byteAt(view: CameraView, x: float32, y: float32, shift: int64): int32 {
-	const point = view.project(vec3(x, y, 0.0), SCREEN, true);
-	const pixel: int64 = voidCapturePixel(0, point.x as int32, point.y as int32);
+	const pixel: int64 = capturedAt(view, vec3(x, y, 0.0), SCREEN);
 	if (pixel < 0) { fail("readback pixel missing"); }
 	return ((pixel >> shift) & 255) as int32;
 }

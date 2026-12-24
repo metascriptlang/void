@@ -32,6 +32,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -128,8 +129,7 @@ function init(): void {
 function viewOf(): CameraView { return flatView(vec3(0.0, 0.0, 4.0), 0.025, WIDTH, HEIGHT); }
 
 function rgbAt(view: CameraView, point: Vec3): int64 {
-	const at: Vec3 = view.project(point, SCREEN, true);
-	const pixel: int64 = voidCapturePixel(0, at.x as int32, at.y as int32);
+	const pixel: int64 = capturedAt(view, point, SCREEN);
 	if (pixel < 0) { fail("sample outside capture"); }
 	return (pixel >> 8) & 0xFFFFFF;
 }

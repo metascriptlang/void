@@ -43,6 +43,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
+import { channel } from "../capture/pixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -233,10 +234,6 @@ function place(view: CameraView): void {
 		rotation: facingRotation(view.basis),
 		scale: vec3(BACKDROP_SIZE, BACKDROP_SIZE, 1.0),
 	});
-}
-
-function channel(pixel: int64, shift: int64): int32 {
-	return ((pixel >> shift) & 255) as int32;
 }
 
 function render(view: CameraView): void {

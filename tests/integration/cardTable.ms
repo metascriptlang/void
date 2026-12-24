@@ -24,6 +24,7 @@ import {
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
+import { channel } from "../capture/pixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -76,10 +77,6 @@ function viewOf(): CameraView {
 	if (view.ok) { return view.value; }
 	fail(`the camera was refused: ${view.error.toString()}`);
 	unreachable;
-}
-
-function channel(pixel: int64, shift: int64): int32 {
-	return ((pixel >> shift) & 255) as int32;
 }
 
 function pixelOf(x: int32, y: int32): Pixel {

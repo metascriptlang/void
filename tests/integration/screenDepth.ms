@@ -2,7 +2,7 @@
 // the label it stands before, and none of it once the point is nearer than the wall; at the screen's size
 // and with the frame prepared at half of it. VOID_SCREEN_DEPTH_OFF=1 keeps the scene's depth out of the pass.
 import { gfxSetup, setScreenDepth } from "../../src/host/gpu";
-import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
+import { Vec4, vec3 } from "../../src/math/math3d";
 import { commit, endPass, programLayout } from "../../src/gpu/door";
 import {
 	BINDING_LENGTH, BINDING_VERTEX_BUFFER, applyBindings, applyPipeline, applyUniforms, draw,
@@ -33,9 +33,10 @@ import {
 	ForwardRenderer, FORWARD_UNIFORM_LENGTH, drawDepthToScreen, drawToScreenScaled, prepareFrame,
 } from "../../src/void3d/forwardRenderer";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
+	voidCaptureBackend, voidCaptureGrab, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -157,8 +158,7 @@ function label(depth: float32, row: float32): void {
 }
 
 function isLabel(x: float32): boolean {
-	const at: Vec3 = viewAt(WIDTH, HEIGHT).project(vec3(x, 0.0, 0.0), SCREEN, true);
-	const rgb: int64 = voidCapturePixel(0, at.x as int32, at.y as int32) >> 8;
+	const rgb: int64 = capturedAt(viewAt(WIDTH, HEIGHT), vec3(x, 0.0, 0.0), SCREEN) >> 8;
 	return ((rgb >> 16) & 0xFF) > 200 && ((rgb >> 8) & 0xFF) < 60 && (rgb & 0xFF) > 200;
 }
 

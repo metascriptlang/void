@@ -1,5 +1,5 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
-import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
+import { Vec4, vec3 } from "../../src/math/math3d";
 import { FilterMode, Wrap, RenderState } from "../../src/gpu/state";
 import { Material, Phase, UniformBlock, appendLodBias } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
@@ -26,10 +26,11 @@ import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame as renderForward,
 } from "../../src/void3d/forwardRenderer";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
+	voidCaptureBackend, voidCaptureGrab, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -136,8 +137,7 @@ function near(drawn: int64, want: int64): boolean {
 }
 
 function check(view: CameraView): void {
-	const at: Vec3 = view.project(vec3(0.0, 0.0, 0.0), SCREEN, true);
-	const rgb: int64 = voidCapturePixel(0, at.x as int32, at.y as int32) >> 8;
+	const rgb: int64 = capturedAt(view, vec3(0.0, 0.0, 0.0), SCREEN) >> 8;
 	const word: int64 = COLOURS[expected] as int64;
 	const red: int64 = word & 0xFF;
 	const green: int64 = (word >> 8) & 0xFF;

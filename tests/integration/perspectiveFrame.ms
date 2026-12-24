@@ -61,6 +61,8 @@ import {
 	voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { channel } from "../capture/pixels";
+import { capturedAt } from "../capture3d/viewPixels";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -184,18 +186,13 @@ function checkPick(view: CameraView, sample: Vec3, expected: NodeId3D): int32 {
 	return hit.value.mesh.index;
 }
 
-function channel(pixel: int64, shift: int64): int32 {
-	return ((pixel >> shift) & 255) as int32;
-}
-
 function closeChannel(got: int32, wanted: float32): boolean {
 	const difference: float32 = (got as float32) - wanted;
 	return difference >= -3.0 && difference <= 3.0;
 }
 
 function checkLitPixel(view: CameraView, position: Vec3): void {
-	const sample: Vec3 = view.project(position, SCREEN_MAPPING, true);
-	const pixel: int64 = voidCapturePixel(0, sample.x as int32, sample.y as int32);
+	const pixel: int64 = capturedAt(view, position, SCREEN_MAPPING);
 	const light: float32 = srgbToLinear(0.125) + 0.75;
 	const red: int32 =
 		Math.round(linearToSrgb(srgbToLinear(BOX_COLOR.red) * light) * 255.0) as int32;

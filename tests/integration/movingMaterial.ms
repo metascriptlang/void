@@ -37,11 +37,12 @@ import {
 	PixelArtRenderer, PixelArtError, PIXEL_ART_UNIFORM_LENGTH, renderFrame as renderPixelArt,
 } from "../../src/void3d/pixelArtRenderer";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
+	voidCaptureBackend, voidCaptureGrab, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -294,10 +295,8 @@ function viewOf(): CameraView {
 
 // 0xRRGGBB at the quad's left (-1) or right (1) quarter.
 function rgbAt(camera: CameraView, quad: Quad, side: float32): int64 {
-	const at: Vec3 = camera.project(
-		vec3(positions[quad as int32] + side * HALF * 0.5, 0.0, 0.0), SCREEN, true,
-	);
-	return voidCapturePixel(0, at.x as int32, at.y as int32) >> 8;
+	const x: float32 = positions[quad as int32] + side * HALF * 0.5;
+	return capturedAt(camera, vec3(x, 0.0, 0.0), SCREEN) >> 8;
 }
 
 function near(value: int64, expected: int64): boolean {

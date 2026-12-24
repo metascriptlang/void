@@ -15,8 +15,9 @@ import {
 import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { FORWARD_UNIFORM_LENGTH, ForwardRenderer, renderFrame } from "../../src/void3d/forwardRenderer";
-import { voidCaptureBackend, voidCaptureExit, voidCaptureGrab, voidCapturePixel } from "../capture/capture.h";
+import { voidCaptureBackend, voidCaptureExit, voidCaptureGrab } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -100,8 +101,7 @@ function draw(view: CameraView): void {
 }
 
 function read(view: CameraView, point: Vec3): int32[] {
-	const at = view.project(point, SCREEN, true);
-	const rgb: int64 = voidCapturePixel(0, at.x as int32, at.y as int32) >> 8;
+	const rgb: int64 = capturedAt(view, point, SCREEN) >> 8;
 	return [((rgb >> 16) & 0xFF) as int32, ((rgb >> 8) & 0xFF) as int32, (rgb & 0xFF) as int32];
 }
 

@@ -72,6 +72,8 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { plainLook } from "../harness/pixelArt";
+import { channelOf, rgbOf } from "../capture/pixels";
+import { capturedAt } from "../capture3d/viewPixels";
 
 const FIXTURE: string = "tests/fixtures/gltf/texturedScene.glb";
 const WIDTH: int32 = 320;
@@ -253,17 +255,8 @@ function pose(frameIndex: int32): void {
 	for (const lamp of lamps) { setLightPower(scene, lamp, lamplit ? 3.0 : 0.0); }
 }
 
-function rgbOf(pixel: int64): uint32 {
-	return ((pixel >> 8) & 0xFFFFFF) as uint32;
-}
-
-function channelOf(rgb: uint32, shift: uint32): int32 {
-	return ((rgb >> shift) & 0xFF) as int32;
-}
-
 function pixelAt(view: CameraView, point: Vec3): uint32 {
-	const at: Vec3 = view.project(point, SCREEN_MAPPING, true);
-	return rgbOf(voidCapturePixel(0, at.x as int32, at.y as int32));
+	return rgbOf(capturedAt(view, point, SCREEN_MAPPING));
 }
 
 // The factor quad: COLOR_0 (1, 0.5, 0.5) times baseColorFactor (0.5, 0.5, 1), within one step.

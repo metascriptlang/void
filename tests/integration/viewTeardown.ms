@@ -67,6 +67,8 @@ import {
 } from "../capture/capture.h";
 import { plainLook } from "../harness/pixelArt";
 import { accepted } from "../harness/accepted";
+import { rgbOf } from "../capture/pixels";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -213,13 +215,8 @@ function viewOf(): CameraView {
 	return accepted(camera.resolve(WIDTH, HEIGHT), "the camera");
 }
 
-function rgbOf(pixel: int64): uint32 {
-	return ((pixel >> 8) & 0xFFFFFF) as uint32;
-}
-
 function pixelAt(view: CameraView, point: Vec3): uint32 {
-	const at: Vec3 = view.project(point, SCREEN_MAPPING, true);
-	return rgbOf(voidCapturePixel(0, at.x as int32, at.y as int32));
+	return rgbOf(capturedAt(view, point, SCREEN_MAPPING));
 }
 
 function checkModel(view: CameraView, preset: string): void {

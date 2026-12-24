@@ -23,9 +23,10 @@ import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { ScalableAoSettings } from "../../src/void3d/sao";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
+	voidCaptureBackend, voidCaptureGrab, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -144,8 +145,7 @@ function light(): void {
 }
 
 function green(point: Vec3): float32 {
-	const at: Vec3 = viewOf().project(point, SCREEN, true);
-	return ((voidCapturePixel(0, at.x as int32, at.y as int32) >> 16) & 255) as float32;
+	return ((capturedAt(viewOf(), point, SCREEN) >> 16) & 255) as float32;
 }
 
 function check(): void {

@@ -47,11 +47,11 @@ import {
 import {
 	voidCaptureBackend,
 	voidCaptureGrab,
-	voidCapturePixel,
 	voidCaptureEnvInt,
 	voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -297,8 +297,7 @@ function open(): void {
 }
 
 function drawnAt(point: Vec3): Vec3 {
-	const at: Vec3 = viewOf().project(point, SCREEN);
-	const pixel: uint32 = voidCapturePixel(0, at.x as int32, at.y as int32) as uint32;
+	const pixel: uint32 = capturedAt(viewOf(), point, SCREEN) as uint32;
 	return vec3(
 		((pixel >> 24) & 255) as float32,
 		((pixel >> 16) & 255) as float32,

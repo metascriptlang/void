@@ -36,9 +36,10 @@ import {
 	ForwardRenderer, ForwardError, renderFrame, setOutlineBlend,
 } from "../../src/void3d/forwardRenderer";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit, voidCaptureEnvInt,
+	voidCaptureBackend, voidCaptureGrab, voidCaptureExit, voidCaptureEnvInt,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -281,8 +282,7 @@ function blended(at: Stage, back: float32, tint: float32, shown: float32): float
 }
 
 function byteAt(view: CameraView, x: float32, y: float32, z: float32, shift: int64): float32 {
-	const point = view.project(vec3(x, y, z), SCREEN, true);
-	const pixel: int64 = voidCapturePixel(0, point.x as int32, point.y as int32);
+	const pixel: int64 = capturedAt(view, vec3(x, y, z), SCREEN);
 	if (pixel < 0) { fail("a readback pixel is missing"); }
 	return ((pixel >> shift) & 255) as float32;
 }

@@ -22,8 +22,9 @@ import {
 import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { FORWARD_UNIFORM_LENGTH, ForwardRenderer, renderFrame } from "../../src/void3d/forwardRenderer";
-import { voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit } from "../capture/capture.h";
+import { voidCaptureBackend, voidCaptureGrab, voidCaptureExit } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -153,8 +154,7 @@ function draw(view: CameraView): void {
 
 function shows(view: CameraView, point: Vec3, want: int64): boolean {
 	if (!readsBack) { return true; }
-	const at = view.project(point, SCREEN, true);
-	return (voidCapturePixel(0, at.x as int32, at.y as int32) >> 8) == want;
+	return (capturedAt(view, point, SCREEN) >> 8) == want;
 }
 
 function mount(entry: GltfEntry): void {

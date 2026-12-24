@@ -32,10 +32,12 @@ import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame as renderForward,
 } from "../../src/void3d/forwardRenderer";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
+	voidCaptureBackend, voidCaptureGrab, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
+import { apart, channelsWithin } from "../capture/pixels";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -214,17 +216,7 @@ function init(): void {
 function viewOf(): CameraView { return flatView(EYE, WORLD_PER_TEXEL, WIDTH, HEIGHT); }
 
 function rgbAt(view: CameraView, point: Vec3): int64 {
-	const at: Vec3 = view.project(point, SCREEN, true);
-	return voidCapturePixel(0, at.x as int32, at.y as int32) >> 8;
-}
-
-function apart(a: int64, b: int64): int64 {
-	return a > b ? a - b : b - a;
-}
-
-function channelsWithin(rgb: int64, red: int64, green: int64, blue: int64, by: int64): boolean {
-	return apart((rgb >> 16) & 0xFF, red) <= by && apart((rgb >> 8) & 0xFF, green) <= by &&
-		apart(rgb & 0xFF, blue) <= by;
+	return capturedAt(view, point, SCREEN) >> 8;
 }
 
 function nearBytes(rgb: int64, bytes: Vec3): boolean {

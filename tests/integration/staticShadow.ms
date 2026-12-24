@@ -27,10 +27,11 @@ import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame as renderForward,
 } from "../../src/void3d/forwardRenderer";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
+	voidCaptureBackend, voidCaptureGrab, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { tiltedView } from "../harness/views";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -172,8 +173,7 @@ function viewOf(): CameraView {
 function greenUnder(view: CameraView, casterX: float32): int64 {
 	const under: float32 = lamp == LightKind.Directional ? casterX - SHIFT * CASTER_HEIGHT
 		: LAMP.x + (casterX - LAMP.x) * LAMP.y / (LAMP.y - CASTER_HEIGHT);
-	const at: Vec3 = view.project(vec3(under, 0.0, 0.0), SCREEN);
-	return (voidCapturePixel(0, at.x as int32, at.y as int32) >> 16) & 0xFF;
+	return (capturedAt(view, vec3(under, 0.0, 0.0), SCREEN) >> 16) & 0xFF;
 }
 
 function lit(value: int64): boolean {

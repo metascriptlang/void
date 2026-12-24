@@ -88,6 +88,8 @@ import {
 	voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { channelOf, rgbOf } from "../capture/pixels";
+import { capturedAt } from "../capture3d/viewPixels";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -347,16 +349,8 @@ function pose(frameIndex: int32): void {
 	setLightPower(scene, lamp, lamplit ? 3.0 : 0.0);
 }
 
-function rgbOf(pixel: int64): uint32 {
-	return ((pixel >> 8) & 0xFFFFFF) as uint32;
-}
-
 function rgbOfTexel(texel: uint32): uint32 {
 	return ((texel & 0xFF) << 16) | (texel & 0xFF00) | ((texel >> 16) & 0xFF);
-}
-
-function channelOf(rgb: uint32, shift: uint32): int32 {
-	return ((rgb >> shift) & 0xFF) as int32;
 }
 
 function isSunlitTexel(got: uint32, texel: uint32): boolean {
@@ -374,8 +368,7 @@ function isSunlitTexel(got: uint32, texel: uint32): boolean {
 }
 
 function pixelAt(view: CameraView, point: Vec3): uint32 {
-	const at: Vec3 = view.project(point, SCREEN_MAPPING, true);
-	return rgbOf(voidCapturePixel(0, at.x as int32, at.y as int32));
+	return rgbOf(capturedAt(view, point, SCREEN_MAPPING));
 }
 
 function checkQuadrants(view: CameraView, lit: boolean): void {

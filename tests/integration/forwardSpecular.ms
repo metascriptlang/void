@@ -28,6 +28,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
+import { apart } from "../capture/pixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -145,10 +146,6 @@ function init(): void {
 }
 
 function viewOf(): CameraView { return flatView(EYE, WORLD_PER_TEXEL, WIDTH, HEIGHT); }
-
-function apart(a: int64, b: int64): int64 {
-	return a > b ? a - b : b - a;
-}
 
 function check(view: CameraView): void {
 	for (const point of POINTS) {

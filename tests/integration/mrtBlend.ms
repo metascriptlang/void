@@ -29,12 +29,11 @@ import { screenState } from "../../src/void3d/screenFx";
 import {
 	PixelArtRenderer, PixelArtError, PIXEL_ART_UNIFORM_LENGTH, prepareFrame,
 } from "../../src/void3d/pixelArtRenderer";
-import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
-} from "../capture/capture.h";
+import { voidCaptureBackend, voidCaptureGrab, voidCaptureExit } from "../capture/capture.h";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -187,8 +186,7 @@ function viewOf(): CameraView {
 }
 
 function pixelAt(view: CameraView, x: float32): int64 {
-	const at: Vec3 = view.project(vec3(x, 0.0, 0.0), SCREEN, true);
-	return voidCapturePixel(0, at.x as int32, at.y as int32);
+	return capturedAt(view, vec3(x, 0.0, 0.0), SCREEN);
 }
 
 function checkNormals(view: CameraView): void {

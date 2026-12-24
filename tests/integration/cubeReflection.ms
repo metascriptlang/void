@@ -30,11 +30,13 @@ import {
 	PixelArtRenderer, PixelArtError, PIXEL_ART_UNIFORM_LENGTH, renderFrame as renderPixelArt,
 } from "../../src/void3d/pixelArtRenderer";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
+	voidCaptureBackend, voidCaptureGrab, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
+import { apart } from "../capture/pixels";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -188,12 +190,7 @@ function init(): void {
 function viewOf(): CameraView { return flatView(EYE, WORLD_PER_TEXEL, WIDTH, HEIGHT); }
 
 function rgbAt(view: CameraView, point: Vec3): int64 {
-	const at: Vec3 = view.project(point, SCREEN, true);
-	return voidCapturePixel(0, at.x as int32, at.y as int32) >> 8;
-}
-
-function apart(a: int64, b: int64): int64 {
-	return a > b ? a - b : b - a;
+	return capturedAt(view, point, SCREEN) >> 8;
 }
 
 function same(a: int64, b: int64, by: int64): boolean {

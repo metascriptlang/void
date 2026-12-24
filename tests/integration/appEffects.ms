@@ -26,9 +26,10 @@ import {
 	renderFrame, setBloom, setEffects, setFxaa, setOutlineBlend, setOutlineSettings, writeEffect,
 } from "../../src/void3d/forwardRenderer";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
+	voidCaptureBackend, voidCaptureGrab, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { flatView } from "../harness/views";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -190,8 +191,7 @@ function init(): void {
 function viewOf(): CameraView { return flatView(vec3(0.0, 0.0, 4.0), 0.01, WIDTH, HEIGHT); }
 
 function colourAt(view: CameraView, point: Vec3, lit: int64 = LIT): string {
-	const p: Vec3 = view.project(point, SCREEN, true);
-	const rgb: int64 = voidCapturePixel(0, p.x as int32, p.y as int32) >> 8;
+	const rgb: int64 = capturedAt(view, point, SCREEN) >> 8;
 	const red: boolean = ((rgb >> 16) & 255) > lit;
 	const green: boolean = ((rgb >> 8) & 255) > lit;
 	const blue: boolean = (rgb & 255) > lit;

@@ -29,11 +29,11 @@ import {
 	PixelArtRenderer, PIXEL_ART_UNIFORM_LENGTH, closePixelArt, renderFrame as renderPixelArt,
 } from "../../src/void3d/pixelArtRenderer";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
-	voidCaptureWritePng,
+	voidCaptureBackend, voidCaptureGrab, voidCaptureEnvInt, voidCaptureExit, voidCaptureWritePng,
 } from "../capture/capture.h";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { accepted } from "../harness/accepted";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -175,8 +175,7 @@ function probe(view: CameraView, root: Vec3, x: float32, y: float32): int64 {
 		root.y + view.basis.right.y * x + view.basis.up.y * y,
 		root.z + view.basis.right.z * x + view.basis.up.z * y,
 	);
-	const at = view.project(point, SCREEN, true);
-	const rgba = voidCapturePixel(0, at.x as int32, at.y as int32);
+	const rgba = capturedAt(view, point, SCREEN);
 	if (rgba < 0) { fail("readback probe missing"); }
 	return rgba;
 }

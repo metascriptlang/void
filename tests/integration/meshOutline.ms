@@ -27,6 +27,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { tiltedView } from "../harness/views";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -125,8 +126,7 @@ function ringPixel(view: CameraView, edge: Vec3, normal: Vec3): int64 {
 }
 
 function rgbAt(view: CameraView, point: Vec3): int64 {
-	const at: Vec3 = view.project(point, SCREEN, true);
-	return voidCapturePixel(0, at.x as int32, at.y as int32) >> 8;
+	return capturedAt(view, point, SCREEN) >> 8;
 }
 
 function isMagenta(rgb: int64): boolean {

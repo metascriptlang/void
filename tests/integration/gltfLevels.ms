@@ -14,9 +14,10 @@ import {
 	ForwardRenderer, FORWARD_UNIFORM_LENGTH, closeForward, renderFrame,
 } from "../../src/void3d/forwardRenderer";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
+	voidCaptureBackend, voidCaptureGrab, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -131,8 +132,7 @@ function viewFrom(distance: float32): CameraView {
 }
 
 function colourAt(view: CameraView, point: Vec3): string {
-	const p: Vec3 = view.project(point, SCREEN, true);
-	const rgb: int64 = voidCapturePixel(0, p.x as int32, p.y as int32) >> 8;
+	const rgb: int64 = capturedAt(view, point, SCREEN) >> 8;
 	const red: boolean = ((rgb >> 16) & 255) > LIT;
 	const green: boolean = ((rgb >> 8) & 255) > LIT;
 	const blue: boolean = (rgb & 255) > LIT;

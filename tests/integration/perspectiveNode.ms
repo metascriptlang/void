@@ -15,6 +15,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCaptureWidth, voidCaptureHeight, voidCapturePixel,
 	voidCaptureExit,
 } from "../capture/capture.h";
+import { channel } from "../capture/pixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -90,10 +91,6 @@ function init(): void {
 		console.log("SKIP this build has no readback path");
 		voidCaptureExit(3);
 	}
-}
-
-function channel(pixel: int64, shift: int32): int32 {
-	return ((pixel >> (shift as int64)) & 255) as int32;
 }
 
 function absf(v: float64): float64 { return v < 0.0 ? -v : v; }

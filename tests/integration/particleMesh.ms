@@ -28,11 +28,12 @@ import {
 	PixelArtRenderer, PIXEL_ART_UNIFORM_LENGTH, closePixelArt, renderFrame as renderPixelArt,
 } from "../../src/void3d/pixelArtRenderer";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
-	voidCaptureWritePng,
+	voidCaptureBackend, voidCaptureGrab, voidCaptureEnvInt, voidCaptureExit, voidCaptureWritePng,
 } from "../capture/capture.h";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
+import { red } from "../capture/pixels";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -177,13 +178,11 @@ function place(slot: int32, at: Vec3): void {
 function viewOf(): CameraView { return flatView(vec3(0.0, 0.0, 4.0), 0.02, WIDTH, HEIGHT); }
 
 function probe(view: CameraView, at: Vec3): int64 {
-	const screen = view.project(at, SCREEN, true);
-	const rgba = voidCapturePixel(0, screen.x as int32, screen.y as int32);
+	const rgba = capturedAt(view, at, SCREEN);
 	if (rgba < 0) { fail("readback probe missing"); }
 	return rgba;
 }
 
-function red(rgba: int64): int64 { return (rgba >> 24) & 255; }
 function blue(rgba: int64): int64 { return (rgba >> 8) & 255; }
 
 // Stage 0, opaque, grouped by mesh: red at the left, blue at the right. Stage 1, blended, in

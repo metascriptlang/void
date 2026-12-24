@@ -1,6 +1,6 @@
 import { env } from "std/process";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
-import { Vec3, Vec4, vec3, srgbToLinear, linearToSrgb } from "../../src/math/math3d";
+import { Vec4, vec3, srgbToLinear, linearToSrgb } from "../../src/math/math3d";
 import { RenderState, BlendMode, FilterMode, Wrap } from "../../src/gpu/state";
 import {
 	PixelFormat, LoadAction, contextGeneration, destroyImage, destroyView, endPass,
@@ -40,12 +40,11 @@ import {
 import {
 	PixelArtRenderer, PixelArtError, PIXEL_ART_UNIFORM_LENGTH, renderFrame as renderPixelArt,
 } from "../../src/void3d/pixelArtRenderer";
-import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
-} from "../capture/capture.h";
+import { voidCaptureBackend, voidCaptureGrab, voidCaptureExit } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -237,8 +236,7 @@ function viewOf(): CameraView {
 }
 
 function pixelAt(view: CameraView, x: float32): int64 {
-	const at: Vec3 = view.project(vec3(x, 0.0, 0.0), SCREEN, true);
-	return voidCapturePixel(0, at.x as int32, at.y as int32);
+	return capturedAt(view, vec3(x, 0.0, 0.0), SCREEN);
 }
 
 function expectedRed(light: float32): int32 {

@@ -36,6 +36,8 @@ import {
 import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
+import { channel } from "../capture/pixels";
+import { capturedAt } from "../capture3d/viewPixels";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -120,8 +122,7 @@ function placeUntextured(): void {
 }
 
 function checkUntextured(view: CameraView): void {
-	const at: Vec3 = view.project(UNTEXTURED_CENTRE, SCREEN, true);
-	const pixel: int64 = voidCapturePixel(0, at.x as int32, at.y as int32);
+	const pixel: int64 = capturedAt(view, UNTEXTURED_CENTRE, SCREEN);
 	for (let component = 0; component < 3; component++) {
 		const expected: int32 = Math.round(MATERIAL_COMPONENTS[component] * 255.0) as int32;
 		const drawn: int32 = channel(pixel, PIXEL_SHIFTS[component]);
@@ -213,10 +214,6 @@ function viewOf(): CameraView {
 	return flatView(vec3(0.0, 0.0, 4.0), WORLD_PER_TEXEL, WIDTH, HEIGHT);
 }
 
-function channel(pixel: int64, shift: int64): int32 {
-	return ((pixel >> shift) & 255) as int32;
-}
-
 function expectedChannel(texel: uint32, channelIndex: int32, tinted: boolean): int32 {
 	const raw: float32 = (((texel >> TEXEL_SHIFTS[channelIndex]) & 255) as float32) / 255.0;
 	if (!tinted) { return Math.round(raw * 255.0) as int32; }
@@ -234,8 +231,7 @@ function checkPixels(view: CameraView, lit: boolean): void {
 	for (let quad = 0; quad < 3; quad++) {
 		for (let corner = 0; corner < 4; corner++) {
 			const point: Vec3 = CORNERS[corner] + vec3(positions[quad], 0.0, 0.0);
-			const at: Vec3 = view.project(point, SCREEN, true);
-			const pixel: int64 = voidCapturePixel(0, at.x as int32, at.y as int32);
+			const pixel: int64 = capturedAt(view, point, SCREEN);
 			for (let component = 0; component < 3; component++) {
 				const offset: int32 = corner * 3 + component;
 				const expected: int32 = quad == 2 && !lit

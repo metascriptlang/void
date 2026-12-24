@@ -26,10 +26,11 @@ import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame as renderForward,
 } from "../../src/void3d/forwardRenderer";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
+	voidCaptureBackend, voidCaptureGrab, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { tiltedView } from "../harness/views";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -140,8 +141,7 @@ function init(): void {
 function viewOf(): CameraView { return tiltedView(EYE, WORLD_PER_TEXEL, WIDTH, HEIGHT); }
 
 function check(view: CameraView): void {
-	const at: Vec3 = view.project(vec3(0.0, 0.0, 0.0), SCREEN, true);
-	const rgb: int64 = voidCapturePixel(0, at.x as int32, at.y as int32) >> 8;
+	const rgb: int64 = capturedAt(view, vec3(0.0, 0.0, 0.0), SCREEN) >> 8;
 	const red: int64 = (rgb >> 16) & 0xFF;
 	const blue: int64 = rgb & 0xFF;
 	console.log(`crowded key: red ${red}, blue ${blue}`);

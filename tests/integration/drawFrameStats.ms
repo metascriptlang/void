@@ -1,5 +1,5 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
-import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
+import { Vec4, vec3 } from "../../src/math/math3d";
 import { FilterMode, Wrap, Face } from "../../src/gpu/state";
 import { Material, MaterialKind, UniformBlock } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
@@ -38,11 +38,11 @@ import {
 	DOOR_BUFFER_VERTEX,
 } from "../../src/gpu/doorGpu.ms";
 import { contextGeneration, loseContext, liveBuffers, liveImages } from "../../src/gpu/door";
-import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
-} from "../capture/capture.h";
+import { voidCaptureBackend, voidCaptureGrab, voidCaptureExit } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
+import { green, red } from "../capture/pixels";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -159,17 +159,13 @@ function viewOf(): CameraView {
 	return flatView(vec3(0.0, 0.0, 4.0), WORLD_PER_TEXEL, WIDTH, HEIGHT);
 }
 
-function red(pixel: int64): int64 { return (pixel >> 24) & 255; }
-function green(pixel: int64): int64 { return (pixel >> 16) & 255; }
-
 function rowY(): float32 {
 	return row == SAME_ROW ? SAME_Y : (row == ALTERNATING_ROW ? ALTERNATING_Y : MIXED_Y);
 }
 
 function checkPictures(view: CameraView): void {
 	for (let i = 0; i < count; i++) {
-		const at: Vec3 = view.project(vec3(columnX(i), rowY(), 0.0), SCREEN, true);
-		const pixel: int64 = voidCapturePixel(0, at.x as int32, at.y as int32);
+		const pixel: int64 = capturedAt(view, vec3(columnX(i), rowY(), 0.0), SCREEN);
 		const wantRed: boolean = row == SAME_ROW || i % 2 == 0;
 		if (wantRed ? (red(pixel) != 255 || green(pixel) != 0) :
 			(green(pixel) != 255 || red(pixel) != 0)) {

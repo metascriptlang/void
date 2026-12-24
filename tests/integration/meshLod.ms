@@ -35,6 +35,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -219,8 +220,7 @@ function selectItems(camera: Camera3D): void {
 }
 
 function rgbAt(view: CameraView, group: int32): int64 {
-	const p: Vec3 = view.project(centerAt(group), SCREEN, true);
-	return voidCapturePixel(0, p.x as int32, p.y as int32) >> 8;
+	return capturedAt(view, centerAt(group), SCREEN) >> 8;
 }
 
 function visibleGroup(group: int32): boolean {

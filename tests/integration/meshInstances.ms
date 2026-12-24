@@ -26,10 +26,11 @@ import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame as renderForward,
 } from "../../src/void3d/forwardRenderer";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
+	voidCaptureBackend, voidCaptureGrab, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -126,13 +127,11 @@ function init(): void {
 function viewOf(): CameraView { return flatView(EYE, WORLD_PER_TEXEL, WIDTH, HEIGHT); }
 
 function drawnAt(view: CameraView, point: Vec3, background: int64): boolean {
-	const at: Vec3 = view.project(point, SCREEN, true);
-	return (voidCapturePixel(0, at.x as int32, at.y as int32) >> 8) != background;
+	return (capturedAt(view, point, SCREEN) >> 8) != background;
 }
 
 function check(view: CameraView): void {
-	const corner: Vec3 = view.project(vec3(0.0, -2.0, 0.0), SCREEN, true);
-	const background: int64 = voidCapturePixel(0, corner.x as int32, corner.y as int32) >> 8;
+	const background: int64 = capturedAt(view, vec3(0.0, -2.0, 0.0), SCREEN) >> 8;
 	const moved: boolean = stage > 0;
 	for (let i = 0; i < 3; i++) {
 		const place: Vec3 = i == 1 && moved ? MOVED : PLACES[i];

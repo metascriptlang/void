@@ -34,6 +34,8 @@ import {
 	voidCaptureWritePng,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { channel } from "../capture/pixels";
+import { capturedAt } from "../capture3d/viewPixels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -161,10 +163,6 @@ function item(mesh: MeshId): DrawItem {
 	return { mesh: mesh, material: material, world: identity() };
 }
 
-function channel(pixel: int64, shift: int32): int32 {
-	return ((pixel >> (shift as int64)) & (255 as int64)) as int32;
-}
-
 function checkLine(pixel: int64): void {
 	const alpha: int32 = channel(pixel, 0);
 	const color: Vec4 = renderer.outlineSettings.color;
@@ -193,8 +191,7 @@ function at(view: CameraView, point: Vec3, width: int32, height: int32): int64 {
 	const screen: LowResView = {
 		width: width, height: height, scale: 1, offsetX: 0.0, offsetY: 0.0,
 	};
-	const pixel: Vec3 = view.project(point, screen, true);
-	return voidCapturePixel(0, pixel.x as int32, pixel.y as int32);
+	return capturedAt(view, point, screen);
 }
 
 function profile(view: CameraView, width: int32, height: int32): int32 {

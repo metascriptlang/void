@@ -80,6 +80,7 @@ import {
 	voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { channel } from "../capture/pixels";
 
 @include("../../src/host/bridge.h");
 
@@ -291,10 +292,6 @@ function grab(slot: int32): void {
 	if (voidCaptureGrab(slot) == 0) {
 		fail(`capture slot ${slot} failed`);
 	}
-}
-
-function channel(pixel: int64, shift: int64): int32 {
-	return ((pixel >> shift) & 255) as int32;
 }
 
 function near(got: int32, want: float32): boolean {
