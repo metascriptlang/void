@@ -64,10 +64,12 @@ export {
 	NO_INSTANCE_CLIP, pushUiInstance, pushUiInstancePart, pushGlyphInstance, recolourUiInstance,
 } from "./displayList/uiInstances";
 export { pushSpriteInstance, putSpriteInstance } from "./displayList/spriteInstances";
-import { Color } from "./types";
+export { pushEffect, pushGradientEffect } from "./displayList/effects";
+export {
+	MAX_APP_TEXTURES, SHADER_TEXTURE_FLOATS, AppTexture, readAppTexture, writeAppTexture,
+	shaderRowView, shaderRowSampler, pushShaderBlock,
+} from "./displayList/shaderBlocks";
 import { Homography2D, identityHomography } from "./homography";
-import { Mat4 } from "../math/math3d";
-import { NO_COLOR_MATRIX, writeColorMatrix } from "./effect";
 import { BlendMode } from "../gpu/state";
 import { zeroFlags } from "./zeros";
 import {
@@ -82,26 +84,14 @@ import {
 import { copyFloats, copyWords, floatsMatch } from "./wordCopy";
 import { UI_WORDS, REC_SPRITE_FLOATS } from "./instanceLayout";
 import { CommandKind, BreakReason, Pipeline } from "./displayList/kinds";
-import {
-	EFFECT_FLOATS, SHADER_BLOCK_FLOATS, NO_EFFECT, EFFECT_GRADIENT_META, EFFECT_GRADIENT_PARAMS,
-	EFFECT_GRADIENT_COLOR0, EFFECT_GRADIENT_COLOR1, EFFECT_GRADIENT_COLOR2, EFFECT_GRADIENT_STOPS,
-} from "./displayList/rowFields";
+import { SHADER_BLOCK_FLOATS, NO_EFFECT } from "./displayList/rowFields";
 import { RoundClip, NO_ROUND_CLIP, Clip, NO_CLIP, PaintIndex } from "./displayList/records";
 import { resetContext, activeContext } from "./displayList/context";
 import { growTo, growWords } from "./displayList/grow";
 import {
 	commandCount, targetCommandCount, targetDepth, targetCommandField, commandField, commandView,
-	targetCommandView, effectField, drawCommandCount,
+	targetCommandView, drawCommandCount,
 } from "./displayList/recorded";
-import { openRow, settleRow } from "./displayList/patch";
-
-export const MAX_APP_TEXTURES: int32 = 4;
-export const SHADER_TEXTURE_FLOATS: int32 = 3;
-
-export struct AppTexture {
-	view: uint32;
-	sampler: int32;
-}
 
 let noJoinShaders: Vec<boolean> = [];
 
@@ -210,24 +200,6 @@ function writeView(base: int32, view: uint32): void {
 	activeContext.commands[base + CMD_VIEW_HIGH] = (view >> 16) as float32;
 }
 
-function effectSlot(): int32 {
-	if (!activeContext.limited || activeContext.effectTotal < activeContext.limit.effects) {
-		return activeContext.effectTotal;
-	}
-	const at: int32 = activeContext.spill.effects;
-	activeContext.spill = { ...activeContext.spill, effects: at + 1 };
-	return at;
-}
-
-function blockSlot(): int32 {
-	if (!activeContext.limited || activeContext.blockTotal < activeContext.limit.blocks) {
-		return activeContext.blockTotal;
-	}
-	const at: int32 = activeContext.spill.blocks;
-	activeContext.spill = { ...activeContext.spill, blocks: at + 1 };
-	return at;
-}
-
 function commandSlot(): int32 {
 	if (!activeContext.limited || activeContext.commandTotal < activeContext.limit.commands) {
 		return activeContext.commandTotal;
@@ -237,142 +209,9 @@ function commandSlot(): int32 {
 	return at;
 }
 
-function textureTail(count: int32): int32 {
-	return SHADER_BLOCK_FLOATS - SHADER_TEXTURE_FLOATS * count;
-}
-
-// Texture i of a row holding `count`: view low 16 bits, view high 16 bits, sampler index, each
-// exact in a float32 as CMD_VIEW and CMD_VIEW_HIGH are.
-export function readAppTexture(
-	blocks: Readonly<Span<float32>>, row: int32, count: int32, i: int32,
-): AppTexture {
-	const at: int32 = row * SHADER_BLOCK_FLOATS + textureTail(count) + i * SHADER_TEXTURE_FLOATS;
-	return {
-		view: ((blocks[at + 1] as uint32) << 16) | (blocks[at] as uint32),
-		sampler: blocks[at + 2] as int32,
-	};
-}
-
-export function writeAppTexture(
-	ref blocks: Vec<float32>, row: int32, count: int32, i: int32, t: AppTexture,
-): void {
-	const at: int32 = row * SHADER_BLOCK_FLOATS + textureTail(count) + i * SHADER_TEXTURE_FLOATS;
-	blocks[at] = (t.view & 0xFFFF) as float32;
-	blocks[at + 1] = (t.view >> 16) as float32;
-	blocks[at + 2] = t.sampler as float32;
-}
-
-export function shaderRowView(row: int32, count: int32, i: int32): uint32 {
-	return readAppTexture(activeContext.blocks, row, count, i).view;
-}
-
-export function shaderRowSampler(row: int32, count: int32, i: int32): int32 {
-	return readAppTexture(activeContext.blocks, row, count, i).sampler;
-}
-
-export function pushShaderBlock(
-	block: Readonly<Span<float32>>, textures: Readonly<Span<AppTexture>>,
-): int32 {
-	const tail: int32 = textureTail(textures.length as int32);
-	if ((textures.length as int32) > MAX_APP_TEXTURES || (block.length as int32) > tail) {
-		console.log(`void2d: a shader block of ${block.length} floats with ${textures.length} ` +
-			`textures, past the ${tail} a block row holds before its texture tail`);
-		unreachable;
-	}
-	const row: int32 = blockSlot();
-	const base: int32 = row * SHADER_BLOCK_FLOATS;
-	growTo(activeContext.blocks, base + SHADER_BLOCK_FLOATS);
-	openRow(activeContext.blocks, activeContext.sharedBlocks, row, activeContext.limit.blocks,
-		SHADER_BLOCK_FLOATS);
-	for (let i: int32 = 0; i < SHADER_BLOCK_FLOATS; i++) {
-		activeContext.blocks[base + i] = i < (block.length as int32) ? block[i] : 0.0;
-	}
-	for (let t: int32 = 0; t < (textures.length as int32); t++) {
-		writeAppTexture(activeContext.blocks, row, textures.length as int32, t, textures[t]);
-	}
-	settleRow(activeContext.blocks, SHADER_BLOCK_FLOATS);
-	activeContext.blockTotal = activeContext.blockTotal + 1;
-	return row;
-}
-
 function writeShader(base: int32): void {
 	activeContext.commands[base + CMD_SHADER] = activeContext.curShader as float32;
 	activeContext.commands[base + CMD_SHADER_BLOCK] = activeContext.curBlock as float32;
-}
-
-// The colour pipeline as a row of its own. Returns the index a command should carry.
-
-export function pushEffect(matrix: Mat4, add: Color, key: Color): int32 {
-	const row: int32 = writeEffect(matrix, add, key);
-	settleRow(activeContext.effects, EFFECT_FLOATS);
-	return row;
-}
-
-function writeEffect(matrix: Mat4, add: Color, key: Color): int32 {
-	const row: int32 = effectSlot();
-	const base: int32 = row * EFFECT_FLOATS;
-	activeContext.effectBase = base;
-	growTo(activeContext.effects, base + EFFECT_FLOATS);
-	openRow(activeContext.effects, activeContext.sharedEffects, row, activeContext.limit.effects,
-		EFFECT_FLOATS);
-	for (let i: int32 = 0; i < EFFECT_FLOATS; i++) { activeContext.effects[base + i] = 0.0; }
-	writeColorMatrix(matrix, activeContext.effects, base);
-	activeContext.effects[base + 16] = add.r;
-	activeContext.effects[base + 17] = add.g;
-	activeContext.effects[base + 18] = add.b;
-	activeContext.effects[base + 19] = add.a;
-	activeContext.effects[base + 20] = key.r;
-	activeContext.effects[base + 21] = key.g;
-	activeContext.effects[base + 22] = key.b;
-	activeContext.effects[base + 23] = key.a;
-	activeContext.effectTotal = activeContext.effectTotal + 1;
-	return row;
-}
-
-export function pushGradientEffect(
-	matrix: Mat4,
-	add: Color,
-	key: Color,
-	kind: int32,
-	space: int32,
-	dither: boolean,
-	middle: float32,
-	p0: float32,
-	p1: float32,
-	p2: float32,
-	p3: float32,
-	c0: Color,
-	c1: Color,
-	c2: Color,
-	ramp: Readonly<Span<float32>>,
-): int32 {
-	const index: int32 = writeEffect(matrix, add, key);
-	const base: int32 = activeContext.effectBase;
-	activeContext.effects[base + EFFECT_GRADIENT_META] = kind as float32;
-	activeContext.effects[base + EFFECT_GRADIENT_META + 1] = space as float32;
-	activeContext.effects[base + EFFECT_GRADIENT_META + 2] = dither ? 1.0 : 0.0;
-	activeContext.effects[base + EFFECT_GRADIENT_META + 3] = middle;
-	activeContext.effects[base + EFFECT_GRADIENT_PARAMS] = p0;
-	activeContext.effects[base + EFFECT_GRADIENT_PARAMS + 1] = p1;
-	activeContext.effects[base + EFFECT_GRADIENT_PARAMS + 2] = p2;
-	activeContext.effects[base + EFFECT_GRADIENT_PARAMS + 3] = p3;
-	activeContext.effects[base + EFFECT_GRADIENT_COLOR0] = c0.r;
-	activeContext.effects[base + EFFECT_GRADIENT_COLOR0 + 1] = c0.g;
-	activeContext.effects[base + EFFECT_GRADIENT_COLOR0 + 2] = c0.b;
-	activeContext.effects[base + EFFECT_GRADIENT_COLOR0 + 3] = c0.a;
-	activeContext.effects[base + EFFECT_GRADIENT_COLOR1] = c1.r;
-	activeContext.effects[base + EFFECT_GRADIENT_COLOR1 + 1] = c1.g;
-	activeContext.effects[base + EFFECT_GRADIENT_COLOR1 + 2] = c1.b;
-	activeContext.effects[base + EFFECT_GRADIENT_COLOR1 + 3] = c1.a;
-	activeContext.effects[base + EFFECT_GRADIENT_COLOR2] = c2.r;
-	activeContext.effects[base + EFFECT_GRADIENT_COLOR2 + 1] = c2.g;
-	activeContext.effects[base + EFFECT_GRADIENT_COLOR2 + 2] = c2.b;
-	activeContext.effects[base + EFFECT_GRADIENT_COLOR2 + 3] = c2.a;
-	for (let i: int32 = 0; i < (ramp.length as int32); i++) {
-		activeContext.effects[base + EFFECT_GRADIENT_STOPS + i] = ramp[i];
-	}
-	settleRow(activeContext.effects, EFFECT_FLOATS);
-	return index;
 }
 
 function startCommand(kind: CommandKind, reason: BreakReason): int32 {
@@ -1157,19 +996,6 @@ test "a draw inherits the clip that was recorded before it" {
 	assert commandField(1, CMD_CLIP_ROUND_U + 3) == 3.0;
 	assert commandField(1, CMD_CLIP_ROUND_V + 3) == 3.5;
 	assert commandField(1, CMD_CLIP_RADII + 3) == 2.0;
-}
-
-test "no color matrix records the identity" {
-	resetContext();
-	const none: Color = { r: 0.0, g: 0.0, b: 0.0, a: 0.0 };
-	const index: int32 = pushEffect(NO_COLOR_MATRIX, none, none);
-	assert index == 0;
-	assert effectField(0, 0) == 1.0;
-	assert effectField(0, 5) == 1.0;
-	assert effectField(0, 10) == 1.0;
-	assert effectField(0, 15) == 1.0;
-	assert effectField(0, 1) == 0.0;
-	assert effectField(0, 4) == 0.0;
 }
 
 test "drawCommandCount counts draws and not scissors" {
