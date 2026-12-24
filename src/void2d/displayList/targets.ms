@@ -11,7 +11,7 @@ import { growTo } from "./grow";
 import {
 	commandCount, targetCommandCount, targetDepth, targetCommandField, commandField, commandView,
 	targetCommandView,
-} from "./recorded";
+} from "./streamReads";
 import {
 	writeView, startCommand, samplerIndex, recordDraw, recordClip, recordBlur,
 } from "./commands";

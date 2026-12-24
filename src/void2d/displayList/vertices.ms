@@ -2,7 +2,7 @@ import { copyFloats } from "../wordCopy";
 import { VERTEX_FLOATS } from "./rowFields";
 import { resetContext, activeContext } from "./context";
 import { growTo, growWords } from "./grow";
-import { vertexCount, pointCount, vertexField } from "./recorded";
+import { vertexCount, pointCount, vertexField } from "./streamReads";
 
 function vertexSlot(): int32 {
 	if (!activeContext.limited || activeContext.vertexTotal < activeContext.limit.vertices) {

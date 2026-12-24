@@ -7,7 +7,7 @@ import {
 } from "./rowFields";
 import { resetContext, activeContext } from "./context";
 import { growTo } from "./grow";
-import { effectField } from "./recorded";
+import { effectField } from "./streamReads";
 import { openRow, settleRow } from "./patch";
 
 function effectSlot(): int32 {

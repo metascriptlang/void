@@ -14,7 +14,7 @@ import { NO_EFFECT } from "./rowFields";
 import { RoundClip, NO_ROUND_CLIP, Clip, NO_CLIP } from "./records";
 import { resetContext, activeContext } from "./context";
 import { growTo } from "./grow";
-import { commandCount, commandField, commandView, drawCommandCount } from "./recorded";
+import { commandCount, commandField, commandView, drawCommandCount } from "./streamReads";
 import { Program2D, pipelineSlot, wantPipelineSlot, wantPipeline } from "./pipelineSlots";
 
 function commandSlot(): int32 {

@@ -48,7 +48,7 @@ export {
 	targetCommandView, effectField, effectMatrix, vertexField, uiInstanceCount, spriteInstanceCount,
 	uiInstanceWord, uiInstanceField, uiInstanceChannel, spriteInstanceField, instanceUploadBytes,
 	uiModeCount, drawCommandCount,
-} from "./displayList/recorded";
+} from "./displayList/streamReads";
 export { pushScope, resolveScopes, scopeRow, pushMaskClip, maskClipAt } from "./displayList/scopes";
 export {
 	limitWrites, unlimitWrites, writesLimited, refuseWrites, writesRefused, uiWritesSpilled,
