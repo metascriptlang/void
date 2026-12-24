@@ -36,7 +36,8 @@ VOID_LIGHT_SHADOW_CASE=1&VOID_LIGHT_SHADOW_SECOND=1
 	meshLod:VOID_MESH_LOD_INDEX32=1,VOID_MESH_LOD_OUTLINE=1,\
 VOID_MESH_LOD_INDEX32=1&VOID_MESH_LOD_OUTLINE=1
 	specularTexture:- forwardSpecular:- meshInstances:- skinJoints:- doorBlendModes:- pipelineCacheOwner:- sceneTarget:- storeIdentity:- pictureMask:- externalImageCopy:- imageLoad:- gltfLoad:- mipFrame:- anisotropy:- fxaaForward:VOID_FXAA_CASE=1,VOID_FXAA_CASE=2 appEffects:VOID_EFFECTS_HDR=1 blockFrame:- blockImage:- gltfBlocks:- gltfOffFrame:- pictureOffFrame:- physicalMaterials:- particleGpuTarget:- particleCapture:-"
-WGPU_CHECKS="externalImageCopy imageLoad gltfLoad mipFrame blockFrame blockImage gltfBlocks gltfOffFrame skinJoints physicalMaterials particleGpuTarget askedPipelines screenDepth pbrEffects textureBudget reverseDepth ssr"
+WGPU_CHECKS="externalImageCopy imageLoad gltfLoad mipFrame blockFrame blockImage gltfBlocks gltfOffFrame skinJoints physicalMaterials particleGpuTarget askedPipelines screenDepth pbrEffects textureBudget reverseDepth
+	ssr:VOID_REVERSE_DEPTH=1 dirShadow:VOID_DIR_SHADOW_CASE=6,VOID_DIR_SHADOW_PCF5=1"
 # name:file, a file a check fetches from beside its page.
 WEB_FILES="imageLoad:tests/fixtures/png/alpha2x2.png
 	gltfLoad:tests/fixtures/gltf/texturedScene.glb gltfLoad:tests/fixtures/gltf/texturedSplit.gltf
@@ -95,7 +96,8 @@ for entry in $WEB_CHECKS; do
 		done
 	fi
 done
-for name in $WGPU_CHECKS; do
+for entry in $WGPU_CHECKS; do
+	name=${entry%%:*}
 	if [ "${1:-}" != "--run" ]; then
 		VOID_WEB_ENTRY=tests/integration/$name.ms VOID_WEB_DEST="$OUT/$name" VOID_WEB_BACKENDS=wgpu \
 			sh scripts/build-web.sh > "$OUT.$name.wgpu.build.log" 2>&1 \
@@ -104,6 +106,8 @@ for name in $WGPU_CHECKS; do
 		copyWebFiles "$name" "$OUT/$name/wgpu"
 	fi
 	runs="$runs $name@wgpu"
+	[ "$entry" = "$name" ] && continue
+	for setting in $(printf '%s' "${entry#*:}" | tr ',' ' '); do runs="$runs $name@wgpu:$setting"; done
 done
 if git -C "$THREE" cat-file -e "$THREE_COMMIT^{commit}" 2>/dev/null; then
 	if [ "${1:-}" != "--run" ]; then
