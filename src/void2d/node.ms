@@ -42,13 +42,7 @@ import {
 	setLabelBlinkTime,
 	setLabelOutline,
 } from "./labelText";
-import {
-	IconId,
-	allocateIconPlacement,
-	releaseIconPlacement,
-	releaseIconTile,
-	retargetIconPlacement,
-} from "./icon";
+import { releaseIconPlacement, releaseIconTile } from "./icon";
 import { PICTURE_SETTLED_FRAMES, releasePictureMask } from "./pictureMask";
 import { FontId } from "./font";
 import { Align, TextRun, TextStyle, Truncate, WrapAffinity } from "./textLayout";
@@ -67,7 +61,6 @@ import {
 	NO_SHADER_ROW,
 	NO_FRAME,
 	ALL_TILES,
-	Content2D,
 	Order2D,
 	Scroll2D,
 	AnimFrames,
@@ -79,6 +72,7 @@ import { NO_NODE_2D, NO_PAYLOAD, View2D, Scene2D } from "./node/store";
 import { NodeRef, refOf, liveRow, markChanged, requireKind, setPosition } from "./node/nodeRef";
 import { defaultPaint, noLayout, newRow, sized } from "./node/rows";
 import { putPaint } from "./node/paint";
+import { putContent, setSize } from "./node/content";
 
 export {
 	DrawKind,
@@ -153,6 +147,19 @@ export {
 } from "./node/paint";
 export { setShader, clearShader, shaderOf, shaderTexturesAt, shaderBlockAt } from "./node/shader";
 export { filterChain, setFilter, asMaskFilter, shaderFilter, setFilters } from "./node/filters";
+export {
+	content,
+	setContent,
+	setSize,
+	icon,
+	setIcon,
+	scaleGrid,
+	GRID_REPEATS_BORDERS,
+	GRID_REPEATS_CENTER,
+	setGridRepeat,
+	underline,
+	selection,
+} from "./node/content";
 export { TextHighlight } from "./labelText";
 
 const LAST_GENERATION: int32 = 2147483647;
@@ -268,22 +275,7 @@ export function labelRow(this n: NodeRef, call: string): int32 {
 	return i;
 }
 
-export function content(this n: NodeRef): Content2D {
-	return n.scene.contents[n.liveRow("content")];
-}
-
 export function order(this n: NodeRef): Order2D { return n.scene.orders[n.liveRow("order")]; }
-
-function putContent(this s: Scene2D, i: int32, c: Content2D): void {
-	if (s.contents[i] == c) { return; }
-	s.contents[i] = c;
-	s.markChanged(i, Changed.Content);
-}
-
-export function setContent(this n: NodeRef, c: Content2D): NodeRef {
-	n.scene.putContent(n.liveRow("setContent"), c);
-	return n;
-}
 
 function putOrder(this s: Scene2D, i: int32, o: Order2D): void {
 	if (s.orders[i] == o) { return; }
@@ -302,12 +294,6 @@ function putOrder(this s: Scene2D, i: int32, o: Order2D): void {
 
 export function setOrder(this n: NodeRef, o: Order2D): NodeRef {
 	n.scene.putOrder(n.liveRow("setOrder"), o);
-	return n;
-}
-
-export function setSize(this n: NodeRef, w: float32, h: float32): NodeRef {
-	const i: int32 = n.liveRow("setSize");
-	n.scene.putContent(i, { ...n.scene.contents[i], w: w, h: h });
 	return n;
 }
 
@@ -417,25 +403,6 @@ export function label(this s: Scene2D, text: string, size: float32, color: Color
 	const i: int32 = s.newRow(DrawKind.Label, payload);
 	s.paints[i] = { ...s.paints[i], color: color };
 	return s.refOf(i);
-}
-
-function stopOnBadIconSize(w: float32, h: float32): void {
-	console.log(`void2d: icon asked for a ${w}x${h} box; both sides must be zero or more`);
-	unreachable;
-}
-
-export function icon(this s: Scene2D, id: IconId, w: float32, h: float32, color: Color): NodeRef {
-	if (!(w >= 0.0) || !(h >= 0.0)) { stopOnBadIconSize(w, h); }
-	const i: int32 = s.sized(DrawKind.Icon, allocateIconPlacement(id), w, h);
-	s.paints[i] = { ...s.paints[i], color: color };
-	return s.refOf(i);
-}
-
-export function setIcon(this n: NodeRef, id: IconId): NodeRef {
-	const i: int32 = n.liveRow("setIcon");
-	requireKind(n, i, DrawKind.Icon, "setIcon", "an icon");
-	if (retargetIconPlacement(n.scene.payloads[i], id)) { n.scene.markChanged(i, Changed.Content); }
-	return n;
 }
 
 export function anim(this s: Scene2D, frames: Tile[], fps: float32): NodeRef {
@@ -631,81 +598,6 @@ export function clear(this n: NodeRef): NodeRef {
 	dropPictureMask(s.meshes[p]);
 	s.markChanged(i, Changed.Content);
 	return n;
-}
-
-export function scaleGrid(
-	this s: Scene2D,
-	t: Tile,
-	borderL: float32,
-	borderT: float32,
-	borderR: float32,
-	borderB: float32,
-): NodeRef {
-	const i: int32 = s.newRow(DrawKind.ScaleGrid, 0);
-	s.contents[i] = {
-		w: t.w, h: t.h, tile: t, borderL: borderL, borderT: borderT, borderR: borderR,
-		borderB: borderB,
-	};
-	return s.refOf(i);
-}
-
-export const GRID_REPEATS_BORDERS: int32 = 1;
-export const GRID_REPEATS_CENTER: int32 = 2;
-
-// h2d.ScaleGrid.tileBorders and tileCenter: the edges, and the middle, repeat at the picture's own
-// size and are cut at the end, instead of stretching.
-export function setGridRepeat(this n: NodeRef, borders: boolean, center: boolean): NodeRef {
-	const i: int32 = n.liveRow("setGridRepeat");
-	requireKind(n, i, DrawKind.ScaleGrid, "setGridRepeat", "a border that repeats");
-	const repeats: int32 = (borders ? GRID_REPEATS_BORDERS : 0) | (center ? GRID_REPEATS_CENTER : 0);
-	if (n.scene.payloads[i] == repeats) { return n; }
-	n.scene.payloads[i] = repeats;
-	n.scene.markChanged(i, Changed.Content);
-	return n;
-}
-
-export function underline(
-	this s: Scene2D,
-	w: float32,
-	thickness: float32,
-	color: Color,
-	wavy: boolean,
-): NodeRef {
-	const i: int32 = s.newRow(DrawKind.Underline, NO_PAYLOAD);
-	const h: float32 = wavy ? thickness * 3.0 : thickness;
-	s.contents[i] = {
-		...s.contents[i],
-		w: w,
-		h: h,
-		borderL: thickness,
-		borderT: wavy ? 1.0 : 0.0,
-	};
-	s.paints[i] = { ...s.paints[i], color: color };
-	return s.refOf(i);
-}
-
-export function selection(
-	this s: Scene2D,
-	w: float32,
-	h: float32,
-	color: Color,
-	prevOffsetX: float32,
-	prevWidth: float32,
-	nextOffsetX: float32,
-	nextWidth: float32,
-): NodeRef {
-	const i: int32 = s.newRow(DrawKind.Selection, NO_PAYLOAD);
-	s.contents[i] = {
-		...s.contents[i],
-		w: w,
-		h: h,
-		borderL: prevOffsetX,
-		borderT: prevWidth,
-		borderR: nextOffsetX,
-		borderB: nextWidth,
-	};
-	s.paints[i] = { ...s.paints[i], color: color };
-	return s.refOf(i);
 }
 
 export function scroll(this n: NodeRef): Scroll2D {
