@@ -136,22 +136,9 @@ function dirShadow(): Run[] {
 		detached(preset);
 		runs.push(refused(["dissolved half still cast"], env(preset, "7")));
 		for (const shadowCase of ["0", "2", "3", "4", "5", "16", "17"]) {
-			if (hostOs == "windows") {
-				runs.push({
-					...refused(
-						["GPUShaderBinding.sampleType 'depth' is not ported to d3d12 yet"],
-						env(preset, shadowCase, ["VOID_DIR_SHADOW_PCF5=1"]),
-					),
-					unbuilt: "soft shadows are not ported to D3D12, must stop by name",
-				});
-			} else {
-				casts(preset, shadowCase, ["VOID_DIR_SHADOW_PCF5=1"]);
-			}
+			casts(preset, shadowCase, ["VOID_DIR_SHADOW_PCF5=1"]);
 		}
-		// It draws without the map, so where Pcf5 stops it would only repeat the control above.
-		if (hostOs != "windows") {
-			detached(preset, ["VOID_DIR_SHADOW_PCF5=1"]);
-		}
+		detached(preset, ["VOID_DIR_SHADOW_PCF5=1"]);
 	}
 	for (const shadowCase of ["0", "14", "15"]) {
 		casts("0", shadowCase, ["VOID_DIR_SHADOW_PERSPECTIVE=1"]);

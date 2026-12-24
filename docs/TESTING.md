@@ -404,8 +404,7 @@ What the parts of `gate3d` hold:
   the line it must print. Most read their pixels back, `campfirePick` taps through the drawn view, and
   `campfireSteady` and `levelChurn` count what a frame and a released level leave behind. A control runs
   without the feature and must be refused by the line that names what is missing. Linux, a Mac, the
-  Windows console. Soft shadows (Pcf5) are not ported to D3D12: there those cases must stop by name
-  (`tests/PENDING3D.md` `pcf5-comparison-sampler`).
+  Windows console.
 - `captures3d` (`tools/build/captures.ms`): 31 configurations of void3d drawn from one program and judged
   against `tests/golden3d/d3d12/` and against each other: byte for byte on D3D12, and on Metal by the
   cross-backend bound of Guardrail 9 or a frame's `golden3d:` row of `tests/PENDING.md`. A row counts the

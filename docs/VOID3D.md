@@ -6602,8 +6602,7 @@ stays Heaps' 16 Poisson taps, compared in the shader.
   the block as Pcf is: the binding changes type (a depth texture and a comparison sampler at
   view slot 4 and sampler slot 2), so every SHADOWED row in `programKeys.txt` has a Pcf5 twin
   (195 rows on 2026-12-20) and `drawnIn` picks it when the frame's sun samples with Pcf5.
-- Backends: Metal, GL (WebGL2 included), Vulkan and, since 2026-12-25, WebGPU (`wgpu` and `js`) bind
-  comparison samplers; D3D12 refuses the binding by name at createShaderModule (`types.ms` `stopOnUnportedShaderBindings`).
+- Backends: every one binds comparison samplers, WebGPU and D3D12 since 2026-12-25.
   A spot or cube map with Pcf5 stops by name (`dirShadowMap/block.ms` `filterScaleOf`).
 - Measured, game web build on m1m, `~/metascript/.scratch/lit-fill/rig/lfJob3.sh`, two
   interleaved rounds, frame = the probe's main-thread ms at rest, pass = median of the largest
