@@ -184,7 +184,7 @@ when (voidShaper) {
 		return g.advanceX != 0 ? plain + bold : plain;
 	}
 
-	export function shapeGroups(
+	@inline export function shapeGroups(
 		cps: Readonly<Span<Codepoint>>,
 		style: TextStyle,
 		bidi: BidiRuns,
@@ -211,7 +211,7 @@ when (voidShaper) {
 		}
 	}
 } else {
-	export function shapeGroups(
+	@inline export function shapeGroups(
 		cps: Readonly<Span<Codepoint>>,
 		style: TextStyle,
 		bidi: BidiRuns,

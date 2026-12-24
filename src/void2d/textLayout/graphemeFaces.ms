@@ -93,7 +93,7 @@ function assignGrapheme(cps: Span<Codepoint>, first: int32, end: int32): void {
 	}
 }
 
-export function assignFaces(cps: Span<Codepoint>): void {
+@inline export function assignFaces(cps: Span<Codepoint>): void {
 	let cursor: GraphemeCursor = startGraphemes();
 	let first: int32 = 0;
 	const count: int32 = cps.length as int32;

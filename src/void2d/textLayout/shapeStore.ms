@@ -87,7 +87,7 @@ function keepShape(lineText: string, entry: CachedShape): void {
 	shapesThisFrame.set(lineText, bucket);
 }
 
-export function shapedLine(
+@inline export function shapedLine(
 	lineText: string,
 	style: TextStyle,
 	lineRuns: Readonly<Span<TextRun>>,
@@ -126,7 +126,7 @@ function liveWrap(slot: WrapSlot): boolean {
 
 // GPUI's layout_wrapped_line (line_layout.rs:597-650): a wrap is kept with its shape for the
 // frame that made it and the next.
-export function sharedWrap(
+@inline export function sharedWrap(
 	cached: CachedShape,
 	style: TextStyle,
 	options: LineOptions,
@@ -147,7 +147,7 @@ export function sharedWrap(
 	return null;
 }
 
-export function keepWrap(cached: CachedShape, wrap: LineWrap): void {
+@inline export function keepWrap(cached: CachedShape, wrap: LineWrap): void {
 	let live: int32 = 0;
 	for (let k: int32 = 0; k < (cached.wraps.length as int32); k++) {
 		if (liveWrap(cached.wraps[k])) {

@@ -59,7 +59,7 @@ export function emptyWrap(): LineWrap {
 	};
 }
 
-export function rowInk(ref wrap: LineWrap): void {
+@inline export function rowInk(ref wrap: LineWrap): void {
 	wrap.ink.length = 4 * wrap.rows.length;
 	for (let r: int32 = 0; r < (wrap.rows.length as int32); r++) {
 		wrap.ink[4 * r] = NO_INK;

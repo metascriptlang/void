@@ -146,7 +146,7 @@ when (voidShaper) {
 		return { values: values, segmentOf: segmentOf, segments: segments };
 	}
 
-	export function shapedRunOf(
+	@inline export function shapedRunOf(
 		cps: Readonly<Span<Codepoint>>, from: int32, to: int32, style: TextStyle, bidi: BidiRuns,
 	): ShapedRun | null {
 		let input: GroupInput = inputOf(cps, from, to);

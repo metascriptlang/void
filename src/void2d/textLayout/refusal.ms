@@ -19,7 +19,7 @@ export function describe(this e: TextError): string {
 	};
 }
 
-export function refusedText(cps: Readonly<Span<Codepoint>>): Result<void, TextError> {
+@inline export function refusedText(cps: Readonly<Span<Codepoint>>): Result<void, TextError> {
 	if (textShapingOn()) { return Result.ok(null); }
 	for (const cp of cps) {
 		if (joinsRightToLeft(cp.value) ||

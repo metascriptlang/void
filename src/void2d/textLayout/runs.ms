@@ -29,7 +29,7 @@ export struct TextRun {
 	overline: Color;
 }
 
-export function boxesOf(runs: Readonly<Span<TextRun>>): Vec<TextBox> {
+@inline export function boxesOf(runs: Readonly<Span<TextRun>>): Vec<TextBox> {
 	let out: Vec<TextBox> = new Array(0);
 	let any: boolean = false;
 	for (const run of runs) { any = any || run.box != NO_TEXT_BOX; }

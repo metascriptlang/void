@@ -28,7 +28,7 @@ export struct Codepoint {
 	shapingBreak: boolean;
 }
 
-export function decodeUtf8(text: string, style: TextStyle): Vec<Codepoint> {
+@inline export function decodeUtf8(text: string, style: TextStyle): Vec<Codepoint> {
 	let out: Vec<Codepoint> = new Array(0);
 	let index: int32 = 0;
 	const bytes: Readonly<Span<char>> = text;
@@ -80,7 +80,7 @@ export function unitEnd(this cp: Codepoint): int32 {
 	return cp.index + unitsOfCodepoint(cp.value);
 }
 
-export function assignRuns(
+@inline export function assignRuns(
 	cps: Span<Codepoint>, runs: Readonly<Span<TextRun>>, units: int32,
 ): void {
 	let total: int32 = 0;
@@ -127,7 +127,7 @@ export function refuseBreaksOutside(breaks: Readonly<Span<int32>>, units: int32)
 	}
 }
 
-export function markShapingBreaks(cps: Span<Codepoint>, breaks: Readonly<Span<int32>>): void {
+@inline export function markShapingBreaks(cps: Span<Codepoint>, breaks: Readonly<Span<int32>>): void {
 	const count: int32 = cps.length as int32;
 	refuseBreaksOutside(breaks, count > 0 ? cps[count - 1].unitEnd() : 0);
 	for (const at of breaks) {
@@ -149,7 +149,7 @@ export function markShapingBreaks(cps: Span<Codepoint>, breaks: Readonly<Span<in
 	}
 }
 
-export function hasTab(cps: Readonly<Span<Codepoint>>): boolean {
+@inline export function hasTab(cps: Readonly<Span<Codepoint>>): boolean {
 	for (let i = 0; i < (cps.length as int32); i++) {
 		if (cps[i].value == TAB) { return true; }
 	}
