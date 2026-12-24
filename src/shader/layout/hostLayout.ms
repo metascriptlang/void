@@ -146,23 +146,23 @@ export function blockMembers(m: ShaderModule, resourceIndex: int32): Result<Bloc
 	return Result.ok(out);
 }
 
-function storageMemberError(m: ShaderModule, t: ShaderType, path: string): string {
+function checkStorageMember(m: ShaderModule, t: ShaderType, path: string): Result<void, string> {
 	match (t.kind) {
 		ShaderTypeKind.Scalar | ShaderTypeKind.Vector => {
-			return t.scalar == ScalarKind.Bool ? path + " is a bool, which has no host layout" : "";
+			if (t.scalar != ScalarKind.Bool) { return Result.ok(null); }
+			return Result.err(path + " is a bool, which has no host layout");
 		},
-		ShaderTypeKind.Matrix | ShaderTypeKind.Atomic => { return ""; },
-		ShaderTypeKind.Array => { return storageMemberError(m, t.element[0], path); },
+		ShaderTypeKind.Matrix | ShaderTypeKind.Atomic => { return Result.ok(null); },
+		ShaderTypeKind.Array => { return checkStorageMember(m, t.element[0], path); },
 		ShaderTypeKind.Struct => {
 			for (const f of m.structs[t.structIndex].members) {
-				const error = storageMemberError(m, f.type, path + "." + f.name);
-				if (error != "") { return error; }
+				try checkStorageMember(m, f.type, path + "." + f.name);
 			}
-			return "";
+			return Result.ok(null);
 		},
 		_ => {},
 	}
-	return path + " is a " + t.kind.toString() + ", which a storage buffer cannot hold";
+	return Result.err(path + " is a " + t.kind.toString() + ", which a storage buffer cannot hold");
 }
 
 export function storageElementLayout(m: ShaderModule, resourceIndex: int32):
@@ -174,7 +174,6 @@ export function storageElementLayout(m: ShaderModule, resourceIndex: int32):
 		return Result.err(owner + " is no runtime array of a struct");
 	}
 	const element = r.type.element[0];
-	const error = storageMemberError(m, element, owner + " element");
-	if (error != "") { return Result.err(error); }
+	try checkStorageMember(m, element, owner + " element");
 	return Result.ok(structLayoutOf(m, element.structIndex, LayoutRule.Std430));
 }
