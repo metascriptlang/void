@@ -70,6 +70,8 @@ export function profileFeatureBits(): uint32 {
 	return bits;
 }
 
+@inline export function readFloatTargets(version: int32): void {}
+
 @inline export function lacksColorBufferFloat(info: FormatInfo): boolean { return false; }
 
 export function resetDesktopState(): void {

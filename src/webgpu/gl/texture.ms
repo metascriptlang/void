@@ -78,8 +78,8 @@ function checkTextureDescriptor(
 	}
 	if (lacksColorBufferFloat(info)) {
 		stop(
-			`${descriptor.format} as RENDER_ATTACHMENT needs EXT_color_buffer_float, which the ` +
-				"GLES backend does not query yet",
+			`${descriptor.format} as RENDER_ATTACHMENT needs EXT_color_buffer_float, which this ` +
+				"context lacks",
 		);
 	}
 }

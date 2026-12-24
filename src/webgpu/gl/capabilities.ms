@@ -26,6 +26,7 @@ import {
 } from "./constants";
 import {
 	computeSupported,
+	contextVersion,
 	maxImageUnits,
 	maxStorageBindings,
 	maxTextureUnits,
@@ -34,7 +35,9 @@ import {
 	vertexStorageBlocks,
 } from "./context";
 import { formatInfo } from "./conv";
-import { indirectFeatureBits, lacksColorBufferFloat, profileFeatureBits } from "./profile";
+import {
+	indirectFeatureBits, lacksColorBufferFloat, profileFeatureBits, readFloatTargets,
+} from "./profile";
 import { oglGetInteger, oglGetInteger64, oglGetIntegeri } from "./glCalls";
 
 const UNIFORM_OFFSET_ALIGNMENT = 256;
@@ -43,6 +46,7 @@ const STORAGE_OFFSET_ALIGNMENT = 256;
 let deviceFeatures: GPUSupportedFeatures = { bits: 0 };
 
 export function readFeatures(): void {
+	readFloatTargets(contextVersion);
 	let bits = profileFeatureBits();
 	if (timerSupported) { bits |= featureBit("timestamp-query"); }
 	if (computeSupported) { bits |= indirectFeatureBits(); }

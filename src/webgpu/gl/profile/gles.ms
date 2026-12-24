@@ -37,6 +37,8 @@ export function profileFeatureBits(): uint32 {
 	if (oglHasExtension("OES_texture_float_linear") != 0) {
 		bits |= featureBit("float32-filterable");
 	}
+	if (extensionOn("EXT_float_blend")) { bits |= featureBit("float32-blendable"); }
+	if (drawsFloat32) { bits |= featureBit("rg11b10ufloat-renderable"); }
 	if (
 		(extensionOn("WEBGL_compressed_texture_s3tc") ||
 			extensionOn("EXT_texture_compression_s3tc")) &&
@@ -61,8 +63,18 @@ export function profileFeatureBits(): uint32 {
 	return bits;
 }
 
-@inline export function lacksColorBufferFloat(info: FormatInfo): boolean {
-	return info.needsColorBufferFloat;
+let drawsFloat32: boolean = false;
+let drawsFloat16: boolean = false;
+
+// sokol_gfx.h:10675-10705. EXT_color_buffer_float names the 16-bit formats too, and GLES 3.2 has
+// them all.
+export function readFloatTargets(version: int32): void {
+	drawsFloat32 = version >= 320 || extensionOn("EXT_color_buffer_float");
+	drawsFloat16 = drawsFloat32 || extensionOn("EXT_color_buffer_half_float");
+}
+
+export function lacksColorBufferFloat(info: FormatInfo): boolean {
+	return info.floatBits == 32 && !drawsFloat32 || info.floatBits == 16 && !drawsFloat16;
 }
 
 @inline export function resetDesktopState(): void {}

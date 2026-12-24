@@ -121,14 +121,15 @@ export struct FormatInfo {
 	depth: boolean;
 	stencil: boolean;
 	integer: boolean;
-	needsColorBufferFloat: boolean;
+	// The bits of a float channel, 0 for others: GLES draws into those formats with an extension.
+	floatBits: int32;
 }
 
 struct GlFormat {
 	internalFormat: int32;
 	pixelFormat: int32;
 	pixelType: int32;
-	needsColorBufferFloat: boolean;
+	floatBits: int32;
 }
 
 function glFormat(internalFormat: int32, pixelFormat: int32, pixelType: int32): GlFormat {
@@ -136,17 +137,14 @@ function glFormat(internalFormat: int32, pixelFormat: int32, pixelType: int32): 
 		internalFormat: internalFormat,
 		pixelFormat: pixelFormat,
 		pixelType: pixelType,
-		needsColorBufferFloat: false,
+		floatBits: 0,
 	};
 }
 
-function floatTarget(internalFormat: int32, pixelFormat: int32, pixelType: int32): GlFormat {
-	return {
-		internalFormat: internalFormat,
-		pixelFormat: pixelFormat,
-		pixelType: pixelType,
-		needsColorBufferFloat: true,
-	};
+function floatFormat(
+	internalFormat: int32, pixelFormat: int32, pixelType: int32, floatBits: int32,
+): GlFormat {
+	return { ...glFormat(internalFormat, pixelFormat, pixelType), floatBits: floatBits };
 }
 
 function compressedFormat(internalFormat: int32): GlFormat {
@@ -164,17 +162,17 @@ const GL_FORMATS: GlFormat[] = [
 	NO_GL_FORMAT,
 	glFormat(GL_RGBA8UI, GL_RGBA_INTEGER, GL_UNSIGNED_BYTE),
 	glFormat(GL_RGBA8I, GL_RGBA_INTEGER, GL_BYTE),
-	glFormat(GL_R16F, GL_RED, GL_HALF_FLOAT),
-	glFormat(GL_RG16F, GL_RG, GL_HALF_FLOAT),
-	glFormat(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT),
+	floatFormat(GL_R16F, GL_RED, GL_HALF_FLOAT, 16),
+	floatFormat(GL_RG16F, GL_RG, GL_HALF_FLOAT, 16),
+	floatFormat(GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, 16),
 	glFormat(GL_RGBA16UI, GL_RGBA_INTEGER, GL_UNSIGNED_SHORT),
-	floatTarget(GL_R32F, GL_RED, GL_FLOAT),
-	floatTarget(GL_RG32F, GL_RG, GL_FLOAT),
-	floatTarget(GL_RGBA32F, GL_RGBA, GL_FLOAT),
+	floatFormat(GL_R32F, GL_RED, GL_FLOAT, 32),
+	floatFormat(GL_RG32F, GL_RG, GL_FLOAT, 32),
+	floatFormat(GL_RGBA32F, GL_RGBA, GL_FLOAT, 32),
 	glFormat(GL_RGBA32UI, GL_RGBA_INTEGER, GL_UNSIGNED_INT),
 	glFormat(GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT),
 	glFormat(GL_RGB10_A2, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV),
-	floatTarget(GL_R11F_G11F_B10F, GL_RGB, GL_UNSIGNED_INT_10F_11F_11F_REV),
+	floatFormat(GL_R11F_G11F_B10F, GL_RGB, GL_UNSIGNED_INT_10F_11F_11F_REV, 32),
 	glFormat(GL_DEPTH_COMPONENT16, GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT),
 	glFormat(GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT),
 	glFormat(GL_DEPTH32F_STENCIL8, GL_DEPTH_STENCIL, GL_FLOAT_32_UNSIGNED_INT_24_8_REV),
@@ -204,7 +202,7 @@ export function formatInfo(format: GPUTextureFormat, member: string): FormatInfo
 		depth: facts.depth,
 		stencil: facts.stencil,
 		integer: isIntegerFormat(value),
-		needsColorBufferFloat: native.needsColorBufferFloat,
+		floatBits: native.floatBits,
 	};
 }
 
