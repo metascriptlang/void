@@ -8033,6 +8033,22 @@ it stops by name on the colour transform. Pinned by `cubeReflectionCheck` and
 the web3d matrix): normal and reflected colours equal their references, and the control fails on
 each. Heaps' `SpecularTexture` takes the same slots (below).
 
+**Distance fog (2026-12-24).** `fog.ms` `DistanceFog`, set by `renderer.ms` `setFog`, is Bevy's
+(`bevy_pbr/src/fog.rs`, `render/fog.wesl` and `apply_fog` of `pbr_functions.wesl:868` at `451aa55b1`),
+since Heaps has froxel fog alone (`h3d/scene/pbr/Froxels.hx`): four falloffs by the
+distance from the eye, and a glow around each directional light that the sun's shadow cuts. The mesh
+programs, the physical one and the decals mix it before the tone map.
+- *A branch on a uniform, not a program.* Bevy compiles `DISTANCE_FOG` in; here it would double the lit
+  rows of `programKeys.txt`. A frame without fog pays one test a fragment, and an unlit surface now always
+  carries its world position between the stages. Not measured on a phone.
+- *The fog's colour is what shows.* Bevy mixes after the exposure. The mix here is before it, so
+  `writeFog` divides the colour by the exposure and an HDR frame, exposed after blending, gets the same.
+- *A light's glow uses the power it lights a surface with*, which is not Bevy's illuminance ("pi factor").
+- *Left out of it*: particles, billboards, lines, outlines, the sky, everything drawn over the tone map, and
+  a surface whose flags hold `MATERIAL_UNFOGGED` (Bevy's `fog_enabled: false`). An additive surface adds the
+  fog's colour, as Bevy's does.
+- The pixel-art preset keeps its own depth fog, and `setFog` refuses it.
+
 **Cube maps on every surface program (2026-12-23).** `withCubeMap` also takes UnlitTextured and the pbr Lit and
 LitTextured keys, and the pixel-art preset and a frame with a normal target draw all of them but pbr: 54 rows more in
 `programKeys.txt`, plain, shadowed and Pcf5. An unlit program multiplies its texel before the colour is decoded, where the lit
