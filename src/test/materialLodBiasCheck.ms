@@ -1,7 +1,6 @@
 import { glslIr, glslLinkedIr } from "../shader/emit";
 import { BlockMember } from "../shader/blockMember";
 import { ResourceKind } from "../shader/ir";
-import { blockMembers } from "../shader/layout";
 import { linkedProgram } from "../shader/link";
 import { programEffects } from "../void3d/programEffects";
 import {
@@ -24,25 +23,12 @@ import {
 	unlitTexturedFs,
 	unlitTexturedVs,
 } from "../void3d/shader3d";
+import { membersOf as members } from "./linkedBlock";
 
 const LIT_VS = glslIr(litTexturedVs);
 const LIT_FS = glslLinkedIr(litTexturedFs, litTexturedVs);
 const UNLIT_VS = glslIr(unlitTexturedVs);
 const UNLIT_FS = glslLinkedIr(unlitTexturedFs, unlitTexturedVs);
-
-function members(vertex: string, fragment: string, entry: string, features: string[],
-	block: string): BlockMember[] {
-	const m = linkedProgram(vertex, fragment, features, programEffects("CORE", entry, features));
-	if (!m.ok) { throw new Error("internal: " + entry + " does not link: " + m.error); }
-	for (let i = 0; i < m.value.resources.length; i++) {
-		const r = m.value.resources[i];
-		if (r.kind != ResourceKind.UniformBlock || r.name != block) { continue; }
-		const found = blockMembers(m.value, i);
-		if (!found.ok) { throw new Error("internal: " + block + ": " + found.error); }
-		return found.value;
-	}
-	throw new Error("internal: " + entry + " has no uniform block " + block);
-}
 
 function offsetOf(list: BlockMember[], name: string): int32 {
 	for (const member of list) {

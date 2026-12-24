@@ -5,9 +5,6 @@
 
 import { glslIr, glslLinkedIr } from "../shader/emit";
 import { BlockMember } from "../shader/blockMember";
-import { ResourceKind } from "../shader/ir";
-import { blockMembers } from "../shader/layout";
-import { linkedProgram } from "../shader/link";
 import { Vec3f, Vec4f, max, normalize, pow, reflect, vec3f, vec4f } from "../shader/std";
 import { vec3 } from "../math/math3d";
 import {
@@ -26,7 +23,6 @@ import {
 	withForwardSpecular,
 } from "../void3d/gpu3d";
 import { appendForwardSpecular } from "../void3d/material";
-import { programEffects } from "../void3d/programEffects";
 import {
 	LitBindings, LitKey, linearToSrgb, litFs, litVs, srgbToLinear,
 } from "../void3d/shader3d";
@@ -34,6 +30,7 @@ import { pixelArtLitFs } from "../void3d/pixelArt3d";
 import { LightRecord, SceneLights, pointRecord, sceneLights } from "./lightHelpers";
 import { plainLitBindings } from "./litBindings";
 import { white } from "./shaderValues";
+import { membersOf } from "./linkedBlock";
 
 const POSITION: Vec3f = vec3f(0.5, 0.5, 0.5);
 const NORMAL: Vec3f = vec3f(0.0, 1.0, 0.0);
@@ -142,16 +139,7 @@ const LIT_VS = glslIr(litVs);
 const LIT_FS = glslLinkedIr(litFs, litVs);
 
 function members(features: string[], block: string): BlockMember[] {
-	const m = linkedProgram(LIT_VS, LIT_FS, features, programEffects("CORE", "litFs", features));
-	if (!m.ok) { throw new Error("internal: litFs does not link: " + m.error); }
-	for (let i = 0; i < m.value.resources.length; i++) {
-		const r = m.value.resources[i];
-		if (r.kind != ResourceKind.UniformBlock || r.name != block) { continue; }
-		const found = blockMembers(m.value, i);
-		if (!found.ok) { throw new Error("internal: " + block + ": " + found.error); }
-		return found.value;
-	}
-	throw new Error("internal: litFs has no uniform block " + block);
+	return membersOf(LIT_VS, LIT_FS, "litFs", features, block);
 }
 
 test "a forward-specular key's block is the plain block and then the specular vec4" {
