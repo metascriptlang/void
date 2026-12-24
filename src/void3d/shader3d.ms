@@ -128,6 +128,7 @@ import {
 	straightTexel,
 	toneMapped,
 } from "./shader3d/colour";
+import { faceOf, facingNormal, unfogged, writtenAlpha } from "./shader3d/materialFlags";
 
 export { VertexParams, LightParams, FrameParams, ShadowParams } from "./shader3d/sceneBlocks";
 export {
@@ -194,6 +195,7 @@ export {
 	straightTexel,
 	colorTransformed,
 } from "./shader3d/colour";
+export { facingNormal, faceOf, writtenAlpha, unfogged } from "./shader3d/materialFlags";
 
 export const PARTICLE_CORNERS: Vec2f[6] = [
 	vec2f(-0.5, -0.5), vec2f(0.5, -0.5), vec2f(0.5, 0.5),
@@ -1333,26 +1335,6 @@ export function recordSpecularAt(
 	}
 	return srgbToLinear(tint.rgb) * forwardSpecularAt(normal, normalize(toward), position, b) *
 		(reach * at.w);
-}
-
-// h3d.shader.FlipBackFaceNormal, on when the material says so (glTF doubleSided).
-// `flags` is the float at MATERIAL_DOUBLE_SIDED: 1 for double sided, plus MATERIAL_SOLID.
-export function facingNormal(normal: Vec3f, flags: float32, frontFacing: boolean): Vec3f {
-	return faceOf(flags, frontFacing) < 0.0 ? -normal : normal;
-}
-
-export function faceOf(flags: float32, frontFacing: boolean): float32 {
-	return fract(flags * 0.5) > 0.25 && !frontFacing ? -1.0 : 1.0;
-}
-
-// The alpha a surface writes: 1 for a solid one, whatever its texture holds (Bevy
-// pbr_functions.wesl alpha_discard; Babylon pbrBlockAlbedoOpacity.fx:98-109).
-export function writtenAlpha(flags: float32, alpha: float32): float32 {
-	return fract(flags * 0.25) > 0.375 ? 1.0 : alpha;
-}
-
-export function unfogged(flags: float32): boolean {
-	return flags > 3.5;
 }
 
 // h3d.shader.UVDelta's transform as Bevy's uv_transform (an Affine2), then UVScroll's
