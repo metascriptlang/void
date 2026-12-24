@@ -392,7 +392,7 @@ row and two three-value port rows silently mismatch rather than failing usefully
   - `PipelineCache.shaders` was sized by a hand-kept `PROGRAM_COUNT = 4`, so the fifth program indexed past it. The count is now `GPU3D_PROGRAM_COUNT` in `gpu3d.h`, the constant `gpu3d.c` asserts the `PROGRAMS` table against.
   - The core applied the camera and light blocks to every scene item. The particle program declares no light block, and sokol panics on `sg_apply_uniforms` for an undeclared slot. The cache now reads each program's declared slots off its shader description when it makes the shader (`gpu3dUniformSlotMask`), and `drawItem` applies a pass-wide block only where it is declared. That is reflection from the generated header, not a second hand-kept table.
 - **Saturation is a look parameter; the palette swap already was one.** `PixelArtLook.saturation` is `h3d.Matrix.colorSaturate`: `rgb × (1 + s) − luma × s` with Heaps' `lumR/G/B`, where 0 leaves colour alone and −1 is grey. The post pass applies it after fog and before the palette LUT, so a greyed frame is still quantized to the palette. At 0 it is skipped, so the existing frames did not move. It sits in a new `colorAdjust` vec4 of the post block, which grew from 20 to 24 floats. The swap is M3's `setPalette`, which refills the LUT on the CPU and uploads it on the next frame. Measured: **2.33 to 2.46 ms** per refill at 16 levels and 21 colours (desktop, debug build, 200 refills per run, three runs). That is cheap for a day/night or seasonal change and too slow for a per-frame blend.
-- **Effects stay a closed set, as fields of the look** (M3's question, answered; reopened for the forward preset on 2026-12-23, when `shaderProgram` let an app bring a program: `setEffects`, `src/void3d/screenEffect.ms`; the pixel-art preset keeps its look). Heaps' `RendererFX` is an open interface because a Heaps program can bring its own hxsl. Here a program is a member of the closed `Program` enum, compiled by sokol-shdc into `gpu3d.c`, so no caller can bring an effect void3d does not already know. An open `interface` with function-typed fields would cost an indirect call per effect and a refcounted object, and buy nothing. Everything M11 needs folds into the one post pass M3 chose (outline, fog, saturation, palette), so the set is data, not a list. When an effect needs its own pass (bloom), it becomes a member of a closed union the preset matches on, not an interface.
+- **Effects stay a closed set, as fields of the look** (M3's question, answered; reopened for the forward preset on 2026-12-23, when `shaderProgram` let an app bring a program: `setEffects`, `src/void3d/screenEffect.ms`; the pixel-art preset keeps its look). Heaps' `RendererFX` is an open interface because a Heaps program can bring its own hxsl. The pixel-art preset's programs are members of the closed `Program` enum, so no caller brings one. Everything M11 needs folds into the one post pass M3 chose (outline, fog, saturation, palette), so the set is data, not a list. When an effect needs its own pass (bloom), it becomes a member of a closed union the preset matches on, not an interface.
 - **The campfire has snow and embers, off unless configured.** `configureCampfireParticles(true)` adds two emitters, each on a stream mesh under its own node:
   - a disc 6 units up: 45 per second, 7 s lives, capacity 400, wind drift, fading;
   - a cone at the fire: 10 per second, capacity 48, rising, cooling from yellow to dark red.
@@ -5854,7 +5854,7 @@ under the legacy lambert, which is why the path is opt-in; no compensation was a
 `pbrLitCheck` 15, `pbrMapsCheck` 7, `gltfPbrMaterialCheck` 6, `gltfPbrSceneCheck` 12.
 
 **Texture mip chains and samplers.** `textureMip.ms` carries an explicit chain and a full sampler
-identity; `draw.ms` `addTextureMip` uploads it through `doorMakeImageMips` (`src/gpu/door.c`; level
+identity; `draw.ms` `addTextureMip` uploads it through `doorMakeImageMips` (`src/gpu/doorGpu.ms`; level
 count as `Texture.hx:80-90`: one level or the full chain to 1x1) with one shared sampler per
 distinct sampling (`doorMakeSamplerEx`: min, mag and mip filter, wrap, lod range, anisotropy).
 Refused by name: `TextureSamplerError` (lod range, lod outside the chain, no-mip lod, anisotropy
@@ -6203,8 +6203,8 @@ The overlay ports in steps, each with its own check:
 Heaps' `beforeTonemapping`, `afterTonemapping` and `overlay` passes (`h3d/scene/pbr/Renderer.hx:702-717`
 at `25f9a88f`) are `Phase.BeforeToneMap`, `AfterToneMap` and `Overlay`: three more pass lists, filled
 by the same visibility walk and sorted as Heaps' `draw` sorts (SortByMaterial, `Output.hx:91-94`).
-The forward preset draws its tail in `tailStages` order: Decal, BeforeToneMap, the tone map (HDR
-only), DecalAfterToneMap, AfterToneMap, Overlay. Heaps' hdr and ldr targets share the engine's
+The forward preset draws its tail in this order: Decal, BeforeToneMap, the app's effects of that step, the tone map (HDR
+only), DecalAfterToneMap, AfterToneMap, the app's effects of that step, Overlay, FXAA (`forwardRenderer/tail.ms`). Heaps' hdr and ldr targets share the engine's
 default depth buffer (`impl/TextureCache.hx:100`), so these passes test and write the scene depth;
 void attaches the stored scene depth with Load, and the scene pass stores depth whenever a decal or
 tone-map list has items. BeforeToneMap draws with the scene frame block. AfterToneMap and Overlay
@@ -6221,8 +6221,8 @@ and culling, the late block's values, the pixel-art refusal; 3 of 5 red with Ove
 AfterToneMap list and the last two stages swapped), rtx, msc `1ba31510767`, `-d:voidDummy`. GPU
 readback: seven stages in `tests/integration/decal.ms` (an unlit half-red quad in each phase, LDR
 and HDR at exposure 2, and a quad behind the backdrop that must stay hidden), passing on Metal
-(m1m, 2026-12-22) and in the runs of 2026-12-05 on D3D12 and WebGL2. The outline path with these
-phases is not exercised.
+(m1m, 2026-12-22) and in the runs of 2026-12-05 on D3D12 and WebGL2. `tests/integration/appEffects.ms`
+draws Overlay with the outline.
 
 ### Ambient occlusion: what ports, traced (2026-10-27)
 
@@ -6691,7 +6691,12 @@ by the same arithmetic, timing from frame start to frame start as Bevy's `Time` 
 reader, `scripts/frameTime.sh <log> [warm]`, gives the median and maximum of the per-second
 averages for either log. `benchCubes.ms` takes the layout, count and seconds from
 `BENCH_CUBES_LAYOUT`, `BENCH_CUBES_COUNT` and `BENCH_CUBES_SECONDS`, builds the cubes as scene
-nodes as Bevy spawns entities, and runs at Bevy's window: 1920x1080, scale 1, 4x MSAA, no vsync.
+nodes as Bevy spawns entities, and runs at Bevy's window: 1920x1080, scale 1, no vsync.
+The picture is not the same one. A void3d scene is drawn with one sample, whatever `BENCH_*_SAMPLES` says: that is the
+swapchain's count, and the swapchain takes a full-screen copy (`forwardRenderer/state.ms` `FORWARD_LAYOUT`). Bevy's
+defaults are 4 samples, the TonyMcMapface tone map with dither and nine shadow comparisons a lookup against one here, so
+a row below that beats Bevy says that void's frame is shorter and not that it does the same work sooner. No run has
+sized the three (2026-12-24); `transform_hierarchy` draws nothing and is not touched by it.
 One value differs: Bevy draws the cube's half size from a seeded rng in [0.25, 0.75]
 (`many_cubes.rs:447-450`), and void3d uses 0.5 until a Bevy run gives the real one. Only `many_cubes` and `bevymark_3d` step by a fixed
 1/60 (`--benchmark`); the others are time-driven, so their camera or animation phase differs
@@ -6888,7 +6893,7 @@ less the camera fix (`bd97bb14` plus the Interactive lane), msc `746ddd7bf0c` bu
 medians of the per-second averages void3d 9.69, 7.95 and 7.87 ms; Bevy 22.73 and 21.87 ms (its
 third round stopped on `DeviceLost`); Bevy without indirect drawing 21.88, 22.10 and 21.79 ms.
 A void3d-only round with `BENCH_CUBES_PHASES=1` read `cubes.framebuffer 1920x1080 requested
-1920x1080`, about 117,200 visible cubes a frame at 4 samples, prepareFrame 8.6-10.5 ms of which
+1920x1080`, about 117,200 visible cubes a frame, prepareFrame 8.6-10.5 ms of which
 collectVisible 6.0-7.5 ms on 12 threads (12.3-16.8 on one in the fifth run), sortByMaterial
 1.1 ms, stageRows 0.29 ms. The frame follows prepareFrame, so it is still the CPU's. Not checked
 in this run: the picture (the screenshot was taken before the job started), Bevy's backend.
@@ -7031,7 +7036,7 @@ thread against Bevy's propagation on every thread. The third arm, placing all of
 children before pushing only those with children, read deep_tree 6.7-6.8, humanoids_active
 7.6-7.9 and large_tree 6.0, so the order is the change.
 
-**many_lights and many_foxes against Bevy on d87 (2026-12-04).** d87 (i7-8700K, Radeon RX Vega), one desk quiet window, three interleaved rounds of 20 s, `scripts/frameTime.sh` with 3 warm-up lines; void `benchLights.ms` / `benchFoxes.ms` `--release` at `4ea04bd3`, msc `fda8720ede2`, D3D12, 4 samples, framebuffer 1920x1080 requested 1920x1080; Bevy `2bddbdfd7` `many_lights` and `many_foxes --count 1000`, `--profile stress-test` built with `--offline` on `stable-x86_64-pc-windows-gnu` (adapter log: Vulkan; its framebuffer not logged). Medians of the per-second averages: many_lights void 5.02, 5.00, 5.22 ms against Bevy 24.29, 24.75, 24.22; many_foxes void 16.38, 15.92, 16.00 ms against Bevy 5.24, 5.22, 5.27. void3d is about 4.8 times faster on 100k lights and about 3.1 times slower on 1000 foxes. A void-only phase run: lights is GPU bound (GPU 5.89 ms, 5.67 in the target pass; prepareFrame 1.63 ms of which frameBlocks 1.42); foxes is CPU bound (cpuFrame 14.0 of about 15.8 ms: samplePose 2.21, syncWorld 0.91, skinSync 3.86, refreshRest 0.65, prepareFrame 6.21 of which drawLoop 1.29 and 3.78 ms in no named step; 4,039 draws and 12.4 MB of palette uniforms a frame). The bench's module-level `items` (1001) is deep-copied before `prepareFrame` too (`DrawItem…ArrayCopy` in the emitted C, compiler card 2026-11-25), but at the 18-35 ns an item benchCubes paid that is about 0.04 ms, so the unnamed 3.78 ms is something else, not traced yet. Not measured: Bevy's framebuffer and GPU/CPU split, the picture, `--sync`, foxes GPU time. Lights differ in unit (Bevy photometric exposure) and the camera's turn follows real time.
+**many_lights and many_foxes against Bevy on d87 (2026-12-04).** d87 (i7-8700K, Radeon RX Vega), one desk quiet window, three interleaved rounds of 20 s, `scripts/frameTime.sh` with 3 warm-up lines; void `benchLights.ms` / `benchFoxes.ms` `--release` at `4ea04bd3`, msc `fda8720ede2`, D3D12, framebuffer 1920x1080 requested 1920x1080; Bevy `2bddbdfd7` `many_lights` and `many_foxes --count 1000`, `--profile stress-test` built with `--offline` on `stable-x86_64-pc-windows-gnu` (adapter log: Vulkan; its framebuffer not logged). Medians of the per-second averages: many_lights void 5.02, 5.00, 5.22 ms against Bevy 24.29, 24.75, 24.22; many_foxes void 16.38, 15.92, 16.00 ms against Bevy 5.24, 5.22, 5.27. void3d is about 4.8 times faster on 100k lights and about 3.1 times slower on 1000 foxes. A void-only phase run: lights is GPU bound (GPU 5.89 ms, 5.67 in the target pass; prepareFrame 1.63 ms of which frameBlocks 1.42); foxes is CPU bound (cpuFrame 14.0 of about 15.8 ms: samplePose 2.21, syncWorld 0.91, skinSync 3.86, refreshRest 0.65, prepareFrame 6.21 of which drawLoop 1.29 and 3.78 ms in no named step; 4,039 draws and 12.4 MB of palette uniforms a frame). The bench's module-level `items` (1001) is deep-copied before `prepareFrame` too (`DrawItem…ArrayCopy` in the emitted C, compiler card 2026-11-25), but at the 18-35 ns an item benchCubes paid that is about 0.04 ms, so the unnamed 3.78 ms is something else, not traced yet. Not measured: Bevy's framebuffer and GPU/CPU split, the picture, `--sync`, foxes GPU time. Lights differ in unit (Bevy photometric exposure) and the camera's turn follows real time.
 
 **many_foxes, where the CPU frame goes (2026-12-04).** rtx, dummy backend, `--release`, 1000
 foxes, new frame steps (`BENCH_FOXES_PHASES=1`): cpuFrame 13.5 ms = samplePose 1.4 + syncWorld
@@ -7261,7 +7266,7 @@ cases fail.
 ### many_foxes and many_materials beside Bevy on D3D12 (2026-12-22)
 
 d87 (Radeon RX Vega, driver 22.20.27, D3D12) in a quiet window, Bevy `2bddbdfd7` release and void `d695c0e18`
-`--release`, 1920x1080, 4x MSAA, no vsync, 6 s of void and 12 s of Bevy a run, three interleaved rounds. Each number
+`--release`, 1920x1080, no vsync, 6 s of void and 12 s of Bevy a run, three interleaved rounds. Each number
 is the median of a run's one-second averages after two warm-up seconds.
 
 | Workload | void | Bevy |
