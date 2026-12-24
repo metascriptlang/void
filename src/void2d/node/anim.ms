@@ -131,14 +131,16 @@ export function animFrames(this n: NodeRef): AnimFrames {
 export function setFrame(this n: NodeRef, index: int32): NodeRef {
 	const i: int32 = n.animRow("setFrame");
 	const s: Scene2D = n.scene;
-	const row: AnimFrames = s.anims[s.payloads[i]];
-	const len: int32 = row.frames.length as int32;
+	const p: int32 = s.payloads[i];
+	const len: int32 = s.anims[p].frames.length as int32;
 	if (index < 0 || index >= len) {
 		console.log(`void2d: setFrame(${index}) on an Anim of ${len} frames`);
 		unreachable;
 	}
-	const shown: int32 = row.frameIndex();
-	s.anims[s.payloads[i]] = { ...row, current: index, carryMs: 0.0, ended: false };
+	const shown: int32 = s.anims[p].frameIndex();
+	s.anims[p].current = index;
+	s.anims[p].carryMs = 0.0;
+	s.anims[p].ended = false;
 	if (index != shown) { s.markChanged(i, Changed.Content); }
 	return n;
 }
@@ -146,9 +148,9 @@ export function setFrame(this n: NodeRef, index: int32): NodeRef {
 export function setFrameDelays(this n: NodeRef, delaysMs: Vec<int32>): NodeRef {
 	const i: int32 = n.animRow("setFrameDelays");
 	const s: Scene2D = n.scene;
-	const row: AnimFrames = s.anims[s.payloads[i]];
+	const p: int32 = s.payloads[i];
 	const count: int32 = delaysMs.length as int32;
-	const len: int32 = row.frames.length as int32;
+	const len: int32 = s.anims[p].frames.length as int32;
 	if (count != 0 && count != len) {
 		console.log(`void2d: setFrameDelays got ${count} delays for an Anim of ${len} frames`);
 		unreachable;
@@ -159,21 +161,25 @@ export function setFrameDelays(this n: NodeRef, delaysMs: Vec<int32>): NodeRef {
 			unreachable;
 		}
 	}
-	s.anims[s.payloads[i]] = { ...row, delaysMs: delaysMs, carryMs: 0.0 };
+	s.anims[p].delaysMs = delaysMs;
+	s.anims[p].carryMs = 0.0;
 	return n;
 }
 
 export function setFrames(this n: NodeRef, frames: Tile[]): NodeRef {
 	const i: int32 = n.animRow("setFrames");
 	const s: Scene2D = n.scene;
-	const row: AnimFrames = s.anims[s.payloads[i]];
-	const delays: int32 = row.delaysMs.length as int32;
+	const p: int32 = s.payloads[i];
+	const delays: int32 = s.anims[p].delaysMs.length as int32;
 	const len: int32 = frames.length as int32;
 	if (delays != 0 && delays != len) {
 		console.log(`void2d: setFrames got ${len} frames for an Anim holding ${delays} frame delays`);
 		unreachable;
 	}
-	s.anims[s.payloads[i]] = { ...row, frames: frames, current: 0, carryMs: 0.0, ended: false };
+	s.anims[p].frames = frames;
+	s.anims[p].current = 0;
+	s.anims[p].carryMs = 0.0;
+	s.anims[p].ended = false;
 	s.markChanged(i, Changed.Content);
 	return n;
 }
@@ -184,8 +190,9 @@ export function setFps(this n: NodeRef, fps: float32): NodeRef {
 		console.log(`void2d: setFps(${fps}) on an Anim; a frame rate is 0 or more`);
 		unreachable;
 	}
-	const s: Scene2D = n.scene;
-	s.anims[s.payloads[i]] = { ...s.anims[s.payloads[i]], fps: fps, carryMs: 0.0 };
+	const p: int32 = n.scene.payloads[i];
+	n.scene.anims[p].fps = fps;
+	n.scene.anims[p].carryMs = 0.0;
 	return n;
 }
 
@@ -195,21 +202,18 @@ export function setSpeed(this n: NodeRef, speed: float32): NodeRef {
 		console.log(`void2d: setSpeed(${speed}) on an Anim; a speed is 0 or more`);
 		unreachable;
 	}
-	const s: Scene2D = n.scene;
-	s.anims[s.payloads[i]] = { ...s.anims[s.payloads[i]], speed: speed };
+	n.scene.anims[n.scene.payloads[i]].speed = speed;
 	return n;
 }
 
 export function setLooping(this n: NodeRef, looping: boolean): NodeRef {
-	const i: int32 = n.animRow("setLooping");
-	const s: Scene2D = n.scene;
-	s.anims[s.payloads[i]] = { ...s.anims[s.payloads[i]], looping: looping, ended: false };
+	const p: int32 = n.scene.payloads[n.animRow("setLooping")];
+	n.scene.anims[p].looping = looping;
+	n.scene.anims[p].ended = false;
 	return n;
 }
 
 export function setPaused(this n: NodeRef, paused: boolean): NodeRef {
-	const i: int32 = n.animRow("setPaused");
-	const s: Scene2D = n.scene;
-	s.anims[s.payloads[i]] = { ...s.anims[s.payloads[i]], paused: paused };
+	n.scene.anims[n.scene.payloads[n.animRow("setPaused")]].paused = paused;
 	return n;
 }
