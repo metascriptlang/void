@@ -112,7 +112,7 @@ function unpackLanes(width: int32, scale: string, signed: boolean): string {
 	return "float" + String(fields.length) + "(" + fields.join(", ") + ") / " + scale;
 }
 
-function packText(op: Intrinsic): string {
+function packText(this p: HlslPrinter, op: Intrinsic): string {
 	return match (op) {
 		Intrinsic.Pack4x8Unorm => packLanes(4, 8, "255.0", false),
 		Intrinsic.Pack4x8Snorm => packLanes(4, 8, "127.0", true),
@@ -123,7 +123,8 @@ function packText(op: Intrinsic): string {
 		Intrinsic.Unpack4x8Snorm => unpackLanes(8, "127.0", true),
 		Intrinsic.Unpack2x16Unorm => unpackLanes(16, "65535.0", false),
 		Intrinsic.Unpack2x16Snorm => unpackLanes(16, "32767.0", true),
-		_ => "float2(f16tof32(e), f16tof32(e >> 16))",
+		Intrinsic.Unpack2x16Float => "float2(f16tof32(e), f16tof32(e >> 16))",
+		_ => p.fail(op.toString() + " has no HLSL helper"),
 	};
 }
 
@@ -132,7 +133,7 @@ export function packOf(this p: HlslPrinter, e: ShaderExpr): string {
 	const to = p.typeName(e.type);
 	const from = p.typeName(e.operands[0].type);
 	const name = p.helper(op.toString(), mathName(op), (n) =>
-		to + " " + n + "(" + from + " e)\n{\n    return " + packText(op) + ";\n}\n");
+		to + " " + n + "(" + from + " e)\n{\n    return " + p.packText(op) + ";\n}\n");
 	return name + "(" + p.expr(e.operands[0]) + ")";
 }
 

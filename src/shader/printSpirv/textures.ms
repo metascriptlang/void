@@ -88,7 +88,9 @@ export function sample(this p: Spirv, e: ShaderExpr): int32 {
 		Intrinsic.TextureSampleLevel => explicit(IMAGE_LOD,
 			[p.converted(o[next].type, scalarType(ScalarKind.F32), p.value(o[next]))]),
 		Intrinsic.TextureSampleBias => implicit(IMAGE_BIAS, [p.value(o[next])]),
-		_ => explicit(IMAGE_GRAD, [p.value(o[next]), p.value(o[next + 1])]),
+		Intrinsic.TextureSampleGrad => explicit(IMAGE_GRAD,
+			[p.value(o[next]), p.value(o[next + 1])]),
+		_ => p.fail(op.toString() + " is no sample"),
 	};
 	return p.depthTexel(t, e, fetched);
 }

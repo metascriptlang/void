@@ -197,7 +197,12 @@ function bitsOperands(e: ShaderExpr): ShaderType[] {
 			[vectorType(ScalarKind.F32, 2)],
 		Intrinsic.Unpack4x8Unorm | Intrinsic.Unpack4x8Snorm | Intrinsic.Unpack2x16Unorm |
 			Intrinsic.Unpack2x16Snorm | Intrinsic.Unpack2x16Float => [u],
-		_ => [x],
+		Intrinsic.CountOneBits | Intrinsic.ReverseBits | Intrinsic.FirstLeadingBit |
+			Intrinsic.FirstTrailingBit | Intrinsic.CountLeadingZeros |
+			Intrinsic.CountTrailingZeros => [x],
+		_ => {
+			throw new Error("internal: the operands of intrinsic " + e.intrinsic.toString());
+		},
 	};
 }
 
