@@ -1,4 +1,3 @@
-import { stop } from "../gpu/stop";
 import { glslIr, glslLinkedIr } from "../shader/emit";
 import {
 	billboardFs,
@@ -57,7 +56,8 @@ import {
 	postFs,
 } from "./pixelArt3d";
 
-// Every stage of the keyed programs as IR text: the generator and the web arms' first use read it.
+// Every stage of the keyed programs as IR text. tools/irPrograms.ms prints it into
+// programStageTexts.ms, which a program reads, so an app's build lowers none of them.
 export const PROGRAM_STAGES: string[][] = [
 	["CORE", "fullscreenVs", glslIr(fullscreenVs)],
 	["CORE", "copyFs", glslIr(copyFs)],
@@ -113,16 +113,3 @@ export const PROGRAM_STAGES: string[][] = [
 	["PIXEL_ART", "unlitTexturedFs", glslLinkedIr(pixelArtUnlitTexturedFs,
 		pixelArtUnlitTexturedVs)],
 ];
-
-export function stageText(source: string, name: string): string | null {
-	for (const stage of PROGRAM_STAGES) {
-		if (stage[0] == source && stage[1] == name) { return stage[2]; }
-	}
-	return null;
-}
-
-export function programStageText(source: string, name: string): string {
-	const text = stageText(source, name);
-	if (text === null) { stop("no " + source + " stage '" + name + "'"); }
-	return text;
-}

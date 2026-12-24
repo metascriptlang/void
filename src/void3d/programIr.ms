@@ -5,8 +5,7 @@ import { GPUShaderModuleDescriptor } from "../webgpu/types.ms";
 import { stop } from "../gpu/stop";
 import { PROGRAM_IR_ROWS } from "./programIrRows.ms";
 import { programEffects } from "./programEffects";
-import { programRow } from "./programRow";
-import { programStageText } from "./programStages";
+import { programRow, programStageText } from "./programRow";
 
 // Program `index` of programKeys.txt, linked and printed for `target` from its stage IR, with the
 // features `added` beside the row's own.

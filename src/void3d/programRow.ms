@@ -1,4 +1,6 @@
+import { stop } from "../gpu/stop";
 import { PROGRAM_IR_ROWS } from "./programIrRows.ms";
+import { PROGRAM_STAGE_TEXTS } from "./programStageTexts.ms";
 
 // A row of programKeys.txt as tools/irPrograms.ms writes it: `source` is the preset whose stages
 // it names.
@@ -25,4 +27,17 @@ export function programRow(index: int32): Result<ProgramRow, string> {
 		features: columns[4] == "-" ? [] : columns[4].split(":"),
 		needsVertexStorage: columns[5] == "VERTEX_STORAGE",
 	});
+}
+
+export function stageText(source: string, name: string): string | null {
+	for (const stage of PROGRAM_STAGE_TEXTS) {
+		if (stage[0] == source && stage[1] == name) { return stage[2]; }
+	}
+	return null;
+}
+
+export function programStageText(source: string, name: string): string {
+	const text = stageText(source, name);
+	if (text === null) { stop("no " + source + " stage '" + name + "'"); }
+	return text;
 }
