@@ -136,7 +136,7 @@ const FRAME_FUNCTIONS: [string, string][] = [
 	["screenPass", "copyToScreen finishScreenPass"],
 ];
 // A struct copy duplicates its Vec; these structs hold none.
-const VEC_FREE = ["scene/tables:MeshInstance", "draw/item:DrawItem", "node:NodeRef"];
+const VEC_FREE = ["scene/tables:MeshInstance", "draw/item:DrawItem", "node/nodeRef:NodeRef"];
 const FOLDERS = ["void3d", "gpu", "examples", "particles"];
 const STRING_BUILDERS = ["msStringConcat", "msNumberToString", "toString__"];
 

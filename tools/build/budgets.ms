@@ -80,46 +80,69 @@ export function benchCounters(inputs: LazyPath[], screen: Screen): BuildNode[] {
 // A bench cannot see an allocation that moves no length, so the emitted C is read. The frame copies
 // no array and builds none; what rebuilds or measures text copies none.
 const FRAME: [string, string][] = [
-	["scene", "tick present presentAt prepare drawScreen"],
+	["sceneZclock", "tick"],
+	["sceneZpresent", "present presentAt prepare drawScreen"],
+	["renderZscan", "drawOrder lanesFor laneParent closeEnclosure"],
+	["renderZwalk", "drawRow drawContent"],
+	["renderZrow", "drawOwn emitNode emitStyledImage emitImage"],
+	["renderZscopes", "pushMask"],
+	["renderZsync", "syncOrder meshBounds"],
+	["renderZlabel", "emitLabel emitCaret"],
+	["renderZextents", "localBounds boxRenderBounds animFrame placedBounds showsEditing"],
 	[
-		"render",
-		"drawOrder drawRow drawContent drawOwn pushMask syncOrder meshBounds emitNode " +
-			"emitLabel emitStyledImage localBounds boxRenderBounds animFrame placedBounds " +
-			"cellBounds emitImage appendTile quadTile rewriteTile drawScaleGrid " +
-			"sharedGlyphView renderScaleGrid showsEditing faded segmentBox emitRunBox " +
-			"emitRunLine emitDecorations neighbourSpan emitHighlights emitCaret emitTiles " +
-			"emitHollowBox cellMatrix tileBounds drawnEnd tileTint retilable queueRetile retileRow " +
-			"lanesFor laneParent openLanes closeEnclosure closeLanes remapLaneRows " +
-			"checkNoOverlap",
+		"renderZtiles",
+		"cellBounds appendTile quadTile rewriteTile emitTiles cellMatrix tileBounds drawnEnd " +
+			"tileTint retileRow",
 	],
-	["node", "refreshOrder clearChanges refOf liveRow imageStyleOf settleTiles"],
+	["renderZscaleGrid", "drawScaleGrid renderScaleGrid"],
+	["renderZbox", "sharedGlyphView emitHollowBox"],
+	["renderZcolours", "faded"],
+	[
+		"renderZmarks",
+		"segmentBox emitRunBox emitRunLine emitDecorations neighbourSpan emitHighlights",
+	],
+	["renderZpatch", "retilable queueRetile"],
+	["renderZlanes", "openLanes closeLanes remapLaneRows checkNoOverlap"],
+	["nodeZchanges", "refreshOrder clearChanges settleTiles"],
+	["nodeZnodeRef", "refOf liveRow"],
+	["nodeZimage", "imageStyleOf"],
 	["labelTextZplacement", "placementCurrent placementKey"],
 	["labelTextZglyphs", "uvRect"],
 	["labelTextZatlas", "markGlyphPageDrawn beginGlyphFrame glyphPageHandle"],
 	["labelTextZcaret", "cursorShown"],
 	["glyphAtlasZatlas", "tile beginFrame"],
 	["glyphAtlasZpages", "markDrawn pageHandle"],
+	["displayListZcontext", "resetContext"],
+	["displayListZgrow", "growTo"],
+	["displayListZuiInstances", "pushUiInstance pushUiInstancePart pushClippedUi"],
+	["displayListZspriteInstances", "pushSpriteInstance putSpriteInstance"],
+	["displayListZvertices", "pushVertex repeatVertex"],
+	["displayListZpainted", "copyPainted"],
 	[
-		"displayList",
-		"resetContext growTo pushUiInstance pushUiInstancePart pushClippedUi " +
-			"pushSpriteInstance pushVertex repeatVertex copyPainted recordProjectiveDraw " +
-			"recordUiDraw recordSpriteDraw startCommand pushEffect recordClip " +
-			"putSpriteInstance layLanes lanesReorderable laneSourceHolding",
+		"displayListZcommands",
+		"recordProjectiveDraw recordUiDraw recordSpriteDraw startCommand recordClip",
 	],
+	["displayListZeffects", "pushEffect"],
+	["displayListZlanes", "layLanes lanesReorderable laneSourceHolding"],
+	["drawZbracket", "openBracket startContext"],
+	["drawZreplay", "end2d flushTargets prepare drawScreen"],
 	[
-		"draw",
-		"openBracket startContext end2d flushTargets prepare drawScreen drawUiInstance " +
-			"drawUiInstancePart instancePartsAvailable drawSpriteAffine useRun openRun " +
-			"closeRun finishRecording applyClip " +
-			"pushRoundedClip popClip setEffect drawMeshRange beginSprites appendSprite " +
-			"rewriteSprite splitRun closeLaneRun restoreLaneRun reopenLast",
+		"drawZinstances",
+		"drawUiInstance drawUiInstancePart instancePartsAvailable drawSpriteAffine beginSprites " +
+			"appendSprite rewriteSprite",
 	],
+	["drawZrun", "useRun openRun closeRun finishRecording splitRun closeLaneRun restoreLaneRun"],
+	["drawZclip", "applyClip pushRoundedClip popClip"],
+	["drawZeffects", "setEffect"],
+	["drawZvertices", "drawMeshRange"],
+	["drawZresume", "reopenLast"],
 	["snap", "snapBoxEdges"],
 	["boxInterior", "boxInterior stripsAround overlap"],
 	["textLayoutZcaret", "lineBoxAt lineOfIndex"],
 ];
 const REBUILD: [string, string][] = [
-	["render", "shapeIfChanged drawFiltered"],
+	["renderZsync", "shapeIfChanged"],
+	["renderZwalk", "drawFiltered"],
 	["labelTextZplacement", "placeLabel"],
 	["labelTextZshaping", "shapeLabel"],
 	["labelTextZtable", "releasePlacement"],
@@ -140,13 +163,14 @@ const REBUILD: [string, string][] = [
 	["glyphAtlasZtiles", "release"],
 ];
 const MEASURE: [string, string][] = [
-	["render", "textWidth textHeight shapedPayload"],
-	["node", "labelRow requireKind"],
+	["renderZtextQueries", "textWidth textHeight shapedPayload"],
+	["nodeZlabel", "labelRow"],
+	["nodeZnodeRef", "requireKind"],
 ];
 // A struct that holds no Vec copies only its references. The compiler copies these around a call that
 // may run Texture.realloc, a closure that could write the borrowed source.
 const VEC_FREE =
-	"types:TextureSource types:Tile node:Content2D labelTextZrecords:PlacedLine " +
+	"types:TextureSource types:Tile nodeZrecords:Content2D labelTextZrecords:PlacedLine " +
 	"textLayoutZshapeStore:WrapSlot fontZfiles:LoadedPath fontZfiles:PeekedPath";
 
 function keys(paths: [string, string][]): string {
