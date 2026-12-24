@@ -99,7 +99,8 @@ export function drawTail(
 			TailStage.Reflections => {
 				const reflections: FrameReflections | null = renderer.reflections;
 				if (reflections !== null) {
-					reflections.draw(renderer.core, items, lit, depth, depthView, screenTriangle(renderer));
+					const triangle: uint32 = screenTriangle(renderer);
+					reflections.draw(renderer.core, items, lit, depth, depthView, triangle);
 				}
 			},
 			TailStage.BeforeToneMap =>
@@ -139,8 +140,8 @@ function mixOutline(renderer: ForwardRenderer, outline: ForwardOutlinePass): voi
 	frame.handOn();
 }
 
-// What the GPU timer calls the effect at `place` of the list setEffects was given: a literal, because a
-// frame builds no string.
+// What the GPU timer calls the effect at `place` of the list setEffects was given: a literal,
+// because a frame builds no string.
 function effectName(place: int32): string {
 	return match (place) {
 		0 => "app effect 0", 1 => "app effect 1", 2 => "app effect 2", 3 => "app effect 3",

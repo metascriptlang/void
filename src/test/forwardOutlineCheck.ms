@@ -33,6 +33,7 @@ import {
 	closeContext,
 } from "../void3d/draw";
 import { Material, Phase } from "../void3d/material";
+import { drawsNormals } from "../void3d/surfaceNormals";
 import { RenderState, BlendMode, Compare } from "../gpu/state";
 
 const CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
@@ -287,6 +288,23 @@ test "forwardOutline Heaps48circle RGB width operator and affine complement" {
 	}
 	assert outlineWidthCoverage((x, y) => 0.0, 0.0, 0.0, 16.0) == 0.0;
 	assert outlineWidthCoverage((x, y) => 1.0, 0.0, 0.0, 1.0) == 1.0;
+}
+
+test "every pbr material's normals have a program, still and morphed" {
+	let seen: int32 = 0;
+	for (const program of [Program.Lit, Program.LitTextured]) {
+		for (let bits = 0; bits < 64; bits++) {
+			const key: ProgramKey = {
+				...ProgramKey.of(program), pbr: true, normalMap: (bits & 1) != 0,
+				pbrMaps: (bits & 2) != 0, parallax: (bits & 4) != 0, occlusionUvB: (bits & 8) != 0,
+				skinned: (bits & 16) != 0, premultiplied: (bits & 32) != 0,
+			};
+			if (!declares(key)) { continue; }
+			seen += 1;
+			assert drawsNormals(key, false) && drawsNormals(key, true), key.describe();
+		}
+	}
+	assert seen >= 18, `${seen}`;
 }
 
 test "forwardOutline width screen reflection has own four-float block" {

@@ -9,7 +9,7 @@ import {
 	RenderTarget, Sampler, ColorAttachment, DepthAttachment, TargetLayout, NO_DEPTH,
 	beginPass,
 } from "../gpu/target";
-import { Program, ProgramKey } from "./gpu3d";
+import { Program } from "./gpu3d";
 import { TypedBlock } from "./material";
 import { DrawContext, DrawItem, MaterialId, writeBlock } from "./draw";
 import { OutlineMaskParams, OutlineMixParams, OutlineWidthParams } from "./post3d";
@@ -17,7 +17,7 @@ import { stopOnFailedWrite } from "./uniformPool";
 import { uniformSize } from "../shader/uniform";
 import { ListPart } from "./passList";
 import { Renderer, RendererError } from "./renderer";
-import { drawNormals, drawsNormals } from "./surfaceNormals";
+import { drawNormals } from "./surfaceNormals";
 import {
 	screenState,
 	addScreenMaterial,
@@ -155,6 +155,11 @@ const OUTLINE_NORMALS_LAYOUT: TargetLayout = {
 };
 const NORMAL_CLEAR: Vec4 = { x: 0.5, y: 0.5, z: 0.5, w: 0.0 };
 
+// Reached only through `reserve`, so an app that never turns the outline on links none of it.
+export interface ApartNormals {
+	draw: (core: Renderer, items: Readonly<Span<DrawItem>>, part: ListPart) => void;
+}
+
 export interface ForwardOutlinePass {
 	normal: RenderTarget;
 	depth: RenderTarget;
@@ -177,20 +182,15 @@ export interface ForwardOutlinePass {
 	together: ListPart;
 	apart: ListPart;
 	normalColors: Vec<ColorAttachment>;
-	drawsApart: (key: ProgramKey) => boolean;
-	drawApart: (
-		core: Renderer, items: Readonly<Span<DrawItem>>, order: Readonly<Span<int32>>,
-	) => void;
+	apartNormals: ApartNormals;
 }
 
 // A pbr program would write its normal in twice its rows, so its items draw theirs once more, as
 // Heaps' NormalPass does those of every material (h3d/scene/fwd/Renderer.hx).
-function normalsOf(key: ProgramKey): boolean { return key.pbr && drawsNormals(key, false); }
-
 function drawNormalsApart(
-	core: Renderer, items: Readonly<Span<DrawItem>>, order: Readonly<Span<int32>>,
+	core: Renderer, items: Readonly<Span<DrawItem>>, part: ListPart,
 ): void {
-	drawNormals(core.context, items, order, OUTLINE_NORMALS_LAYOUT,
+	drawNormals(core.context, items, part.order[0..part.order.length], OUTLINE_NORMALS_LAYOUT,
 		[core.cameraBlock, core.frameBlock]);
 }
 
@@ -219,7 +219,7 @@ export function reserve(this typeof ForwardOutlinePass, context: DrawContext): F
 		widthColors: new Array(1),
 		sceneDepth: NO_DEPTH, translucentDepth: NO_DEPTH,
 		together: { order: [], bins: [] }, apart: { order: [], bins: [] },
-		normalColors: new Array(1), drawApart: drawNormalsApart, drawsApart: normalsOf,
+		normalColors: new Array(1), apartNormals: { draw: drawNormalsApart },
 	};
 }
 

@@ -3,9 +3,10 @@ import { Compare } from "../../gpu/state";
 import { Material, Phase } from "../material";
 import { TargetLayout, beginPass } from "../../gpu/target";
 import { DrawContext, DrawItem } from "../draw";
-import { ForwardOutlinePass, OUTLINE_SCENE_LAYOUT } from "../forwardOutline";
+import { ApartNormals, ForwardOutlinePass, OUTLINE_SCENE_LAYOUT } from "../forwardOutline";
 import { ToneMapPass, linearBackground } from "../toneMap";
 import { shows } from "../sky";
+import { ListPart } from "../passList";
 import { Renderer, drawPhase } from "../renderer";
 import {
 	ForwardRenderer,
@@ -65,12 +66,14 @@ export function drawOutlined(
 	beginPass(outline.sceneColors, outline.sceneDepth, "scene");
 	drawPhase(core, Phase.Opaque, items, opaqueLayout, 0, outline.together);
 	endPass();
-	if (outline.apart.order.length > 0) {
+	const apart: ListPart = outline.apart;
+	if (apart.order.length > 0) {
 		beginPass(outline.translucentColors, outline.translucentDepth, "scene without normals");
-		drawPhase(core, Phase.Opaque, items, layout, 0, outline.apart);
+		drawPhase(core, Phase.Opaque, items, layout, 0, apart);
 		endPass();
 		beginPass(outline.normalColors, outline.translucentDepth, "normals");
-		outline.drawApart(core, items, outline.apart.order[0..outline.apart.order.length]);
+		const normals: ApartNormals = outline.apartNormals;
+		normals.draw(core, items, apart);
 		endPass();
 	}
 	if (core.phaseCount(Phase.Alpha) + core.phaseCount(Phase.Additive) > 0 ||

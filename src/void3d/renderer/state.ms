@@ -64,11 +64,9 @@ export interface Renderer {
 	// The scene passes draw into an HDR target: scene programs write linear colour, and the
 	// preset that set this exposes and encodes it in its own pass.
 	linearOutput: boolean;
-	// Forward's enabled outline draws opaque meshes with their normal MRT variants.
+	// Forward's enabled outline draws opaque meshes with their normal MRT variants, but for the pbr
+	// ones, whose normals are a pass of their own (forwardOutline.ms).
 	normalMrt: boolean;
-	// Which opaque keys then draw without, their normals being a pass of the preset's; null for
-	// none.
-	normalsApart: ((key: ProgramKey) => boolean) | null;
 	// Whether the preset traces the frame in the camera's view after it.
 	reflected: boolean;
 	frameValues: Vec<float32>;

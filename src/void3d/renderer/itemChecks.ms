@@ -204,9 +204,8 @@ function pairProgram(
 		return Result.err(RendererError.StencilTarget);
 	}
 	const sun: DirShadowMap | null = renderer.shadow;
-	const apart = renderer.normalsApart;
-	const withNormals: boolean = renderer.normalMrt && material.phase == Phase.Opaque &&
-		!(apart !== null && apart(material.program));
+	const withNormals: boolean =
+		renderer.normalMrt && material.phase == Phase.Opaque && !material.program.pbr;
 	const drawn: Result<ProgramKey, ProgramError> = drawnIn(material.program, renderer.preset,
 		shadowed, withNormals,
 		sun !== null && sun.samplingKind == ShadowSamplingKind.Pcf5);

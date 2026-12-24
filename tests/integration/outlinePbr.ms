@@ -172,7 +172,7 @@ function init(): void {
 	});
 	setOutlineBlend(renderer, 1.0);
 	const pass = renderer.outline;
-	if (off && pass !== null) { pass.drawApart = (_core, _items, _order): void => {}; }
+	if (off && pass !== null) { pass.apartNormals = { draw: (_core, _items, _part): void => {} }; }
 	show();
 }
 

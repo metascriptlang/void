@@ -143,13 +143,18 @@ export function drawPhase(
 	}
 	let scene: SceneTexture = { ...sceneTextureOf(renderer), depthView: depthView };
 	if (renderer.occluded && phase == Phase.Opaque) { scene.occlusion = renderer.occlusion; }
-	const count: int32 = part !== null ? part.order.length as int32 : renderer.phaseCount(phase);
-	const order: Span<int32> =
-		part !== null ? part.order[0..count] : renderer.listOf(phase).indices[0..count];
-	const bins: Span<int32> =
-		part !== null ? part.bins[0..count] : renderer.listOf(phase).bins[0..count];
+	if (part !== null) {
+		drawPassList(
+			renderer.context, part.order[0..part.order.length], part.bins[0..part.bins.length],
+			items, renderer.drawn, targets, late ? renderer.lateGlobals : renderer.sceneGlobals,
+			scene, renderer.frameCulls, renderer.resident,
+		);
+		return;
+	}
+	const count: int32 = renderer.phaseCount(phase);
 	drawPassList(
-		renderer.context, order, bins, items,
+		renderer.context, renderer.listOf(phase).indices[0..count],
+		renderer.listOf(phase).bins[0..count], items,
 		renderer.drawn, targets, late ? renderer.lateGlobals : renderer.sceneGlobals,
 		scene, renderer.frameCulls, renderer.resident,
 	);
