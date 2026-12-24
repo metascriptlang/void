@@ -29,25 +29,17 @@ test "the kb shape context port reproduces the digest recorded from the C over t
 
 when (js) {
 } else {
-	import { sfntSourceRead, sfntSourceSize } from "../void2d/sfntSource";
+	import { fontFileBytes } from "./fontFile";
 	import { KB_SHAPE_PINS } from "./kbShapePins";
 
-	function readBytes(path: string): uint8[] {
-		const size = sfntSourceSize(path);
-		if (size < 0) { throw new Error(`cannot read ${path}`); }
-		const bytes: uint8[] = new Array<uint8>(size as int32);
-		if (size > 0 && !sfntSourceRead(path, 0, bytes)) { throw new Error(`cannot read ${path}`); }
-		return bytes;
-	}
-
 	test "the kb shape context port reproduces the digests recorded from the C over the repo fonts" {
-		const asset = readBytes("assets/font.ttf");
+		const asset = fontFileBytes("assets/font.ttf");
 		const fallback = kbFontFromMemory(asset[0..asset.length], 0);
 		let bad: int32 = 0;
 		for (const pin of KB_SHAPE_PINS) {
 			const path = pin.split(" ")[0];
 			if (path == "configFixture" || path == "lookupFixture") { continue; }
-			const got = digestOfBytes(readBytes(path), fallback);
+			const got = digestOfBytes(fontFileBytes(path), fallback);
 			if (`${got}` != kbShapePinned(path)) {
 				bad++;
 				console.log(`DIFFERS ${path}: ${got} vs ${kbShapePinned(path)}`);

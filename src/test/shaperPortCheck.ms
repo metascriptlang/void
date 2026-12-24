@@ -1,4 +1,3 @@
-import { readDir } from "std/fs";
 import { holdFontFile } from "./fontFile";
 import { colourBuilt, holdFaceBytes, loadFace, syntheticFace } from "../void2d/face";
 import { KB_CONFIG_FIXTURE_HEX } from "./kbConfigFixtures";
@@ -34,8 +33,8 @@ function check(count: Count, label: string, face: int32): void {
 test "shaper.ms reproduces the digests recorded from shaper.c over every face the repo loads" {
 	const count = new Count();
 	let files: string[] = ["assets/font.ttf"];
-	for (const path of fontFiles("tests/fonts/")) { files.push(path); }
-	for (const path of fontFiles("tests/fonts/cmap/")) { files.push(path); }
+	for (const path of fontFilesIn("tests/fonts/")) { files.push(path); }
+	for (const path of fontFilesIn("tests/fonts/cmap/")) { files.push(path); }
 	for (const path of files) {
 		holdFontFile(path);
 		for (let index: int32 = 0; index < (path.endsWith(".ttc") ? 3 : 1); index++) {

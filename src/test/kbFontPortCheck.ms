@@ -47,35 +47,19 @@ test "the kb font port reproduces the digests recorded from the C over the byte 
 
 when (js) {
 } else {
-	import { readDir } from "std/fs";
-	import { sfntSourceRead, sfntSourceSize } from "../void2d/sfntSource";
+	import { fontFilesIn } from "./fontFolder";
+	import { fontFileBytes } from "./fontFile";
 
 	function fontFiles(): string[] {
-		let files: string[] = ["assets/font.ttf"];
-		for (const dir of ["tests/fonts/", "tests/fonts/cmap/"]) {
-			let names: string[] = readDir(dir);
-			names.sort();
-			for (const name of names) {
-				if (name.endsWith(".ttf") || name.endsWith(".otf") || name.endsWith(".ttc")) {
-					files.push(dir + name);
-				}
-			}
-		}
-		return files;
-	}
-
-	function readBytes(path: string): uint8[] {
-		const size = sfntSourceSize(path);
-		if (size < 0) { throw new Error(`cannot read ${path}`); }
-		const bytes: uint8[] = new Array<uint8>(size as int32);
-		if (size > 0 && !sfntSourceRead(path, 0, bytes)) { throw new Error(`cannot read ${path}`); }
-		return bytes;
+		return [
+			"assets/font.ttf", ...fontFilesIn("tests/fonts/"), ...fontFilesIn("tests/fonts/cmap/"),
+		];
 	}
 
 	test "the kb font port reproduces the digests recorded from the C over the repo font files" {
 		let bad: int32 = 0;
 		for (const path of fontFiles()) {
-			const got = kbFontDigestOf(readBytes(path), skipsOf(path));
+			const got = kbFontDigestOf(fontFileBytes(path), skipsOf(path));
 			if (`${got}` != pinned(path)) {
 				bad++;
 				console.log(`DIFFERS ${path}: ${got} vs ${pinned(path)}`);

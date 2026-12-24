@@ -113,21 +113,13 @@ test "the sfnt peek over byte fixtures, truncations and flips keeps its pinned d
 // A font file is read only where the target has files: js holds faces as bytes.
 when (js) {
 } else {
-	import { readDir } from "std/fs";
+	import { fontFilesIn } from "./fontFolder";
 
 	function fontFiles(): string[] {
-		let files: string[] = ["assets/font.ttf"];
-		for (const dir of ["tests/fonts/", "tests/fonts/cmap/"]) {
-			let names: string[] = readDir(dir);
-			names.sort();
-			for (const name of names) {
-				if (name.endsWith(".ttf") || name.endsWith(".otf") || name.endsWith(".ttc")) {
-					files.push(dir + name);
-				}
-			}
-		}
-		files.push("tests/fonts/cmap/missing.ttf");
-		return files;
+		return [
+			"assets/font.ttf", ...fontFilesIn("tests/fonts/"), ...fontFilesIn("tests/fonts/cmap/"),
+			"tests/fonts/cmap/missing.ttf",
+		];
 	}
 
 	function digestOfFiles(): uint32 {

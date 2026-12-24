@@ -10,23 +10,15 @@ test "the kb lookup port reproduces the digest recorded from the C over the look
 
 when (js) {
 } else {
-	import { sfntSourceRead, sfntSourceSize } from "../void2d/sfntSource";
+	import { fontFileBytes } from "./fontFile";
 	import { KB_LOOKUP_PINS } from "./kbLookupPins";
-
-	function readBytes(path: string): uint8[] {
-		const size = sfntSourceSize(path);
-		if (size < 0) { throw new Error(`cannot read ${path}`); }
-		const bytes: uint8[] = new Array<uint8>(size as int32);
-		if (size > 0 && !sfntSourceRead(path, 0, bytes)) { throw new Error(`cannot read ${path}`); }
-		return bytes;
-	}
 
 	test "the kb lookup port reproduces the digests recorded from the C over the repo fonts" {
 		let bad: int32 = 0;
 		for (const pin of KB_LOOKUP_PINS) {
 			const path = pin.split(" ")[0];
 			if (path == "fixture") { continue; }
-			const got = kbLookupDigestOfBytes(readBytes(path), 0, [], 3, 16);
+			const got = kbLookupDigestOfBytes(fontFileBytes(path), 0, [], 3, 16);
 			if (`${got}` != kbLookupPinned(path)) {
 				bad++;
 				console.log(`DIFFERS ${path}: ${got} vs ${kbLookupPinned(path)}`);
