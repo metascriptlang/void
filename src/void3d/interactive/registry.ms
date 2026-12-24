@@ -150,7 +150,7 @@ export function checkFocus(
 	if (!shownUnderRoot(scene, interactives.focused)) { interactives.blurInto(events); }
 }
 
-function shownUnderRoot(scene: Scene3D, node: NodeId3D): boolean {
+export function shownUnderRoot(scene: Scene3D, node: NodeId3D): boolean {
 	let at: int32 = node.index;
 	while (scene.parents[at] != NO_NODE_3D) {
 		if (!scene.flags[at].has(NodeFlag.Visible)) { return false; }

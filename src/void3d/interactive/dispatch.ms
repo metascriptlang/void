@@ -10,6 +10,7 @@ import {
 } from "./events";
 import { PointerState } from "./pointerState";
 import { Interactives } from "./registry";
+import { addShapeHits, refined, shapedNodes } from "./shapes";
 
 // PENDING3D: interactive-state-per-pointer
 export function dispatchPointers(
@@ -276,7 +277,8 @@ function rankedHits(
 		return Result.ok(move ranked);
 	}
 	const ray: Ray = camera.view.rayFromScreen(x, y, camera.blit);
-	const hits: Vec<PickHit> = try pickEachOn(scene, ray, DEFAULT_LAYERS);
+	let hits: Vec<PickHit> = try pickEachOn(scene, ray, DEFAULT_LAYERS, interactives.shapedNodes());
+	interactives.addShapeHits(scene, ray, hits);
 	let top: int32 = 0;
 	for (let i = 0; i < (hits.length as int32); i++) {
 		const priority: int32 = interactives.settingsOf(hits[i].owner).priority;
@@ -284,9 +286,10 @@ function rankedHits(
 	}
 	for (const hit of hits) {
 		if (interactives.settingsOf(hit.owner).priority != top) { continue; }
+		const placed: PickHit = interactives.refined(scene, ray, hit);
 		let at: int32 = ranked.length as int32;
-		while (at > 0 && ranked[at - 1].distance > hit.distance) { at = at - 1; }
-		ranked.splice(at, 0, hit);
+		while (at > 0 && ranked[at - 1].distance > placed.distance) { at = at - 1; }
+		ranked.splice(at, 0, placed);
 	}
 	return Result.ok(move ranked);
 }

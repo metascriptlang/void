@@ -1,5 +1,5 @@
 export {
-	ANY_POINTER, InteractiveSettings, PointerAction, KeyAction, KeyInput, PointerInput,
+	ANY_POINTER, HitShape, InteractiveSettings, PointerAction, KeyAction, KeyInput, PointerInput,
 	InteractiveEventKind, InteractiveEvent, PointerCamera, defaults,
 } from "./interactive/events";
 export {

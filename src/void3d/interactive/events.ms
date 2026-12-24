@@ -2,7 +2,12 @@ import { Vec3, vec3 } from "../../math/math3d";
 import { MouseButton, MouseCursor } from "../../platform/appEvent";
 import { LowResView } from "../blit";
 import { CameraView } from "../camera";
+import { Ray } from "../ray";
 import { NodeId3D } from "../scene";
+
+// How far along `ray` a shape is met, negative for a miss: any collider here over its own values,
+// in the node's own space.
+export type HitShape = (ray: Ray) => float32;
 
 export struct InteractiveSettings {
 	priority: int32;
@@ -10,6 +15,12 @@ export struct InteractiveSettings {
 	propagateEvents: boolean;
 	cancelEvents: boolean;
 	enableRightButton: boolean;
+	// Heaps' Interactive.shape: what a pointer meets in place of the node's meshes, which it then
+	// passes through; the node needs none. Null meets the meshes.
+	shape: HitShape | null;
+	// Heaps' preciseShape: where several are met, how near this one is; unmet, it stands behind the
+	// others.
+	preciseShape: HitShape | null;
 }
 
 export function defaults(this typeof InteractiveSettings): InteractiveSettings {
@@ -19,6 +30,8 @@ export function defaults(this typeof InteractiveSettings): InteractiveSettings {
 		propagateEvents: false,
 		cancelEvents: false,
 		enableRightButton: false,
+		shape: null,
+		preciseShape: null,
 	};
 }
 

@@ -20,6 +20,7 @@ import {
 	InteractiveSettings,
 	InteractiveEvent,
 	InteractiveEventKind,
+	HitShape,
 	PointerAction,
 	PointerCamera,
 	PointerInput,
@@ -41,6 +42,8 @@ import {
 } from "../void3d/interactive";
 import { contextOf, writeTables } from "./drawHelpers";
 import { DrawContext } from "../void3d/draw";
+import { Ray } from "../void3d/ray";
+import { Sphere3D, rayIntersection } from "../void3d/sphere";
 
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 
@@ -240,6 +243,52 @@ test "a front node blocks the one behind unless it propagates, cancels or ranks 
 	setInteractive(fx.interactives, fx.scene, fx.k,
 		{ ...InteractiveSettings.defaults(), priority: 1 });
 	assert run(fx, [at(fx, PointerAction.Release, 0.0)]) == "Release:K Click:K";
+}
+
+function ball(radius: float32): HitShape {
+	const sphere: Sphere3D = { center: vec3(0.0, 0.0, 0.0), radius: radius };
+	return (ray: Ray): float32 => {
+		const met = sphere.rayIntersection(ray);
+		return met.ok ? met.value : -1.0;
+	};
+}
+
+function shaped(shape: HitShape, precise: HitShape | null = null): InteractiveSettings {
+	return { ...InteractiveSettings.defaults(), shape: shape, preciseShape: precise };
+}
+
+test "a node with a shape is hit by it, with no mesh, and where the node's own scale puts it" {
+	const fx = fixture();
+	const place: Transform3D = Transform3D.fromTranslation(vec3(-1.0, 0.5, 0.0));
+	const node = addGroup(fx.scene, fx.scene.rootId(), place);
+	setInteractive(fx.interactives, fx.scene, node, shaped(ball(0.2)));
+	assert run(fx, [at(fx, PointerAction.Move, -0.9)]) == "Move:? Over:?";
+	assert isOver(fx.interactives, 0, node);
+	assert run(fx, [at(fx, PointerAction.Move, -0.7)]) == "Out:?";
+	setLocal(fx.scene, node, { ...place, scale: vec3(2.0, 2.0, 2.0) });
+	assert run(fx, [at(fx, PointerAction.Move, -0.7)]) == "Move:? Over:?";
+	const push = at(fx, PointerAction.Push, -1.0);
+	const events = dispatchPointers(fx.interactives, fx.scene, fx.camera, [push]);
+	assert events.ok && (events.value[0].point - vec3(-1.0, 0.5, 0.4)).length() < 0.03;
+	setVisible(fx.scene, node, false);
+	assert run(fx, [at(fx, PointerAction.Move, -0.7)]) == "Out:?";
+}
+
+test "a shape stands in place of the node's meshes, past them and through them" {
+	const fx = fixture();
+	setInteractive(fx.interactives, fx.scene, fx.a, shaped(ball(0.9)));
+	assert run(fx, [at(fx, PointerAction.Move, -2.7)]) == "Move:A Over:A";
+	setInteractive(fx.interactives, fx.scene, fx.f, shaped((_ray: Ray): float32 => -1.0));
+	assert run(fx, [at(fx, PointerAction.Move, 0.0)]) == "Move:K Out:A Over:K";
+}
+
+test "of two shapes met, the one whose precise shape is missed comes last" {
+	const fx = fixture();
+	setInteractive(fx.interactives, fx.scene, fx.f, shaped(ball(0.9)));
+	setInteractive(fx.interactives, fx.scene, fx.k, shaped(ball(0.9)));
+	assert run(fx, [at(fx, PointerAction.Move, 0.0)]) == "Move:F Over:F";
+	setInteractive(fx.interactives, fx.scene, fx.f, shaped(ball(0.9), ball(0.1)));
+	assert run(fx, [at(fx, PointerAction.Move, 0.0)]) == "Move:K Out:F Over:K";
 }
 
 test "the wheel goes to the node under the pointer and nowhere when nothing is hit" {

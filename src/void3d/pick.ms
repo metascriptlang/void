@@ -94,8 +94,9 @@ export function pickNearestOn(
 	return Result.ok(best);
 }
 
+// `except` are nodes whose meshes are not tested.
 export function pickEachOn(
-	scene: Scene3D, ray: Ray, layers: uint32,
+	scene: Scene3D, ray: Ray, layers: uint32, except: Readonly<Span<int32>>,
 ): Result<Vec<PickHit>, PickError> {
 	scene.requireOpen("pickEachOn");
 	const _synced: int32 = try syncForPick(scene);
@@ -108,7 +109,7 @@ export function pickEachOn(
 		const index: int32 = scene.stack[top];
 		if (!scene.flags[index].has(NodeFlag.Visible)) { continue; }
 		const owner: int32 = scene.ownerOnLayers(index, layers);
-		if (owner != NO_NODE_3D) {
+		if (owner != NO_NODE_3D && !holds(except, owner)) {
 			const hit: MeshHit = try scene.nodeHit(index, ray);
 			if (hit.distance >= 0.0) {
 				const found: PickHit = scene.pickHitOf(owner, index, hit);
@@ -161,6 +162,11 @@ function pickHitOf(this scene: Scene3D, owner: int32, mesh: int32, hit: MeshHit)
 		point: hit.point,
 		uv: hit.uv,
 	};
+}
+
+function holds(nodes: Readonly<Span<int32>>, index: int32): boolean {
+	for (const node of nodes) { if (node == index) { return true; } }
+	return false;
 }
 
 function indexOfOwner(hits: Readonly<Span<PickHit>>, owner: int32): int32 {
