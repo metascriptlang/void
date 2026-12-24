@@ -345,7 +345,7 @@ row and two three-value port rows silently mismatch rather than failing usefully
 - **The mesh read is the node's current one.** `pickNearest(scene, meshData, materials, ray)` takes the DrawContext's two tables as spans and reads `scene.meshes[payload]` at the moment of the tap. A baked frame that `syncMeshFrame` swapped in is the geometry tested, and an external mesh (empty `MeshData`, empty bounds) is never hit. A mesh or material index outside the tables is `PickError.MeshOutOfRange` / `MaterialOutOfRange`, not a miss. `pickNearest` syncs world matrices first, as `collectLights` does.
 - **The box builders faced inward on three sides, and now face outward.** `addBox`'s top, right and left quads and `addPlane`'s quad were wound clockwise seen from outside, against the counter-clockwise front `gpu3d.c` sets. The front and back quads were already right. The campfire draws them with `Face.None`, so no image showed it; the triangle test found it. They are rewound by reversing each quad's corner order, and **all 28 capture frames stayed byte-identical**: a triangle's edges and its vertex attributes are the same in either order. "every face addBox and addPlane build faces outward" tests all five sides and the plane under both cullings.
 - **`ray-bounds-parallel-on-face`**, measured against real Heaps. A ray with a zero direction component on an axis, running along that axis's face plane, divides 0 by 0 in Heaps. `hxd.Math.min`/`max` return their first argument against a NaN, so on the max face every such ray misses and on the min face every one hits. The port counts both faces as inside the slab. `bounds-ray-on-max-face-crossing` gives Heaps 0 and the port 1; `bounds-ray-on-min-face-outside` gives Heaps 1 and the port 0.
-- **Not ported:** `Interactive`'s `preciseShape` and `showDebug` (its events, cursor, `priority` and `propagateEvents` came later, in [Interactive: pointer events over picking](#interactive-pointer-events-over-picking-2026-11-04), with the all-hits list as `pickEachOn`; `pickNearest` still keeps only the nearest and allocates nothing); `bestMatch = false`; `Bounds.transform3x3` and `intersection`, which the pick path does not need; `Ray.collide`, `distance`, `intersect` and `collideFrustum`; `Polygon`/`TriPlane` (`PolygonBuffer` works on the index buffer directly and needs no per-triangle precompute); every collider but bounds and triangles; hlphysics.
+- **Not ported:** `Interactive`'s `showDebug` (its events, cursor, `priority`, `propagateEvents`, `shape` and `preciseShape` came later, in [Interactive: pointer events over picking](#interactive-pointer-events-over-picking-2026-11-04), with the all-hits list as `pickEachOn`; `pickNearest` still keeps only the nearest and allocates nothing); `bestMatch = false`; `Bounds.transform3x3` and `intersection`, which the pick path does not need; `Ray.collide`, `distance`, `intersect` and `collideFrustum`; `Polygon`/`TriPlane` (`PolygonBuffer` works on the index buffer directly and needs no per-triangle precompute); every collider but bounds and triangles; hlphysics.
 - **No second screen mapping.** The campfire keeps the `CameraView` and the shifted `LowResView` the last frame was drawn with. `campfireTap(x, y)` takes host pixels, rows counted from the top as sokol_app and Android deliver them. It flips the row on GL, whose blit counts rows from the bottom, then calls `rayFromScreen` through that pair and `pickNearest`. `campfirePixelOf(node)` goes the other way, and is a `Result` that refuses a stale or non-mesh node.
 
 **Acceptance, at tree `25796ff5`** (*test(void3d): pin mirrored parents and two-sided picks against Heaps*). The gate is GREEN with 1 skip (device).
@@ -372,7 +372,7 @@ row and two three-value port rows silently mismatch rather than failing usefully
 - **PENDING3D** has 19 rows.
 
 **Still missing after M10.**
-- **No hit proxy.** Nothing picks by anything but exact triangles. Heaps' `Interactive.shape` lets a model carry a fattened or bounds-only shape, and a thin log at 360 texels on a phone will want one; it belongs in a side table beside `meshes`.
+- **A hit proxy came later**, for pointer events: `InteractiveSettings.shape` ([Interactive](#interactive-pointer-events-over-picking-2026-11-04)). `pickNearest` still picks by exact triangles alone.
 - **Nothing picks billboards:** the grass, the flame, and M11's particles have no CPU geometry.
 - **Cost.** A pick walks the whole tree and re-walks each mesh's parent chain for its owner, O(nodes × depth), with one matrix inverse per pickable mesh. Untimed; at tens of nodes it is nothing.
 - **No `DrawContext` overload.** Nothing yet stops a caller passing one context's `meshData` with another's `materials`.
@@ -2987,7 +2987,7 @@ stays in `textureAlphas`, which is void3d's.
 - **PENDING3D** has 19 rows.
 
 **Still missing after M10.**
-- **No hit proxy.** Nothing picks by anything but exact triangles. Heaps' `Interactive.shape` lets a model carry a fattened or bounds-only shape, and a thin log at 360 texels on a phone will want one; it belongs in a side table beside `meshes`.
+- **A hit proxy came later**, for pointer events: `InteractiveSettings.shape` ([Interactive](#interactive-pointer-events-over-picking-2026-11-04)). `pickNearest` still picks by exact triangles alone.
 - **Nothing picks billboards:** the grass, the flame, and M11's particles have no CPU geometry.
 - **Cost.** A pick walks the whole tree and re-walks each mesh's parent chain for its owner, O(nodes × depth), with one matrix inverse per pickable mesh. Untimed; at tens of nodes it is nothing.
 - **No `DrawContext` overload.** Nothing yet stops a caller passing one context's `meshData` with another's `materials`.
@@ -8389,6 +8389,12 @@ host.setCursor(interactives.cursorOf(0));
   set and then `ReleaseOutside`. A pointer that did not move this frame is checked again at its
   place (`Check`), so a node moving under a still pointer gets `Over` and `Out`; `Leave` (the
   window's out) sends `Out` to all.
+- `shape` is Heaps' `Interactive.shape`: how far along a ray, in the node's own space, the node is met,
+  in place of its triangles. A thin log takes a fat capsule, a skinned body a few capsules with no
+  skinning on the CPU, a trigger with no mesh a box:
+  `{ ...InteractiveSettings.defaults(), shape: (ray) => box.rayIntersection(ray) }`. `preciseShape`
+  orders several shapes met at once, and one whose precise shape is missed comes last
+  (`Scene.rayCastEventTargets`).
 - State is per pointer, as bevy_picking keeps its hover map and button state per `PointerId`;
   Heaps has one mouse. `propagateEvents` is Bevy's `!Pickable.should_block_lower`. The cursor is
   the first hovered node's (`selectCursor`), from Void's own `MouseCursor`.
