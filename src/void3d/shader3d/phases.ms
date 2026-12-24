@@ -71,8 +71,26 @@ export struct LightIncoming {
 	diffuse: Vec3f;
 }
 
+// The same site on a pbr surface, once for the sun, each other directional light and each light
+// record: `radiance` is the light's linear colour with its power, cone, cookie and falloff,
+// `attenuation` the shadow factor, `view` and `direction` point to the eye and the light, and
+// `light` is Void's term, diffuse and specular with the albedo in, which a segment replaces whole.
+export struct PbrLightIncoming {
+	normal: Vec3f;
+	position: Vec3f;
+	albedo: Vec3f;
+	metalness: float32;
+	roughness: float32;
+	view: Vec3f;
+	direction: Vec3f;
+	radiance: Vec3f;
+	attenuation: float32;
+	light: Vec3f;
+}
+
 // The ambient term before any light is added, linear, per surface point: a segment replaces
-// `light` (a hemisphere from the normal, as Godot's fragment() adds to EMISSION).
+// `light` (a hemisphere from the normal, as Godot's fragment() adds to EMISSION). On a pbr surface
+// it is the light that reaches the surface, and under an environment it is not asked.
 export struct AmbientIncoming {
 	normal: Vec3f;
 	position: Vec3f;

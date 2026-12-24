@@ -42,6 +42,7 @@ export {
 	VertexWorld,
 	SurfaceIncoming,
 	LightIncoming,
+	PbrLightIncoming,
 	AmbientIncoming,
 } from "./shader3d/phases";
 export { CopyInput, CopyBindings, copyFs } from "./shader3d/copy";

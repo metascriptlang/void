@@ -5,7 +5,7 @@ import {
 } from "../shader/std";
 import { samplerSlotMask, textureSlotMask, uniformSlotMask } from "../gpu/door";
 import {
-	AmbientIncoming, LightIncoming, LitShaded, SurfaceIncoming, SurfaceTexel, VertexWorld,
+	AmbientIncoming, LightIncoming, LitShaded, PbrLightIncoming, SurfaceIncoming, SurfaceTexel, VertexWorld,
 } from "../void3d/shader3d";
 import { Program } from "../void3d/program";
 import {
@@ -124,6 +124,19 @@ appMaterial(skinnedToonFamily, ["lit", "skinLit", "skinPixelArtLit", "skinLitTex
 
 appMaterial(castingToonFamily, ["lit", "litShadowed", "shadowLit", "skinLit", "skinLitShadowed", "skinShadowLit"], [raised, stepped, hemisphere]);
 
+// The toon light on a pbr surface, where a segment replaces the diffuse and the specular together.
+function steppedPbr(light: PbrLightIncoming, b: ToonBindings): PbrLightIncoming {
+	const level = step(b.toonParams.ramp.x, dot(light.normal, light.direction)) * light.attenuation;
+	return {
+		normal: light.normal, position: light.position, albedo: light.albedo,
+		metalness: light.metalness, roughness: light.roughness, view: light.view,
+		direction: light.direction, radiance: light.radiance, attenuation: light.attenuation,
+		light: light.albedo * light.radiance * level,
+	};
+}
+
+appMaterial(pbrToonFamily, ["litPbr", "litTexturedPbrMapsNormalMapShadowed", "skinLitPbr", "shadowLit"], [raised, steppedPbr, hemisphere]);
+
 struct RaysBlock {
 	glow: Vec4f;
 }
@@ -218,6 +231,11 @@ test "a family with colour segments receives and casts through its shadow rows, 
 	}
 	const cast = casterOf(castingToonFamily);
 	assert cast.ok && cast.value == 1;
+}
+
+test "a pbr row reads the block of an app's light and ambient" {
+	assert pbrToonFamily.programs.length == 4;
+	for (const program of pbrToonFamily.programs) { assert pbrToonFamily.slotIn(program) >= 0; }
 }
 
 when (voidDummy) {
