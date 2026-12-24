@@ -71,6 +71,12 @@ export function longestTextureSide(): int32 {
 	return current.limits().maxTextureDimension2D;
 }
 
+// How many storage buffers a vertex stage can read on the device set up now.
+export function vertexStorageBuffers(): int32 {
+	if (current.id == 0) { stop("vertexStorageBuffers with no device set up"); }
+	return current.limits().maxStorageBuffersInVertexStage;
+}
+
 // The most bytes of a buffer a shader can bind as storage on the device set up now.
 export function largestStorageBinding(): int64 {
 	if (current.id == 0) { stop("largestStorageBinding with no device set up"); }

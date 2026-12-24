@@ -151,6 +151,7 @@ export struct LitAttributes {
 	position: Vec3f;
 	normal: Vec3f;
 	color: Vec4f;
+	@feature(MORPHED) @builtin(vertexIndex) vertexIndex: uint32;
 	@feature(SKINNED) skinJoints: Vec4f;
 	@feature(SKINNED) skinWeights: Vec4f;
 	instanceRow0: Vec4f;
@@ -188,6 +189,7 @@ export struct TexturedAttributes {
 	color: Vec4f;
 	@feature(NORMAL_MAP) tangent: Vec4f;
 	@feature(OCCLUSION_UV_B) uvB: Vec2f;
+	@feature(MORPHED) @builtin(vertexIndex) vertexIndex: uint32;
 	@feature(SKINNED) skinJoints: Vec4f;
 	@feature(SKINNED) skinWeights: Vec4f;
 	instanceRow0: Vec4f;
@@ -423,12 +425,33 @@ export struct JointRow {
 	row2: Vec4f;
 }
 
+// morphStore.ms MORPH_DESCRIPTOR_WORDS and MORPH_OFFSET_FLOATS.
+export struct MorphDescriptor {
+	firstWeight: uint32;
+	firstOffset: uint32;
+	vertexCount: uint32;
+	targetCount: uint32;
+}
+
+export struct MorphWeight {
+	weight: float32;
+}
+
+export struct MorphOffset {
+	position: Vec4f;
+	normal: Vec4f;
+	tangent: Vec4f;
+}
+
 export struct VertexBindings {
 	@binding(0) vertexParams: VertexParams;
 	@binding(7) skinParams: SkinParams;
 	@binding(3) outlineParams: OutlineParams;
 	@binding(14) @access(read) keptRows: KeptRow[];
 	@binding(14) @access(read) jointRows: JointRow[];
+	@binding(16) @access(read) morphWeights: MorphWeight[];
+	@binding(17) @access(read) morphOffsets: MorphOffset[];
+	@binding(18) @access(read) morphDescriptors: MorphDescriptor[];
 }
 
 export struct LitBindings {
@@ -510,6 +533,7 @@ export struct LitKey {
 	@feature(NORMAL_MRT) normalMrt: boolean;
 	@feature(SKINNED) skinned: boolean;
 	@feature(JOINT_STORAGE) jointStorage: boolean;
+	@feature(MORPHED) morphed: boolean;
 	@feature(PREMULTIPLIED) premultiplied: boolean;
 	@feature(UV_TRANSFORM) uvTransform: boolean;
 	@feature(BACK_TEXTURE) backTexture: boolean;
@@ -639,6 +663,35 @@ export function skinWorld(
 		skinRow(b, joints, weights, 0), skinRow(b, joints, weights, 1),
 		skinRow(b, joints, weights, 2), vec4f(0.0, 0.0, 0.0, 1.0),
 	));
+}
+
+// The vectors of a vertex a morph moves, each target's offset times its weight added before the skin
+// (Bevy's mesh.wesl morph_vertex). A morphed instance names its descriptor in the x of its row's
+// colour, which is white for every other instance of a node.
+export struct MorphedVertex {
+	position: Vec3f;
+	normal: Vec3f;
+	tangent: Vec3f;
+}
+
+export function morphVertex(
+	b: VertexBindings, descriptor: float32, vertex: uint32, base: MorphedVertex,
+): MorphedVertex {
+	const named = b.morphDescriptors[descriptor as int32];
+	let moved = base;
+	let offsetRow: uint32 = named.firstOffset + vertex;
+	const end: uint32 = named.firstWeight + named.targetCount;
+	for (let at: uint32 = named.firstWeight; at < end; at++) {
+		const weight = b.morphWeights[at].weight;
+		if (weight != 0.0) {
+			const offset = b.morphOffsets[offsetRow];
+			moved.position = moved.position + offset.position.xyz * weight;
+			moved.normal = moved.normal + offset.normal.xyz * weight;
+			moved.tangent = moved.tangent + offset.tangent.xyz * weight;
+		}
+		offsetRow = offsetRow + named.vertexCount;
+	}
+	return moved;
 }
 
 export function instanceWorld(row0: Vec4f, row1: Vec4f, row2: Vec4f): Mat4x4f {
@@ -1053,6 +1106,14 @@ export struct VertexWorld {
 	normal: Vec3f;
 }
 
+function placedIn(matrix: Mat4x4f, shape: MorphedVertex): VertexWorld {
+	return {
+		local: shape.position,
+		position: (matrix * vec4f(shape.position, 1.0)).xyz,
+		normal: skinNormal(matrix, shape.normal),
+	};
+}
+
 export function litVs(input: LitAttributes, b: VertexBindings, key: LitKey): LitVaryings {
 	let matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
 	let color = input.color * input.instanceColor;
@@ -1060,11 +1121,17 @@ export function litVs(input: LitAttributes, b: VertexBindings, key: LitKey): Lit
 		matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
 		color = input.color;
 	}
-	const placed: VertexWorld = {
+	let placed: VertexWorld = {
 		local: input.position,
 		position: (matrix * vec4f(input.position, 1.0)).xyz,
 		normal: skinNormal(matrix, input.normal),
 	};
+	if (key.morphed) {
+		const shape = morphVertex(b, input.instanceColor.x, input.vertexIndex,
+			{ position: input.position, normal: input.normal, tangent: vec3f(0.0) });
+		placed = placedIn(matrix, shape);
+		color = input.color;
+	}
 	const moved = hook(placed);
 	return {
 		worldPosition: moved.position,
@@ -1102,17 +1169,26 @@ export function litTexturedVs(
 		matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
 		color = input.color;
 	}
-	const placed: VertexWorld = {
+	let tangent = vec3f(0.0);
+	if (key.normalMap) { tangent = input.tangent.xyz; }
+	let placed: VertexWorld = {
 		local: input.position,
 		position: (matrix * vec4f(input.position, 1.0)).xyz,
 		normal: skinNormal(matrix, input.normal),
 	};
+	if (key.morphed) {
+		const shape = morphVertex(b, input.instanceColor.x, input.vertexIndex,
+			{ position: input.position, normal: input.normal, tangent: tangent });
+		placed = placedIn(matrix, shape);
+		tangent = shape.tangent;
+		color = input.color;
+	}
 	const moved = hook(placed);
 	return {
 		worldPosition: moved.position,
 		worldNormal: moved.normal,
 		worldTangent: vec4f(
-			upperLeft3x3(matrix) * input.tangent.xyz, input.tangent.w * handednessOf(matrix),
+			upperLeft3x3(matrix) * tangent, input.tangent.w * handednessOf(matrix),
 		),
 		surfaceUv: surfaceUv,
 		surfaceUvB: input.uvB,
@@ -1126,7 +1202,21 @@ export function unlitTexturedVs(
 	b: VertexBindings,
 	key: LitKey,
 ): UnlitTexturedVaryings {
-	if (key.skinned) {
+	if (key.morphed) {
+		let matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
+		if (key.skinned) {
+			matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
+		}
+		const placed = placedIn(matrix, morphVertex(b, input.instanceColor.x, input.vertexIndex,
+			{ position: input.position, normal: input.normal, tangent: vec3f(0.0) }));
+		return {
+			clip: b.vertexParams.viewProj * vec4f(placed.position, 1.0),
+			worldNormal: placed.normal,
+			worldPosition: placed.position,
+			surfaceUv: input.uv,
+			baseColor: input.color,
+		};
+	} else if (key.skinned) {
 		const matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
 		const world = matrix * vec4f(input.position, 1.0);
 		return {
@@ -1268,7 +1358,19 @@ export function outlineDepth(clip: Vec4f, distance: float32): Vec4f {
 
 export function outlineVs(input: LitAttributes, b: VertexBindings, key: LitKey): OutlineVaryings {
 	const shape = b.outlineParams.outlineShape;
-	if (key.skinned) {
+	if (key.morphed) {
+		let matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
+		if (key.skinned) {
+			matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
+		}
+		const placed = placedIn(matrix, morphVertex(b, input.instanceColor.x, input.vertexIndex,
+			{ position: input.position, normal: input.normal, tangent: vec3f(0.0) }));
+		const pushed = outlinePosition(placed.position, placed.normal, shape.x);
+		return {
+			flatColor: b.outlineParams.outlineColor,
+			clip: outlineDepth(b.vertexParams.viewProj * pushed, shape.y),
+		};
+	} else if (key.skinned) {
 		const matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
 		const world = matrix * vec4f(input.position, 1.0);
 		const pushed = outlinePosition(world.xyz, skinNormal(matrix, input.normal), shape.x);

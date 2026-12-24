@@ -1,5 +1,5 @@
 import { Program } from "../program";
-import { Feature, hasDevice, hasFeature } from "../../gpu/feature";
+import { Feature, hasDevice, hasFeature, vertexStorageBuffers } from "../../gpu/feature";
 import { Preset, ProgramKey, withPreset } from "../gpu3d";
 import { declares, linksWhileRunning } from "./programs";
 
@@ -50,6 +50,15 @@ export function isScreenProgram(program: Program): boolean {
 // GLES 3.0 has no storage in the vertex stage.
 export function storesJoints(): boolean {
 	return hasDevice() && hasFeature(Feature.VertexStorage);
+}
+
+// The weights, offsets and descriptors of a morph, beside the joints of a skin (shader3d.ms
+// VertexBindings).
+const MORPHED_STAGE_BUFFERS: int32 = 4;
+
+// Whether the vertex stage adds the morph targets; the CPU deforms the mesh where it does not.
+export function storesMorphs(): boolean {
+	return hasDevice() && vertexStorageBuffers() >= MORPHED_STAGE_BUFFERS;
 }
 
 // `key` as a frame draws it: a skinned one reads the joint buffer where the device stores joints.

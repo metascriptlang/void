@@ -66,6 +66,7 @@ export {
 	residentOf,
 	isScreenProgram,
 	storesJoints,
+	storesMorphs,
 	withStoredJoints,
 	drawnIn,
 	castIn,
@@ -114,6 +115,9 @@ export struct ProgramKey {
 	// The skin's joints are read from one storage buffer at the instance's joint offset, in place
 	// of the per-draw palette block.
 	jointStorage: boolean;
+	// The vertex stage adds the morph targets of the instance's descriptor (morphStore.ms) before
+	// the skin, in place of a mesh the CPU deformed.
+	morphed: boolean;
 	normalMrt: boolean;
 	// Lights the surface with Heaps' direct BRDF (pbrDirect in shader3d.ms) from the material's
 	// metalness, roughness and occlusion (materialBlocks.ms PBR_*) instead of the legacy lambert.
@@ -154,7 +158,7 @@ export function of(this typeof ProgramKey, program: Program): ProgramKey {
 		shadowPcf5: false, noRecordMaps: false, pointLightsOnly: false,
 		uvTransform: false, backTexture: false,
 		dissolve: false, emissive: false,
-		normalMap: false, skinned: false, jointStorage: false, normalMrt: false,
+		normalMap: false, skinned: false, jointStorage: false, morphed: false, normalMrt: false,
 		pbr: false, pbrMaps: false,
 		occlusionUvB: false, parallax: false, colorTransform: false, cubeMap: false,
 		cubeReflection: false, lodBias: false, specularTexture: false, forwardSpecular: false,
@@ -333,7 +337,8 @@ export function bits(this key: ProgramKey): int32 {
 		((key.colorTransform ? 1 : 0) << 21) | ((key.cubeMap ? 1 : 0) << 22) |
 		((key.cubeReflection ? 1 : 0) << 23) | ((key.lodBias ? 1 : 0) << 24) |
 		((key.specularTexture ? 1 : 0) << 25) | ((key.forwardSpecular ? 1 : 0) << 26) |
-		((key.shadowPcf5 ? 1 : 0) << 27) | ((key.jointStorage ? 1 : 0) << 28);
+		((key.shadowPcf5 ? 1 : 0) << 27) | ((key.jointStorage ? 1 : 0) << 28) |
+		((key.morphed ? 1 : 0) << 29);
 }
 
 export function describe(this key: ProgramKey): string {
@@ -348,7 +353,8 @@ export function describe(this key: ProgramKey): string {
 	const emissive: string = key.emissive ? " emissive" : "";
 	const normalMap: string = key.normalMap ? " normal-map" : "";
 	const skin: string =
-		(key.skinned ? " skinned" : "") + (key.jointStorage ? " joint-storage" : "");
+		(key.skinned ? " skinned" : "") + (key.jointStorage ? " joint-storage" : "") +
+		(key.morphed ? " morphed" : "");
 	const normalMrt: string = key.normalMrt ? " normal-MRT" : "";
 	const pbr: string = (key.pbr ? " pbr" : "") + (key.pbrMaps ? " pbr-maps" : "") +
 		(key.occlusionUvB ? " occlusion-uv-b" : "") + (key.parallax ? " parallax" : "");
