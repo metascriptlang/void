@@ -203,12 +203,22 @@ import {
 	recordsView,
 	uploadFrame,
 } from "./clusterFrame";
-import { DistanceFog, fogRefusal, writeFog } from "./fog";
+import { writeFog } from "./fog";
 import { RendererError, meshError, materialError, castError } from "./renderer/errors";
 import { ToneMode, Renderer, stopOnClosed } from "./renderer/state";
 
 export { RendererError, castError } from "./renderer/errors";
 export { ToneMode, Renderer, sceneDepthFormat, isClosed } from "./renderer/state";
+export {
+	attachEnvironment,
+	setElapsedTime,
+	setTimeWrap,
+	setToneMode,
+	setExposure,
+	setFog,
+	setCameraPosition,
+	setCameraView,
+} from "./renderer/settings";
 
 // Floats of the uniform pool the core reserves: camera, lights, the frame block and the late one.
 export const RENDERER_UNIFORM_LENGTH: int32 =
@@ -388,18 +398,6 @@ export function attachCubeShadow(renderer: Renderer, shadow: DirShadowMap | null
 	renderer.changed = true;
 }
 
-// The renderer bakes an environment that is not baked, or lost its bake to a new GPU context, at
-// beginFrame, as Heaps' Environment remakes what was disposed.
-export function attachEnvironment(renderer: Renderer, environment: Environment | null): void {
-	if (renderer.closed) { stopOnClosed("attachEnvironment"); }
-	if (environment !== null && environment.closed) {
-		console.log("void3d: attachEnvironment with an environment that was closed");
-		unreachable;
-	}
-	renderer.environment = environment;
-	renderer.changed = true;
-}
-
 function makeStandIns(renderer: Renderer): void {
 	const black: uint32[] = [0, 0, 0, 0, 0, 0];
 	renderer.blackCube = makeCubeImage(black, 1);
@@ -477,62 +475,9 @@ function refreshGlobals(renderer: Renderer): void {
 	renderer.lateGlobals = shadowGlobals(renderer, renderer.lateFrameBlock);
 }
 
-// h3d.scene.Scene.setElapsedTime: what the next beginFrame adds to the time.
-export function setElapsedTime(renderer: Renderer, seconds: float64): void {
-	if (renderer.closed) { stopOnClosed("setElapsedTime"); }
-	renderer.elapsedTime = seconds;
-}
-
 // h3d.shader.pbr.ToneMapping.set_exposure: exposureExp = Math.exp(exposure).
 export function exposureMultiplier(stops: float32): float32 {
 	return Math.exp(stops) as float32;
-}
-
-export function setToneMode(renderer: Renderer, mode: ToneMode): void {
-	if (renderer.closed) { stopOnClosed("setToneMode"); }
-	renderer.toneMode = mode;
-	renderer.changed = true;
-}
-
-export function setExposure(renderer: Renderer, stops: float32): void {
-	if (renderer.closed) { stopOnClosed("setExposure"); }
-	if (!Number.isFinite(stops)) {
-		console.log(`void3d: setExposure with ${stops} stops; an exposure is a finite number`);
-		unreachable;
-	}
-	renderer.exposure = stops;
-	renderer.changed = true;
-}
-
-// Null clears it. A fogged frame without an eye (setCameraPosition) is refused.
-export function setFog(renderer: Renderer, fog: DistanceFog | null): void {
-	if (renderer.closed) { stopOnClosed("setFog"); }
-	const refusal: string = fog === null ? ""
-		: renderer.preset == Preset.PixelArt ? "the pixel-art look has a fog of its own" : fogRefusal(fog);
-	if (refusal != "") {
-		console.log(`void3d: setFog: ${refusal}`);
-		unreachable;
-	}
-	renderer.fog = fog;
-	renderer.changed = true;
-}
-
-export function setCameraPosition(renderer: Renderer, eye: Vec3): void {
-	if (renderer.closed) { stopOnClosed("setCameraPosition"); }
-	if (!Number.isFinite(eye.x) || !Number.isFinite(eye.y) || !Number.isFinite(eye.z)) {
-		console.log(
-			`void3d: setCameraPosition with ${eye.x}, ${eye.y}, ${eye.z}; an eye is finite`,
-		);
-		unreachable;
-	}
-	renderer.cameraPosition = eye;
-	renderer.changed = true;
-}
-
-export function setCameraView(renderer: Renderer, view: CameraView): void {
-	if (renderer.closed) { stopOnClosed("setCameraView"); }
-	renderer.cameraView = view;
-	renderer.changed = true;
 }
 
 function viewMatches(view: CameraView, camera: Readonly<Span<float32>>): boolean {
@@ -545,15 +490,6 @@ function viewMatches(view: CameraView, camera: Readonly<Span<float32>>): boolean
 		if (values[i] != camera[i]) { return false; }
 	}
 	return true;
-}
-
-export function setTimeWrap(renderer: Renderer, seconds: float64): void {
-	if (renderer.closed) { stopOnClosed("setTimeWrap"); }
-	if (!(seconds >= 0.0)) {
-		console.log(`void3d: setTimeWrap with ${seconds} seconds; 0 turns the wrap off`);
-		unreachable;
-	}
-	renderer.timeWrap = seconds;
 }
 
 export function frameTime(time: float64, wrap: float64): float32 {
