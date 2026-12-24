@@ -6,9 +6,14 @@
 // face (shader3d.ms cubeShadowAt).
 
 import { ShadowSamplingKind } from "./shadowSamplingKind";
-export { ShadowSamplingKind } from "./shadowSamplingKind";
 import { Vec3, Vec4, Mat4, vec3, vec4, identity } from "../math/math3d";
-import { STEP_SHADOW_SETUP, STEP_SHADOW_CASTERS, STEP_SHADOW_CULL, stepClock, endStep } from "./frameSteps";
+import {
+	STEP_SHADOW_SETUP,
+	STEP_SHADOW_CASTERS,
+	STEP_SHADOW_CULL,
+	stepClock,
+	endStep,
+} from "./frameSteps";
 import {
 	ProgramError,
 	VERTEX_UNIFORM_SLOT,
@@ -28,47 +33,64 @@ import {
 	SHADOW_CUBE_BIAS,
 	SHADOW_CUBE_RANGES,
 } from "./gpu3d";
-import {
-	PixelFormat,
-	LoadAction,
-	StoreAction,
-	PassState,
-	endPass,
-	passState,
-} from "../gpu/door";
-import { FilterMode, Wrap, RenderState } from "../gpu/state";
+import { PixelFormat, LoadAction, StoreAction, PassState, endPass, passState } from "../gpu/door";
+import { FilterMode, Wrap, RenderState, defaults, withCulling, withDepthClamp } from "../gpu/state";
 import { Feature, hasFeature } from "../gpu/feature";
+import { ColorAttachment, Sampler, beginPass, released, comparing, asHandle } from "../gpu/target";
 import {
-	ColorAttachment,
-	Sampler,
-	beginPass,
-} from "../gpu/target";
-import { ArrayTarget } from "../gpu/arrayTarget";
+	ArrayTarget,
+	unallocated,
+	isCurrent,
+	close,
+	allocate,
+	asDepth,
+	asTexture,
+} from "../gpu/arrayTarget";
 import { Material, UniformBlock, Phase, ShadowCasting, shadowFace } from "./material";
 import { DEPTH_LAYOUT, DepthPrograms, drawDepths, none, resolve } from "./depthDraw";
 import {
 	DrawContext,
 	DrawItem,
 	SceneTexture,
-	reserveUniforms,
 	writeUniforms,
 	localBounds,
+	requireOpen,
 } from "./draw";
-import { UniformError, ownRange, disownRange } from "./uniformPool";
+import { UniformError, disownRange, fits } from "./uniformPool";
 import {
-	PassList, CasterSet, collectCasters, filterFrustumInto, sortCasters,
+	PassList,
+	CasterSet,
+	collectCasters,
+	filterFrustumInto,
+	sortCasters,
+	forPhase,
 } from "./passList";
-import { DepthCopy, drawDepthCopy, closeDepthCopy } from "./shadowCopy";
-import { Bounds3D, addPos, addBounds } from "./bounds";
-import { Frustum3D } from "./frustum";
-import { CameraBasis, CameraView, OrthoBounds } from "./camera";
+import { DepthCopy, drawDepthCopy, closeDepthCopy, empty } from "./shadowCopy";
+import { Bounds3D, addPos, addBounds, empty, isEmpty, fromPoints, transformed } from "./bounds";
+import { Frustum3D, fromMatrix } from "./frustum";
+import { CameraBasis, CameraView, OrthoBounds, makeCameraMatrix, projectionMatrix } from "./camera";
 import { SpotShadowError, spotCasters, spotShadowView } from "./spotShadow";
 import {
-	CubeShadowError, cubeCasters, cubeShadowViews, cubePosition, cubeNear, cubeRange,
+	CubeShadowError,
+	cubeCasters,
+	cubeShadowViews,
+	cubePosition,
+	cubeNear,
+	cubeRange,
 } from "./cubeShadow";
 import {
-	Cascade, CascadeConfig, CascadeError, MAX_CASCADES, cascadesOf, viewForward, sliceCorners,
+	Cascade,
+	CascadeConfig,
+	CascadeError,
+	MAX_CASCADES,
+	cascadesOf,
+	viewForward,
+	sliceCorners,
+	validate,
 } from "./cascades";
+import { reserveOwned } from "./ownedBlock";
+
+export { ShadowSamplingKind } from "./shadowSamplingKind";
 
 export enum ShadowKind {
 	Sun,
@@ -142,7 +164,7 @@ export const DIR_SHADOW_UNIFORM_LENGTH: int32 = VERTEX_UNIFORM_LENGTH + SHADOW_U
 // Heaps' Shadows.bias default, in [0, 1] map depth.
 export const DEFAULT_SHADOW_BIAS: float32 = 0.01;
 
-const TEXEL_DIAGONAL: float32 = Math.SQRT2 as float32;
+export const TEXEL_DIAGONAL: float32 = Math.SQRT2 as float32;
 
 const FAR_DEPTH: float32 = 1.0;
 // DirShadowMap.calcShadowBounds widens the box by 1% (bounds.scaleCenter(1.01)).
@@ -156,13 +178,6 @@ const NO_MAP: Mat4 = {
 	m31: 0.0, m32: 0.0, m33: 0.0, m34: 0.0,
 	m41: 0.0, m42: 0.0, m43: 0.0, m44: 0.0,
 };
-
-function reserveOwned(context: DrawContext, slot: int32, length: int32): UniformBlock {
-	const reserved: Result<UniformBlock, UniformError> = reserveUniforms(context, slot, length);
-	if (!reserved.ok) { unreachable; }
-	if (!ownRange(context.uniforms, reserved.value).ok) { unreachable; }
-	return reserved.value;
-}
 
 export function create(
 	this typeof DirShadowMap,
@@ -304,7 +319,7 @@ export function shadowBounds(
 	return rangedShadowBounds(basis, casters, cameraInverse, FULL_RANGE);
 }
 
-function isFullRange(range: ShadowRange): boolean {
+export function isFullRange(range: ShadowRange): boolean {
 	return range.minDist < 0.0 && range.maxDist < 0.0 && !range.autoHeightPlanes;
 }
 
@@ -479,7 +494,7 @@ function rangeOf(shadow: DirShadowMap, items: Readonly<Span<DrawItem>>, eye: Vec
 }
 
 // NDC to the map: x and y to texel space, whose row 0 is the top.
-function mapMatrix(): Mat4 {
+export function mapMatrix(): Mat4 {
 	return {
 		m11: 0.5, m12: 0.0, m13: 0.0, m14: 0.0,
 		m21: 0.0, m22: -0.5, m23: 0.0, m24: 0.0,
@@ -591,7 +606,7 @@ export function drawShadows(
 	};
 }
 
-function drawSunShadows(
+export function drawSunShadows(
 	shadow: DirShadowMap,
 	items: Readonly<Span<DrawItem>>,
 	camera: Readonly<Span<float32>>,
@@ -657,7 +672,7 @@ function drawCachedSun(
 
 // The frame's own casters over the cached map, or the cached map as it is; `cached` items were drawn
 // into it this frame.
-function drawOverCached(
+export function drawOverCached(
 	shadow: DirShadowMap,
 	items: Readonly<Span<DrawItem>>,
 	bases: Readonly<Span<CameraBasis>>,
@@ -678,7 +693,7 @@ function drawOverCached(
 	return total;
 }
 
-function everyLayer(clips: Readonly<Span<Mat4>>): Vec<int32> {
+export function everyLayer(clips: Readonly<Span<Mat4>>): Vec<int32> {
 	let layers: Vec<int32> = [];
 	for (let i = 0; i < (clips.length as int32); i++) { layers.push(i); }
 	return layers;
@@ -705,7 +720,7 @@ function sameView(a: Mat4, b: Mat4): boolean {
 
 // The spot's or the cube's layers, `lit` when a light casts into them. A cached mode draws the
 // static casters into the stale layers alone (Heaps' updateStatic draws all of a light's map).
-function drawLocalLayers(
+export function drawLocalLayers(
 	shadow: DirShadowMap,
 	items: Readonly<Span<DrawItem>>,
 	bases: Readonly<Span<CameraBasis>>,
@@ -771,7 +786,7 @@ export function packSun(
 }
 
 // The PCF scale a part of the block carries: 0 reads one texel.
-function filterScaleOf(shadow: DirShadowMap): float32 {
+export function filterScaleOf(shadow: DirShadowMap): float32 {
 	if (shadow.samplingKind == ShadowSamplingKind.None) { return 0.0; }
 	if (shadow.samplingKind == ShadowSamplingKind.Pcf5 && shadow.kind != ShadowKind.Sun) {
 		console.log(`void3d: a ${shadow.kind.toString()} shadow map samples with Pcf5, which ` +
@@ -839,7 +854,7 @@ function sunLayers(
 	return layers;
 }
 
-function drawSpotShadows(
+export function drawSpotShadows(
 	shadow: DirShadowMap,
 	items: Readonly<Span<DrawItem>>,
 	lights: Readonly<Span<float32>>,
@@ -881,7 +896,7 @@ function drawSpotShadows(
 	return drawLocalLayers(shadow, items, bases, clips, casters.value.length > 0);
 }
 
-function writeVec4(values: Span<float32>, at: int32, v: Vec4): void {
+export function writeVec4(values: Span<float32>, at: int32, v: Vec4): void {
 	values[at] = v.x;
 	values[at + 1] = v.y;
 	values[at + 2] = v.z;
@@ -890,7 +905,7 @@ function writeVec4(values: Span<float32>, at: int32, v: Vec4): void {
 
 // CubeShadowMap.draw: six faces a casting light, each a layer, or cleared layers with no shadow when
 // no light of the light block casts the cube map.
-function drawCubeShadows(
+export function drawCubeShadows(
 	shadow: DirShadowMap,
 	items: Readonly<Span<DrawItem>>,
 	lights: Readonly<Span<float32>>,
@@ -975,7 +990,7 @@ function fitted(target: ArrayTarget, size: int32, layers: int32): ArrayTarget {
 
 // The pass each layer of `drawnLayers` takes in turn, depth only: the casters in that layer's
 // frustum, drawn from its clip. The camera block holds one layer's clip at a time; a draw applies it as it is drawn.
-function drawLayers(
+export function drawLayers(
 	shadow: DirShadowMap,
 	items: Readonly<Span<DrawItem>>,
 	bases: Readonly<Span<CameraBasis>>,
@@ -1079,7 +1094,7 @@ export function sceneTexture(this shadow: DirShadowMap): SceneTexture {
 	return { view: sampled.asTexture(), sampler: shadow.sampler.asHandle() };
 }
 
-function stopOnLostBlocks(): void {
+export function stopOnLostBlocks(): void {
 	console.log("void3d: drawShadows found its uniform blocks given back");
 	unreachable;
 }
@@ -1106,7 +1121,7 @@ export function isClosed(this shadow: DirShadowMap): boolean {
 	return shadow.closed;
 }
 
-function stopOnClosed(call: string): void {
+export function stopOnClosed(call: string): void {
 	console.log(`void3d: ${call} on a shadow map that was closed`);
 	unreachable;
 }
