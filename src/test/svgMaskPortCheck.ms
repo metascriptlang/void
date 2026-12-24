@@ -1,7 +1,7 @@
 import { SVG_PINS } from "./svgMaskPins";
 import { corpusEdgeCount, corpusFixtureCount } from "./svgCorpus";
 import { corpusTotal, digestRange } from "./svgMaskDigest";
-import { hex64 } from "./colourFaceDigest";
+import { hex64 } from "./hexText";
 
 const GENERATED_CHUNK: int32 = 500;
 

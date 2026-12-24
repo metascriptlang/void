@@ -35,7 +35,7 @@ export function mixWide(hash: uint64, value: uint64): uint64 {
 	return h;
 }
 
-function mixText(hash: uint64, text: string): uint64 {
+export function mixText(hash: uint64, text: string): uint64 {
 	let h = mix(hash, text.length);
 	for (let i: int32 = 0; i < text.length && i < 63; i++) {
 		const c = text.charCodeAt(i);
@@ -90,26 +90,4 @@ export function hashInts(values: Readonly<Span<int32>>): uint64 {
 		hash = (hash ^ ((w >> 24) as uint64)) * FNV_PRIME;
 	}
 	return hash;
-}
-
-export function hex64(value: uint64): string {
-	const digits: string = "0123456789abcdef";
-	let out: string = "";
-	for (let shift: int32 = 60; shift >= 0; shift = shift - 4) {
-		out = out + digits[((value >> (shift as uint64)) & 15) as int32];
-	}
-	return out;
-}
-
-function nibble(c: int32): int32 {
-	return c >= 97 ? c - 87 : c - 48;
-}
-
-export function hexBytes(hex: string): uint8[] {
-	const n = hex.length / 2;
-	const out: uint8[] = new Array<uint8>(n);
-	for (let i: int32 = 0; i < n; i++) {
-		out[i] = ((nibble(hex.charCodeAt(2 * i)) << 4) | nibble(hex.charCodeAt(2 * i + 1))) as uint8;
-	}
-	return out;
 }

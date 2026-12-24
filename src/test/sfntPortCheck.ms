@@ -2,6 +2,7 @@ import {
 	sfntPeek, sfntPeekBytes, sfntCovers, sfntSequence, sfntFlags, sfntSummariesRead, SfntError,
 } from "../void2d/sfnt";
 import { FIXTURE_NAMES, FIXTURE_HEX } from "./sfntPortFixtures";
+import { hexBytes } from "./hexText";
 
 // BEGIN PEEK API
 function errorCode(e: SfntError): int32 {
@@ -81,22 +82,10 @@ function peekedBytes(bytes: uint8[], stride: int32): void {
 	}
 }
 
-function hexValue(code: int32): int32 {
-	return code >= 97 ? code - 87 : code - 48;
-}
-
-function decode(hex: string): uint8[] {
-	let bytes: uint8[] = [];
-	for (let i: int32 = 0; i < (hex.length as int32); i += 2) {
-		bytes.push(((hexValue(hex.charCodeAt(i)) << 4) | hexValue(hex.charCodeAt(i + 1))) as uint8);
-	}
-	return bytes;
-}
-
 function digestOfBytes(): uint32 {
 	digest = 2166136261;
 	for (let f: int32 = 0; f < (FIXTURE_HEX.length as int32); f++) {
-		const bytes = decode(FIXTURE_HEX[f]);
+		const bytes = hexBytes(FIXTURE_HEX[f]);
 		const length: int32 = bytes.length as int32;
 		mix(length);
 		peekedBytes(bytes, 1);

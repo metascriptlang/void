@@ -7,9 +7,8 @@ import {
 	spriteIndex,
 	spriteTableFault,
 } from "../void2d/spriteGlyph";
-
-const FNV_OFFSET: uint32 = 2166136261;
-const FNV_PRIME: uint32 = 16777619;
+import { hex32 } from "./hexText";
+import { Digest, mix, mixInt } from "./fnvDigest";
 
 const SIZES: int32[] = [
 	18, 36, 4, 12, 24, 3, 11, 21, 2, 9, 17, 1,
@@ -250,27 +249,6 @@ const SPRITE_PINS: string[] = [
 	"20x20+7:11 64877d57",
 	"20x20+7:12 4848267c",
 ];
-
-class Digest {
-	h: uint32 = FNV_OFFSET;
-}
-
-function mix(d: Digest, byte: int32): void {
-	d.h = (d.h ^ ((byte & 255) as uint32)) * FNV_PRIME;
-}
-
-function mixInt(d: Digest, value: int32): void {
-	for (let i: int32 = 0; i < 4; i++) { mix(d, (value >> (8 * i)) & 255); }
-}
-
-function hex32(value: uint32): string {
-	const digits: string = "0123456789abcdef";
-	let out: string = "";
-	for (let shift: int32 = 28; shift >= 0; shift = shift - 4) {
-		out = out + digits[((value >> (shift as uint32)) & 15) as int32];
-	}
-	return out;
-}
 
 function statusOf(error: SpriteError): int32 {
 	return match (error) {

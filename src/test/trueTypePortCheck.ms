@@ -1,5 +1,6 @@
 import { combineFont } from "./trueTypePortDump";
 import { FIXTURE_NAMES, FIXTURE_HEX } from "./trueTypePortFixtures";
+import { hexBytes } from "./hexText";
 
 // Pinned from the C stb_truetype.h (deps/stb) over the same inputs: per face the init and
 // metrics, the cmap sweep, per-glyph metrics and kerning, the outline, the bitmap box, the
@@ -28,18 +29,6 @@ function pinnedFiles(): uint32 {
 const CODEPOINT_STRIDE: int32 = 61;
 const SEED: uint32 = 2166136261;
 
-function hexValue(code: int32): int32 {
-	return code >= 97 ? code - 87 : code - 48;
-}
-
-function decode(hex: string): uint8[] {
-	let bytes: uint8[] = [];
-	for (let i: int32 = 0; i < (hex.length as int32); i += 2) {
-		bytes.push(((hexValue(hex.charCodeAt(i)) << 4) | hexValue(hex.charCodeAt(i + 1))) as uint8);
-	}
-	return bytes;
-}
-
 test "the TrueType port over byte fixtures keeps the digest recorded from stb_truetype" {
 	assert FIXTURE_NAMES.length == FIXTURE_HEX.length;
 	let result: uint32 = SEED;
@@ -48,7 +37,7 @@ test "the TrueType port over byte fixtures keeps the digest recorded from stb_tr
 		} else {
 			if (FIXTURE_NAMES[f] == CFF_FIXTURE) { continue; }
 		}
-		result = combineFont(decode(FIXTURE_HEX[f]), result, CODEPOINT_STRIDE);
+		result = combineFont(hexBytes(FIXTURE_HEX[f]), result, CODEPOINT_STRIDE);
 	}
 	console.log(`trueType bytes digest ${result}`);
 	assert result == pinnedBytes();

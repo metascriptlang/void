@@ -2,18 +2,7 @@ import { FIXTURE_NAMES, FIXTURE_HEX } from "./sfntPortFixtures";
 import { COLOUR_FIXTURE_NAMES, COLOUR_FIXTURE_HEX } from "./colourFaceFixtures";
 import { kbFontDigestOf } from "./kbFontDigest";
 import { KB_FONT_PINS } from "./kbFontPins";
-
-function hexValue(code: int32): int32 {
-	return code >= 97 ? code - 87 : code - 48;
-}
-
-function decode(hex: string): uint8[] {
-	let bytes: uint8[] = [];
-	for (let i: int32 = 0; i < (hex.length as int32); i += 2) {
-		bytes.push(((hexValue(hex.charCodeAt(i)) << 4) | hexValue(hex.charCodeAt(i + 1))) as uint8);
-	}
-	return bytes;
-}
+import { hexBytes } from "./hexText";
 
 function pinOf(name: string): string[] {
 	for (const pin of KB_FONT_PINS) {
@@ -39,7 +28,7 @@ function skipsOf(name: string): int32[] {
 function check(names: string[], hexes: string[]): int32 {
 	let bad: int32 = 0;
 	for (let f: int32 = 0; f < (hexes.length as int32); f++) {
-		const got = kbFontDigestOf(decode(hexes[f]), skipsOf(names[f]));
+		const got = kbFontDigestOf(hexBytes(hexes[f]), skipsOf(names[f]));
 		if (`${got}` != pinned(names[f])) {
 			bad++;
 			console.log(`DIFFERS ${names[f]}: ${got} vs ${pinned(names[f])}`);

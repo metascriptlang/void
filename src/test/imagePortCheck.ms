@@ -3,10 +3,11 @@ import { decodeGif, gifScan, GifScanError } from "../assets/gif";
 import { decodeImage, decodeAnimation } from "../assets/image";
 import { ImageError, isGif } from "../assets/imageTypes";
 import {
-	DecodeOutcome, digestStart, hashBytes, hashInts, hashWords, hex64, hexBytes, mixOutcome, mixWide,
+	DecodeOutcome, digestStart, hashBytes, hashInts, hashWords, mixOutcome, mixWide,
 } from "./imageDigest";
 import { imageCases } from "./imageCases";
 import { webpLosslessCases, webpLossyCases } from "./webpCases";
+import { hex64, hexBytes } from "./hexText";
 
 const MAX_SIDE: int32 = 4096;
 

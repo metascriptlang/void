@@ -3,6 +3,8 @@ import {
 	ScissorRect,
 } from "../void2d/coverage";
 import { COMMAND_FLOATS } from "../void2d/commandFields";
+import { hex32 } from "./hexText";
+import { Digest, mix, mixInt } from "./fnvDigest";
 
 const SEED: uint32 = 2463534242;
 const AREA_STEPS: float64 = 1048576.0;
@@ -62,15 +64,6 @@ function mixArea(d: Digest, value: float64): void {
 	for (let i: int32 = 0; i < 4; i++) {
 		mix(d, (Math.floor(low / Math.pow(256.0, i as float64)) % 256.0) as int32);
 	}
-}
-
-function hex32(value: uint32): string {
-	const digits: string = "0123456789abcdef";
-	let out: string = "";
-	for (let shift: int32 = 28; shift >= 0; shift = shift - 4) {
-		out = out + digits[((value >> (shift as uint32)) & 15) as int32];
-	}
-	return out;
 }
 
 function next(s: Source): uint32 {

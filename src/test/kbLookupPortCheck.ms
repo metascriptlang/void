@@ -1,21 +1,10 @@
 import { KB_LOOKUP_FIXTURE_HEX, KB_LOOKUP_WORDS } from "./kbLookupFixtures";
 import { kbLookupDigestOfBytes } from "./kbLookupDigest";
 import { kbLookupPinned } from "./kbLookupPins";
-
-function hexValue(code: int32): int32 {
-	return code >= 97 ? code - 87 : code - 48;
-}
-
-function decode(hex: string): uint8[] {
-	let bytes: uint8[] = [];
-	for (let i: int32 = 0; i < (hex.length as int32); i += 2) {
-		bytes.push(((hexValue(hex.charCodeAt(i)) << 4) | hexValue(hex.charCodeAt(i + 1))) as uint8);
-	}
-	return bytes;
-}
+import { hexBytes } from "./hexText";
 
 test "the kb lookup port reproduces the digest recorded from the C over the lookup fixture" {
-	const got = kbLookupDigestOfBytes(decode(KB_LOOKUP_FIXTURE_HEX), 0, KB_LOOKUP_WORDS, 9, 16);
+	const got = kbLookupDigestOfBytes(hexBytes(KB_LOOKUP_FIXTURE_HEX), 0, KB_LOOKUP_WORDS, 9, 16);
 	assert `${got}` == kbLookupPinned("fixture");
 }
 

@@ -5,6 +5,7 @@ import { KB_CONFIG_FIXTURE_HEX } from "./kbConfigFixtures";
 import { KB_LOOKUP_FIXTURE_HEX } from "./kbLookupFixtures";
 import { shaperPortDigest } from "./shaperPortCorpus";
 import { SHAPER_PORT_COLOUR_PINS, SHAPER_PORT_PINS } from "./shaperPortPins";
+import { hexBytes } from "./hexText";
 
 const PER_POOL: int32 = 4;
 
@@ -20,18 +21,6 @@ function pinned(label: string): string {
 	const found = pinnedIn(SHAPER_PORT_PINS, label);
 	if (found != "unpinned" || !colourBuilt()) { return found; }
 	return pinnedIn(SHAPER_PORT_COLOUR_PINS, label);
-}
-
-function hexValue(code: int32): int32 {
-	return code >= 97 ? code - 87 : code - 48;
-}
-
-function decode(hex: string): uint8[] {
-	let bytes: uint8[] = [];
-	for (let i: int32 = 0; i < (hex.length as int32); i += 2) {
-		bytes.push(((hexValue(hex.charCodeAt(i)) << 4) | hexValue(hex.charCodeAt(i + 1))) as uint8);
-	}
-	return bytes;
 }
 
 function fontFiles(dir: string): string[] {
@@ -77,7 +66,7 @@ test "shaper.ms reproduces the digests recorded from shaper.c over every face th
 	const names: string[] = ["configFixture", "lookupFixture"];
 	const hexes: string[] = [KB_CONFIG_FIXTURE_HEX, KB_LOOKUP_FIXTURE_HEX];
 	for (let k: int32 = 0; k < 2; k++) {
-		assert holdFaceBytes(names[k], decode(hexes[k])).ok;
+		assert holdFaceBytes(names[k], hexBytes(hexes[k])).ok;
 		check(count, names[k], try loadFace(names[k]) catch -1);
 	}
 	assert count.bad == 0;

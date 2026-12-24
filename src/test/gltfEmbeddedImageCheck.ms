@@ -4,7 +4,7 @@ import {
 import { FilterMode, Wrap } from "../gpu/state";
 import { rgbaPng } from "./imageBytes";
 import { decodeImage } from "../assets/image";
-import { hexBytes } from "./imageDigest";
+import { hexBytes } from "./hexText";
 import { webpLossyCases } from "./webpCases";
 
 const PNG_PAYLOAD: string =

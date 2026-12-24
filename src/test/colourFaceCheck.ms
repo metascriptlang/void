@@ -28,20 +28,12 @@ import {
 } from "../void2d/glyphAtlas";
 import { void2dGlyphPageTexelRgba } from "../void2d/glyph";
 import { colourEmojiReason } from "../void2d/colourEmoji/colourEmoji";
+import { hex64 } from "./hexText";
 
 const ORACLE_PATH: string = "tests/oracle/colour.json";
 const PAGE_SIZE: int32 = 1024;
 const FNV_OFFSET: uint64 = 0xCBF29CE484222325;
 const FNV_PRIME: uint64 = 0x100000001B3;
-
-function hex64(value: uint64): string {
-	const digits: string = "0123456789abcdef";
-	let out: string = "";
-	for (let shift: int32 = 60; shift >= 0; shift = shift - 4) {
-		out = out + digits[((value >> (shift as uint64)) & 15) as int32];
-	}
-	return out;
-}
 
 function tileHash(page: int32, x: int32, y: int32, width: int32, height: int32): string {
 	let hash: uint64 = FNV_OFFSET;

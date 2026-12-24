@@ -1,6 +1,7 @@
 import { COLOUR_FIXTURE_HEX, COLOUR_FIXTURE_NAMES } from "./colourFaceFixtures";
 import { COLOUR_PINS } from "./colourFacePins";
-import { Digest, digestCase, digestCompose, hex64, hexBytes } from "./colourFaceDigest";
+import { Digest, digestCase, digestCompose } from "./colourFaceDigest";
+import { hex64, hexBytes } from "./hexText";
 
 function fixtureBytes(name: string): uint8[] {
 	const parts = name.split(":");

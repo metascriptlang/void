@@ -3,20 +3,9 @@ import { KB_CONFIG_FIXTURE_HEX } from "./kbConfigFixtures";
 import { KB_LOOKUP_FIXTURE_HEX } from "./kbLookupFixtures";
 import { kbEngineDigestOf } from "./kbEngineCorpus";
 import { kbEnginePinned } from "./kbEnginePins";
+import { hexBytes } from "./hexText";
 
 const PER_POOL: int32 = 4;
-
-function hexValue(code: int32): int32 {
-	return code >= 97 ? code - 87 : code - 48;
-}
-
-function decode(hex: string): uint8[] {
-	let bytes: uint8[] = [];
-	for (let i: int32 = 0; i < (hex.length as int32); i += 2) {
-		bytes.push(((hexValue(hex.charCodeAt(i)) << 4) | hexValue(hex.charCodeAt(i + 1))) as uint8);
-	}
-	return bytes;
-}
 
 function digestOfBytes(bytes: uint8[]): uint32 {
 	const font = kbFontFromMemory(bytes[0..bytes.length], 0);
@@ -25,11 +14,11 @@ function digestOfBytes(bytes: uint8[]): uint32 {
 }
 
 test "the kb engine port reproduces the digest recorded from the C over the config fixture" {
-	assert `${digestOfBytes(decode(KB_CONFIG_FIXTURE_HEX))}` == kbEnginePinned("configFixture");
+	assert `${digestOfBytes(hexBytes(KB_CONFIG_FIXTURE_HEX))}` == kbEnginePinned("configFixture");
 }
 
 test "the kb engine port reproduces the digest recorded from the C over the lookup fixture" {
-	assert `${digestOfBytes(decode(KB_LOOKUP_FIXTURE_HEX))}` == kbEnginePinned("lookupFixture");
+	assert `${digestOfBytes(hexBytes(KB_LOOKUP_FIXTURE_HEX))}` == kbEnginePinned("lookupFixture");
 }
 
 when (js) {
