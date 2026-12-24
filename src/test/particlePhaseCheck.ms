@@ -1,7 +1,7 @@
-import { identity } from "../math/math3d";
 import { ParticleSystemAsset } from "../particles/asset";
 import { constantCurve } from "../particles/curve";
-import { ParticleSystem, ParticleSystemError, playSystem, updateSystem, AGE } from "../particles/system";
+import { ParticleSystem, ParticleSystemError, AGE } from "../particles/system";
+import { run, started } from "./particleHelpers";
 
 // Godot's restart phase (particles.glsl:389-399 at f62fdbde): slot i restarts at
 // (i + randomness * hash) / amount of a cycle, so each spawn moves later by up to `randomness` of
@@ -24,16 +24,8 @@ function jittered(randomness: float32): ParticleSystemAsset {
 
 // Each live particle's spawn time after `frames` steps, oldest first.
 function spawnTimes(randomness: float32, frames: int32): Vec<float32> {
-	const made = ParticleSystem.create(jittered(randomness), 7);
-	if (!made.ok) { unreachable; }
-	let sys = made.value;
-	sys.clock.fixedStep = STEP;
-	sys.clock.maxFrameTime = 1.0;
-	playSystem(sys, identity());
-	for (let k = 0; k < frames; k++) {
-		const done = updateSystem(sys, STEP, identity());
-		if (!done.ok) { unreachable; }
-	}
+	let sys = started(jittered(randomness), STEP);
+	run(sys, STEP, frames);
 	const now: float32 = ((frames as float64) * STEP) as float32;
 	let times: Vec<float32> = [];
 	for (let i = 0; i < sys.count; i++) { times.push(now - sys.data[AGE * sys.stride + i]); }

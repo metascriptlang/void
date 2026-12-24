@@ -1,4 +1,4 @@
-import { Vec3, vec3, Mat4, identity, rotationX, translation } from "../math/math3d";
+import { Vec3, vec3, Mat4, rotationX, translation } from "../math/math3d";
 import {
 	ParticleSystemAsset, RingBufferMode, SimulationSpace, ColliderShape, ForceFieldShape, TriggerAction,
 	RenderMode, MeshDistribution,
@@ -11,6 +11,7 @@ import {
 	columnStride,
 } from "../particles/system";
 import { near } from "./near";
+import { run, started } from "./particleHelpers";
 
 const TWO_PI: float32 = 6.283185307179586;
 
@@ -30,23 +31,6 @@ function quiet(): ParticleSystemAsset {
 	a.shape.enabled = false;
 	a.emission.rateOverTime = constantCurve(0.0);
 	return a;
-}
-
-function started(asset: ParticleSystemAsset, step: float64): ParticleSystem {
-	const made = ParticleSystem.create(asset, 7);
-	if (!made.ok) { unreachable; }
-	let sys = made.value;
-	sys.clock.fixedStep = step;
-	sys.clock.maxFrameTime = 1.0;
-	playSystem(sys, identity());
-	return sys;
-}
-
-function run(ref sys: ParticleSystem, frame: float64, frames: int32): void {
-	for (let k = 0; k < frames; k++) {
-		const done = updateSystem(sys, frame, identity());
-		if (!done.ok) { unreachable; }
-	}
 }
 
 function speedOf(sys: ParticleSystem, i: int32): float32 {

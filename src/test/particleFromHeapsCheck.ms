@@ -6,10 +6,11 @@ import {
 } from "../void3d/fromHeaps";
 import { CompiledMinMaxCurve } from "../particles/curve";
 import {
-	ParticleSystem, playSystem, updateSystem, POS_X, POS_Y, POS_Z, AGE, SIZE_X,
-	COLOR_R, COLOR_G, COLOR_B, COLOR_A,
+	ParticleSystem, playSystem, POS_X, POS_Y, POS_Z, AGE, SIZE_X, COLOR_R, COLOR_G, COLOR_B,
+	COLOR_A,
 } from "../particles/system";
 import { near } from "./near";
+import { run as advance } from "./particleHelpers";
 
 function heapsState(): EmitterState {
 	return {
@@ -29,13 +30,6 @@ function lowered(state: EmitterState, step: float64): ParticleSystem {
 	sys.gravity = HEAPS_GRAVITY;
 	playSystem(sys, identity());
 	return sys;
-}
-
-function advance(ref sys: ParticleSystem, frame: float64, frames: int32): void {
-	for (let k = 0; k < frames; k++) {
-		const done = updateSystem(sys, frame, identity());
-		if (!done.ok) { unreachable; }
-	}
 }
 
 function column(sys: ParticleSystem, c: int32, i: int32): float32 {

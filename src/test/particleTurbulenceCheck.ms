@@ -8,10 +8,11 @@ import { computeModule } from "../shader/descriptor";
 import { glslComputeIr } from "../shader/emit";
 import { Vec3u, Vec4f, access, binding, builtin, vec3f, vec4f } from "../shader/std";
 import {
-	ParticleSystem, ParticleSystemError, playSystem, updateSystem, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z,
+	ParticleSystem, ParticleSystemError, updateSystem, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z,
 } from "../particles/system";
 import { EmitterState, ShapeKind, constant, fromHeaps } from "../void3d/fromHeaps";
 import { near } from "./near";
+import { started as playing } from "./particleHelpers";
 
 // Godot's turbulence (particle_process_material.cpp:1039-1062 at f62fdbde), one particle at a time:
 //   vel_infl = clamp(turb_influence * influence_over_life, 0, 1)
@@ -41,12 +42,7 @@ function turbulent(influence: float32, gravity: float32): ParticleSystemAsset {
 }
 
 function started(asset: ParticleSystemAsset): ParticleSystem {
-	const made = ParticleSystem.create(asset, 7);
-	if (!made.ok) { unreachable; }
-	let sys = made.value;
-	sys.clock.fixedStep = STEP;
-	sys.clock.maxFrameTime = 1.0;
-	playSystem(sys, identity());
+	let sys = playing(asset, STEP);
 	const born = updateSystem(sys, STEP, identity());
 	if (!born.ok || sys.count != 1) { unreachable; }
 	return sys;

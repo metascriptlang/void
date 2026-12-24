@@ -1,8 +1,11 @@
 import { Vec3, vec3, identity } from "../math/math3d";
 import { ParticleSystemAsset } from "../particles/asset";
 import { constantCurve } from "../particles/curve";
-import { ParticleSystem, playSystem, updateSystem, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z } from "../particles/system";
+import {
+	ParticleSystem, updateSystem, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z,
+} from "../particles/system";
 import { near } from "./near";
+import { started as playing } from "./particleHelpers";
 
 // Godot's accelerations (particle_process_material.cpp:965-989 at f62fdbde), one particle at a time:
 //   force = gravity + normalize(VELOCITY) * linear_accel + normalize(pos - org) * radial_accel
@@ -35,12 +38,7 @@ function accelerated(speed: float32, gravity: float32, linear: float32, radial: 
 
 // Born, then moved one more step so it sits off the emitter's origin.
 function started(asset: ParticleSystemAsset): ParticleSystem {
-	const made = ParticleSystem.create(asset, 7);
-	if (!made.ok) { unreachable; }
-	let sys = made.value;
-	sys.clock.fixedStep = STEP;
-	sys.clock.maxFrameTime = 1.0;
-	playSystem(sys, identity());
+	let sys = playing(asset, STEP);
 	frame(sys);
 	frame(sys);
 	if (sys.count != 1) { unreachable; }
