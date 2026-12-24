@@ -113,6 +113,10 @@ function mimeOfBase64(text: string): string {
 	return text.startsWith("UklGR") ? "image/webp" : "";
 }
 
+function unreadImage(name: string): string {
+	return `the image "${name}" inside the file, which is no PNG, JPEG or WebP`;
+}
+
 // The image inside the file, "" when there is none.
 function embeddedUri(
 	bytes: Readonly<Span<uint8>>,
@@ -126,7 +130,7 @@ function embeddedUri(
 	if (first.kind == FbxKind.Raw && first.length > 0) {
 		const mime = mimeOf(bytes[first.from..first.from + first.length]);
 		if (mime == "") {
-			document.leaveOut(`the image "${name}" inside the file, which is no PNG, JPEG or WebP`);
+			document.leaveOut(unreadImage(name));
 			return "";
 		}
 		for (let i = 0; i < (document.embedded.length as int32); i++) {
@@ -145,7 +149,7 @@ function embeddedUri(
 	const text = parts.join("");
 	const mime = mimeOfBase64(text);
 	if (mime == "") {
-		document.leaveOut(`the image "${name}" inside the file, which is no PNG, JPEG or WebP`);
+		document.leaveOut(unreadImage(name));
 		return "";
 	}
 	return `data:${mime};base64,${text}`;
