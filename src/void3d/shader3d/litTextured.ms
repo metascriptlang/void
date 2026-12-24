@@ -49,9 +49,10 @@ import {
 	uvMatrixOf,
 	uvMotionOf,
 } from "./materialReaders";
-import { backUv, movedUv, sinusUv } from "./surfaceUv";
+import { backUv, flipbookBlend, flipbookUvs, movedUv, sinusUv } from "./surfaceUv";
 import { mappedNormal, parallaxUv } from "./normalMap";
 import { cubeMapped } from "./cubeMap";
+import { colorKeyed } from "./effects";
 import { fogged } from "./fog";
 import { litShade, surfaceOf } from "./lighting";
 import { pbrMapped, pbrShade } from "./pbrShade";
@@ -236,10 +237,31 @@ export function shadowLitTexturedFs(
 				uv = sinusUv(uv, b.movingMaterialParams.sinusDeform, b.frameParams.frame.x);
 			}
 		}
+		let nextUv = uv;
+		let blend: float32 = 0.0;
+		if (key.uvTransform) {
+			const grid = b.movingMaterialParams.flipbookGrid;
+			const play = b.movingMaterialParams.flipbookPlay;
+			if (grid.z > 0.0) {
+				const time = b.frameParams.frame.x;
+				const frames = flipbookUvs(uv, grid, play, time);
+				uv = frames.xy;
+				nextUv = frames.zw;
+				blend = flipbookBlend(grid, play, time);
+			}
+		}
 		texel = textureSample(b.baseTexture, b.baseSampler, uv);
+		if (blend > 0.0) {
+			texel = mix(texel, textureSample(b.baseTexture, b.baseSampler, nextUv), blend);
+		}
 	}
 	const surfaceTexel: SurfaceTexel = { texel: texel, surfaceUv: input.surfaceUv, noise: 0.0 };
 	const surface = hook(surfaceTexel);
+	if (key.uvTransform) {
+		if (colorKeyed(surface.texel, b.movingMaterialParams.colorKey)) {
+			discard();
+		}
+	}
 	if (key.cutout) {
 		const tint = materialColorOf(b, key);
 		if (input.baseColor.a * tint.a * surface.texel.a < materialOf(b, key).w) {

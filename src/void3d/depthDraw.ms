@@ -1,7 +1,8 @@
 // The depth-only passes' programs and their draws: a shadow map's from its light, the ambient
 // occlusion's from the camera.
 import {
-	Program, ProgramKey, ProgramError, castIn, programRow, uniformBlockLength, withStoredJoints,
+	MOVING_COLOR_KEY, Program, ProgramKey, ProgramError, castIn, movingBase, programRow,
+	uniformBlockLength, withStoredJoints,
 } from "./gpu3d";
 import { PixelFormat } from "../gpu/door";
 import { RenderState } from "../gpu/state";
@@ -49,7 +50,7 @@ export function resolve(
 		const at: int32 = items[i].material.index;
 		if (!draws(items[i], context.materials[at])) { continue; }
 		if (!programs.checked[at]) {
-			programs.keys[at] = try depthProgram(context.materials[at]);
+			programs.keys[at] = try depthProgram(context, context.materials[at]);
 			programs.checked[at] = true;
 		}
 		count = count + 1;
@@ -57,8 +58,20 @@ export function resolve(
 	return Result.ok(count);
 }
 
-function depthProgram(material: Readonly<Material>): Result<ProgramKey, ProgramError> {
-	const cast: ProgramKey = try castIn(material.program);
+// A colour key drops texels of a material that cuts no alpha, whose block then holds 0 as its
+// threshold.
+function dropsKeyedTexels(context: DrawContext, material: Readonly<Material>): boolean {
+	const block: Readonly<UniformBlock> = material.uniforms;
+	if (!material.program.uvTransform || block.length == 0) { return false; }
+	const keyed: int32 = movingBase(material.program) + MOVING_COLOR_KEY + 3;
+	return context.uniforms.values[block.offset + keyed] > 0.0;
+}
+
+function depthProgram(
+	context: DrawContext, material: Readonly<Material>,
+): Result<ProgramKey, ProgramError> {
+	const cuts: boolean = material.program.cutout || dropsKeyedTexels(context, material);
+	const cast: ProgramKey = try castIn({ ...material.program, cutout: cuts });
 	const family: int32 = material.appFamily;
 	const key: ProgramKey = cast.withStoredJoints(family);
 	if (family != 0 && familyOf(family).programFor(programRow(key)) < 0) {

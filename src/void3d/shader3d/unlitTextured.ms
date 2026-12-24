@@ -222,10 +222,31 @@ export function shadowUnlitTexturedFs(
 			uv = movedUv(input.surfaceUv, matrix, motion, b.frameParams.frame.x);
 			uv = sinusUv(uv, b.movingUnlitMaterialParams.sinusDeform, b.frameParams.frame.x);
 		}
+		let nextUv = uv;
+		let blend: float32 = 0.0;
+		if (key.uvTransform) {
+			const grid = b.movingUnlitMaterialParams.flipbookGrid;
+			const play = b.movingUnlitMaterialParams.flipbookPlay;
+			if (grid.z > 0.0) {
+				const time = b.frameParams.frame.x;
+				const frames = flipbookUvs(uv, grid, play, time);
+				uv = frames.xy;
+				nextUv = frames.zw;
+				blend = flipbookBlend(grid, play, time);
+			}
+		}
 		texel = textureSample(b.baseTexture, b.baseSampler, uv);
+		if (blend > 0.0) {
+			texel = mix(texel, textureSample(b.baseTexture, b.baseSampler, nextUv), blend);
+		}
 	}
 	const surfaceTexel: SurfaceTexel = { texel: texel, surfaceUv: input.surfaceUv, noise: 0.0 };
 	const surface = hook(surfaceTexel);
+	if (key.uvTransform) {
+		if (colorKeyed(surface.texel, b.movingUnlitMaterialParams.colorKey)) {
+			discard();
+		}
+	}
 	if (key.cutout) {
 		const tint = materialColorOf(b, key);
 		if (input.baseColor.a * tint.a * surface.texel.a < materialOf(b, key).w) {
