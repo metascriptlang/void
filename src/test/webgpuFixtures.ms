@@ -164,9 +164,9 @@ function drawRows(device: GPUDevice, module: GPUShaderModule, target: GPUTexture
 	device.queue.submit(encoder.finish());
 }
 
-// A depth32float texture holding 1.0 left of its centre and the depth `module` writes for a quad
-// right of it, so a comparison sampler finds each side and, between the two middle texels, half
-// of each. `module` reads a float2 position at location 0 and binds nothing.
+// A depth32float texture holding 1.0 left of its centre and 0.5 right of it, so a comparison sampler
+// finds each side and, between the two middle texels, half of each; 0.5 and not 0.0, which a plain
+// read would give too. `module` reads a float2 position at location 0 and binds nothing.
 export function steppedDepth(device: GPUDevice, module: GPUShaderModule): GPUTextureView {
 	return steppedDepthTexture(device, module).createView({ label: null });
 }
@@ -198,6 +198,7 @@ export function steppedDepthTexture(device: GPUDevice, module: GPUShaderModule):
 	const encoder = device.createCommandEncoder();
 	const encoded = encoder.beginRenderPass(pass);
 	encoded.setPipeline(writer);
+	encoded.setViewport(0, 0, SIZE, SIZE, 0.5, 0.5);
 	encoded.setVertexBuffer(0, vertices, 0);
 	encoded.draw(6, 1, 0, 0);
 	encoded.end();
