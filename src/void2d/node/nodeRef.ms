@@ -55,7 +55,7 @@ export function kind(this n: NodeRef): DrawKind { return n.scene.kinds[n.liveRow
 // Whether a change to row i can alter the picture: it is under the root with every row up to there
 // visible. A row's own visibility counts while it is hidden, and a hidden mask's subtree draws
 // through the node it masks.
-function reachesPicture(s: Scene2D, i: int32, what: Changed): boolean {
+function reachesPicture(this s: Scene2D, i: int32, what: Changed): boolean {
 	let row: int32 = i;
 	while (row != s.root) {
 		if (s.maskSources[row]) { return true; }
@@ -70,7 +70,7 @@ export function markChanged(this s: Scene2D, i: int32, what: Changed): void {
 	const bits: BitSet<Changed> = s.changed[i];
 	if (bits.has(what)) { return; }
 	s.changed[i] = bits.incl(what);
-	if (!s.frameOwed) { s.frameOwed = reachesPicture(s, i, what); }
+	if (!s.frameOwed) { s.frameOwed = s.reachesPicture(i, what); }
 	if (bits.isEmpty()) {
 		s.dirty.push(i);
 		when (voidProfiler) {

@@ -17,7 +17,7 @@ export function frameDelayMs(this a: AnimFrames, index: int32): float32 {
 	return 1000.0 / a.fps;
 }
 
-function cycleMs(a: AnimFrames): float32 {
+function cycleMs(this a: AnimFrames): float32 {
 	let total: float32 = 0.0;
 	for (let i: int32 = 0; i < (a.frames.length as int32); i++) {
 		total = total + a.frameDelayMs(i);
@@ -35,7 +35,7 @@ struct AnimLanding {
 // The frame a playing Anim shows after dt more seconds, and the milliseconds carried into it.
 function landing(this a: AnimFrames, dt: float32): AnimLanding {
 	const len: int32 = a.frames.length as int32;
-	const total: float32 = cycleMs(a);
+	const total: float32 = a.cycleMs();
 	if (total <= 0.0 || a.ended) {
 		return { current: a.current, carryMs: a.carryMs, cycles: 0, ended: a.ended };
 	}
@@ -87,7 +87,7 @@ export function advanceAnim(this s: Scene2D, payload: int32, dt: float32): void 
 // paused, still, one frame, a stopped one-shot, or a loop whose other frames all last 0 ms.
 export function animDueSeconds(this a: AnimFrames): float32 {
 	const len: int32 = a.frames.length as int32;
-	const total: float32 = cycleMs(a);
+	const total: float32 = a.cycleMs();
 	if (a.paused || a.speed <= 0.0 || len < 2 || total <= 0.0) { return Infinity as float32; }
 	const delay: float32 = a.frameDelayMs(a.current);
 	if (a.looping ? delay >= total : a.current == len - 1) { return Infinity as float32; }

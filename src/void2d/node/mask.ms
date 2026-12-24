@@ -22,7 +22,7 @@ export function scroll(this n: NodeRef): Scroll2D {
 	return payload == NO_PAYLOAD ? NO_SCROLL : n.scene.scrolls[payload];
 }
 
-function scrollRow(s: Scene2D, i: int32): int32 {
+function scrollRow(this s: Scene2D, i: int32): int32 {
 	if (s.payloads[i] != NO_PAYLOAD) { return s.payloads[i]; }
 	const row: int32 = claimRow(s.scrolls, s.freeScrolls, NO_SCROLL);
 	s.payloads[i] = row;
@@ -54,12 +54,12 @@ export function scrollScope(this s: Scene2D, i: int32): boolean {
 	return true;
 }
 
-function putScroll(n: NodeRef, call: string, x: float32, y: float32): void {
+function putScroll(this n: NodeRef, call: string, x: float32, y: float32): void {
 	const i: int32 = n.liveRow(call);
 	requireKind(n, i, DrawKind.Mask, call, "a scroll");
 	const s: Scene2D = n.scene;
 	const fresh: boolean = s.payloads[i] == NO_PAYLOAD;
-	const row: int32 = scrollRow(s, i);
+	const row: int32 = s.scrollRow(i);
 	if (fresh) { s.markChanged(i, Changed.Local); }
 	const now: Scroll2D = s.scrolls[row];
 	let nx: float32 = x;
@@ -86,30 +86,30 @@ export function setMaskRadii(this n: NodeRef, radii: CornerRadii): NodeRef {
 	}
 	const s: Scene2D = n.scene;
 	if (n.scroll().radii == radii) { return n; }
-	const row: int32 = scrollRow(s, i);
+	const row: int32 = s.scrollRow(i);
 	s.scrolls[row] = { ...s.scrolls[row], radii: radii };
 	s.markChanged(i, Changed.Local);
 	return n;
 }
 
 export function setScrollX(this n: NodeRef, x: float32): NodeRef {
-	putScroll(n, "setScrollX", x, n.scroll().y);
+	n.putScroll("setScrollX", x, n.scroll().y);
 	return n;
 }
 
 export function setScrollY(this n: NodeRef, y: float32): NodeRef {
-	putScroll(n, "setScrollY", n.scroll().x, y);
+	n.putScroll("setScrollY", n.scroll().x, y);
 	return n;
 }
 
 export function scrollTo(this n: NodeRef, x: float32, y: float32): NodeRef {
-	putScroll(n, "scrollTo", x, y);
+	n.putScroll("scrollTo", x, y);
 	return n;
 }
 
 export function scrollBy(this n: NodeRef, dx: float32, dy: float32): NodeRef {
 	const now: Scroll2D = n.scroll();
-	putScroll(n, "scrollBy", now.x + dx, now.y + dy);
+	n.putScroll("scrollBy", now.x + dx, now.y + dy);
 	return n;
 }
 
@@ -117,7 +117,7 @@ export function setScrollBounds(this n: NodeRef, bounds: Bounds2D | null): NodeR
 	const i: int32 = n.liveRow("setScrollBounds");
 	requireKind(n, i, DrawKind.Mask, "setScrollBounds", "a scroll");
 	const fresh: boolean = n.scene.payloads[i] == NO_PAYLOAD;
-	const row: int32 = scrollRow(n.scene, i);
+	const row: int32 = n.scene.scrollRow(i);
 	if (fresh) { n.scene.markChanged(i, Changed.Local); }
 	const now: Scroll2D = n.scene.scrolls[row];
 	if (bounds === null) {

@@ -21,7 +21,7 @@ export function tileGroup(this s: Scene2D): NodeRef {
 	return s.refOf(s.newRow(DrawKind.TileGroup, payload));
 }
 
-function tileGroupRow(n: NodeRef, call: string): int32 {
+function tileGroupRow(this n: NodeRef, call: string): int32 {
 	const i: int32 = n.liveRow(call);
 	requireKind(n, i, DrawKind.TileGroup, call, "tiles");
 	return i;
@@ -53,7 +53,7 @@ function putTiles(this s: Scene2D, i: int32, cells: TileCell[]): void {
 }
 
 export function setTiles(this n: NodeRef, cells: TileCell[]): NodeRef {
-	n.scene.putTiles(tileGroupRow(n, "setTiles"), cells);
+	n.scene.putTiles(n.tileGroupRow("setTiles"), cells);
 	return n;
 }
 
@@ -65,7 +65,7 @@ function pushTiles(this s: Scene2D, i: int32, cells: TileCell[]): void {
 }
 
 export function appendTiles(this n: NodeRef, cells: TileCell[]): NodeRef {
-	n.scene.pushTiles(tileGroupRow(n, "appendTiles"), cells);
+	n.scene.pushTiles(n.tileGroupRow("appendTiles"), cells);
 	return n;
 }
 
@@ -101,12 +101,12 @@ export function setTile(this n: NodeRef, t: Tile): NodeRef {
 }
 
 export function setTile(this n: NodeRef, index: int32, cell: TileCell): NodeRef {
-	n.scene.putTile(tileGroupRow(n, "setTile"), index, cell);
+	n.scene.putTile(n.tileGroupRow("setTile"), index, cell);
 	return n;
 }
 
 export function setRange(this n: NodeRef, first: int32, count: int32): NodeRef {
-	const i: int32 = tileGroupRow(n, "setRange");
+	const i: int32 = n.tileGroupRow("setRange");
 	if (first < 0 || count < 0) {
 		console.log(
 			`void2d: setRange(${first}, ${count}) on tile group ${i}: a range starts at tile 0 ` +
@@ -124,6 +124,6 @@ export function setRange(this n: NodeRef, first: int32, count: int32): NodeRef {
 }
 
 export function count(this n: NodeRef): int32 {
-	const i: int32 = tileGroupRow(n, "count");
+	const i: int32 = n.tileGroupRow("count");
 	return n.scene.tileCells[n.scene.payloads[i]].length as int32;
 }

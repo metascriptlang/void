@@ -22,7 +22,7 @@ export function rect(this s: Scene2D, w: float32, h: float32, color: Color): Nod
 export function setBoxStyle(this n: NodeRef, style: BoxStyle): NodeRef {
 	const i: int32 = n.liveRow("setBoxStyle");
 	checkFill(style.fill);
-	takePaintable(n, i, "setBoxStyle");
+	n.takePaintable(i, "setBoxStyle");
 	const s: Scene2D = n.scene;
 	if (s.payloads[i] == NO_BOX_STYLE) {
 		s.payloads[i] = allocateBoxStyle(style);
@@ -39,7 +39,7 @@ function stopOnUnpaintable(call: string, actual: DrawKind): void {
 	unreachable;
 }
 
-function takePaintable(n: NodeRef, i: int32, call: string): void {
+function takePaintable(this n: NodeRef, i: int32, call: string): void {
 	const actual: DrawKind = n.scene.kinds[i];
 	if (actual === DrawKind.Rect) { return; }
 	if (actual !== DrawKind.Group) { stopOnUnpaintable(call, actual); }
@@ -50,7 +50,7 @@ function takePaintable(n: NodeRef, i: int32, call: string): void {
 
 export function setBackground(this n: NodeRef, c: Color): NodeRef {
 	const i: int32 = n.liveRow("setBackground");
-	takePaintable(n, i, "setBackground");
+	n.takePaintable(i, "setBackground");
 	n.scene.putPaint(i, { ...n.scene.paints[i], color: c });
 	return n;
 }

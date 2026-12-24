@@ -41,11 +41,11 @@ export function labelRow(this n: NodeRef, call: string): int32 {
 	return i;
 }
 
-function labelEntry(n: NodeRef, call: string): int32 {
+function labelEntry(this n: NodeRef, call: string): int32 {
 	return n.scene.payloads[n.labelRow(call)];
 }
 
-function textChanged(n: NodeRef, call: string): int32 {
+function textChanged(this n: NodeRef, call: string): int32 {
 	const i: int32 = n.labelRow(call);
 	const payload: int32 = n.scene.payloads[i];
 	labelTexts[payload].stale = true;
@@ -54,11 +54,11 @@ function textChanged(n: NodeRef, call: string): int32 {
 }
 
 export function text(this n: NodeRef): string {
-	return labelTexts[labelEntry(n, "text")].text;
+	return labelTexts[n.labelEntry("text")].text;
 }
 
 export function textStyle(this n: NodeRef): TextStyle {
-	return labelTexts[labelEntry(n, "textStyle")].style;
+	return labelTexts[n.labelEntry("textStyle")].style;
 }
 
 export function setText(this n: NodeRef, value: string): NodeRef {
@@ -71,7 +71,7 @@ export function setText(this n: NodeRef, value: string): NodeRef {
 	return n;
 }
 
-function putTextStyle(n: NodeRef, i: int32, style: TextStyle): void {
+function putTextStyle(this n: NodeRef, i: int32, style: TextStyle): void {
 	const entry: LabelText = labelTexts[n.scene.payloads[i]];
 	if (entry.style == style) { return; }
 	entry.style = style;
@@ -80,43 +80,43 @@ function putTextStyle(n: NodeRef, i: int32, style: TextStyle): void {
 }
 
 export function setTextStyle(this n: NodeRef, style: TextStyle): NodeRef {
-	putTextStyle(n, n.labelRow("setTextStyle"), style);
+	n.putTextStyle(n.labelRow("setTextStyle"), style);
 	return n;
 }
 
 export function setFont(this n: NodeRef, font: FontId): NodeRef {
 	const i: int32 = n.labelRow("setFont");
-	putTextStyle(n, i, { ...labelTexts[n.scene.payloads[i]].style, font: font });
+	n.putTextStyle(i, { ...labelTexts[n.scene.payloads[i]].style, font: font });
 	return n;
 }
 
 export function setTextAlign(this n: NodeRef, align: Align): NodeRef {
 	const i: int32 = n.labelRow("setTextAlign");
-	putTextStyle(n, i, { ...labelTexts[n.scene.payloads[i]].style, align: align });
+	n.putTextStyle(i, { ...labelTexts[n.scene.payloads[i]].style, align: align });
 	return n;
 }
 
 export function setLetterSpacing(this n: NodeRef, spacing: float32): NodeRef {
 	const i: int32 = n.labelRow("setLetterSpacing");
-	putTextStyle(n, i, { ...labelTexts[n.scene.payloads[i]].style, letterSpacing: spacing });
+	n.putTextStyle(i, { ...labelTexts[n.scene.payloads[i]].style, letterSpacing: spacing });
 	return n;
 }
 
 export function setLineSpacing(this n: NodeRef, spacing: float32): NodeRef {
 	const i: int32 = n.labelRow("setLineSpacing");
-	putTextStyle(n, i, { ...labelTexts[n.scene.payloads[i]].style, lineSpacing: spacing });
+	n.putTextStyle(i, { ...labelTexts[n.scene.payloads[i]].style, lineSpacing: spacing });
 	return n;
 }
 
 export function setLineHeight(this n: NodeRef, height: float32): NodeRef {
 	const i: int32 = n.labelRow("setLineHeight");
-	putTextStyle(n, i, { ...labelTexts[n.scene.payloads[i]].style, lineHeight: height });
+	n.putTextStyle(i, { ...labelTexts[n.scene.payloads[i]].style, lineHeight: height });
 	return n;
 }
 
 export function setMaxWidth(this n: NodeRef, width: float32): NodeRef {
 	const i: int32 = n.labelRow("setMaxWidth");
-	putTextStyle(n, i, { ...labelTexts[n.scene.payloads[i]].style, maxWidth: width });
+	n.putTextStyle(i, { ...labelTexts[n.scene.payloads[i]].style, maxWidth: width });
 	return n;
 }
 
@@ -124,7 +124,7 @@ export function setTextRuns(this n: NodeRef, runs: Readonly<Span<TextRun>>): Nod
 	const i: int32 = n.labelRow("setTextRuns");
 	const reshapes: boolean = setLabelRuns(n.scene.payloads[i], runs);
 	if (reshapes) {
-		textChanged(n, "setTextRuns");
+		n.textChanged("setTextRuns");
 	} else {
 		n.scene.markChanged(i, Changed.Paint);
 	}
@@ -132,51 +132,51 @@ export function setTextRuns(this n: NodeRef, runs: Readonly<Span<TextRun>>): Nod
 }
 
 export function setShapingBreaks(this n: NodeRef, breaks: Readonly<Span<int32>>): NodeRef {
-	setLabelShapingBreaks(textChanged(n, "setShapingBreaks"), breaks);
+	setLabelShapingBreaks(n.textChanged("setShapingBreaks"), breaks);
 	return n;
 }
 
 export function setCellWidths(this n: NodeRef, widths: Readonly<Span<uint8>>): NodeRef {
-	setLabelCellWidths(textChanged(n, "setCellWidths"), widths);
+	setLabelCellWidths(n.textChanged("setCellWidths"), widths);
 	return n;
 }
 
 export function setConstraintWidths(this n: NodeRef, widths: Readonly<Span<uint8>>): NodeRef {
-	setLabelConstraintWidths(textChanged(n, "setConstraintWidths"), widths);
+	setLabelConstraintWidths(n.textChanged("setConstraintWidths"), widths);
 	return n;
 }
 
 export function setTextDirection(this n: NodeRef, direction: TextDirection): NodeRef {
-	setLabelDirection(textChanged(n, "setTextDirection"), direction);
+	setLabelDirection(n.textChanged("setTextDirection"), direction);
 	return n;
 }
 
 export function textDirection(this n: NodeRef): TextDirection {
-	return labelDirection(labelEntry(n, "textDirection"));
+	return labelDirection(n.labelEntry("textDirection"));
 }
 
 export function setTruncate(this n: NodeRef, truncate: Truncate): NodeRef {
-	const index: int32 = textChanged(n, "setTruncate");
+	const index: int32 = n.textChanged("setTruncate");
 	setLabelLines(index, { ...labelLines(index), truncate: truncate });
 	return n;
 }
 
 // GPUI's line_clamp; setTruncate puts the ellipsis on the last row, and 0 shows every row.
 export function setMaxLines(this n: NodeRef, rows: int32): NodeRef {
-	const index: int32 = textChanged(n, "setMaxLines");
+	const index: int32 = n.textChanged("setMaxLines");
 	setLabelLines(index, { ...labelLines(index), maxLines: rows });
 	return n;
 }
 
 export function setHangingIndent(this n: NodeRef, indent: float32): NodeRef {
-	const index: int32 = textChanged(n, "setHangingIndent");
+	const index: int32 = n.textChanged("setHangingIndent");
 	setLabelLines(index, { ...labelLines(index), hangingIndent: indent });
 	return n;
 }
 
 // h2d's Text.wordBreak.
 export function setWordBreak(this n: NodeRef, on: boolean): NodeRef {
-	const index: int32 = textChanged(n, "setWordBreak");
+	const index: int32 = n.textChanged("setWordBreak");
 	setLabelLines(index, { ...labelLines(index), wordBreak: on });
 	return n;
 }
@@ -223,7 +223,7 @@ export function setCursorBlinkTime(this n: NodeRef, seconds: float32): NodeRef {
 }
 
 export function setForceWidth(this n: NodeRef, cell: float32): NodeRef {
-	const index: int32 = textChanged(n, "setForceWidth");
+	const index: int32 = n.textChanged("setForceWidth");
 	setLabelLines(index, { ...labelLines(index), forceWidth: cell });
 	return n;
 }

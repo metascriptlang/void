@@ -23,18 +23,18 @@ export function setHitShape(this n: NodeRef, points: Readonly<Span<Vec2>>): Node
 	return n;
 }
 
-function scrolledLocal(s: Scene2D, i: int32): Transform2D {
+function scrolledLocal(this s: Scene2D, i: int32): Transform2D {
 	const by: Vec2 = s.ownScroll(i);
 	if (by.x == 0.0 && by.y == 0.0) { return s.localMatrices[i]; }
 	return s.localMatrices[i] * trs2d(-by.x, -by.y, 0.0, 1.0, 1.0);
 }
 
-function absoluteMatrix(s: Scene2D, i: int32): Transform2D {
-	let m: Transform2D = scrolledLocal(s, i);
+function absoluteMatrix(this s: Scene2D, i: int32): Transform2D {
+	let m: Transform2D = s.scrolledLocal(i);
 	let top: int32 = i;
 	while (s.parents[top] != NO_NODE_2D) {
 		top = s.parents[top];
-		m = scrolledLocal(s, top) * m;
+		m = s.scrolledLocal(top) * m;
 	}
 	if (top != s.root) { return m; }
 	const v: View2D = s.view;
@@ -43,9 +43,9 @@ function absoluteMatrix(s: Scene2D, i: int32): Transform2D {
 }
 
 export function localToGlobal(this n: NodeRef, p: Vec2): Vec2 {
-	return p * absoluteMatrix(n.scene, n.liveRow("localToGlobal"));
+	return p * n.scene.absoluteMatrix(n.liveRow("localToGlobal"));
 }
 
 export function globalToLocal(this n: NodeRef, p: Vec2): Vec2 {
-	return p * inverse2d(absoluteMatrix(n.scene, n.liveRow("globalToLocal")));
+	return p * inverse2d(n.scene.absoluteMatrix(n.liveRow("globalToLocal")));
 }
