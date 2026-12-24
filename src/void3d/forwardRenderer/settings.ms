@@ -46,6 +46,7 @@ export function setBloom(renderer: ForwardRenderer, settings: BloomSettings | nu
 // Smooths the edges of the finished frame, the overlay's too, h3d.scene.pbr.Renderer's enableFXAA;
 // off as made. It takes a colour target of the frame's size, released when it is turned off. An edge
 // against a transparent background keeps its own alpha.
+// PENDING3D: fxaa-off-as-made
 export function setFxaa(renderer: ForwardRenderer, on: boolean): void {
 	if (renderer.closed) { stopOnClosed("setFxaa"); }
 	const context: DrawContext = renderer.core.context;
@@ -80,6 +81,7 @@ function stopOnEffect(at: int32, why: string): void {
 
 // The app's own full-screen passes, each step's in the order given, in place of those set before;
 // `[]` draws none and releases their targets.
+// PENDING3D: effects-under-the-outline
 export function setEffects(renderer: ForwardRenderer, effects: Readonly<Span<ScreenEffect>>): void {
 	if (renderer.closed) { stopOnClosed("setEffects"); }
 	let kept: Vec<ScreenEffect> = [];
