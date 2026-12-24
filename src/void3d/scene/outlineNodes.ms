@@ -31,10 +31,7 @@ export function addOutlineNode(
 			: addSkinMorphMeshNode(scene, id, still, shown.morphBase, material, geometry,
 				shown.skinPalette, shown.range, morph, shown.morphPrimitive);
 		if (!added.ok) { return Result.err(SceneError.SkinMesh); }
-		if (geometry === null) {
-			const ranged: Result<void, SceneError> = setMeshRange(scene, added.value, shown.range);
-			if (!ranged.ok) { return Result.err(ranged.error); }
-		}
+		if (geometry === null) { try setMeshRange(scene, added.value, shown.range); }
 		return Result.ok(added.value);
 	}
 	if (geometry !== null) {

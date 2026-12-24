@@ -101,16 +101,14 @@ function readCurves(
 		if (object.kind != "AnimationCurve") { continue; }
 		let curve = known.get(link.object);
 		if (curve === null) {
-			const read = curveOf(
+			curve = try curveOf(
 				bytes,
 				object.node,
 				scene.version,
 				scene.ascii,
 				scene.ticksPerSecond,
 			);
-			if (!read.ok) { return Result.err(read.error); }
-			curve = read.value;
-			known.set(link.object, read.value);
+			known.set(link.object, curve);
 			if (runsOn(object.node)) {
 				document.leaveOut("what a curve does past its first and last key, which hold");
 			}

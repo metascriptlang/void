@@ -129,8 +129,7 @@ export function fromPacked(
 				float32At(weightBytes, at * weightSize) :
 				unsignedAt(weightBytes, at * weightSize, weightComponent) as float32);
 		}
-		const normalized = normalizeVertex(data, vertex, jointCount, weightScale(weightComponent));
-		if (!normalized.ok) { return Result.err(normalized.error); }
+		try normalizeVertex(data, vertex, jointCount, weightScale(weightComponent));
 	}
 	return Result.ok(move data);
 }
@@ -170,8 +169,7 @@ export function fromAccessor(
 			const value: float64 = decodedWeights.value.values[at];
 			data.weights.push((scale == 0.0 ? value : Math.round(value * scale)) as float32);
 		}
-		const normalized = normalizeVertex(data, vertex, jointCount, scale);
-		if (!normalized.ok) { return Result.err(normalized.error); }
+		try normalizeVertex(data, vertex, jointCount, scale);
 	}
 	return Result.ok(move data);
 }
