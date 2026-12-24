@@ -1,5 +1,5 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
-import { Vec3, Vec4, vec3, quatBetween } from "../../src/math/math3d";
+import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { RenderState } from "../../src/gpu/state";
 import { Material, Phase, pbrBlock } from "../../src/void3d/material";
 import { PbrResponseError } from "../../src/void3d/pbrResponse";
@@ -13,8 +13,7 @@ import {
 	DrawContext, DrawItem, MaterialId, MaterialError, addMaterial,
 } from "../../src/void3d/draw";
 import {
-	Scene3D, Transform3D, NodeId3D, LightError, LightInstance, LightKind, addLightNode, setAmbient,
-	refresh, collectLights,
+	Scene3D, Transform3D, LightError, setAmbient, refresh, collectLights,
 } from "../../src/void3d/scene";
 import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
@@ -33,6 +32,7 @@ import { materialBlock } from "../harness/materialBlock";
 import { texelRow } from "../harness/texels";
 import { addFloorSquare } from "../harness/squares";
 import { placedMesh } from "../harness/placedMesh";
+import { addSunToward } from "../harness/sun";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -110,14 +110,7 @@ function init(): void {
 	addFloorSquare(mesh, HALF, 0.0, WHITE);
 	if (!addTangents(mesh).ok) { unreachable; }
 	const _placed = placedMesh(scene, Transform3D.identity(), mesh, material());
-	const sun: LightInstance = {
-		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0),
-		radius: 0.0, power: 1.0, priority: 0,
-	};
-	const _sun: NodeId3D = addLightNode(scene, scene.rootId(), {
-		...Transform3D.identity(),
-		rotation: quatBetween(vec3(0.0, 0.0, 1.0), vec3(0.0, -1.0, 0.0)),
-	}, sun);
+	const _sun = addSunToward(scene, vec3(0.0, -1.0, 0.0), 1.0);
 	setAmbient(scene, vec3(0.3, 0.3, 0.3));
 	attachShadow(forward.core, shadow);
 }

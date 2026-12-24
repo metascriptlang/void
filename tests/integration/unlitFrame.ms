@@ -15,8 +15,8 @@ import {
 	addMaterial,
 } from "../../src/void3d/draw";
 import {
-	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError, NO_NODE_ID,
-	addMeshNode, addLightNode, setAmbient, setLightPower, refresh, collectLights,
+	Scene3D, Transform3D, NodeId3D, SceneError, LightError, NO_NODE_ID, addMeshNode, setAmbient,
+	setLightPower, refresh, collectLights,
 } from "../../src/void3d/scene";
 import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
@@ -39,6 +39,7 @@ import { materialBlock } from "../harness/materialBlock";
 import { texelGrid } from "../harness/texels";
 import { addFacingSquare } from "../harness/squares";
 import { placedMesh } from "../harness/placedMesh";
+import { addSun } from "../harness/sun";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -175,13 +176,7 @@ export function initUnlit(): void {
 		if (!placed.ok) { unreachable; }
 	}
 	placeUntextured();
-	const light: LightInstance = {
-		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0),
-		radius: 0.0, power: 0.0, priority: 0,
-	};
-	sun = addLightNode(scene, scene.rootId(), {
-		...Transform3D.identity(), rotation: { x: 0.0, y: 1.0, z: 0.0, w: 0.0 },
-	}, light);
+	sun = addSun(scene, { x: 0.0, y: 1.0, z: 0.0, w: 0.0 }, 0.0);
 	setAmbient(scene, vec3(0.0, 0.0, 0.0));
 }
 

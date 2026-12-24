@@ -10,8 +10,8 @@ import {
 	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMeshData, addMaterial,
 } from "../../src/void3d/draw";
 import {
-	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError,
-	addMeshNode, addLightNode, setAmbient, refresh, collectLights, setLocal,
+	Scene3D, Transform3D, NodeId3D, SceneError, LightError, addMeshNode, setAmbient, refresh,
+	collectLights, setLocal,
 } from "../../src/void3d/scene";
 import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import {
@@ -26,6 +26,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { materialBlock } from "../harness/materialBlock";
+import { addSunToward } from "../harness/sun";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -117,14 +118,7 @@ function init(): void {
 		if (!added.ok) { unreachable; }
 		cubes.push(added.value);
 	}
-	const sun: LightInstance = {
-		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0),
-		radius: 0.0, power: 1.0, priority: 0,
-	};
-	const _sun: NodeId3D = addLightNode(scene, scene.rootId(), {
-		...Transform3D.identity(),
-		rotation: quatBetween(vec3(0.0, 0.0, 1.0), vec3(-0.4, -1.0, -0.6).normalized()),
-	}, sun);
+	const _sun = addSunToward(scene, vec3(-0.4, -1.0, -0.6).normalized(), 1.0);
 	setAmbient(scene, vec3(0.2, 0.2, 0.2));
 }
 

@@ -24,8 +24,8 @@ import {
 } from "../../src/void3d/draw";
 import { loseTextureAt } from "../../src/test/drawHelpers";
 import {
-	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError,
-	addMeshNode, addLightNode, setAmbient, refresh, collectLights, closeScene,
+	Scene3D, Transform3D, NodeId3D, SceneError, LightError, addMeshNode, setAmbient, refresh,
+	collectLights, closeScene,
 } from "../../src/void3d/scene";
 import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
@@ -42,6 +42,7 @@ import { flatView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
 import { texelRow } from "../harness/texels";
+import { addSun } from "../harness/sun";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -206,13 +207,7 @@ function init(): void {
 		targetMaterial(ProgramKey.of(Program.LitTextured).withPremultiplied(), true));
 	place(quad(LIT_X, 0.0, HALF, -HALF), litMaterial);
 	if (!control) { sampling.push(litMaterial); }
-	const light: LightInstance = {
-		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0),
-		radius: 0.0, power: 0.0, priority: 0,
-	};
-	const _sun: NodeId3D = addLightNode(scene, scene.rootId(), {
-		...Transform3D.identity(), rotation: { x: 0.0, y: 1.0, z: 0.0, w: 0.0 },
-	}, light);
+	const _sun = addSun(scene, { x: 0.0, y: 1.0, z: 0.0, w: 0.0 }, 0.0);
 }
 
 function viewOf(): CameraView {

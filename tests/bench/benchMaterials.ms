@@ -34,8 +34,8 @@ import {
 	DirShadowMap, DIR_SHADOW_UNIFORM_LENGTH, create, setCascades,
 } from "../../src/void3d/dirShadowMap";
 import {
-	Scene3D, NodeId3D, SceneError, Transform3D, LightInstance, LightKind, LightError,
-	addMeshNode, addLightNode, refresh, collectLights, setAmbient,
+	Scene3D, NodeId3D, SceneError, Transform3D, LightError, addMeshNode, refresh, collectLights,
+	setAmbient,
 } from "../../src/void3d/scene";
 import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, prepareFrame, drawToScreen,
@@ -43,6 +43,7 @@ import {
 import { endPass, commit } from "../../src/gpu/door";
 import { beginScreenPass } from "../../src/gpu/target";
 import { accepted } from "../harness/accepted";
+import { addSun } from "../harness/sun";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -149,12 +150,7 @@ function init(): void {
 	});
 	if (!cascaded.ok) { stop(`the cascades were refused, ${cascaded.error.toString()}`); unreachable; }
 	attachShadow(forward.core, shadow);
-	const sun: LightInstance = {
-		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0), radius: 0.0, power: SUN_POWER, priority: 0,
-	};
-	const _sun: NodeId3D = addLightNode(scene, scene.rootId(), {
-		...Transform3D.identity(), rotation: sunRotation(),
-	}, sun);
+	const _sun = addSun(scene, sunRotation(), SUN_POWER);
 	setAmbient(scene, vec3(AMBIENT, AMBIENT, AMBIENT));
 	console.log(`materials.count ${blocks.length} grid ${GRID}x${GRID} cascades ${cascaded.value}`);
 	for (const _name of PHASE_NAMES) { phaseMs.push([]); }

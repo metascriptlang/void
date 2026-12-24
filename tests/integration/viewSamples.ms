@@ -5,7 +5,7 @@ import {
 import { setup2d, begin2d, fillQuad } from "../../src/void2d/draw";
 import { currentContext } from "../../src/void2d/displayList";
 import { vec2, rgba } from "../../src/void2d/types";
-import { Vec4, vec3 } from "../../src/math/math3d";
+import { identityQuat, Vec4, vec3 } from "../../src/math/math3d";
 import {
 	MATERIAL_UNIFORM_LENGTH,
 	VERTEX_UNIFORM_LENGTH,
@@ -21,11 +21,7 @@ import {
 import {
 	Transform3D,
 	Scene3D,
-	NodeId3D,
 	LightError,
-	LightKind,
-	LightInstance,
-	addLightNode,
 	refresh,
 	collectLights,
 } from "../../src/void3d/scene";
@@ -48,6 +44,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { placedMesh } from "../harness/placedMesh";
 import { litMaterial } from "../harness/materials";
+import { addSun } from "../harness/sun";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -103,14 +100,7 @@ function buildScene(): void {
 	});
 	if (!boxed.ok) { unreachable; }
 	const _placed = placedMesh(scene, Transform3D.identity(), data, litMaterial(context));
-	const sun: LightInstance = {
-		kind: LightKind.Directional,
-		color: vec3(1.0, 1.0, 1.0),
-		radius: 0.0,
-		power: 1.0,
-		priority: 0,
-	};
-	const _lit: NodeId3D = addLightNode(scene, scene.rootId(), Transform3D.identity(), sun);
+	const _lit = addSun(scene, identityQuat(), 1.0);
 	const _drawn: int32 = refresh(scene, items);
 	const collected: Result<int32, LightError> = collectLights(scene, lights);
 	if (!collected.ok) { unreachable; }

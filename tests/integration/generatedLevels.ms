@@ -1,5 +1,5 @@
 import { gfxSetup } from "../../src/host/gpu";
-import { Vec4, normalized, quatBetween, vec3 } from "../../src/math/math3d";
+import { Vec4, normalized, vec3 } from "../../src/math/math3d";
 import { RenderState } from "../../src/gpu/state";
 import { GltfData, addMesh, identityTransform } from "../../src/void3d/gltf/data";
 import { addGltfAssets, addGltfNodes, closeGltfAssets } from "../../src/void3d/gltfScene";
@@ -9,15 +9,14 @@ import {
 	MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import { DrawContext, DrawItem } from "../../src/void3d/draw";
-import {
-	LightInstance, LightKind, Scene3D, Transform3D, addLightNode, collectLights, refresh, setAmbient,
-} from "../../src/void3d/scene";
+import { Scene3D, collectLights, refresh, setAmbient } from "../../src/void3d/scene";
 import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { ForwardRenderer, FORWARD_UNIFORM_LENGTH, renderFrame } from "../../src/void3d/forwardRenderer";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { addSunToward } from "../harness/sun";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -79,13 +78,7 @@ function fill(scene: Scene3D, data: GltfData): void {
 	const added = addGltfNodes(scene, scene.rootId(), data, assets.value.bindings);
 	if (!added.ok) { fail(`nodes ${added.error.toString()}`); unreachable; }
 	closeGltfAssets(assets.value);
-	const sun: LightInstance = {
-		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0), radius: 0.0, power: 1.0, priority: 0,
-	};
-	const _sun = addLightNode(scene, scene.rootId(), {
-		...Transform3D.identity(),
-		rotation: quatBetween(vec3(0.0, 0.0, 1.0), vec3(-0.4, -1.0, -0.6).normalized()),
-	}, sun);
+	const _sun = addSunToward(scene, vec3(-0.4, -1.0, -0.6).normalized(), 1.0);
 	setAmbient(scene, vec3(0.2, 0.2, 0.2));
 }
 

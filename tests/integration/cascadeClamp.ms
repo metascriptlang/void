@@ -1,5 +1,5 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
-import { Vec3, Vec4, vec3, quatBetween } from "../../src/math/math3d";
+import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { Material, MaterialKind, ShadowCasting, ShadowCulling } from "../../src/void3d/material";
 import { MeshData, Rgba } from "../../src/void3d/meshData";
 import {
@@ -9,8 +9,7 @@ import {
 	DrawContext, DrawItem, MaterialId, MaterialError, addMaterial,
 } from "../../src/void3d/draw";
 import {
-	Scene3D, Transform3D, NodeId3D, LightKind, LightInstance, LightError, addLightNode, setAmbient,
-	refresh, collectLights,
+	Scene3D, Transform3D, LightError, setAmbient, refresh, collectLights,
 } from "../../src/void3d/scene";
 import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
@@ -30,6 +29,7 @@ import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
 import { addFloorSquare } from "../harness/squares";
 import { placedMesh } from "../harness/placedMesh";
+import { addSunToward } from "../harness/sun";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -94,14 +94,8 @@ function init(): void {
 	gfxSetup();
 	horizontal(GROUND_HALF, 0.0, material(ShadowCasting.Off));
 	horizontal(CASTER_HALF, CASTER_HEIGHT, material(ShadowCasting.Only));
-	const sun: LightInstance = {
-		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0),
-		radius: 0.0, power: 1.0, priority: 0,
-	};
 	const front: Vec3 = vec3(0.0, 0.0, 0.0) - TO_LIGHT.normalized();
-	const _sun: NodeId3D = addLightNode(scene, scene.rootId(), {
-		...Transform3D.identity(), rotation: quatBetween(vec3(0.0, 0.0, 1.0), front),
-	}, sun);
+	const _sun = addSunToward(scene, front, 1.0);
 	setAmbient(scene, vec3(0.3, 0.3, 0.3));
 	const config: CascadeConfig = { bounds: [8.0, 20.0], overlap: 0.0, minimumDistance: 0.1 };
 	const cascaded: Result<int32, CascadeError> = shadow.setCascades(config);

@@ -22,8 +22,8 @@ import { DrawContext, DrawItem } from "../../src/void3d/draw";
 import { CameraView } from "../../src/void3d/camera";
 import { setCameraPosition, setCameraView } from "../../src/void3d/renderer";
 import {
-	Scene3D, NodeId3D, Transform3D, LightInstance, LightKind, LightError, SceneSyncError,
-	addGroup, addLightNode, refresh, collectLights, setAmbient, syncWorld, syncSceneGeometry,
+	Scene3D, NodeId3D, Transform3D, LightError, SceneSyncError, addGroup, refresh, collectLights,
+	setAmbient, syncWorld, syncSceneGeometry,
 } from "../../src/void3d/scene";
 import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, prepareFrame, drawToScreen,
@@ -38,6 +38,7 @@ import {
 	addGltfAssets, addGltfBoundNodes, bindMorphPose, sampleMorphPose,
 } from "../../src/void3d/gltfScene";
 import { accepted } from "../harness/accepted";
+import { addSun } from "../harness/sun";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -134,12 +135,7 @@ function init(): void {
 	);
 	if (!assets.ok) { stop(`the model's assets were refused, ${assets.error.toString()}`); unreachable; }
 	for (let i = 0; i < COUNT; i++) { addModel(data, assets.value, i); }
-	const sun: LightInstance = {
-		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0), radius: 0.0, power: SUN_POWER, priority: 0,
-	};
-	const _sun: NodeId3D = addLightNode(scene, scene.rootId(), {
-		...Transform3D.identity(), rotation: axisAngle(vec3(0.0, 1.0, 0.0), Math.PI as float32),
-	}, sun);
+	const _sun = addSun(scene, axisAngle(vec3(0.0, 1.0, 0.0), Math.PI as float32), SUN_POWER);
 	setAmbient(scene, vec3(AMBIENT, AMBIENT, AMBIENT));
 	console.log(`morphs.count ${COUNT} grid ${COLUMNS}x${ROWS} clips ${clipSeconds.length}`);
 	for (const _name of PHASE_NAMES) { phaseMs.push([]); }

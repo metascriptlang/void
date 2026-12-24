@@ -17,7 +17,7 @@
 // `flow.cullRanges` its batches alone, so the rest is placing the kept rows.
 
 import { env, exit } from "std/process";
-import { Mat4, Vec3, vec3, identity, identityQuat, quatBetween } from "../../src/math/math3d";
+import { Mat4, Vec3, vec3, identity, identityQuat } from "../../src/math/math3d";
 import { Frustum3D } from "../../src/void3d/frustum";
 import { Bounds3D } from "../../src/void3d/bounds";
 import { gfxSetup } from "../../src/host/gpu";
@@ -46,14 +46,15 @@ import {
 } from "../../src/void3d/cascades";
 import { lightBasis } from "../../src/void3d/dirShadowMap";
 import {
-	Scene3D, NodeId3D, SceneError, Transform3D, LightInstance, LightKind, LightError,
-	addMeshNode, addLightNode, addGroup, refresh, collectLights, setLocal,
+	Scene3D, NodeId3D, SceneError, Transform3D, LightError, addMeshNode, addGroup, refresh,
+	collectLights, setLocal,
 } from "../../src/void3d/scene";
 import { added, litShape } from "../../src/test/drawHelpers";
 import { positiveEnv } from "./frameTimeLog";
 import { SPHERE_RADIUS, cubesCamera, placed, spherePlacement } from "./cubesLayout";
 import { accepted } from "../harness/accepted";
 import { materialBlock } from "../harness/materialBlock";
+import { addSunToward } from "../harness/sun";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -119,14 +120,7 @@ function buildScene(count: int32): void {
 	const box: Result<NodeId3D, SceneError> = addMeshNode(scene, scene.rootId(),
 		placed(CAMERA_POSITION, identityQuat(), -(SPHERE_RADIUS * 2.2) as float32), mesh, material);
 	if (!box.ok) { unreachable; }
-	const sun: LightInstance = {
-		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0),
-		radius: 0.0, power: 1.0, priority: 0,
-	};
-	const _sun: NodeId3D = addLightNode(scene, scene.rootId(), {
-		...Transform3D.identity(),
-		rotation: quatBetween(vec3(0.0, 0.0, 1.0), vec3(0.0, -1.0, -1.0).normalized()),
-	}, sun);
+	const _sun = addSunToward(scene, vec3(0.0, -1.0, -1.0).normalized(), 1.0);
 	benchCamera().writeCameraBlock(cameraValues);
 	setCameraPosition(renderer, CAMERA_POSITION);
 }

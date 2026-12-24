@@ -47,9 +47,8 @@ import {
 	DirShadowMap, ShadowError, DIR_SHADOW_UNIFORM_LENGTH, create, setCascades,
 } from "../../src/void3d/dirShadowMap";
 import {
-	Scene3D, NodeId3D, SceneError, SceneSyncError, Transform3D, LightInstance, LightKind, LightError,
-	addGroup, addMeshNode, addLightNode, setLocal, refresh, collectLights, setAmbient, syncWorld,
-	syncSceneGeometry, worldOf,
+	Scene3D, NodeId3D, SceneError, SceneSyncError, Transform3D, LightError, addGroup, addMeshNode,
+	setLocal, refresh, collectLights, setAmbient, syncWorld, syncSceneGeometry, worldOf,
 } from "../../src/void3d/scene";
 import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame, prepareFrame, drawToScreen,
@@ -65,6 +64,7 @@ import {
 } from "../../src/void3d/gltfScene";
 import { GltfPose, GltfPoseError, bind, samplePose } from "../../src/void3d/gltfPose";
 import { accepted } from "../harness/accepted";
+import { addSun } from "../harness/sun";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -380,13 +380,7 @@ function init(): void {
 	const cascaded: Result<int32, CascadeError> = shadow.setCascades(config);
 	if (!cascaded.ok) { stop(`the cascades were refused, ${cascaded.error.toString()}`); unreachable; }
 	attachShadow(forward.core, shadow);
-	const sun: LightInstance = {
-		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0),
-		radius: 0.0, power: SUN_POWER, priority: 0,
-	};
-	const _sun: NodeId3D = addLightNode(scene, scene.rootId(), {
-		...Transform3D.identity(), rotation: sunRotation(),
-	}, sun);
+	const _sun = addSun(scene, sunRotation(), SUN_POWER);
 	setAmbient(scene, vec3(AMBIENT, AMBIENT, AMBIENT));
 	console.log(
 		`foxes.count ${FOX_COUNT} jointsPerFox ${jointsPerFox} clipSeconds ${clipSeconds} sync ${SYNC} ` +

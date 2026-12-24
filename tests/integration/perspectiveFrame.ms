@@ -23,10 +23,7 @@ import {
 	NodeFlag,
 	SceneError,
 	LightError,
-	LightKind,
-	LightInstance,
 	addMeshNode,
-	addLightNode,
 	setLocal,
 	setPickable,
 	setAmbient,
@@ -55,6 +52,7 @@ import { accepted } from "../harness/accepted";
 import { channel } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
 import { litMaterial } from "../harness/materials";
+import { addSun } from "../harness/sun";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -112,17 +110,7 @@ export function initPerspective(): void {
 		setPickable(scene, placed.value, true);
 	}
 	setAmbient(scene, vec3(0.125, 0.125, 0.125));
-	const sun: LightInstance = {
-		kind: LightKind.Directional,
-		color: vec3(1.0, 1.0, 1.0),
-		radius: 0.0,
-		power: 0.75,
-		priority: 0,
-	};
-	const direction: Transform3D = {
-		...Transform3D.identity(), rotation: { x: 0.0, y: 1.0, z: 0.0, w: 0.0 },
-	};
-	let _sun: NodeId3D = addLightNode(scene, scene.rootId(), direction, sun);
+	const _sun = addSun(scene, { x: 0.0, y: 1.0, z: 0.0, w: 0.0 }, 0.75);
 	const count: int32 = refresh(scene, items);
 	if (count != 8 || scene.structureChanged) {
 		fail("the initial CPU draw list does not retain all eight boxes");

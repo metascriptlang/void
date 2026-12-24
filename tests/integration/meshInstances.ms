@@ -1,5 +1,5 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
-import { Vec3, Vec4, vec3, quatBetween } from "../../src/math/math3d";
+import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { RenderState } from "../../src/gpu/state";
 import { Material, Phase } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addBox } from "../../src/void3d/meshData";
@@ -12,8 +12,8 @@ import {
 	addMeshData, addMaterial, addStreamMesh, writeStream, writeStreamRows,
 } from "../../src/void3d/draw";
 import {
-	Scene3D, Transform3D, NodeId3D, SceneError, LightError, LightInstance, LightKind,
-	addMeshNode, addLightNode, setAmbient, setMeshInstances, setPickable, refresh, collectLights,
+	Scene3D, Transform3D, NodeId3D, SceneError, LightError, addMeshNode, setAmbient,
+	setMeshInstances, setPickable, refresh, collectLights,
 } from "../../src/void3d/scene";
 import { PickError, PickHit, pickNearest, pickedInstance } from "../../src/void3d/pick";
 import { Ray } from "../../src/void3d/ray";
@@ -30,6 +30,7 @@ import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { addSunToward } from "../harness/sun";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -110,12 +111,7 @@ function init(): void {
 	node = placed.value;
 	setPickable(scene, node, true);
 	if (!setMeshInstances(scene, node, { stream: stream, first: 0, count: 3 }).ok) { unreachable; }
-	const sun: LightInstance = {
-		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0), radius: 0.0, power: 1.0, priority: 0,
-	};
-	const _sun: NodeId3D = addLightNode(scene, scene.rootId(), {
-		...Transform3D.identity(), rotation: quatBetween(vec3(0.0, 0.0, 1.0), vec3(0.0, -0.3, -1.0).normalized()),
-	}, sun);
+	const _sun = addSunToward(scene, vec3(0.0, -0.3, -1.0).normalized(), 1.0);
 	setAmbient(scene, vec3(0.3, 0.3, 0.3));
 	setCameraPosition(forward.core, EYE);
 }

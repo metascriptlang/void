@@ -15,8 +15,7 @@ import {
 	WHITE, cuboidData, LAYOUT_WIDTH, LAYOUT_HEIGHT, SPHERE_RADIUS, cubesCamera, lookingAt, placed, spherePlacement,
 } from "./cubesLayout";
 import {
-	Mat4, Vec3, vec3, identity, quatBetween, rotationX, rotationZ,
-	identityQuat, Vec4,
+	Mat4, Vec3, vec3, identity, rotationX, rotationZ, identityQuat, Vec4,
 } from "../../src/math/math3d";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import {
@@ -36,8 +35,7 @@ import {
 import { CameraView } from "../../src/void3d/camera";
 import { setCameraPosition } from "../../src/void3d/renderer";
 import {
-	Scene3D, NodeId3D, SceneError, Transform3D, LightInstance, LightKind, LightError,
-	addMeshNode, addLightNode, refresh, collectLights,
+	Scene3D, NodeId3D, SceneError, Transform3D, LightError, addMeshNode, refresh, collectLights,
 } from "../../src/void3d/scene";
 import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame, prepareFrame, drawToScreen,
@@ -49,6 +47,7 @@ import {
 import { beginScreenPass } from "../../src/gpu/target";
 import { accepted } from "../harness/accepted";
 import { materialBlock } from "../harness/materialBlock";
+import { addSunToward } from "../harness/sun";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -253,14 +252,7 @@ function init(): void {
 		Layout.Dense => denseLayout(count, mesh, material),
 	};
 	// DirectionalLight, no shadows, Transform::IDENTITY.looking_at((0, -1, -1), Vec3::Y).
-	const sun: LightInstance = {
-		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0),
-		radius: 0.0, power: 1.0, priority: 0,
-	};
-	const _sun: NodeId3D = addLightNode(scene, scene.rootId(), {
-		...Transform3D.identity(),
-		rotation: quatBetween(vec3(0.0, 0.0, 1.0), vec3(0.0, -1.0, -1.0).normalized()),
-	}, sun);
+	const _sun = addSunToward(scene, vec3(0.0, -1.0, -1.0).normalized(), 1.0);
 	console.log(`cubes.instances ${count}`);
 	if (PHASES) {
 		timeFrameSteps(true);

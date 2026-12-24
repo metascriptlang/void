@@ -1,6 +1,6 @@
 import { readFileBytes } from "std/fs";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
-import { Vec3, Vec4, vec3, quatBetween } from "../../src/math/math3d";
+import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { RenderState } from "../../src/gpu/state";
 import { beginScreenPass } from "../../src/gpu/target";
 import { endPass, commit } from "../../src/gpu/door";
@@ -10,9 +10,8 @@ import {
 	GltfAssets, GltfSceneError, addGltfAssets, addGltfNodes, closeGltfAssets,
 } from "../../src/void3d/gltfScene";
 import {
-	Scene3D, Transform3D, NodeId3D, NO_NODE_ID, LightKind, LightInstance, LightError,
-	addGroup, addLightNode, setLightPower, setAmbient, refresh, collectLights,
-	remove, closeScene,
+	Scene3D, Transform3D, NodeId3D, NO_NODE_ID, LightError, addGroup, setLightPower, setAmbient,
+	refresh, collectLights, remove, closeScene,
 } from "../../src/void3d/scene";
 import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
@@ -33,6 +32,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
+import { addSunToward } from "../harness/sun";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -115,14 +115,7 @@ function init(): void {
 	baseMaterials = context.liveMaterials();
 	bind();
 	const toLight: Vec3 = vec3(1.0, 0.0, 2.0).normalized();
-	const light: LightInstance = {
-		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0),
-		radius: 0.0, power: 0.0, priority: 0,
-	};
-	sun = addLightNode(scene, scene.rootId(), {
-		...Transform3D.identity(),
-		rotation: quatBetween(vec3(0.0, 0.0, 1.0), vec3(0.0, 0.0, 0.0) - toLight),
-	}, light);
+	sun = addSunToward(scene, vec3(0.0, 0.0, 0.0) - toLight, 0.0);
 	setAmbient(scene, vec3(1.0, 1.0, 1.0));
 }
 
