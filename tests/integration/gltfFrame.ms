@@ -71,6 +71,7 @@ import {
 	voidCaptureSlotsDiffer,
 	voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 const FIXTURE: string = "tests/fixtures/gltf/texturedScene.glb";
 const WIDTH: int32 = 320;
@@ -89,7 +90,7 @@ const SCREEN_MAPPING: LowResView = {
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + PIXEL_ART_UNIFORM_LENGTH + 5 * MATERIAL_UNIFORM_LENGTH,
 );
-const forward: ForwardRenderer = createForward();
+const forward = accepted(ForwardRenderer.create(context, BACKGROUND), "the forward preset");
 const preset: PixelArtRenderer = createPreset();
 const scene: Scene3D = Scene3D.create(context);
 let items: Vec<DrawItem> = [];
@@ -110,13 +111,6 @@ let viewsBefore: int32 = 0;
 let buffersLoaded: int32 = 0;
 let imagesLoaded: int32 = 0;
 let viewsLoaded: int32 = 0;
-
-function createForward(): ForwardRenderer {
-	const created: Result<ForwardRenderer, ForwardError> =
-		ForwardRenderer.create(context, BACKGROUND);
-	if (created.ok) { return created.value; }
-	unreachable;
-}
 
 function createPreset(): PixelArtRenderer {
 	const settings: PixelArtSettings = { ...PixelArtSettings.full(), postPass: false };

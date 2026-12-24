@@ -33,6 +33,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit, voidCaptureEnvInt,
 	voidCaptureWritePng,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -51,7 +52,7 @@ const LINE: Vec4 = { x: 1.0, y: 0.5, z: 0.0, w: 0.5 };
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_OUTLINE_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH,
 );
-let renderer: ForwardRenderer = makeRenderer();
+let renderer = accepted(ForwardRenderer.create(context, CLEAR, STENCIL), "the forward preset");
 let rawCopy: MaterialId = { store:0,index:0,generation:0 };
 let seedBytes: Vec<uint8> = new Array(WIDTH*HEIGHT);
 let widthBytes: Vec<uint8> = new Array(WIDTH*HEIGHT);
@@ -86,12 +87,6 @@ let epoch: int32 = 0;
 function fail(message: string): void {
 	console.log(`FAIL forward outline: stage ${stage}: ${message}`);
 	voidCaptureExit(1);
-}
-
-function makeRenderer(): ForwardRenderer {
-	const made = ForwardRenderer.create(context, CLEAR, STENCIL);
-	if (!made.ok) { unreachable; }
-	return made.value;
 }
 
 function quad(ref mesh: MeshData, left: float32, right: float32, bottom: float32,

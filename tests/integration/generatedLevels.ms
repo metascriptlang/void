@@ -17,6 +17,7 @@ import { ForwardRenderer, FORWARD_UNIFORM_LENGTH, renderFrame } from "../../src/
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -41,7 +42,7 @@ const control: int32 = voidCaptureEnvInt("VOID_GENERATED_LEVELS_CONTROL", 0);
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + 4 * MATERIAL_UNIFORM_LENGTH,
 );
-const forward: ForwardRenderer = makeForward();
+const forward = accepted(ForwardRenderer.create(context, BLACK), "the forward preset");
 const full: Scene3D = Scene3D.create(context);
 const leveled: Scene3D = Scene3D.create(context);
 // The leveled ring again, its second level red and its last blue.
@@ -56,12 +57,6 @@ let triangles: Vec<int32> = [];
 function fail(message: string): void {
 	console.log(`FAIL generated levels: stage ${stage}: ${message}`);
 	voidCaptureExit(1);
-}
-
-function makeForward(): ForwardRenderer {
-	const made = ForwardRenderer.create(context, BLACK);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function ring(): GltfData {

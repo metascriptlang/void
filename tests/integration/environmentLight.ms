@@ -33,6 +33,7 @@ import { TextureCube, vec3f, vec4f } from "../../src/shader/std";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -53,7 +54,7 @@ const GREY: Vec4 = { x: 0.5, y: 0.5, z: 0.5, w: 1.0 };
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 const context: DrawContext =
 	DrawContext.withUniformCapacity(FORWARD_UNIFORM_LENGTH + PBR_MATERIAL_UNIFORM_LENGTH);
-const forward: ForwardRenderer = makeForward();
+const forward = accepted(ForwardRenderer.create(context, GREY), "the forward preset");
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
@@ -64,12 +65,6 @@ let stage: int32 = 0;
 function fail(message: string): void {
 	console.log(`FAIL environmentLight: stage ${stage}: ${message}`);
 	voidCaptureExit(1);
-}
-
-function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, GREY);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function facingQuad(): MeshId {

@@ -25,6 +25,7 @@ import { LowResView } from "../../src/void3d/blit";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -66,7 +67,7 @@ const off: boolean = voidCaptureEnvInt("VOID_FOG_OFF", 0) != 0;
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + 2 * MATERIAL_UNIFORM_LENGTH,
 );
-const forward: ForwardRenderer = makeForward();
+const forward = accepted(ForwardRenderer.create(context, GREY), "the forward preset");
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
@@ -76,12 +77,6 @@ let frames: int32 = 0;
 function fail(message: string): void {
 	console.log(`FAIL fog: ${STAGES[stage].name}${off ? " off" : ""}: ${message}`);
 	voidCaptureExit(1);
-}
-
-function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, GREY);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function upload(data: MeshData): MeshId {

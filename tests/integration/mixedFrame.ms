@@ -79,6 +79,7 @@ import {
 	voidCaptureEnvInt,
 	voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 
@@ -110,20 +111,15 @@ const WITHOUT_QUAD: int32 = 1;
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH,
 );
-const forward: ForwardRenderer = createForward();
+const forward = accepted(
+	ForwardRenderer.create(context, { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }), "the forward preset",
+);
 const scene: Scene3D = Scene3D.create(context);
 let items: Vec<DrawItem> = [];
 let camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 let stage: int32 = 0;
 const foreignCache: PipelineCache = PipelineCache.empty();
-
-function createForward(): ForwardRenderer {
-	const created: Result<ForwardRenderer, ForwardError> =
-		ForwardRenderer.create(context, { x: 0.0, y: 0.0, z: 0.0, w: 1.0 });
-	if (created.ok) { return created.value; }
-	unreachable;
-}
 
 function fail(message: string): void {
 	console.log(`FAIL mixed frame: ${message}`);

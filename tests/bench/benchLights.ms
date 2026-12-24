@@ -52,6 +52,7 @@ import {
 	STEP_COUNT, timeFrameSteps, clearFrameSteps, stepSpent,
 } from "../../src/void3d/frameSteps";
 import { beginScreenPass } from "../../src/gpu/target";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -77,7 +78,9 @@ const SCREEN_CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
 
 let context: DrawContext =
 	DrawContext.withUniformCapacity(FORWARD_UNIFORM_LENGTH + PBR_MATERIAL_UNIFORM_LENGTH);
-let forward: ForwardRenderer = makeForward();
+let forward = accepted(
+	ForwardRenderer.create(context, { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }), "the forward preset",
+);
 let scene: Scene3D = Scene3D.create(context);
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
@@ -163,13 +166,6 @@ function printPhases(): void {
 		`uniformApplies ${doorFrameStat(DOOR_STAT_UNIFORM_APPLIES)} uniformRingBytes ` +
 		`${doorFrameStat(DOOR_STAT_UNIFORM_RING_BYTES)}`,
 	);
-}
-
-function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> =
-		ForwardRenderer.create(context, { x: 0.0, y: 0.0, z: 0.0, w: 1.0 });
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 // thread_rng's stand-in: xorshift32 from a fixed seed, so every run lights the same hues.

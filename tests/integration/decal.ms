@@ -24,6 +24,7 @@ import {
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit, voidCaptureEnvInt,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -126,7 +127,7 @@ const context: DrawContext = DrawContext.withUniformCapacity(
 		(2 + toneStages()) * UNLIT_MATERIAL_UNIFORM_LENGTH +
 		(STAGES.length as int32) * DECAL_UNIFORM_LENGTH,
 );
-const forward: ForwardRenderer = makeForward();
+const forward = accepted(ForwardRenderer.create(context, GREY, STENCIL), "the forward preset");
 let hdrForward: ForwardRenderer | null = null;
 let decals: Vec<MaterialId> = [];
 let items: Vec<DrawItem> = [];
@@ -140,12 +141,6 @@ let hdrSkipped: boolean = false;
 function fail(message: string): void {
 	console.log(`FAIL decal: stage ${stage}: ${message}`);
 	voidCaptureExit(1);
-}
-
-function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, GREY, STENCIL);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function upload(data: MeshData): MeshId {

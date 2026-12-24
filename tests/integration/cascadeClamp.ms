@@ -22,7 +22,7 @@ import { LowResView } from "../../src/void3d/blit";
 import { attachShadow } from "../../src/void3d/renderer";
 import { CascadeConfig, CascadeError } from "../../src/void3d/cascades";
 import {
-	DirShadowMap, ShadowError, CascadeBoxNear, DIR_SHADOW_UNIFORM_LENGTH, castersClamp, setCascades,
+	DirShadowMap, CascadeBoxNear, DIR_SHADOW_UNIFORM_LENGTH, castersClamp, setCascades,
 } from "../../src/void3d/dirShadowMap";
 import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame as renderForward,
@@ -30,6 +30,7 @@ import {
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -59,8 +60,8 @@ const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + DIR_SHADOW_UNIFORM_LENGTH + 2 * MATERIAL_UNIFORM_LENGTH,
 );
 const scene: Scene3D = Scene3D.create(context);
-const forward: ForwardRenderer = makeForward();
-const shadow: DirShadowMap = makeShadow();
+const forward = accepted(ForwardRenderer.create(context, GREY), "the forward preset");
+const shadow = accepted(DirShadowMap.create(context, SHADOW_SIZE), "the shadow map");
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
@@ -69,18 +70,6 @@ let stage: int32 = 0;
 function fail(message: string): void {
 	console.log(`FAIL cascade clamp: mode ${mode} stage ${stage}: ${message}`);
 	voidCaptureExit(1);
-}
-
-function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, GREY);
-	if (made.ok) { return made.value; }
-	unreachable;
-}
-
-function makeShadow(): DirShadowMap {
-	const made: Result<DirShadowMap, ShadowError> = DirShadowMap.create(context, SHADOW_SIZE);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function material(cast: ShadowCasting): MaterialId {

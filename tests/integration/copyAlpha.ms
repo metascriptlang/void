@@ -10,13 +10,13 @@ import {
 	DrawContext, DrawItem, MaterialId, MaterialError, addTexture, addMaterial,
 } from "../../src/void3d/draw";
 import {
-	Renderer, RendererError, RENDERER_UNIFORM_LENGTH, beginFrame, closePrepare,
-	openScreen, drawScreen,
+	Renderer, RENDERER_UNIFORM_LENGTH, beginFrame, closePrepare, openScreen, drawScreen,
 } from "../../src/void3d/renderer";
 import { screenState } from "../../src/void3d/screenFx";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -26,18 +26,12 @@ extern function voidRunConfigured(
 
 console.log("copy alpha diagnostic: entering global context construction");
 const context: DrawContext = DrawContext.withUniformCapacity(RENDERER_UNIFORM_LENGTH);
-const core: Renderer = makeCore();
+const core = accepted(Renderer.create(context), "the renderer");
 console.log("copy alpha diagnostic: completed global context/core construction");
 let copy: MaterialId = { store: 0, index: 0, generation: 0 };
 let camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 let empty: Vec<DrawItem> = [];
-
-function makeCore(): Renderer {
-	const made: Result<Renderer, RendererError> = Renderer.create(context);
-	if (!made.ok) { unreachable; }
-	return made.value;
-}
 
 function fail(message: string): void {
 	console.log(`FAIL copy alpha: ${message}`);

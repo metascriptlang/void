@@ -28,6 +28,7 @@ import {
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -51,7 +52,7 @@ const FRAMES: int32 = 2;
 const control: boolean = voidCaptureEnvInt("VOID_MESH_INSTANCES_CONTROL", 0) != 0;
 const context: DrawContext = DrawContext.withUniformCapacity(FORWARD_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH);
 const scene: Scene3D = Scene3D.create(context);
-const forward: ForwardRenderer = makeForward();
+const forward = accepted(ForwardRenderer.create(context, GREY), "the forward preset");
 let stream: MeshId = { store: 0, index: 0, generation: 0 };
 let node: NodeId3D = scene.rootId();
 let items: Vec<DrawItem> = [];
@@ -63,12 +64,6 @@ let failures: int32 = 0;
 function fail(message: string): void {
 	console.log(`FAIL mesh instances: frame ${stage}: ${message}`);
 	failures = failures + 1;
-}
-
-function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, GREY);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function rowsAt(places: Readonly<Span<Vec3>>): Vec<float32> {

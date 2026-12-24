@@ -24,6 +24,7 @@ import {
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -46,7 +47,7 @@ const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + 2 * MATERIAL_UNIFORM_LENGTH,
 );
 const scene: Scene3D = Scene3D.create(context);
-const forward: ForwardRenderer = makeForward();
+const forward = accepted(ForwardRenderer.create(context, GREY, true), "the forward preset");
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
@@ -56,13 +57,6 @@ let failures: int32 = 0;
 function fail(message: string): void {
 	console.log(`FAIL material stencil: frame ${stage}: ${message}`);
 	failures = failures + 1;
-}
-
-function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> =
-		ForwardRenderer.create(context, GREY, true);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function writing(): Stencil {

@@ -44,6 +44,7 @@ import {
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -81,7 +82,7 @@ const context: DrawContext = DrawContext.withUniformCapacity(
 	MOVING_UNLIT_MATERIAL_UNIFORM_LENGTH + 4 * MATERIAL_UNIFORM_LENGTH,
 );
 const scene: Scene3D = Scene3D.create(context);
-const forward: ForwardRenderer = makeForward();
+const forward = accepted(ForwardRenderer.create(context, BLACK), "the forward preset");
 const preset: PixelArtRenderer = makePreset();
 let label: WorldLabel | null = null;
 let backdropNode: NodeId3D = NO_NODE;
@@ -104,12 +105,6 @@ let stage: int32 = 0;
 function fail(message: string): void {
 	console.log(`FAIL world label: stage ${stage}: ${message}`);
 	voidCaptureExit(1);
-}
-
-function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, BLACK);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function makePreset(): PixelArtRenderer {

@@ -74,6 +74,7 @@ import {
 	voidCaptureUniform,
 	voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -112,7 +113,9 @@ let held: PassHolder = { pipelines: PipelineCache.empty() };
 const contextB: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH,
 );
-const forward: ForwardRenderer = createForward();
+const forward = accepted(
+	ForwardRenderer.create(contextB, { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }), "the forward preset",
+);
 const scene: Scene3D = Scene3D.create(contextB);
 let items: Vec<DrawItem> = [];
 let camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
@@ -174,13 +177,6 @@ function pipelinesHeld(cache: PipelineCache): int32 {
 		if (cache.entries[i].pipeline != 0) { count = count + 1; }
 	}
 	return count;
-}
-
-function createForward(): ForwardRenderer {
-	const created: Result<ForwardRenderer, ForwardError> =
-		ForwardRenderer.create(contextB, { x: 0.0, y: 0.0, z: 0.0, w: 1.0 });
-	if (created.ok) { return created.value; }
-	unreachable;
 }
 
 function stop(message: string): void {

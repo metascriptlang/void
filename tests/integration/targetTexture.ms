@@ -44,6 +44,7 @@ import {
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -74,7 +75,7 @@ const context: DrawContext = DrawContext.withUniformCapacity(
 	4 * MATERIAL_UNIFORM_LENGTH,
 );
 const scene: Scene3D = Scene3D.create(context);
-const forward: ForwardRenderer = makeForward();
+const forward = accepted(ForwardRenderer.create(context, BLACK), "the forward preset");
 const preset: PixelArtRenderer = makePreset();
 const ui: Scene2D = Scene2D.create(rgba(0.0, 0.0, 0.0, 0.0));
 let target: RenderTarget = RenderTarget.unallocated(PixelFormat.Rgba8, true);
@@ -98,12 +99,6 @@ let stage: int32 = 0;
 function fail(message: string): void {
 	console.log(`FAIL target texture: stage ${stage}: ${message}`);
 	voidCaptureExit(1);
-}
-
-function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, BLACK);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function makePreset(): PixelArtRenderer {

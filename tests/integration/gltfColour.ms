@@ -22,7 +22,7 @@ import {
 } from "../../src/void3d/forwardRenderer";
 import { attachShadow } from "../../src/void3d/renderer";
 import {
-	DirShadowMap, ShadowError, DIR_SHADOW_UNIFORM_LENGTH, closeDirShadow,
+	DirShadowMap, DIR_SHADOW_UNIFORM_LENGTH, closeDirShadow,
 } from "../../src/void3d/dirShadowMap";
 import {
 	MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
@@ -30,6 +30,7 @@ import {
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureSlotsDiffer, voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -48,8 +49,8 @@ const FIXTURE: string = "tests/fixtures/gltf/colourAsymmetric.glb";
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + DIR_SHADOW_UNIFORM_LENGTH + COUNT * MATERIAL_UNIFORM_LENGTH,
 );
-const forward: ForwardRenderer = makeForward();
-const shadow: DirShadowMap = makeShadow();
+const forward = accepted(ForwardRenderer.create(context, BLACK), "the forward preset");
+const shadow = accepted(DirShadowMap.create(context, 1024), "the shadow map");
 const scene: Scene3D = Scene3D.create(context);
 let model: NodeId3D = NO_NODE_ID;
 let sun: NodeId3D = NO_NODE_ID;
@@ -63,18 +64,6 @@ let baseMaterials: int32 = 0;
 function fail(message: string): void {
 	console.log(`FAIL gltf colour: ${message}`);
 	voidCaptureExit(1);
-}
-
-function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, BLACK);
-	if (made.ok) { return made.value; }
-	unreachable;
-}
-
-function makeShadow(): DirShadowMap {
-	const made: Result<DirShadowMap, ShadowError> = DirShadowMap.create(context, 1024);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function decoded(): GltfData {

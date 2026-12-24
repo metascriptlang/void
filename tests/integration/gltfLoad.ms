@@ -23,6 +23,7 @@ import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { FORWARD_UNIFORM_LENGTH, ForwardRenderer, renderFrame } from "../../src/void3d/forwardRenderer";
 import { voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -72,7 +73,7 @@ let readsBack: boolean = false;
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + 5 * MATERIAL_UNIFORM_LENGTH + UNLIT_MATERIAL_UNIFORM_LENGTH);
 const scene: Scene3D = Scene3D.create(context);
-const forward: ForwardRenderer = makeForward();
+const forward = accepted(ForwardRenderer.create(context, BACKGROUND), "the forward preset");
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
@@ -85,12 +86,6 @@ let framesWithoutImage = 0;
 let lostGeneration: int32 = -1;
 let lostShown = false;
 const group: LoadGroup = new LoadGroup("the scene");
-
-function makeForward(): ForwardRenderer {
-	const made = ForwardRenderer.create(context, BACKGROUND);
-	if (made.ok) { return made.value; }
-	unreachable;
-}
 
 // A browser gives the new context some frames after it took the old one, and none of them shows.
 function lose(): void {

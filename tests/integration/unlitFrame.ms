@@ -34,6 +34,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureSlotsDiffer,
 	voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -51,7 +52,7 @@ const context: DrawContext = DrawContext.withUniformCapacity(
 	MATERIAL_UNIFORM_LENGTH,
 );
 const scene: Scene3D = Scene3D.create(context);
-const forward: ForwardRenderer = makeForward();
+const forward = accepted(ForwardRenderer.create(context, BACKGROUND), "the forward preset");
 const preset: PixelArtRenderer = makePreset();
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
@@ -76,12 +77,6 @@ let sun: NodeId3D = NO_NODE_ID;
 function fail(message: string): void {
 	console.log(`FAIL unlit frame: ${message}`);
 	voidCaptureExit(1);
-}
-
-function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, BACKGROUND);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function makePreset(): PixelArtRenderer {

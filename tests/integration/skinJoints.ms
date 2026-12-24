@@ -33,6 +33,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCaptureEnvInt, voidCaptureExit, voidCaptureSlotsDiffer,
 	voidCaptureUniform,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -58,7 +59,7 @@ const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH * 2,
 );
 const scene: Scene3D = Scene3D.create(context);
-const forward: ForwardRenderer = makeForward();
+const forward = accepted(ForwardRenderer.create(context, GREY), "the forward preset");
 let rigid: Vec<NodeId3D> = [];
 let skinned: Vec<NodeId3D> = [];
 let skinMorphed: Vec<NodeId3D> = [];
@@ -75,12 +76,6 @@ let rigidDraws: int64 = 0;
 function fail(message: string): void {
 	console.log(`FAIL skin joints: frame ${stage}: ${message}`);
 	failures = failures + 1;
-}
-
-function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, GREY);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function litMaterial(key: ProgramKey): MaterialId {

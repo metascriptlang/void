@@ -16,6 +16,7 @@ import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { FORWARD_UNIFORM_LENGTH, ForwardRenderer, renderFrame } from "../../src/void3d/forwardRenderer";
 import { voidCaptureBackend, voidCaptureExit, voidCaptureGrab, voidCapturePixel } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -40,7 +41,9 @@ const SCREEN: LowResView = { width: 320, height: 240, scale: 1, offsetX: 0.0, of
 const NEAR_ENOUGH: int32 = 16;
 const context: DrawContext = DrawContext.withUniformCapacity(FORWARD_UNIFORM_LENGTH + 4 * MATERIAL_UNIFORM_LENGTH);
 const scene: Scene3D = Scene3D.create(context);
-const forward: ForwardRenderer = makeForward();
+const forward = accepted(
+	ForwardRenderer.create(context, { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }), "the forward preset",
+);
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
@@ -48,12 +51,6 @@ let entry: GltfEntry | null = null;
 let model: NodeId3D = NO_NODE_ID;
 let file = 0;
 let done = false;
-
-function makeForward(): ForwardRenderer {
-	const made = ForwardRenderer.create(context, { x: 0.0, y: 0.0, z: 0.0, w: 1.0 });
-	if (made.ok) { return made.value; }
-	unreachable;
-}
 
 function finish(message: string, code: int32): void {
 	console.log(message);

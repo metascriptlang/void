@@ -34,6 +34,7 @@ import {
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -56,7 +57,7 @@ const context: DrawContext = DrawContext.withUniformCapacity(
 	(outlined ? FORWARD_OUTLINE_UNIFORM_LENGTH : FORWARD_UNIFORM_LENGTH) +
 	2 * MATERIAL_UNIFORM_LENGTH,
 );
-const forward: ForwardRenderer = createForward();
+const forward = accepted(ForwardRenderer.create(context, BACKGROUND), "the forward preset");
 const scene: Scene3D = Scene3D.create(context);
 let mesh: MeshId = NO_MESH;
 let materials: Vec<MaterialId> = [];
@@ -73,12 +74,6 @@ let stage: int32 = 0;
 function fail(message: string): void {
 	console.log(`FAIL mesh LOD: stage ${stage}: ${message}`);
 	voidCaptureExit(1);
-}
-
-function createForward(): ForwardRenderer {
-	const made = ForwardRenderer.create(context, BACKGROUND);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function createLod(): MeshLod {

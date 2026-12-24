@@ -31,7 +31,7 @@ import { CameraView } from "../../src/void3d/camera";
 import { attachShadow, setCameraPosition, setCameraView } from "../../src/void3d/renderer";
 import { CascadeError, cascadeBounds } from "../../src/void3d/cascades";
 import {
-	DirShadowMap, ShadowError, DIR_SHADOW_UNIFORM_LENGTH, create, setCascades,
+	DirShadowMap, DIR_SHADOW_UNIFORM_LENGTH, create, setCascades,
 } from "../../src/void3d/dirShadowMap";
 import {
 	Scene3D, NodeId3D, SceneError, Transform3D, LightInstance, LightKind, LightError,
@@ -42,6 +42,7 @@ import {
 } from "../../src/void3d/forwardRenderer";
 import { endPass, commit } from "../../src/gpu/door";
 import { beginScreenPass } from "../../src/gpu/target";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -70,8 +71,8 @@ const PHASE_NAMES: Vec<string> = [
 let context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + DIR_SHADOW_UNIFORM_LENGTH + GRID * GRID * PBR_MATERIAL_UNIFORM_LENGTH,
 );
-let forward: ForwardRenderer = makeForward();
-let shadow: DirShadowMap = makeShadow();
+let forward = accepted(ForwardRenderer.create(context, CLEAR), "the forward preset");
+let shadow = accepted(DirShadowMap.create(context, SHADOW_MAP_SIZE), "the shadow map");
 let scene: Scene3D = Scene3D.create(context);
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
@@ -84,18 +85,6 @@ let phaseMs: Vec<Vec<float64>> = [];
 
 function stop(message: string): void {
 	console.log(`benchMaterials: ${message}`);
-	unreachable;
-}
-
-function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, CLEAR);
-	if (made.ok) { return made.value; }
-	unreachable;
-}
-
-function makeShadow(): DirShadowMap {
-	const made: Result<DirShadowMap, ShadowError> = DirShadowMap.create(context, SHADOW_MAP_SIZE);
-	if (made.ok) { return made.value; }
 	unreachable;
 }
 

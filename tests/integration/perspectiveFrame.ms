@@ -60,6 +60,7 @@ import {
 	voidCaptureEnvInt,
 	voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -71,7 +72,7 @@ const SCREEN_MAPPING: LowResView = {
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH,
 );
-const forward: ForwardRenderer = createForward();
+const forward = accepted(ForwardRenderer.create(context, BACKGROUND), "the forward preset");
 const scene: Scene3D = Scene3D.create(context);
 let items: Vec<DrawItem> = [];
 let nodes: Vec<NodeId3D> = [];
@@ -83,13 +84,6 @@ const positions: Vec<Vec3> = [
 ];
 let cameraBlock: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
-
-function createForward(): ForwardRenderer {
-	const created: Result<ForwardRenderer, ForwardError> =
-		ForwardRenderer.create(context, BACKGROUND);
-	if (created.ok) { return created.value; }
-	unreachable;
-}
 
 function fail(message: string): void {
 	console.log(`FAIL perspective frame: ${message}`);

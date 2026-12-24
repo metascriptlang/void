@@ -41,6 +41,7 @@ import { contextGeneration, loseContext, liveBuffers, liveImages } from "../../s
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -75,7 +76,7 @@ let context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + ROWS * ROW * UNLIT_MATERIAL_UNIFORM_LENGTH,
 );
 let scene: Scene3D = Scene3D.create(context);
-let forward: ForwardRenderer = makeForward();
+let forward = accepted(ForwardRenderer.create(context, GREY), "the forward preset");
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
@@ -90,12 +91,6 @@ let ringBytes: Vec<int32> = [];
 function fail(message: string): void {
 	console.log(`FAIL draw frame stats: stage ${stage}: ${message}`);
 	voidCaptureExit(1);
-}
-
-function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, GREY);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function white(): TextureId {

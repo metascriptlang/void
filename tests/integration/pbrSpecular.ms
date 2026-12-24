@@ -34,6 +34,7 @@ import {
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -71,7 +72,7 @@ const context: DrawContext = DrawContext.withUniformCapacity(
 	3 * (MATERIAL_UNIFORM_LENGTH + COLOR_TRANSFORM_LENGTH),
 );
 const scene: Scene3D = Scene3D.create(context);
-const forward: ForwardRenderer = makeForward();
+const forward = accepted(ForwardRenderer.create(context, GREY), "the forward preset");
 const moved: Vec4 = transformedBase();
 const tintedBytes: Vec3 = expectedBytes(TINTED_AT, pbrDielectricF0(TINT, REFLECTANCE));
 const defaultBytes: Vec3 = expectedBytes(DEFAULT_AT, pbrDefaultDielectricF0());
@@ -89,12 +90,6 @@ function fail(message: string): void {
 function stop(message: string): void {
 	console.log(`FAIL pbr specular: ${message}`);
 	voidCaptureExit(1);
-}
-
-function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, GREY);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function saturation(): Mat4 {

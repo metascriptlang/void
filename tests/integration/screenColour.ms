@@ -38,6 +38,7 @@ import {
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -63,7 +64,7 @@ const MASK_PIXEL: uint32 = 0x80BF4080;
 
 const context: DrawContext =
 	DrawContext.withUniformCapacity(RENDERER_UNIFORM_LENGTH + COLOR_MATRIX_UNIFORM_LENGTH);
-const core: Renderer = makeCore();
+const core = accepted(Renderer.create(context), "the renderer");
 const fxaa: FxaaPass = FxaaPass.reserve(context);
 const colorMatrix: ColorMatrixPass = ColorMatrixPass.reserve(context, plainSettings());
 let stairsCopy: MaterialId = { store: 0, index: 0, generation: 0 };
@@ -78,12 +79,6 @@ let camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 let empty: Vec<DrawItem> = [];
 let frames: int32 = 0;
-
-function makeCore(): Renderer {
-	const made: Result<Renderer, RendererError> = Renderer.create(context);
-	if (!made.ok) { unreachable; }
-	return made.value;
-}
 
 function fail(message: string): void {
 	console.log(`FAIL screen colour: ${message}`);

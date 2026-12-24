@@ -47,6 +47,7 @@ import {
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -106,7 +107,7 @@ const context: DrawContext = DrawContext.withUniformCapacity(
 	2 * MATERIAL_UNIFORM_LENGTH + MOVING_MATERIAL_UNIFORM_LENGTH,
 );
 const scene: Scene3D = Scene3D.create(context);
-const forward: ForwardRenderer = makeForward();
+const forward = accepted(ForwardRenderer.create(context, GREY), "the forward preset");
 const preset: PixelArtRenderer = makePreset();
 const shadow: DirShadowMap = makeShadow();
 let items: Vec<DrawItem> = [];
@@ -124,12 +125,6 @@ function fail(message: string): void {
 	const name: string = shadowCase.toString();
 	console.log(`FAIL dir shadow: ${presetName} ${name} stage ${stage}: ${message}`);
 	voidCaptureExit(1);
-}
-
-function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, GREY);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function makePreset(): PixelArtRenderer {

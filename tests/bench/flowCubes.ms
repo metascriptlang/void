@@ -55,6 +55,7 @@ import {
 import { added, litShape } from "../../src/test/drawHelpers";
 import { positiveEnv } from "./frameTimeLog";
 import { SPHERE_RADIUS, cubesCamera, placed, spherePlacement } from "./cubesLayout";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -73,13 +74,7 @@ let frames: int32 = positiveEnv("FLOW_CUBES_FRAMES", 15);
 let began: Vec<float64> = [];
 let beginFrames: int32 = 0;
 
-function makeRenderer(): Renderer {
-	const made: Result<Renderer, RendererError> = Renderer.create(context);
-	if (made.ok) { return made.value; }
-	unreachable;
-}
-
-let renderer: Renderer = makeRenderer();
+let renderer = accepted(Renderer.create(context), "the renderer");
 
 function whiteMaterial(): MaterialId {
 	const key: ProgramKey = ProgramKey.of(Program.Lit).withPbr();

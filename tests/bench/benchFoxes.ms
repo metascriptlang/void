@@ -64,6 +64,7 @@ import {
 	GltfAssets, GltfSceneError, GltfNodeBinding, addGltfAssets, addGltfBoundNodes,
 } from "../../src/void3d/gltfScene";
 import { GltfPose, GltfPoseError, bind, samplePose } from "../../src/void3d/gltfPose";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -98,7 +99,7 @@ const UP: Vec3 = vec3(0.0, 1.0, 0.0);
 let context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + DIR_SHADOW_UNIFORM_LENGTH + 6 * PBR_MATERIAL_UNIFORM_LENGTH,
 );
-let forward: ForwardRenderer = makeForward();
+let forward = accepted(ForwardRenderer.create(context, CLEAR), "the forward preset");
 let shadow: DirShadowMap = makeShadow();
 let scene: Scene3D = Scene3D.create(context);
 let items: Vec<DrawItem> = [];
@@ -203,12 +204,6 @@ function printPhases(): void {
 		`uniformApplies ${doorFrameStat(DOOR_STAT_UNIFORM_APPLIES)} uniformRingBytes ` +
 		`${doorFrameStat(DOOR_STAT_UNIFORM_RING_BYTES)}`,
 	);
-}
-
-function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, CLEAR);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function makeShadow(): DirShadowMap {

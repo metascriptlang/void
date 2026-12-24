@@ -87,6 +87,7 @@ import {
 	voidCaptureSlotsDiffer,
 	voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -105,7 +106,7 @@ const SCREEN_MAPPING: LowResView = {
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + 2 * PIXEL_ART_UNIFORM_LENGTH + 3 * MATERIAL_UNIFORM_LENGTH,
 );
-const forward: ForwardRenderer = createForward();
+const forward = accepted(ForwardRenderer.create(context, BACKGROUND), "the forward preset");
 const preset: PixelArtRenderer = createPreset(false);
 const outlinedPreset: PixelArtRenderer = createPreset(true);
 const scene: Scene3D = Scene3D.create(context);
@@ -121,13 +122,6 @@ let outlined: boolean = false;
 let rebuildAt: int32 = -1;
 let viewBefore: uint32 = 0;
 let samplerBefore: uint32 = 0;
-
-function createForward(): ForwardRenderer {
-	const created: Result<ForwardRenderer, ForwardError> =
-		ForwardRenderer.create(context, BACKGROUND);
-	if (created.ok) { return created.value; }
-	unreachable;
-}
 
 function createPreset(postPass: boolean): PixelArtRenderer {
 	const settings: PixelArtSettings = { ...PixelArtSettings.full(), postPass: postPass };

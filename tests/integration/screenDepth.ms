@@ -35,6 +35,7 @@ import {
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -92,7 +93,7 @@ const FRAMES: int32 = 3;
 const off: boolean = voidCaptureEnvInt("VOID_SCREEN_DEPTH_OFF", 0) != 0;
 const context: DrawContext = DrawContext.withUniformCapacity(FORWARD_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH);
 const scene: Scene3D = Scene3D.create(context);
-const forward: ForwardRenderer = makeForward();
+const forward = accepted(ForwardRenderer.create(context, GREY), "the forward preset");
 const head: NodeId3D = addGroup(scene, scene.rootId(), Transform3D.identity());
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
@@ -104,12 +105,6 @@ let frames: int32 = 0;
 function fail(message: string): void {
 	console.log(`FAIL screen depth: ${STAGES[stage].name}: ${message}`);
 	voidCaptureExit(1);
-}
-
-function makeForward(): ForwardRenderer {
-	const made = ForwardRenderer.create(context, GREY);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function wall(): void {

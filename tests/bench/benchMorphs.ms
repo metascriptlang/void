@@ -37,6 +37,7 @@ import {
 	GltfAssets, GltfSceneError, GltfNodeBinding, GltfMorphPose, GltfMorphPoseError,
 	addGltfAssets, addGltfBoundNodes, bindMorphPose, sampleMorphPose,
 } from "../../src/void3d/gltfScene";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -64,7 +65,7 @@ const PHASE_NAMES: Vec<string> = [
 let context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + 4 * PBR_MATERIAL_UNIFORM_LENGTH,
 );
-let forward: ForwardRenderer = makeForward();
+let forward = accepted(ForwardRenderer.create(context, CLEAR), "the forward preset");
 let scene: Scene3D = Scene3D.create(context);
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
@@ -77,12 +78,6 @@ let phaseMs: Vec<Vec<float64>> = [];
 
 function stop(message: string): void {
 	console.log(`benchMorphs: ${message}`);
-	unreachable;
-}
-
-function makeForward(): ForwardRenderer {
-	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.create(context, CLEAR);
-	if (made.ok) { return made.value; }
 	unreachable;
 }
 
