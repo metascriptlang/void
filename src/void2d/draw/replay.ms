@@ -19,6 +19,7 @@ import { RenderTarget } from "../../gpu/target";
 import { fbWidth, fbHeight } from "../../host/gpu";
 import { resolvePipelines } from "./pipelines";
 import { finishRecording } from "./run";
+import { stop } from "../stop";
 
 // Upload the frame and run every render-target pass. Called with NO pass open, before the
 // swapchain pass is begun: that ordering is the phase's whole point, because a target pass
@@ -61,36 +62,29 @@ export function flushTargets(): void {
 
 function requirePrepared(ctx: DrawContext2D, call: string): void {
 	if (ctx.prepared) { return; }
-	console.log(`void2d: ${call} context ${ctx.id} with no prepared frame`);
-	unreachable;
+	stop(`${call} context ${ctx.id} with no prepared frame`);
 }
 
 function requireNoPass(ctx: DrawContext2D, call: string): void {
 	if (passState() == PassState.None) { return; }
-	console.log(`void2d: ${call} context ${ctx.id} with a pass already open`);
-	unreachable;
+	stop(`${call} context ${ctx.id} with a pass already open`);
 }
 
 function requireThisFrame(ctx: DrawContext2D, call: string): void {
 	if (ctx.preparedFrame == frameIndex()) { return; }
-	console.log(`void2d: ${call} context ${ctx.id} after its prepared frame expired`);
-	unreachable;
+	stop(`${call} context ${ctx.id} after its prepared frame expired`);
 }
 
 function requirePreparedSize(ctx: DrawContext2D, call: string, w: int32, h: int32): void {
 	if (!(ctx.frameDpi > 0.0) || !Number.isFinite(ctx.frameDpi) ||
 		ctx.fbW != (w as float32) / ctx.frameDpi || ctx.fbH != (h as float32) / ctx.frameDpi) {
-		console.log(`void2d: ${call} ${w}x${h} does not match prepared ` +
+		stop(`${call} ${w}x${h} does not match prepared ` +
 			`${ctx.fbW}x${ctx.fbH} at DPI ${ctx.frameDpi}`);
-		unreachable;
 	}
 }
 
 export function prepare(this ctx: DrawContext2D): void {
-	if (ctx.prepared) {
-		console.log(`void2d: prepare context ${ctx.id} again before drawScreen`);
-		unreachable;
-	}
+	if (ctx.prepared) { stop(`prepare context ${ctx.id} again before drawScreen`); }
 	requireNoPass(ctx, "prepare");
 	useContext(ctx);
 	flushTargets();
@@ -117,8 +111,7 @@ export function beginScreen(this ctx: DrawContext2D, clear: Color, folds: boolea
 function requireScreenDraw(ctx: DrawContext2D, call: string): void {
 	requirePrepared(ctx, call);
 	if (passState() != PassState.Screen) {
-		console.log(`void2d: ${call} context ${ctx.id} outside a screen pass`);
-		unreachable;
+		stop(`${call} context ${ctx.id} outside a screen pass`);
 	}
 	requireThisFrame(ctx, call);
 	requirePreparedSize(ctx, call, fbWidth(), fbHeight());
@@ -135,9 +128,8 @@ export function drawScreen(this ctx: DrawContext2D): void {
 export function drawScreenUntil(this ctx: DrawContext2D, boundary: int32): void {
 	requireScreenDraw(ctx, "drawScreenUntil");
 	if (boundary < ctx.screenCursor || boundary > ctx.commandTotal) {
-		console.log(`void2d: drawScreenUntil context ${ctx.id} at command ${boundary}, ` +
+		stop(`drawScreenUntil context ${ctx.id} at command ${boundary}, ` +
 			`outside ${ctx.screenCursor}..${ctx.commandTotal}`);
-		unreachable;
 	}
 	useContext(ctx);
 	replayScreen(ctx, ctx.screenCursor, boundary);
@@ -148,20 +140,14 @@ function requireTargetDraw(ctx: DrawContext2D, target: RenderTarget): void {
 	requirePrepared(ctx, "drawTarget");
 	requireNoPass(ctx, "drawTarget");
 	requireThisFrame(ctx, "drawTarget");
-	if (ctx.screenCursor > 0) {
-		console.log(`void2d: drawTarget context ${ctx.id} after drawScreenUntil`);
-		unreachable;
-	}
+	if (ctx.screenCursor > 0) { stop(`drawTarget context ${ctx.id} after drawScreenUntil`); }
 	target.requireCurrent("drawTarget");
 	if (target.format != PixelFormat.Rgba8 || target.width <= 0 || target.height <= 0 ||
 		target.image == 0 || target.attachment == 0) {
-		console.log("void2d: drawTarget needs an allocated Rgba8 target " +
-			"with a positive pixel size");
-		unreachable;
+		stop("drawTarget needs an allocated Rgba8 target with a positive pixel size");
 	}
 	if (!imageAlive(target.image) || !viewAlive(target.attachment)) {
-		console.log("void2d: drawTarget on a render target that was released");
-		unreachable;
+		stop("drawTarget on a render target that was released");
 	}
 	requirePreparedSize(ctx, "drawTarget", target.width, target.height);
 }

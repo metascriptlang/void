@@ -9,6 +9,7 @@ import {
 import { CommandKind } from "./kinds";
 import { EFFECT_FLOATS, SHADER_BLOCK_FLOATS, VERTEX_FLOATS } from "./rowFields";
 import { resetContext, activeContext } from "./context";
+import { stop } from "../stop";
 
 export function commandCount(): int32 { return activeContext.commandTotal; }
 export function targetCommandCount(): int32 { return activeContext.targetCommandTotal; }
@@ -64,8 +65,7 @@ export function uiInstanceWord(index: int32, word: int32): uint32 {
 
 export function uiInstanceField(index: int32, word: int32): float32 {
 	if (word >= WORD_UI_COLOR_FILL) {
-		console.log(`void2d: UI word ${word} is a packed colour, not a float lane`);
-		unreachable;
+		stop(`UI word ${word} is a packed colour, not a float lane`);
 	}
 	return floatOfBits(uiInstanceWord(index, word));
 }

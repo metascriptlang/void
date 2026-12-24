@@ -12,12 +12,12 @@ import { glyphAtlas, isPixelExact } from "./labelText";
 import {
 	PICTURE_SETTLED_FRAMES, PICTURE_TOLERANCE_DEVICE_PX, MaskBox, acquirePictureMask, maskBox,
 } from "./pictureMask";
+import { stop } from "./stop";
 
 function pictureMesh(n: NodeRef, call: string): GraphicsMesh {
 	const i: int32 = n.liveRow(call);
 	if (n.scene.kinds[i] !== DrawKind.Graphics || n.scene.meshes[n.scene.payloads[i]].picture == null) {
-		console.log(`void2d: ${call} asked of a node that is not a picture node`);
-		unreachable;
+		stop(`${call} asked of a node that is not a picture node`);
 	}
 	return n.scene.meshes[n.scene.payloads[i]];
 }

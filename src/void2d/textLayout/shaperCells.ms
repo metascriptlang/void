@@ -1,6 +1,7 @@
 import { TextStyle } from "../textStyle";
 import { Codepoint, isControl, isJoiner } from "./codepoints";
 import { NO_GLYPH, BidiRuns } from "./layout";
+import { stop } from "../stop";
 
 when (voidShaper) {
 	import { glyphScale, glyphEmbolden } from "../face";
@@ -38,10 +39,7 @@ export function setTextShaping(on: boolean): void {
 	when (voidShaper) {
 		textShaping = on;
 	} else {
-		if (on) {
-			console.log("void2d: text shaping was asked for without -d:voidShaper");
-			unreachable;
-		}
+		if (on) { stop("text shaping was asked for without -d:voidShaper"); }
 	}
 }
 

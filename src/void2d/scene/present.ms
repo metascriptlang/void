@@ -9,6 +9,7 @@ when (voidProfiler) {
 	import { profilerPrepare, profilerDraw } from "../profilerOverlay";
 }
 import { paint } from "./paint";
+import { stop } from "../stop";
 
 export function present(this s: Scene2D): void {
 	s.requireOpen("present");
@@ -36,13 +37,9 @@ export function presentAt(this s: Scene2D, dpi: float32): void {
 export function prepare(this s: Scene2D, wf: float32, hf: float32, dpi: float32): void {
 	s.requireOpen("prepare");
 	if (s.view.context.prepared) {
-		console.log(`void2d: prepare Scene2D context ${s.view.context.id} again before drawScreen`);
-		unreachable;
+		stop(`prepare Scene2D context ${s.view.context.id} again before drawScreen`);
 	}
-	if (passState() != PassState.None) {
-		console.log("void2d: prepare Scene2D with a pass already open");
-		unreachable;
-	}
+	if (passState() != PassState.None) { stop("prepare Scene2D with a pass already open"); }
 	s.paint(wf, hf, dpi);
 	s.refreshScopes();
 	s.view.context.prepare();
@@ -73,10 +70,7 @@ function paintedOnScreen(s: Scene2D, i: int32): boolean {
 
 export function paintedSlots(this s: Scene2D): NodeRef[] {
 	s.requireOpen("paintedSlots");
-	if (!s.view.context.prepared) {
-		console.log("void2d: paintedSlots with no prepared frame");
-		unreachable;
-	}
+	if (!s.view.context.prepared) { stop("paintedSlots with no prepared frame"); }
 	const out: NodeRef[] = [];
 	for (let p: int32 = 0; p < (s.order.length as int32); p++) {
 		const i: int32 = s.order[p];
@@ -87,26 +81,16 @@ export function paintedSlots(this s: Scene2D): NodeRef[] {
 
 export function drawScreenUntil(this s: Scene2D, slot: NodeRef): void {
 	s.requireOpen("drawScreenUntil");
-	if (slot.scene !== s) {
-		console.log(`void2d: drawScreenUntil on node ${slot.id.index} of another scene`);
-		unreachable;
-	}
+	if (slot.scene !== s) { stop(`drawScreenUntil on node ${slot.id.index} of another scene`); }
 	const i: int32 = slot.liveRow("drawScreenUntil");
-	if (!s.orders[i].layerSlot) {
-		console.log(`void2d: drawScreenUntil on node ${i}, which is not a layer slot`);
-		unreachable;
-	}
+	if (!s.orders[i].layerSlot) { stop(`drawScreenUntil on node ${i}, which is not a layer slot`); }
 	const l: DrawContext2D = s.view.context;
 	if (!paintedOnScreen(s, i)) {
-		console.log(`void2d: drawScreenUntil on node ${i}, which the prepared frame did not ` +
-			"paint on the screen");
-		unreachable;
+		stop(`drawScreenUntil on node ${i}, which the prepared frame did not paint on the screen`);
 	}
 	const boundary: int32 = l.paintStarts[i].commands;
 	if (boundary < l.screenCursor) {
-		console.log(`void2d: drawScreenUntil on node ${i}, which paints before the part ` +
-			"already drawn");
-		unreachable;
+		stop(`drawScreenUntil on node ${i}, which paints before the part already drawn`);
 	}
 	l.drawScreenUntil(boundary);
 }
@@ -114,9 +98,8 @@ export function drawScreenUntil(this s: Scene2D, slot: NodeRef): void {
 export function drawTarget(this s: Scene2D, target: RenderTarget): void {
 	s.requireOpen("drawTarget");
 	if ((s.views.length as int32) > 0) {
-		console.log("void2d: drawTarget on a scene with added views; each view's pass would " +
+		stop("drawTarget on a scene with added views; each view's pass would " +
 			"clear the target, so only a one-view scene draws into one");
-		unreachable;
 	}
 	s.view.context.drawTarget(target, s.clear);
 }

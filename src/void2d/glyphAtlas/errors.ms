@@ -1,3 +1,5 @@
+import { stop } from "../stop";
+
 export enum AtlasError {
 	TooLarge,
 	Full,
@@ -36,8 +38,7 @@ export function transientRefusal(error: AtlasError): boolean {
 export const RASTER_NO_MEMORY: int32 = 5;
 
 export function unknownCode(raster: string, code: int32): never {
-	console.log(`void2d: the ${raster} returned the unknown code ${code}`);
-	unreachable;
+	stop(`the ${raster} returned the unknown code ${code}`);
 }
 
 test "only capacity and allocation failures are transient glyph refusals" {

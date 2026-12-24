@@ -1,4 +1,5 @@
 import { Vec2 } from "../types";
+import { stop } from "../stop";
 
 export enum PathVerb {
 	Move,
@@ -49,8 +50,7 @@ export interface Loops {
 }
 
 export function strokeRefuse(what: string): never {
-	console.log(`void2d: stroke: ${what}`);
-	unreachable;
+	stop(`stroke: ${what}`);
 }
 
 @inline export function pointCount(verb: PathVerb): int32 {

@@ -13,6 +13,7 @@ import { presentationOfPath } from "./files";
 import { fontFace, fontPath } from "./registry";
 import { forgetResolved, rememberSlot, resolutionKey, resolvedSlot } from "./resolutions";
 import { CodepointFace, Presentation } from "./types";
+import { stop } from "../stop";
 
 when (voidSprites) {
 	import { SPRITE_FIRST_CODEPOINT, spriteIndex } from "../spriteGlyph";
@@ -95,12 +96,9 @@ export function codepointFaceFor(
 			continue;
 		}
 		if (glyphIndex(face, codepoint) == 0) {
-			console.log(
-				`void2d: the summary of ${fallbackPath(slot)} covers ` +
+			stop(`the summary of ${fallbackPath(slot)} covers ` +
 				`U+${codepoint.toString(16)} but its loaded face ${face} has no glyph, ` +
-				`though both choose the cmap subtable as stb_truetype does`,
-			);
-			unreachable;
+				"though both choose the cmap subtable as stb_truetype does");
 		}
 		return { face, scale: fallbackScale(slot) };
 	}

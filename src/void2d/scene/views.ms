@@ -2,15 +2,13 @@ import { Scene2D, View2D, NodeRef, NodeId2D } from "../node";
 import { viewTransform } from "../render/hit";
 import { Transform2D, Bounds2D, ScaleMode, Vec2, inverse2d } from "../types";
 import { create } from "./lifetime";
+import { stop } from "../stop";
 
 // h2d `new Camera(scene)`: a view over the same tree, drawn after every view made before it in
 // the scene's one pass. It draws every layer over the whole window, clipped to its viewport.
 export function addView(this s: Scene2D): View2D {
 	s.requireOpen("addView");
-	if (s.view.context.prepared) {
-		console.log("void2d: addView between prepare and drawScreen");
-		unreachable;
-	}
+	if (s.view.context.prepared) { stop("addView between prepare and drawScreen"); }
 	const v: View2D = View2D.create(false);
 	s.views.push(v);
 	return v;
@@ -20,9 +18,8 @@ export function setViewport(
 	this v: View2D, x: float32, y: float32, w: float32, h: float32,
 ): View2D {
 	if (!(x >= 0.0 && y >= 0.0 && w > 0.0 && h > 0.0 && x + w <= 1.0 && y + h <= 1.0)) {
-		console.log(`void2d: setViewport(${x}, ${y}, ${w}, ${h}) is not a part of the window; ` +
+		stop(`setViewport(${x}, ${y}, ${w}, ${h}) is not a part of the window; ` +
 			"each is a fraction of it, from 0 to 1");
-		unreachable;
 	}
 	v.viewX = x;
 	v.viewY = y;
@@ -46,10 +43,7 @@ export function setScaleMode(
 	designW: float32,
 	designH: float32,
 ): View2D {
-	if (v.primary) {
-		console.log("void2d: setScaleMode on a scene's primary view; Scene2D.setScaleMode sets it");
-		unreachable;
-	}
+	if (v.primary) { stop("setScaleMode on a scene's primary view; Scene2D.setScaleMode sets it"); }
 	v.scaleMode = mode;
 	v.designW = designW;
 	v.designH = designH;
@@ -72,20 +66,17 @@ export function setScaleMode(
 // later freed or moved under another node is no longer one, and the view stops drawing it.
 export function setLayers(this v: View2D, layers: NodeRef[]): View2D {
 	if ((layers.length as int32) == 0) {
-		console.log("void2d: setLayers with no layer; showAllLayers draws every one");
-		unreachable;
+		stop("setLayers with no layer; showAllLayers draws every one");
 	}
 	let ids: Vec<NodeId2D> = [];
 	for (const n of layers) {
 		const i: int32 = n.liveRow("setLayers");
 		const s: Scene2D = n.scene;
 		if (!s.holdsView(v)) {
-			console.log(`void2d: setLayers with node ${i} of a scene the view does not belong to`);
-			unreachable;
+			stop(`setLayers with node ${i} of a scene the view does not belong to`);
 		}
 		if (s.parents[i] != s.root) {
-			console.log(`void2d: setLayers on node ${i}, which is not a child of the scene root`);
-			unreachable;
+			stop(`setLayers on node ${i}, which is not a child of the scene root`);
 		}
 		ids.push(n.id);
 	}
@@ -120,8 +111,7 @@ function holdsPoint(v: View2D, p: Vec2): boolean {
 export function screenToScene(this v: View2D, p: Vec2): Vec2 {
 	const m: Transform2D = v.viewTransform();
 	if (m.a * m.d - m.b * m.c == 0.0) {
-		console.log("void2d: screenToScene through a view that scales to nothing");
-		unreachable;
+		stop("screenToScene through a view that scales to nothing");
 	}
 	return p * inverse2d(m);
 }

@@ -2,6 +2,7 @@ when (voidSprites) {
 	import { SpriteCell, spriteCell, spriteFace } from "../face";
 	import { FontId } from "../textStyle";
 	import { fontFace } from "./registry";
+	import { stop } from "../stop";
 
 	const NO_FACE: int32 = -1;
 
@@ -36,10 +37,7 @@ when (voidSprites) {
 
 	export function spriteCellFor(font: FontId, sizePx: float32): SpriteCell {
 		const sprite: int32 = fontSpriteFace(font);
-		if (sprite < 0) {
-			console.log(`void2d: font ${font as int32} has no face to measure a sprite cell from`);
-			unreachable;
-		}
+		if (sprite < 0) { stop(`font ${font as int32} has no face to measure a sprite cell from`); }
 		return spriteCell(sprite, sizePx);
 	}
 }

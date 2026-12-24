@@ -15,6 +15,7 @@ when (voidProfiler) {
 	import { profilerPolledDirty } from "../frameMarks";
 }
 import { viewportOf, cameraMatrix, foldOf, linearPart, shiftOf } from "./viewMatrix";
+import { stop } from "../stop";
 
 export function isDirty(this s: Scene2D): boolean {
 	s.requireOpen("isDirty");
@@ -90,8 +91,7 @@ function enterView(s: Scene2D, v: View2D, wf: float32, hf: float32): void {
 function paintPrimary(s: Scene2D, wf: float32, hf: float32, dpi: float32): void {
 	const v: View2D = s.view;
 	if (v.cam != camera()) {
-		console.log("void2d: the primary view's camera is Scene2D.cam; its View2D.cam is not read");
-		unreachable;
+		stop("the primary view's camera is Scene2D.cam; its View2D.cam is not read");
 	}
 	s.retiled = 0;
 	s.propagationVisits = 0;

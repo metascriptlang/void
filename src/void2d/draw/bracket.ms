@@ -14,6 +14,7 @@ when (voidProfiler) {
 }
 import { BlendMode } from "../../gpu/state";
 import { clearEffect } from "./effects";
+import { stop } from "../stop";
 
 export function setTextGamma(gamma: float32, contrast: float32): void {
 	const r = gammaRatios(gamma);
@@ -42,8 +43,7 @@ export function begin2d(w: float32, h: float32, dpi: float32): void {
 
 function requireConsumed(ctx: DrawContext2D, act: string): void {
 	if (!ctx.prepared) { return; }
-	console.log(`void2d: ${act} context ${ctx.id} before drawScreen consumed its prepared frame`);
-	unreachable;
+	stop(`${act} context ${ctx.id} before drawScreen consumed its prepared frame`);
 }
 
 export function openBracket(w: float32, h: float32, dpi: float32): void {

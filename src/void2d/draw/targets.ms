@@ -9,6 +9,7 @@ import { BlendMode } from "../../gpu/state";
 import { RenderTarget } from "../../gpu/target";
 import { closeRun, openRun, projecting } from "./run";
 import { clearEffect, restoreEffect } from "./effects";
+import { stop } from "../stop";
 
 export function currentRenderScale(): float32 {
 	const ctx: DrawContext2D = currentContext();
@@ -17,20 +18,17 @@ export function currentRenderScale(): float32 {
 }
 
 function stopOnTarget(target: RenderTarget, scale: float32): void {
-	console.log(`void2d: beginTarget needs an allocated Rgba8 target and a positive scale, got ` +
+	stop("beginTarget needs an allocated Rgba8 target and a positive scale, got " +
 		`${target.format.toString()} ${target.width}x${target.height} view ${target.attachment}` +
 		` at scale ${scale}`);
-	unreachable;
 }
 
 function stopOnEndWithoutTarget(): void {
-	console.log("void2d: endTarget with no target open; every endTarget closes one beginTarget");
-	unreachable;
+	stop("endTarget with no target open; every endTarget closes one beginTarget");
 }
 
 function stopOnBlurOutsideTarget(): void {
-	console.log("void2d: blurPass outside beginTarget; the blur draws only into a target");
-	unreachable;
+	stop("blurPass outside beginTarget; the blur draws only into a target");
 }
 
 // Open a render-target bracket. Nothing touches the GPU here: the commands that follow are
@@ -52,10 +50,7 @@ export function beginTarget(
 	}
 	const rt: uint32 = target.attachment;
 	const ctx: DrawContext2D = currentContext();
-	if (projecting(ctx)) {
-		console.log("void2d: beginTarget inside setHomography; clearHomography first");
-		unreachable;
-	}
+	if (projecting(ctx)) { stop("beginTarget inside setHomography; clearHomography first"); }
 	ctx.targetsFlushed = false;
 	closeRun();
 	if (targetDepth() == (ctx.savedView.length as int32)) {

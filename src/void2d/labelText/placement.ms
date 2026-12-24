@@ -5,6 +5,7 @@ import { Placing } from "./glyphs";
 import { Replaced, placeLines, replaceAll, replaceChanged, settleLines } from "./lines";
 import { LabelText, PlacementKey, TextRegime } from "./records";
 import { labelTexts } from "./table";
+import { stop } from "../stop";
 
 export function isPixelExact(world: Transform2D): boolean {
 	return world.b == 0.0 && world.c == 0.0 && world.a == world.d && world.a > 0.0;
@@ -17,10 +18,7 @@ export function setSdfRegime(on: boolean): void {
 	when (voidSdfText) {
 		sdfRegime = on;
 	} else {
-		if (on) {
-			console.log("void2d: the SDF text regime was asked for without -d:voidSdfText");
-			unreachable;
-		}
+		if (on) { stop("the SDF text regime was asked for without -d:voidSdfText"); }
 	}
 }
 

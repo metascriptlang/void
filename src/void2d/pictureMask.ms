@@ -10,6 +10,7 @@ import { FillTessellation, tessellateFill } from "./fillTessellator";
 import { rasterizeTriangles } from "./trueType/rasterize";
 import { floatBits } from "./floatBits";
 import { Bounds2D } from "./types";
+import { stop } from "./stop";
 
 export const PICTURE_TOLERANCE_DEVICE_PX: float32 = 0.1;
 // Flutter's RasterCache access_threshold: a changed picture is drawn in this many frames first.
@@ -74,10 +75,7 @@ export function acquirePictureMask(atlas: GlyphAtlas, p: Picture, scale: float32
 	const tile = atlas.reserveKey(key, box.w, box.h);
 	if (!tile.ok) { return -1; }
 	const filled = atlas.fillMask(tile.value, rasterizePicture(p, scale, box));
-	if (!filled.ok) {
-		console.log(`void2d: a picture mask tile refused its texels: ${filled.error.toString()}`);
-		unreachable;
-	}
+	if (!filled.ok) { stop(`a picture mask tile refused its texels: ${filled.error.toString()}`); }
 	return tile.value;
 }
 

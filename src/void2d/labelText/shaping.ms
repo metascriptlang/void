@@ -11,6 +11,7 @@ import {
 import { runDecorations } from "./decorations";
 import { LabelText } from "./records";
 import { labelTexts } from "./table";
+import { stop } from "../stop";
 
 // A font that arrived since the text was shaped may draw it with another face, so it is laid out
 // again, as Flutter's paragraphs are (systemFontsDidChange, rendering/paragraph.dart:881).
@@ -63,8 +64,5 @@ function shapeNothing(this entry: LabelText, style: TextStyle): void {
 	const noBreaks: Vec<int32> = new Array(0);
 	entry.lineShapes = emptyLineShapes(style);
 	const empty = shapeLines("", style, noRuns, noBreaks, entry.direction, entry.lineShapes);
-	if (!empty.ok) {
-		console.log(`void2d: the empty text was refused: ${empty.error.describe()}`);
-		unreachable;
-	}
+	if (!empty.ok) { stop(`the empty text was refused: ${empty.error.describe()}`); }
 }

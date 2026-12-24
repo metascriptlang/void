@@ -1,6 +1,7 @@
 import { void2dGlyphPageRelease } from "../glyph";
 import { ShelfAllocation, ShelfAtlas } from "../shelfAtlas";
 import { AtlasError } from "./errors";
+import { stop } from "../stop";
 
 export const GLYPH_GUTTER: int32 = 1;
 export const GLYPH_PAGE_SIZE: int32 = 1024;
@@ -84,8 +85,7 @@ export function create(this typeof GlyphAtlas, pageSize: int32, maxPages: int32)
 export function dispose(this atlas: GlyphAtlas): void {
 	for (const page of atlas.pages) {
 		if (void2dGlyphPageRelease(page.handle as int32) != 0) {
-			console.log(`void2d: the atlas could not release glyph page ${page.handle as int32}`);
-			unreachable;
+			stop(`the atlas could not release glyph page ${page.handle as int32}`);
 		}
 	}
 	atlas.pages = new Array(0);
