@@ -77,7 +77,8 @@ export function slotLimit(kind: ResourceKind): int32 {
 	return match (kind) {
 		ResourceKind.UniformBlock => MAX_UNIFORM_SLOTS,
 		ResourceKind.Sampler => MAX_SAMPLER_SLOTS,
-		_ => MAX_VIEW_SLOTS,
+		ResourceKind.Texture | ResourceKind.StorageBuffer |
+			ResourceKind.StorageTexture => MAX_VIEW_SLOTS,
 	};
 }
 
@@ -252,7 +253,7 @@ function viewSlots(m: ShaderModule, used: Used[], target: ShaderTarget): Binding
 			ShaderTarget.Hlsl5 => hlsl,
 			ShaderTarget.Msl => msl,
 			ShaderTarget.Glsl430 => buffer ? glBuffer : image ? gl : -1,
-			_ => -1,
+			ShaderTarget.Wgsl | ShaderTarget.Glsl300es | ShaderTarget.Spirv => -1,
 		};
 		for (const st of stages) {
 			if (writable) { viewU[st] = hlsl + 1; } else { viewT[st] = hlsl + 1; }

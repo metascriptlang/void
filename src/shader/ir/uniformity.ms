@@ -52,7 +52,7 @@ function resourceSource(r: ShaderResource): string {
 	return match (r.kind) {
 		ResourceKind.StorageBuffer => "writable storage buffer '" + r.name + "'",
 		ResourceKind.StorageTexture => "writable storage texture '" + r.name + "'",
-		_ => "",
+		ResourceKind.UniformBlock | ResourceKind.Texture | ResourceKind.Sampler => "",
 	};
 }
 
