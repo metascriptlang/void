@@ -57,13 +57,9 @@ struct ProgramStage {
 function programStage(m: ShaderModule, entry: int32, target: ShaderTarget):
 	Result<ProgramStage, string> {
 	if (target == ShaderTarget.Spirv) {
-		const words = stageWords(m, entry);
-		if (!words.ok) { return Result.err(words.error); }
-		return Result.ok({ code: "", words: words.value });
+		return Result.ok({ code: "", words: try stageWords(m, entry) });
 	}
-	const code = stageSource(m, entry, target);
-	if (!code.ok) { return Result.err(code.error); }
-	return Result.ok({ code: code.value, words: [] });
+	return Result.ok({ code: try stageSource(m, entry, target), words: [] });
 }
 
 function stageAt(stages: ProgramStage[], i: int32): ProgramStage {

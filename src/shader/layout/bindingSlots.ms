@@ -133,9 +133,8 @@ function esUniformBudget(m: ShaderModule, used: Used[]): Result<void, string> {
 			if (u.stage != stage || m.resources[u.resource].kind != ResourceKind.UniformBlock) {
 				continue;
 			}
-			const layout = uniformBlockLayout(m, u.resource);
-			if (!layout.ok) { return Result.err(layout.error); }
-			vectors += layout.value.size / 16;
+			const layout = try uniformBlockLayout(m, u.resource);
+			vectors += layout.size / 16;
 		}
 		const vertex = stage == ShaderStage.Vertex;
 		const limit = vertex ? ES_VERTEX_UNIFORM_VECTORS : ES_FRAGMENT_UNIFORM_VECTORS;

@@ -42,9 +42,8 @@ export function interfaceMemberType(nodes: ShaderTypeNodes, t: Node, name: strin
 export function blockMemberOf(nodes: ShaderTypeNodes, fields: TypeObjectData, k: int32):
 	Result<ShaderField, string> {
 	const name = fields.typExprFieldNames[k];
-	const own = interfaceMemberType(nodes, fields.typExprFieldTypes[k], name);
-	if (!own.ok) { return Result.err(own.error); }
-	return Result.ok(shaderField(name, own.value));
+	const own = try interfaceMemberType(nodes, fields.typExprFieldTypes[k], name);
+	return Result.ok(shaderField(name, own));
 }
 
 // The struct a shader declares as a uniform block, built as the lowering of a binding field builds

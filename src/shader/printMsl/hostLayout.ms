@@ -80,20 +80,19 @@ export function hostLayouts(m: ShaderModule, resources: int32[]): Result<HostLay
 		const r = m.resources[index];
 		const uniform = r.kind == ResourceKind.UniformBlock;
 		if (!uniform && r.kind != ResourceKind.StorageBuffer) { continue; }
-		const layout = uniform ? uniformBlockLayout(m, index) : storageElementLayout(m, index);
-		if (!layout.ok) { return Result.err(layout.error); }
+		const layout = uniform ? try uniformBlockLayout(m, index) :
+			try storageElementLayout(m, index);
 		const structIndex = uniform ? r.type.structIndex : r.type.element[0].structIndex;
-		const checked = checkLayout(m, structIndex, layout.value,
+		try checkLayout(m, structIndex, layout,
 			(uniform ? "uniform block '" : "storage buffer '") + r.name + "'", !uniform);
-		if (!checked.ok) { return Result.err(checked.error); }
-		const flags = packedMembers(m, structIndex, layout.value);
+		const flags = packedMembers(m, structIndex, layout);
 		if (laidOut[structIndex] && packed[structIndex].join(",") != flags.join(",")) {
 			return Result.err("struct '" + m.structs[structIndex].name + "' is laid out two ways " +
 				"by its buffers, so one MSL declaration cannot match both");
 		}
 		laidOut[structIndex] = true;
 		packed[structIndex] = flags;
-		if (flags.includes(true)) { aligns[structIndex] = layout.value.align; }
+		if (flags.includes(true)) { aligns[structIndex] = layout.align; }
 	}
 	return Result.ok({ packed, aligns });
 }
