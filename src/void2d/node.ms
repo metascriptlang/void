@@ -1,15 +1,4 @@
-import {
-	Vec2,
-	Color,
-	Tile,
-	Transform2D,
-	Bounds2D,
-	rgba,
-	WHITE_SOURCE,
-	inverse2d,
-	trs2d,
-	vec2,
-} from "./types";
+import { Vec2, Color, Tile, Transform2D, Bounds2D, rgba, inverse2d, trs2d, vec2 } from "./types";
 import { FlexStyle, LayoutMeasure, YGNode, freeLayoutTreeAt } from "../../../yoga/src/index";
 import {
 	BoxStyle,
@@ -43,7 +32,6 @@ import {
 	setLabelOutline,
 } from "./labelText";
 import { releaseIconPlacement, releaseIconTile } from "./icon";
-import { PICTURE_SETTLED_FRAMES, releasePictureMask } from "./pictureMask";
 import { FontId } from "./font";
 import { Align, TextRun, TextStyle, Truncate, WrapAffinity } from "./textLayout";
 import { TextDirection } from "./textDirection";
@@ -63,14 +51,13 @@ import {
 	Order2D,
 	Scroll2D,
 	AnimFrames,
-	GraphicsMesh,
 } from "./node/records";
 import { NO_NODE_2D, NO_PAYLOAD, View2D, Scene2D } from "./node/store";
 import { NodeRef, refOf, liveRow, markChanged, requireKind, setPosition } from "./node/nodeRef";
 import { defaultPaint, noLayout, newRow, sized } from "./node/rows";
 import { putPaint } from "./node/paint";
 import { setSize } from "./node/content";
-import { reshape } from "./node/tiles";
+import { dropPictureMask } from "./node/graphics";
 
 export {
 	DrawKind,
@@ -159,6 +146,7 @@ export {
 	selection,
 } from "./node/content";
 export { setTile, tileGroup, setTiles, appendTiles, setRange, count } from "./node/tiles";
+export { dropPictureMask, graphics, clear } from "./node/graphics";
 export { TextHighlight } from "./labelText";
 
 const LAST_GENERATION: int32 = 2147483647;
@@ -417,63 +405,8 @@ export function anim(this s: Scene2D, frames: Tile[], fps: float32): NodeRef {
 	return s.refOf(s.sized(DrawKind.Anim, payload, w, h));
 }
 
-export function dropPictureMask(m: GraphicsMesh): void {
-	if (m.maskTile >= 0) { releasePictureMask(m.maskTile); }
-	m.maskTile = -1;
-}
-
-export function graphics(this s: Scene2D): NodeRef {
-	const row: GraphicsMesh = {
-		mesh: [], edges: [], indices: [], antialias: true, fringed: false, vertexCount: 0, records: [], ramps: [],
-		source: WHITE_SOURCE, alphaPremultiplied: false, stale: true,
-		picture: null, pictureWidth: 0.0, pictureHeight: 0.0, flatScale: 0.0,
-		meshed: false, drawnFrame: -1, stillFrames: PICTURE_SETTLED_FRAMES, maskTile: -1,
-	};
-	let payload: int32 = s.meshes.length as int32;
-	if ((s.freeMeshes.length as int32) > 0) {
-		payload = s.freeMeshes.pop();
-		s.meshes[payload] = row;
-	} else {
-		s.meshes.push(row);
-	}
-	return s.refOf(s.newRow(DrawKind.Graphics, payload));
-}
-
 export function mask(this s: Scene2D, w: float32, h: float32): NodeRef {
 	return s.refOf(s.sized(DrawKind.Mask, NO_PAYLOAD, w, h));
-}
-
-export function clear(this n: NodeRef): NodeRef {
-	const i: int32 = n.liveRow("clear");
-	const s: Scene2D = n.scene;
-	const kind: DrawKind = s.kinds[i];
-	if (kind !== DrawKind.Graphics && kind !== DrawKind.TileGroup) {
-		console.log(
-			`void2d: clear asked of a ${kind.toString()} node; only a Graphics or a TileGroup ` +
-			"can be cleared",
-		);
-		unreachable;
-	}
-	const p: int32 = s.payloads[i];
-	if (kind === DrawKind.TileGroup) {
-		if ((s.tileCells[p].length as int32) == 0) { return n; }
-		s.tileCells[p] = new Array(0);
-		s.reshape(i);
-		return n;
-	}
-	s.meshes[p].mesh = [];
-	s.meshes[p].edges = [];
-	s.meshes[p].indices = [];
-	s.meshes[p].fringed = false;
-	s.meshes[p].records = [];
-	s.meshes[p].ramps = [];
-	s.meshes[p].source = WHITE_SOURCE;
-	s.meshes[p].alphaPremultiplied = false;
-	s.meshes[p].stale = true;
-	s.meshes[p].picture = null;
-	dropPictureMask(s.meshes[p]);
-	s.markChanged(i, Changed.Content);
-	return n;
 }
 
 export function scroll(this n: NodeRef): Scroll2D {
