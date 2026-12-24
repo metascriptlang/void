@@ -1,6 +1,7 @@
 // Heaps' ScalableAO (h3d/pass/ScalableAO.hx, shader h3d/shader/SAO.hx) as a screen pass over a
 // depth target, into an occlusion target of its own: docs/VOID3D.md "Ambient occlusion".
 
+import { stop } from "./stop";
 import {
 	Program,
 	SAO_EYE,
@@ -194,11 +195,10 @@ export function reserve(this typeof ScalableAoPass, context: DrawContext): Scala
 }
 
 function stopOnSettings(settings: ScalableAoSettings): void {
-	console.log(`void3d: setScalableAo with ${settings.numSamples} samples, ` +
+	stop(`setScalableAo with ${settings.numSamples} samples, ` +
 		`${settings.numSpiralTurns} turns and radius ${settings.sampleRadius}; samples are 1 to ` +
 		"127, turns 1 to 15, the radius above 0, the intensity not negative, every value finite " +
 		"and each fade ending past its start");
-	unreachable;
 }
 
 // Turns the pass on with `settings`, or off with null, which releases the occlusion target.
@@ -235,10 +235,7 @@ function noiseOf(pass: ScalableAoPass): Texture {
 	if (made !== null) { return made; }
 	const uploaded: Result<Texture, TextureError> =
 		Texture.fromPixels(saoNoisePixels(), SAO_NOISE_SIZE, SAO_NOISE_SIZE, true);
-	if (!uploaded.ok) {
-		console.log(`void3d: ScalableAoPass noise texture ${uploaded.error.toString()}`);
-		unreachable;
-	}
+	if (!uploaded.ok) { stop(`ScalableAoPass noise texture ${uploaded.error.toString()}`); }
 	pass.noise = uploaded.value;
 	return uploaded.value;
 }

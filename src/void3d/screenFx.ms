@@ -4,6 +4,7 @@
 // it goes through the same pipeline cache as the scene.
 
 import { identity } from "../math/math3d";
+import { stop } from "./stop";
 import { Program, ProgramKey, makeVertexBuffer } from "./gpu3d";
 import { RenderState, Face, Compare, BlendMode } from "../gpu/state";
 import { TargetLayout } from "../gpu/target";
@@ -91,9 +92,7 @@ export function reserveScreenUniforms(
 }
 
 function stopOnNoRoom(call: string, error: UniformError): never {
-	console.log(`void3d: ${call} found no room for a block it was checked to fit: ` +
-		`${error.toString()}`);
-	unreachable;
+	stop(`${call} found no room for a block it was checked to fit: ${error.toString()}`);
 }
 
 export function addScreenMaterial(
@@ -118,8 +117,7 @@ export function addScreenProgram(
 		uniforms: block,
 	});
 	if (added.ok) { return added.value; }
-	console.log(`void3d: ${call} could not add its screen material: ${added.error.toString()}`);
-	unreachable;
+	stop(`${call} could not add its screen material: ${added.error.toString()}`);
 }
 
 export function releaseScreenMaterial(
@@ -129,10 +127,7 @@ export function releaseScreenMaterial(
 	name: string,
 ): void {
 	const released: Result<int32, HandleError> = releaseMaterial(context, material);
-	if (!released.ok) {
-		console.log(`void3d: ${call} found ${name} ${released.error.toString()}`);
-		unreachable;
-	}
+	if (!released.ok) { stop(`${call} found ${name} ${released.error.toString()}`); }
 }
 
 // scaledCopySize.xy: the pixel size of the pass the copy fills.
@@ -184,9 +179,7 @@ export function drawScaledCopy(
 ): void {
 	if (copy.closed) { stopOnClosedCopy("drawScaledCopy"); }
 	if (width <= 0 || height <= 0) {
-		console.log(`void3d: a scaled copy into a ${width}x${height} pass; ` +
-			"both sides must be positive");
-		unreachable;
+		stop(`a scaled copy into a ${width}x${height} pass; both sides must be positive`);
 	}
 	const state: RenderState = over ?
 		screenState().withBlendMode(BlendMode.AlphaAdd) : screenState();
@@ -212,6 +205,5 @@ export function closeScaledCopy(copy: ScaledCopy): void {
 }
 
 function stopOnClosedCopy(call: string): void {
-	console.log(`void3d: ${call} on a scaled copy that was closed`);
-	unreachable;
+	stop(`${call} on a scaled copy that was closed`);
 }

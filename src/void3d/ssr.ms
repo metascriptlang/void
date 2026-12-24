@@ -34,6 +34,7 @@ import {
 import { Mat4, dot, writeTo } from "../math/math3d";
 import { shaderProgram } from "../shader/program";
 import { uniformSize } from "../shader/uniform";
+import { stop } from "./stop";
 import { CameraView } from "./camera";
 import { DrawContext, DrawItem, levelSampler, linearClampSampler } from "./draw";
 import { ForwardRenderer } from "./forwardRenderer";
@@ -352,12 +353,11 @@ export function close(this pass: SsrPass): void {
 }
 
 function stopOnSettings(settings: SsrSettings): void {
-	console.log(
-		`void3d: setSsr with ${settings.stepCount} steps, a tolerance of ` +
+	stop(
+		`setSsr with ${settings.stepCount} steps, a tolerance of ` +
 			`${settings.depthTolerance} and a margin of ${settings.marginSize}; the steps are 1 or ` +
 			"more, the margin at most 1 and every value finite and not negative",
 	);
-	unreachable;
 }
 
 // h3d.pass.SSR on an HDR preset: the lit frame mirrored in its own opaque pbr surfaces, whole below
@@ -367,10 +367,7 @@ function stopOnSettings(settings: SsrSettings): void {
 // once more and needs the camera view of setCameraView (ForwardError.ClusterViewUnset). False, and nothing is reflected, on a device that
 // cannot render R32f.
 export function setSsr(renderer: ForwardRenderer, settings: SsrSettings | null): boolean {
-	if (renderer.isClosed()) {
-		console.log("void3d: setSsr on a forward preset that was closed");
-		unreachable;
-	}
+	if (renderer.isClosed()) { stop("setSsr on a forward preset that was closed"); }
 	const before = renderer.reflections;
 	if (before !== null) {
 		before.close();
@@ -384,8 +381,7 @@ export function setSsr(renderer: ForwardRenderer, settings: SsrSettings | null):
 		stopOnSettings(settings);
 	}
 	if (renderer.toneMap === null) {
-		console.log("void3d: setSsr reflects the linear colour, which needs createHdr");
-		unreachable;
+		stop("setSsr reflects the linear colour, which needs createHdr");
 	}
 	if (!formatRenderable(PixelFormat.R32f)) {
 		return false;

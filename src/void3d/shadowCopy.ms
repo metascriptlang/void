@@ -16,6 +16,7 @@ import {
 	destroyBuffer,
 	draw,
 } from "../gpu/draw";
+import { stop } from "./stop";
 import { PostInput, fullscreenVs } from "./post3d";
 import { makeScreenTriangle } from "./screenFx";
 
@@ -127,6 +128,5 @@ export function closeDepthCopy(copy: DepthCopy): void {
 }
 
 function stopOnClosedCopy(call: string): void {
-	console.log(`void3d: ${call} on a depth copy that was closed`);
-	unreachable;
+	stop(`${call} on a depth copy that was closed`);
 }

@@ -1,5 +1,6 @@
 // Heaps' h3d.pass.FXAA: post3d.ms fxaaFs drawn from a texture into a target of its size.
 
+import { stop } from "./stop";
 import { Program } from "./gpu3d";
 import { LoadAction } from "../gpu/door";
 import { FilterMode, Wrap } from "../gpu/state";
@@ -39,9 +40,8 @@ export function adoptContext(this pass: FxaaPass): void {
 }
 
 function stopOnSize(source: RenderTarget, target: RenderTarget): void {
-	console.log(`void3d: FXAA from ${source.width}x${source.height} into ` +
+	stop(`FXAA from ${source.width}x${source.height} into ` +
 		`${target.width}x${target.height}; the source is the target's size`);
-	unreachable;
 }
 
 // FXAA.apply: `source` filtered into `target`, which must not be it.

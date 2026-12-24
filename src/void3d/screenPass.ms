@@ -8,6 +8,7 @@ import {
 	TargetLayout,
 	SWAPCHAIN_LAYOUT,
 } from "../gpu/target";
+import { stop } from "./stop";
 import { CameraView } from "./camera";
 import {
 	DrawContext,
@@ -32,8 +33,7 @@ export function finishScreenPass(
 }
 
 function stopOnRefusedPass(error: RendererError): void {
-	console.log(`void3d: a screen pass was refused its material or mesh: ${error.toString()}`);
-	unreachable;
+	stop(`a screen pass was refused its material or mesh: ${error.toString()}`);
 }
 
 // Into the screen pass the caller has open: its pipelines are keyed on SWAPCHAIN_LAYOUT.
@@ -45,13 +45,9 @@ export function copyToScreen(core: Renderer, material: MaterialId, name: string)
 
 function stopOnRefusedCopy(name: string, error: RendererError): void {
 	if (error == RendererError.ForeignMesh || error == RendererError.ForeignMaterial) {
-		console.log(`void3d: drawToScreen with a ${name} material or screen mesh of another ` +
-			"context");
-		unreachable;
+		stop(`drawToScreen with a ${name} material or screen mesh of another context`);
 	}
-	console.log(`void3d: drawToScreen after the preset's ${name} material, texture or screen ` +
-		"mesh changed");
-	unreachable;
+	stop(`drawToScreen after the preset's ${name} material, texture or screen mesh changed`);
 }
 
 export function screenRefusal(

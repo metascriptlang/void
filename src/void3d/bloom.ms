@@ -4,6 +4,7 @@
 // last onto the HDR target, blended by mod.rs compute_blend_factor. Heaps has no 3D bloom (only
 // h2d.filter.Bloom): docs/VOID3D.md "Bloom, as built".
 
+import { stop } from "./stop";
 import { Program } from "./gpu3d";
 import { PixelFormat, LoadAction } from "../gpu/door";
 import { Blend, FilterMode, RenderState, Wrap } from "../gpu/state";
@@ -204,12 +205,11 @@ export function reserve(this typeof BloomPass, context: DrawContext): BloomPass 
 }
 
 function stopOnSettings(settings: BloomSettings): void {
-	console.log(`void3d: setBloom with intensity ${settings.intensity}, max mip dimension ` +
+	stop(`setBloom with intensity ${settings.intensity}, max mip dimension ` +
 		`${settings.maxMipDimension} and high-pass frequency ${settings.highPassFrequency}; ` +
 		"intensity, low-frequency boost, threshold and softness are finite, intensity is not " +
 		"negative, the dimension at least 8 (two mips), the frequency above 0 and the curvature " +
 		"below 1");
-	unreachable;
 }
 
 // A one-mip chain (dimension 4..7) makes the final blend factor mip / maxMip = 0 / 0.

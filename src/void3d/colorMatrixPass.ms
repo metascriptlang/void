@@ -2,6 +2,7 @@
 // size, optionally weighted by a mask texture. The material ColorMatrix (h3d.shader.ColorMatrix)
 // is materialColorMatrixRaw's, which no program draws yet.
 
+import { stop } from "./stop";
 import { Program } from "./gpu3d";
 import { LoadAction } from "../gpu/door";
 import { FilterMode, Wrap } from "../gpu/state";
@@ -149,9 +150,8 @@ export interface ColorMatrixPass {
 }
 
 function stopOnSettings(error: ColorMatrixError): void {
-	console.log(`void3d: a colour matrix pass ${error.toString()}: every matrix and mask value ` +
+	stop(`a colour matrix pass ${error.toString()}: every matrix and mask value ` +
 		"is finite and the mask power above 0");
-	unreachable;
 }
 
 // Reserves the block and adds the material to `context`, whose pool the caller checked fits
@@ -190,9 +190,8 @@ export function adoptContext(this pass: ColorMatrixPass): void {
 }
 
 function stopOnSize(source: RenderTarget, target: RenderTarget): void {
-	console.log(`void3d: a colour matrix from ${source.width}x${source.height} into ` +
+	stop(`a colour matrix from ${source.width}x${source.height} into ` +
 		`${target.width}x${target.height}; the source is the target's size`);
-	unreachable;
 }
 
 // ColorMatrix.apply: `source` through the matrix into `target`, which must not be it. With a
@@ -209,8 +208,7 @@ export function draw(
 		stopOnSize(source, target);
 	}
 	if ((maskTexture === null) != (mask === null)) {
-		console.log("void3d: a colour matrix mask needs both its texture and its settings");
-		unreachable;
+		stop("a colour matrix mask needs both its texture and its settings");
 	}
 	const valid = pass.settings.validate(mask);
 	if (!valid.ok) { stopOnSettings(valid.error); }

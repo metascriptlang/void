@@ -1,6 +1,7 @@
 // Heaps' h3d.pass.Blur: a separable blur whose taps fall between texels, so the linear filter
 // reads two texels per tap. docs/VOID3D.md "Ambient occlusion".
 
+import { stop } from "./stop";
 import { Program } from "./gpu3d";
 import { PixelFormat, LoadAction } from "../gpu/door";
 import { FilterMode, Wrap } from "../gpu/state";
@@ -137,10 +138,9 @@ export interface BlurPass {
 }
 
 function stopOnSettings(settings: BlurSettings): void {
-	console.log(`void3d: a blur with radius ${settings.radius}, gain ${settings.gain} and ` +
+	stop(`a blur with radius ${settings.radius}, gain ${settings.gain} and ` +
 		`quality ${settings.quality}; every value is finite, the radius not negative, the gain ` +
 		`above 0 and the kernel at most ${BLUR_MAX_TAPS} weights`);
-	unreachable;
 }
 
 // Reserves the block and adds the material to `context`, whose pool the caller checked fits

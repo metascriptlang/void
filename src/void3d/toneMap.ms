@@ -3,6 +3,7 @@
 // through the core's curve and encodes it into the preset's Rgba8 colour target.
 
 import { Vec4, srgbToLinear, linearToSrgb } from "../math/math3d";
+import { stop } from "./stop";
 import { Program } from "./gpu3d";
 import { PixelFormat } from "../gpu/door";
 import { TypedBlock } from "./material";
@@ -184,8 +185,7 @@ export function setPresetBloom(
 	preset: string,
 ): void {
 	if (toneMap === null) {
-		console.log(`void3d: setBloom on a ${preset} preset made by create; bloom needs createHdr`);
-		unreachable;
+		stop(`setBloom on a ${preset} preset made by create; bloom needs createHdr`);
 	}
 	toneMap.bloom.setSettings(core.context, settings);
 	core.changed = true;
