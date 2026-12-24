@@ -36,10 +36,6 @@ import {
 	FRAME_TONE_MODE,
 	FRAME_CAMERA_POSITION,
 	FRAME_OCCLUDED,
-	FRAME_ENV_POWER,
-	FRAME_ENV_LEVELS,
-	FRAME_ENV_COS,
-	FRAME_ENV_SIN,
 	destroyBuffer,
 	forFrameLights,
 	storesMorphs,
@@ -61,7 +57,7 @@ import {
 	destroySampler,
 } from "../gpu/door";
 import { FilterMode, Wrap } from "../gpu/state";
-import { Environment, compute, isCurrent, specLevels } from "./environment";
+import { Environment, compute, isCurrent } from "./environment";
 import {
 	DrawContext,
 	DrawItem,
@@ -137,6 +133,7 @@ import { ToneMode, Renderer, stopOnClosed } from "./renderer/state";
 import { stopOnClosedShadow } from "./renderer/shadows";
 import { pairProgram, readsFrameTime } from "./renderer/itemChecks";
 import { cookieMapOf, viewMatches } from "./renderer/lightChecks";
+import { frameTime, exposureMultiplier, writeEnvironment } from "./renderer/frameBlocks";
 
 export { RendererError, castError } from "./renderer/errors";
 export { ToneMode, Renderer, sceneDepthFormat, isClosed } from "./renderer/state";
@@ -176,6 +173,7 @@ export {
 } from "./renderer/passes";
 export { fadesWithDistance, readsFrameTime } from "./renderer/itemChecks";
 export { cookieMapOf } from "./renderer/lightChecks";
+export { frameTime, exposureMultiplier } from "./renderer/frameBlocks";
 
 // Floats of the uniform pool the core reserves: camera, lights, the frame block and the late one.
 export const RENDERER_UNIFORM_LENGTH: int32 =
@@ -310,31 +308,6 @@ function makeStandIns(renderer: Renderer): void {
 		console.log("void3d: the GPU refused the 1x1 clear texel a lit key reads without a cookie");
 		unreachable;
 	}
-}
-
-function writeEnvironment(renderer: Renderer): void {
-	const environment: Environment | null = renderer.environment;
-	if (environment === null) {
-		renderer.frameValues[FRAME_ENV_POWER] = 0.0;
-		renderer.frameValues[FRAME_ENV_LEVELS] = 0.0;
-		renderer.frameValues[FRAME_ENV_COS] = 1.0;
-		renderer.frameValues[FRAME_ENV_SIN] = 0.0;
-		return;
-	}
-	renderer.frameValues[FRAME_ENV_POWER] = environment.power * environment.power;
-	renderer.frameValues[FRAME_ENV_LEVELS] = environment.specLevels() as float32;
-	renderer.frameValues[FRAME_ENV_COS] = Math.cos(environment.rotation as float64) as float32;
-	renderer.frameValues[FRAME_ENV_SIN] = Math.sin(environment.rotation as float64) as float32;
-}
-
-// h3d.shader.pbr.ToneMapping.set_exposure: exposureExp = Math.exp(exposure).
-export function exposureMultiplier(stops: float32): float32 {
-	return Math.exp(stops) as float32;
-}
-
-export function frameTime(time: float64, wrap: float64): float32 {
-	if (wrap <= 0.0) { return time as float32; }
-	return (time - Math.floor(time / wrap) * wrap) as float32;
 }
 
 // Starts a frame: uploads the camera and lights, adopts a new GPU context if there is one and fills
