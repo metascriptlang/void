@@ -19,7 +19,7 @@ import { bindKernel } from "./gpuKernel";
 import { LINK_BURSTS, LinkParams, StepBindings } from "./stepBindings";
 import { asked } from "./moduleValues";
 import {
-	ASK_CONSTANTS, ASK_HEADER, SIM_TABLE_ROWS, SimTables, V_RATE, flag, rateTables,
+	ASK_CONSTANTS, ASK_HEADER, SIM_TABLE_ROWS, SimTables, flag, rateTables,
 } from "./simTables";
 import { shaderCompute } from "../shader/program";
 import {
