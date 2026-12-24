@@ -160,6 +160,7 @@ import "./textureGenCheck";
 import "./debugShapesCheck";
 import "./dirShadowRangeCheck";
 import "./animationEventsCheck";
+import "./fileClipCheck";
 import "./colliderHeapsCheck";
 import "./sceneHeapsCheck";
 import "./sceneSyncReferenceCheck";

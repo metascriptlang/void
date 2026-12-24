@@ -10,6 +10,7 @@ export {
 	CrossingKind, AnimationCrossing, AnimationEvent, AnimationEvents, empty, addEvent, eventTime,
 	seekWithEvents, advance,
 } from "./animation/events";
+export { clipSeconds, forClip, seconds, frameAt } from "./animation/fileClip";
 export {
 	ObjectTrack, ObjectAnimation, blendTo, forClock, addTrack, bindTracks, createInstance,
 	forgetSync, syncPose,
