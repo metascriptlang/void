@@ -41,8 +41,8 @@ export macro shader2d(name: Node, segment: Node): Node {
 	if (build == null || ir == null || linkedIr == null || segmentIr == null || register == null) {
 		error("shader2d: a macro or function it expands to is not in scope", name);
 	}
-	// spriteMulti spends 15 of a stage's 16 views (shader2d.ms), so link refuses a second app
-	// texture there: a segment whose bindings struct holds two or more Texture2d fields has no
+	// spriteMulti reads 15 of a stage's 16 textures (shader2d.ms), so a second app texture is
+	// refused there: a segment whose bindings struct holds two or more Texture2d fields has no
 	// spriteMulti programs, and the sprite's stand in for them; registerShader2d never reads them.
 	let textures = 0;
 	const fn = segment.kind == NodeKind.Identifier ? getImpl(bindSym(segment.name)) : null;

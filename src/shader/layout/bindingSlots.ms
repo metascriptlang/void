@@ -16,8 +16,12 @@ import { ShaderTarget, isGl } from "./shaderTarget";
 import { uniformBlockLayout } from "./hostLayout";
 
 export const MAX_UNIFORM_SLOTS = 8;
-export const MAX_VIEW_SLOTS = 16;
+export const MAX_VIEW_SLOTS = 20;
 export const MAX_SAMPLER_SLOTS = 16;
+
+// WebGPU's default maxSampledTexturesPerShaderStage: fewer than the view slots, which storage
+// buffers take too.
+export const MAX_STAGE_TEXTURES = 16;
 
 const SAMPLER_BINDING_BASE = 32;
 
@@ -190,6 +194,12 @@ function programUses(m: ShaderModule, entries: int32[], target: ShaderTarget):
 		const reads = try readsFrom(m, entry.functionIndex);
 		for (const index of reads.resources) {
 			try useResource(m, resources, index, entry.stage, target);
+		}
+		const textures = resources.filter((u) => u.stage == entry.stage &&
+			m.resources[u.resource].kind == ResourceKind.Texture).length;
+		if (textures > MAX_STAGE_TEXTURES) {
+			return Result.err(entry.name + " reads " + String(textures) + " textures; a stage takes " +
+				String(MAX_STAGE_TEXTURES));
 		}
 		for (const p of reads.pairs) { pairs.push({ pair: p, stage: entry.stage }); }
 		let samplerless: int32[] = [];

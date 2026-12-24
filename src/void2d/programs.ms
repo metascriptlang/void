@@ -166,8 +166,8 @@ function hasMultiProgram(program: int32): boolean {
 
 // The app's block is the uniform binding a linked stage declares and void2d's own does not: link
 // numbers it past the stage's highest binding, which differs per stage, so each slot is read back,
-// and so is each app view and sampler, paired in declaration order. spriteMulti spends 15 of a
-// stage's 16 views, so a shader with two or more app textures has no spriteMulti program and its
+// and so is each app view and sampler, paired in declaration order. spriteMulti reads 15 of a
+// stage's 16 textures, so a shader with two or more app textures has no spriteMulti program and its
 // sprite runs do not join; those two programs are never read and stand as void2d's own.
 export function registerShader2d(
 	name: string, modules: (() => GPUShaderModuleDescriptor)[],

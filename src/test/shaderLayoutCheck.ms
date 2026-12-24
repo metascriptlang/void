@@ -309,8 +309,22 @@ test "two read views at one slot are refused by name" {
 	m.resources[4].binding = 1;
 	assert slots(m, ShaderTarget.Wgsl) ==
 		"resource 'detail': @binding(1) is also 'albedo', and this program reads both";
-	m.resources[4].binding = 16;
-	assert slots(m, ShaderTarget.Wgsl) == "resource 'detail': @binding(16) is outside 0..15";
+	m.resources[4].binding = 20;
+	assert slots(m, ShaderTarget.Wgsl) == "resource 'detail': @binding(20) is outside 0..19";
+}
+
+test "a stage that reads more textures than WebGPU gives one is refused by name" {
+	let m = slotModule();
+	const texture = textureType(TextureShape.D2, ScalarKind.F32);
+	const vec4 = vectorType(ScalarKind.F32, 4);
+	for (let i = 0; i < 15; i++) {
+		m.resources.push(resource(ResourceKind.Texture, "map" + String(i), 4 + i, texture));
+		if (i == 14) { assert !slots(m, ShaderTarget.Wgsl).includes("textures"); }
+		const at = (m.resources.length as int32) - 1;
+		m.functions[1].body[0].expr.operands[1] = binaryOf(BinaryOp.Mul, vec4,
+			m.functions[1].body[0].expr.operands[1], sample(at, 6));
+	}
+	assert slots(m, ShaderTarget.Wgsl) == "slotFs reads 17 textures; a stage takes 16";
 }
 
 test "the binding limits equal the slots the door builds bind groups for" {

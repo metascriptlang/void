@@ -99,7 +99,7 @@ later replaces the hand-written GLSL source of each base.
   Heaps' `hxsl/Flatten.hx` `packTextures` and `packBuffers` number each var densely, never past a
   free position (:423-460); a block stays its own block. A skinned row reads 5 of the 8 block
   slots, so a family block lands at the slot its unskinned row gives (trace:
-  `~/metascript/.wt/traces/void-worker/uniform-slots.md`). A group past `slotLimit` (`layout.ms`: 8 blocks, 16 views,
+  `~/metascript/.wt/traces/void-worker/uniform-slots.md`). A group past `slotLimit` (`layout.ms`: 8 blocks, 20 views,
   16 samplers, the slots the door builds bind groups for) is refused, naming the effect and the resource. Then a member name one stage
   reads from two blocks is refused unless they sit at one binding (HLSL prefixes each member,
   GLSL 430/ES flattens a block into a vec4 array, WGSL and MSL name it through its block, and
