@@ -54,19 +54,16 @@ export function link(base: ShaderModule, effects: ShaderModule[]): Result<Shader
 // whose name no base stage declares, since merge joins a segment's resource to the base's by name.
 export function addedResources(vertexText: string, fragmentText: string, on: string[],
 	segmentTexts: string[], kind: ResourceKind): Result<string[], string> {
-	const base = try joinedProgram(vertexText, fragmentText, on);
 	let names: string[] = [];
 	for (const text of segmentTexts) {
 		const segment = try stageModule(text, on, "a segment");
 		for (const r of segment.resources) {
-			if (r.kind != kind || names.includes(r.name) ||
-				base.resources.some((b) => b.name == r.name)) {
-				continue;
-			}
-			names.push(r.name);
+			if (r.kind == kind && !names.includes(r.name)) { names.push(r.name); }
 		}
 	}
-	return Result.ok(names);
+	if (names.length == 0) { return Result.ok(names); }
+	const base = try joinedProgram(vertexText, fragmentText, on);
+	return Result.ok(names.filter((n) => !base.resources.some((r) => r.name == n)));
 }
 
 // The binding `m`, the program those segments linked into, gave each of them; -1 for one it does
