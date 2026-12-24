@@ -195,7 +195,7 @@ export function printableEntry(m: ShaderModule, entryIndex: int32): Result<Reads
 	const stray = strayWorkgroup(m, entry, reads);
 	if (stray != "") { return Result.err(stray); }
 	const conditioned = unspecialized(m, entry.stage, reads.resources, reads.functions);
-	if (conditioned != "") {
+	if (conditioned !== null) {
 		return Result.err(conditioned + " is under a feature condition: specialize the module " +
 			"first");
 	}

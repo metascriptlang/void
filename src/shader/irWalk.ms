@@ -213,7 +213,7 @@ export function unspecialized(
 	stage: ShaderStage,
 	resources: int32[],
 	functions: int32[],
-): string {
+): string | null {
 	const held = (kind: ConditionKind) => kind == ConditionKind.Always;
 	for (const io of m.ios) {
 		if (io.stage == stage && !held(io.condition.kind)) { return "io '" + io.name + "'"; }
@@ -228,7 +228,7 @@ export function unspecialized(
 			return "function '" + m.functions[f].name + "'";
 		}
 	}
-	return "";
+	return null;
 }
 
 function exprSplits(e: ShaderExpr, out: ShaderType[]): void {
