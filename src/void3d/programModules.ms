@@ -34,6 +34,8 @@ export function lightParamsMembers(): BlockMember[] {
 		{ block: "lightParams", name: "dirCount", offset: 48, count: 4 },
 		{ block: "lightParams", name: "fillLights", offset: 52, count: 28 },
 		{ block: "lightParams", name: "fillColors", offset: 80, count: 28 },
+		{ block: "lightParams", name: "spotCasters", offset: 108, count: 4 },
+		{ block: "lightParams", name: "cubeCasters", offset: 112, count: 4 },
 	];
 }
 
@@ -42,6 +44,10 @@ export function frameParamsMembers(): BlockMember[] {
 		{ block: "frameParams", name: "frame", offset: 0, count: 4 },
 		{ block: "frameParams", name: "cameraPosition", offset: 4, count: 4 },
 		{ block: "frameParams", name: "envParams", offset: 8, count: 4 },
+		{ block: "frameParams", name: "fogColor", offset: 12, count: 4 },
+		{ block: "frameParams", name: "fogGlow", offset: 16, count: 4 },
+		{ block: "frameParams", name: "fogRange", offset: 20, count: 4 },
+		{ block: "frameParams", name: "fogInscattering", offset: 24, count: 4 },
 	];
 }
 
@@ -58,8 +64,7 @@ export function postParamsMembers(): BlockMember[] {
 		{ block: "postParams", name: "fog", offset: 4, count: 4 },
 		{ block: "postParams", name: "fogColor", offset: 8, count: 4 },
 		{ block: "postParams", name: "features", offset: 12, count: 4 },
-		{ block: "postParams", name: "depthUnpack", offset: 16, count: 4 },
-		{ block: "postParams", name: "colorAdjust", offset: 20, count: 4 },
+		{ block: "postParams", name: "colorAdjust", offset: 16, count: 4 },
 	];
 }
 
@@ -84,13 +89,12 @@ export function shadowParamsMembers(): BlockMember[] {
 		{ block: "shadowParams", name: "cascadeInfo", offset: 68, count: 4 },
 		{ block: "shadowParams", name: "cascadeView", offset: 72, count: 4 },
 		{ block: "shadowParams", name: "cascadeFilter", offset: 76, count: 4 },
-		{ block: "shadowParams", name: "spotMatrix", offset: 80, count: 16 },
-		{ block: "shadowParams", name: "spotShadow", offset: 96, count: 4 },
-		{ block: "shadowParams", name: "spotReceiver", offset: 100, count: 4 },
-		{ block: "shadowParams", name: "cubeMatrices", offset: 104, count: 96 },
-		{ block: "shadowParams", name: "cubeShadow", offset: 200, count: 4 },
-		{ block: "shadowParams", name: "cubeLight", offset: 204, count: 4 },
-		{ block: "shadowParams", name: "cubeRange", offset: 208, count: 4 },
+		{ block: "shadowParams", name: "spotMatrices", offset: 80, count: 64 },
+		{ block: "shadowParams", name: "spotReceivers", offset: 144, count: 16 },
+		{ block: "shadowParams", name: "spotShadow", offset: 160, count: 4 },
+		{ block: "shadowParams", name: "cubeLights", offset: 164, count: 16 },
+		{ block: "shadowParams", name: "cubeRanges", offset: 180, count: 16 },
+		{ block: "shadowParams", name: "cubeShadow", offset: 196, count: 4 },
 	];
 }
 
@@ -174,7 +178,6 @@ export function bloomParamsMembers(): BlockMember[] {
 export function outlineMaskParamsMembers(): BlockMember[] {
 	return [
 		{ block: "outlineMaskParams", name: "outlineEdge", offset: 0, count: 4 },
-		{ block: "outlineMaskParams", name: "outlineDepthMap", offset: 4, count: 4 },
 	];
 }
 

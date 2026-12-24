@@ -3,13 +3,13 @@
 
 import { GPUShaderModuleDescriptor } from "../../../src/webgpu/types.ms";
 
-const TEXT_294f0f9df220f0c760f28b7426fcfef18c8eca6f2faf99d8db70f94ed464108e = "#version 430\nuniform highp vec4 targetRows;\n\nlayout(location = 0) in vec2 position;\n\nvoid main()\n{\n    gl_Position = vec4(position, 0.5, 1.0);\n    gl_Position.y *= targetRows.x;\n    return;\n}\n";
+const TEXT_e376a1f2f12f43fdef391bf6a065529cb7fdd795cc55fc577830f519b5e2617c = "#version 430\nuniform highp vec4 targetRows;\n\nlayout(location = 0) in vec2 position;\n\nvoid main()\n{\n    gl_Position = vec4(position, 0.5, 1.0);\n    gl_Position.y *= targetRows.x;\n    gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;\n    return;\n}\n";
 const TEXT_29e004df84aaf7cbe1e9a5db9b2935502ac21e1d0f6d26d5c753586e3213fd37 = "#version 430\nuniform highp vec4 targetRows;\n\nvec4 pixelPosition;\n\nlayout(binding = 0) uniform sampler2D sourceTexture_SPIRV_Cross_DummySampler;\n\nlayout(location = 0) out vec4 fragColor;\n\nvoid main()\n{\n    pixelPosition = vec4(gl_FragCoord.x, targetRows.y - targetRows.x * gl_FragCoord.y, gl_FragCoord.zw);\n    ivec2 size = textureSize(sourceTexture_SPIRV_Cross_DummySampler, 0);\n    ivec2 p = clamp(ivec2(clamp(pixelPosition.xy, vec2(-2147483648.0), vec2(2147483520.0))), ivec2(0, 0), size - ivec2(1, 1));\n    fragColor = vec4(texelFetch(sourceTexture_SPIRV_Cross_DummySampler, ivec2(min(uvec2(p), uvec2(textureSize(sourceTexture_SPIRV_Cross_DummySampler, 0)) - uvec2(1u, 1u))), 0).xyz, 1.0);\n    return;\n}\n";
 
 export function gpuCopyShaderModule(): GPUShaderModuleDescriptor {
 	return {
 		label: "gpuCopy",
-		vertexCode: TEXT_294f0f9df220f0c760f28b7426fcfef18c8eca6f2faf99d8db70f94ed464108e,
+		vertexCode: TEXT_e376a1f2f12f43fdef391bf6a065529cb7fdd795cc55fc577830f519b5e2617c,
 		vertexEntryPoint: "main",
 		vertexBytecode: [],
 		fragmentCode: TEXT_29e004df84aaf7cbe1e9a5db9b2935502ac21e1d0f6d26d5c753586e3213fd37,
