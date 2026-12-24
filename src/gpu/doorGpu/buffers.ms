@@ -8,7 +8,7 @@ import {
 	writeBuffer,
 } from "../../webgpu/device.ms";
 import { slotOf } from "../../webgpu/pool.ms";
-import { GPUBuffer, GPUBufferDescriptor, GPUBufferUsage } from "../../webgpu/types.ms";
+import { GPUBuffer, GPUBufferUsage } from "../../webgpu/types.ms";
 import { Feature, requireFeature } from "../feature";
 import { device } from "./device";
 import { frameEncoder, writeQueue } from "./frame";
@@ -34,34 +34,27 @@ function alignedToFour(bytes: int64): int64 {
 	return (bytes + 3) & ~(3 as int64);
 }
 
-function makeBuffer(descriptor: GPUBufferDescriptor): GPUBuffer {
-	const buffer = device.createBuffer(descriptor);
-	if (buffer.id != 0) { trackBuffer(buffer.id, descriptor.size); }
+function openBuffer(usage: int32, bytes: int64): GPUBuffer {
+	const size = alignedToFour(bytes);
+	const buffer = device.createBuffer({
+		label: bufferLabel(usage),
+		size,
+		usage: doorBufferUsage(usage),
+		transient: (usage & DOOR_BUFFER_TRANSIENT) != 0,
+	});
+	if (buffer.id != 0) { trackBuffer(buffer.id, size); }
 	return buffer;
 }
 
 // `data` empty makes a buffer of `size` bytes to fill later; otherwise the buffer is `data`.
 export function doorMakeBuffer(usage: int32, data: Readonly<Span<uint8>>, size: int64): uint32 {
-	const bytes = data.length > 0 ? data.length as int64 : size;
-	if (bytes <= 0) { return 0; }
-	const buffer = makeBuffer({
-		label: bufferLabel(usage),
-		size: alignedToFour(bytes),
-		usage: doorBufferUsage(usage),
-		transient: (usage & DOOR_BUFFER_TRANSIENT) != 0,
-	});
-	if (buffer.id != 0 && data.length > 0) { writeQueue().writeBuffer(buffer, 0, data); }
-	return buffer.id;
+	if (data.length > 0) { return doorMakeBufferOf(usage, data); }
+	return size > 0 ? openBuffer(usage, size).id : 0;
 }
 
 export function doorMakeBufferOf<T>(usage: int32, data: Readonly<Span<T>>): uint32 {
 	if (data.length == 0) { return 0; }
-	const buffer = makeBuffer({
-		label: bufferLabel(usage),
-		size: alignedToFour((data.length as int64) * (sizeof(T) as int64)),
-		usage: doorBufferUsage(usage),
-		transient: (usage & DOOR_BUFFER_TRANSIENT) != 0,
-	});
+	const buffer = openBuffer(usage, (data.length as int64) * (sizeof(T) as int64));
 	if (buffer.id != 0) { writeQueue().writeBuffer(buffer, 0, data); }
 	return buffer.id;
 }
@@ -93,10 +86,13 @@ export function doorUpdateBufferOf<T>(id: uint32, data: Readonly<Span<T>>): int3
 
 // The same write from a byte offset, so a caller uploads only the ranges it changed; 0 when the
 // range is empty, misaligned to 4 or past the buffer's size.
-export function doorUpdateBufferRangeOf<T>(id: uint32, byteOffset: int64, data: Readonly<Span<T>>): int32 {
+export function doorUpdateBufferRangeOf<T>(
+	id: uint32, byteOffset: int64, data: Readonly<Span<T>>,
+): int32 {
 	const buffer: GPUBuffer = { id };
 	const bytes = (data.length as int64) * (sizeof(T) as int64);
-	if (bytes <= 0 || !buffer.isAlive() || byteOffset < 0 || (byteOffset & 3) != 0 || byteOffset + bytes > buffer.size()) { return 0; }
+	if (bytes <= 0 || !buffer.isAlive()) { return 0; }
+	if (byteOffset < 0 || (byteOffset & 3) != 0 || byteOffset + bytes > buffer.size()) { return 0; }
 	writeQueue().writeBuffer(buffer, byteOffset, data);
 	countStat(DOOR_STAT_BUFFER_BYTES, bytes);
 	return 1;
