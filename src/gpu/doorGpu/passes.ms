@@ -9,6 +9,7 @@ import {
 	getCurrentDepthTexture,
 	getCurrentTexture,
 	height,
+	setViewport,
 	texture,
 	width,
 } from "../../webgpu/device.ms";
@@ -34,6 +35,8 @@ import {
 	openPass,
 	openRenderPass,
 	pass,
+	passHeight,
+	passWidth,
 	screenDropped,
 	stopInComputePass,
 	stopOnOpenPass,
@@ -248,6 +251,17 @@ export function doorBlankScreenPass(): int64 {
 // Whether the open pass is the screen's and has a depth buffer.
 export function doorScreenHasDepth(): boolean {
 	return openPass == PassState.Screen && !screenDropped && screenDepth != 0;
+}
+
+// Where the screen pass's draws stand in its depth buffer from here on: a vertex at clip z 0 at `near`
+// and one at 1 at `far`.
+export function doorApplyDepthRange(near: float32, far: float32): void {
+	if (screenDropped) { return; }
+	if (!doorScreenHasDepth()) {
+		stop("applyDepthRange outside a screen pass with a depth buffer, which setScreenDepth(true) " +
+			"asks for before gfxSetup");
+	}
+	pass.setViewport(0.0, 0.0, passWidth as float32, passHeight as float32, near, far);
 }
 
 test "the pass tables hold one entry per member of the enum that indexes them" {
