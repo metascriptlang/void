@@ -217,7 +217,7 @@ function churnErrorOf(error: GltfSceneError): ChurnError {
 	};
 }
 
-function loadModel(level: NodeId3D): Result<int32, ChurnError> {
+function loadModel(level: NodeId3D): Result<void, ChurnError> {
 	const assets: Result<GltfAssets, GltfSceneError> =
 		addGltfAssets(context, model, modelSetup());
 	if (!assets.ok) { return Result.err(churnErrorOf(assets.error)); }
@@ -227,7 +227,7 @@ function loadModel(level: NodeId3D): Result<int32, ChurnError> {
 	if (releasing) {
 		closeGltfAssets(assets.value);
 	}
-	return Result.ok(added.value);
+	return Result.ok(null);
 }
 
 export function configureChurn(release: boolean): void {
@@ -260,7 +260,7 @@ function particleMaterial(): Result<MaterialId, ChurnError> {
 	return Result.ok(added.value);
 }
 
-function fillStream(stream: MeshId): Result<int32, ChurnError> {
+function fillStream(stream: MeshId): Result<void, ChurnError> {
 	const first: Result<int32, StreamError> =
 		writeStream(context, stream, instances, STREAM_WRITTEN);
 	if (!first.ok) { return Result.err(ChurnError.FirstWriteRefused); }
@@ -270,7 +270,7 @@ function fillStream(stream: MeshId): Result<int32, ChurnError> {
 		return Result.err(ChurnError.SecondWriteTaken);
 	}
 	secondWritesRefused = secondWritesRefused + 1;
-	return Result.ok(STREAM_WRITTEN);
+	return Result.ok(null);
 }
 
 function place(level: NodeId3D, mesh: MeshId, material: MaterialId): Result<NodeId3D, ChurnError> {
@@ -296,8 +296,8 @@ function loadLevel(): Result<NodeId3D, ChurnError> {
 	const _box: NodeId3D = try place(level, mesh.value, lit);
 	const _texturedBox: NodeId3D = try place(level, texturedMesh.value, textured);
 	const _stream: NodeId3D = try place(level, stream.value, particles);
-	const _written: int32 = try fillStream(stream.value);
-	const _model: int32 = try loadModel(level);
+	try fillStream(stream.value);
+	try loadModel(level);
 	if (releasing) {
 		const _mesh: Result<int32, HandleError> = releaseMesh(context, mesh.value);
 		const _texturedMesh: Result<int32, HandleError> = releaseMesh(context, texturedMesh.value);
