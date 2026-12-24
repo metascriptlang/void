@@ -50,6 +50,15 @@ export {
 	uiModeCount, drawCommandCount,
 } from "./displayList/recorded";
 export { pushScope, resolveScopes, scopeRow, pushMaskClip, maskClipAt } from "./displayList/scopes";
+export {
+	limitWrites, unlimitWrites, writesLimited, refuseWrites, writesRefused, uiWritesSpilled,
+	uploaded, saveRange, beginSegments, endSegments, noteRange, skipUiInstances, shareEffectRow,
+	shareBlockRow,
+} from "./displayList/patch";
+export {
+	NO_REPAINT, recordPaint, markPaintState, paintStateIn, paintStateOf, paintStartOf, paintEndOf,
+	setSpliceSource, currentSpliceSource, copyUiInstances, copyPainted,
+} from "./displayList/painted";
 import { Bounds2D, Color, Transform2D } from "./types";
 import { overlap } from "./boxInterior";
 import { Homography2D, identityHomography } from "./homography";
@@ -77,15 +86,14 @@ import {
 	EFFECT_GRADIENT_PARAMS, EFFECT_GRADIENT_COLOR0, EFFECT_GRADIENT_COLOR1, EFFECT_GRADIENT_COLOR2,
 	EFFECT_GRADIENT_STOPS,
 } from "./displayList/rowFields";
-import {
-	RoundClip, NO_ROUND_CLIP, Clip, NO_CLIP, PaintState, PaintIndex, NO_PAINT,
-} from "./displayList/records";
-import { NO_WATCHED_ROW, DrawContext2D, resetContext, activeContext } from "./displayList/context";
+import { RoundClip, NO_ROUND_CLIP, Clip, NO_CLIP, PaintIndex } from "./displayList/records";
+import { resetContext, activeContext } from "./displayList/context";
 import { growTo, growWords } from "./displayList/grow";
 import {
 	commandCount, targetCommandCount, targetDepth, targetCommandField, vertexCount, pointCount,
 	commandField, commandView, targetCommandView, effectField, vertexField, drawCommandCount,
 } from "./displayList/recorded";
+import { addDirtyUi, openRow, settleRow } from "./displayList/patch";
 
 export const MAX_APP_TEXTURES: int32 = 4;
 export const SHADER_TEXTURE_FLOATS: int32 = 3;
@@ -190,175 +198,6 @@ export function commandHomography(cmds: Readonly<Span<float32>>, base: int32): H
 	};
 }
 
-export const NO_REPAINT: int32 = -1;
-
-function growPaint(row: int32): void {
-	while ((activeContext.paintStates.length as int32) <= row) {
-		activeContext.paintStarts.push(NO_PAINT);
-		activeContext.paintEnds.push(NO_PAINT);
-		activeContext.paintStates.push(PaintState.Unpainted);
-		activeContext.paintSerials.push(0);
-	}
-}
-
-export function recordPaint(row: int32, start: PaintIndex, end: PaintIndex): void {
-	growPaint(row);
-	activeContext.paintStarts[row] = start;
-	activeContext.paintEnds[row] = end;
-	activeContext.paintStates[row] = PaintState.Painted;
-	activeContext.paintSerials[row] = activeContext.resetSerial;
-}
-
-export function markPaintState(row: int32, state: PaintState): void {
-	growPaint(row);
-	activeContext.paintStates[row] = state;
-	activeContext.paintSerials[row] = activeContext.resetSerial;
-}
-
-export function paintStateIn(l: DrawContext2D, row: int32): PaintState {
-	if (row >= (l.paintStates.length as int32) || l.paintSerials[row] != l.resetSerial) {
-		return PaintState.Unpainted;
-	}
-	return l.paintStates[row];
-}
-
-export function paintStateOf(row: int32): PaintState { return paintStateIn(activeContext, row); }
-
-export function paintStartOf(row: int32): PaintIndex { return activeContext.paintStarts[row]; }
-
-export function uploaded(): void {
-	activeContext.uploadAll = false;
-	activeContext.dirtyVertices = false;
-	activeContext.dirtySprites = false;
-	activeContext.dirtyUiTotal = 0;
-}
-
-export function saveRange(a: PaintIndex, b: PaintIndex): void {
-	const ui: int32 = (b.uiInstances - a.uiInstances) * UI_WORDS;
-	const sprites: int32 = (b.spriteInstances - a.spriteInstances) * REC_SPRITE_FLOATS;
-	const points: int32 = (b.points - a.points) * VERTEX_FLOATS;
-	const indices: int32 = b.vertices - a.vertices;
-	growWords(activeContext.savedUi, ui + indices);
-	growTo(activeContext.saved, sprites + points);
-	if (ui > 0) {
-		copyWords(activeContext.savedUi, 0, activeContext.uiInstances, a.uiInstances * UI_WORDS,
-			ui);
-	}
-	if (sprites > 0) {
-		copyFloats(activeContext.saved, 0, activeContext.spriteInstances,
-			a.spriteInstances * REC_SPRITE_FLOATS, sprites);
-	}
-	if (points > 0) {
-		copyFloats(activeContext.saved, sprites, activeContext.points, a.points * VERTEX_FLOATS,
-			points);
-	}
-	if (indices > 0) {
-		copyWords(activeContext.savedUi, ui, activeContext.indices, a.vertices, indices);
-	}
-}
-
-function recordDiffers<T>(
-	a: Readonly<Span<T>>, aAt: int32, b: Readonly<Span<T>>, bAt: int32, stride: int32,
-): boolean {
-	for (let f: int32 = 0; f < stride; f++) {
-		if (a[aAt + f] != b[bAt + f]) { return true; }
-	}
-	return false;
-}
-
-function firstDiff<T>(
-	a: Readonly<Span<T>>, aAt: int32, b: Readonly<Span<T>>, bAt: int32, records: int32,
-	stride: int32,
-): int32 | null {
-	for (let r: int32 = 0; r < records; r++) {
-		if (recordDiffers(a, aAt + r * stride, b, bAt + r * stride, stride)) { return r; }
-	}
-	return null;
-}
-
-function lastDiff<T>(
-	a: Readonly<Span<T>>, aAt: int32, b: Readonly<Span<T>>, bAt: int32, records: int32,
-	stride: int32,
-): int32 {
-	for (let r: int32 = records - 1; r >= 0; r--) {
-		if (recordDiffers(a, aAt + r * stride, b, bAt + r * stride, stride)) { return r; }
-	}
-	console.log("void2d: lastDiff found no differing record after firstDiff found one");
-	unreachable;
-}
-
-function addDirtyUi(from: int32, to: int32): void {
-	const pairs: int32 = activeContext.dirtyUiTotal;
-	if (pairs > 0 && activeContext.dirtyUi[pairs * 2 - 1] == from) {
-		activeContext.dirtyUi[pairs * 2 - 1] = to;
-		return;
-	}
-	while ((activeContext.dirtyUi.length as int32) < (pairs + 1) * 2) {
-		activeContext.dirtyUi.push(0);
-	}
-	activeContext.dirtyUi[pairs * 2] = from;
-	activeContext.dirtyUi[pairs * 2 + 1] = to;
-	activeContext.dirtyUiTotal = pairs + 1;
-}
-
-const NOTE_WORD_INDEX_MAX: int64 = 2147483647;
-
-export function beginSegments(a: PaintIndex): void {
-	activeContext.segmented = true;
-	activeContext.segmentStart = a.uiInstances;
-}
-
-export function endSegments(a: PaintIndex, b: PaintIndex): void {
-	activeContext.segmented = false;
-	const written: int32 = Math.min(activeContext.uiInstanceTotal, b.uiInstances);
-	if (written > activeContext.segmentStart) {
-		addDirtyUi(activeContext.segmentStart, written);
-	}
-	if (b.spriteInstances > a.spriteInstances) { activeContext.dirtySprites = true; }
-	if (b.vertices > a.vertices) { activeContext.dirtyVertices = true; }
-}
-
-export function noteRange(a: PaintIndex, b: PaintIndex): void {
-	if (b.uiInstances > a.uiInstances) {
-		const uiEnd: int64 = (b.uiInstances as int64) * UI_WORDS;
-		const savedUiEnd: int64 =
-			((b.uiInstances as int64) - (a.uiInstances as int64)) * UI_WORDS;
-		if (a.uiInstances < 0 || uiEnd > NOTE_WORD_INDEX_MAX ||
-			savedUiEnd > NOTE_WORD_INDEX_MAX || uiEnd > activeContext.uiInstances.length ||
-			savedUiEnd > activeContext.savedUi.length) {
-			console.log("void2d: incomplete or unaddressable UI span in noteRange");
-			unreachable;
-		}
-	}
-	const ui: int32 = b.uiInstances - a.uiInstances;
-	if (ui > 0) {
-		const live: int32 = a.uiInstances * UI_WORDS;
-		const first: int32 | null =
-			firstDiff(activeContext.savedUi, 0, activeContext.uiInstances, live, ui, UI_WORDS);
-		if (first !== null) {
-			const last: int32 =
-				lastDiff(activeContext.savedUi, 0, activeContext.uiInstances, live, ui, UI_WORDS);
-			addDirtyUi(a.uiInstances + first, a.uiInstances + last + 1);
-		}
-	}
-	const sprites: int32 = (b.spriteInstances - a.spriteInstances) * REC_SPRITE_FLOATS;
-	if (sprites > 0 && firstDiff(activeContext.saved, 0, activeContext.spriteInstances,
-		a.spriteInstances * REC_SPRITE_FLOATS, sprites, 1) !== null) {
-		activeContext.dirtySprites = true;
-	}
-	const points: int32 = (b.points - a.points) * VERTEX_FLOATS;
-	if (points > 0 && firstDiff(activeContext.saved, sprites, activeContext.points,
-		a.points * VERTEX_FLOATS, points, 1) !== null) {
-		activeContext.dirtyVertices = true;
-	}
-	const indices: int32 = b.vertices - a.vertices;
-	if (indices > 0 && firstDiff(activeContext.savedUi, ui * UI_WORDS, activeContext.indices,
-		a.vertices, indices, 1) !== null) {
-		activeContext.dirtyVertices = true;
-	}
-}
-export function paintEndOf(row: int32): PaintIndex { return activeContext.paintEnds[row]; }
-
 // Which pipeline set and device scale every command recorded from here will ask the replay
 // to use. A zero scale is the swapchain, whose scale belongs to the frame.
 export function setRenderTargetMode(on: boolean): void {
@@ -369,84 +208,6 @@ export function renderTargetScaleNow(): float32 { return activeContext.renderTar
 function writeView(base: int32, view: uint32): void {
 	activeContext.commands[base + CMD_VIEW] = (view & 0xFFFF) as float32;
 	activeContext.commands[base + CMD_VIEW_HIGH] = (view >> 16) as float32;
-}
-
-// Grown in place and never shrunk, so a frame that peaked once does not reallocate again.
-let spliceSource: DrawContext2D | null = null;
-
-export function setSpliceSource(old: DrawContext2D | null): void { spliceSource = old; }
-
-export function currentSpliceSource(): DrawContext2D | null { return spliceSource; }
-
-export function copyUiInstances(old: DrawContext2D, first: int32, count: int32): void {
-	if (count <= 0) { return; }
-	const to: int32 = activeContext.uiInstanceTotal * UI_WORDS;
-	growWords(activeContext.uiInstances, to + count * UI_WORDS);
-	copyWords(activeContext.uiInstances, to, old.uiInstances, first * UI_WORDS, count * UI_WORDS);
-	activeContext.uiInstanceTotal = activeContext.uiInstanceTotal + count;
-	activeContext.uiCopied = activeContext.uiCopied + count;
-}
-
-export function copyPainted(old: DrawContext2D, a: PaintIndex, b: PaintIndex): void {
-	copyUiInstances(old, a.uiInstances, b.uiInstances - a.uiInstances);
-	const sprites: int32 = b.spriteInstances - a.spriteInstances;
-	if (sprites > 0) {
-		const to: int32 = activeContext.spriteInstanceTotal * REC_SPRITE_FLOATS;
-		const from: int32 = a.spriteInstances * REC_SPRITE_FLOATS;
-		growTo(activeContext.spriteInstances, to + sprites * REC_SPRITE_FLOATS);
-		copyFloats(activeContext.spriteInstances, to, old.spriteInstances, from,
-			sprites * REC_SPRITE_FLOATS);
-		activeContext.spriteInstanceTotal = activeContext.spriteInstanceTotal + sprites;
-	}
-	const vertices: int32 = b.vertices - a.vertices;
-	if (vertices > 0) {
-		const shift: int32 = activeContext.pointTotal - a.points;
-		const points: int32 = b.points - a.points;
-		const to: int32 = activeContext.pointTotal * VERTEX_FLOATS;
-		growTo(activeContext.points, to + points * VERTEX_FLOATS);
-		copyFloats(activeContext.points, to, old.points, a.points * VERTEX_FLOATS,
-			points * VERTEX_FLOATS);
-		activeContext.pointTotal = activeContext.pointTotal + points;
-		const at: int32 = activeContext.vertexTotal;
-		growWords(activeContext.indices, at + vertices);
-		for (let k: int32 = 0; k < vertices; k++) {
-			activeContext.indices[at + k] = ((old.indices[a.vertices + k] as int32) + shift) as uint32;
-		}
-		activeContext.vertexTotal = at + vertices;
-	}
-}
-
-export function limitWrites(end: PaintIndex): void {
-	activeContext.limited = true;
-	activeContext.writesRefused = false;
-	activeContext.limit = end;
-	activeContext.spill = activeContext.paintEnd;
-}
-
-export function unlimitWrites(): void { activeContext.limited = false; }
-
-export function writesLimited(): boolean { return activeContext.limited; }
-
-export function refuseWrites(): void { activeContext.writesRefused = true; }
-
-export function writesRefused(): boolean { return activeContext.writesRefused; }
-
-export function uiWritesSpilled(): boolean {
-	return activeContext.limited && activeContext.uiInstanceTotal > activeContext.limit.uiInstances;
-}
-
-export function skipUiInstances(count: int32): void {
-	const to: int32 = activeContext.uiInstanceTotal + count;
-	if (!activeContext.limited || to > activeContext.limit.uiInstances) {
-		console.log("void2d: UI records skipped outside a node's own range");
-		unreachable;
-	}
-	if (activeContext.segmented && activeContext.uiInstanceTotal > activeContext.segmentStart) {
-		addDirtyUi(activeContext.segmentStart, activeContext.uiInstanceTotal);
-	}
-	activeContext.uiInstanceTotal = to;
-	activeContext.uiSkipped = activeContext.uiSkipped + count;
-	activeContext.segmentStart = to;
 }
 
 export function recolourUiInstance(index: int32, fill: Color): void {
@@ -739,49 +500,6 @@ export function pushShaderBlock(
 	settleRow(activeContext.blocks, SHADER_BLOCK_FLOATS);
 	activeContext.blockTotal = activeContext.blockTotal + 1;
 	return row;
-}
-
-// A draw that keeps the row an earlier draw pushed, because its value is equal
-// (draw.ms setEffect, setShader), reads that row past the node that wrote it.
-export function shareEffectRow(row: int32): void {
-	shareRow(activeContext.sharedEffects, row);
-}
-
-export function shareBlockRow(row: int32): void {
-	shareRow(activeContext.sharedBlocks, row);
-}
-
-function shareRow(ref shared: Vec<boolean>, row: int32): void {
-	while ((shared.length as int32) <= row) { shared.push(false); }
-	shared[row] = true;
-}
-
-// A recording starts a row unshared. A node repainted in place may rewrite a
-// shared row only with the floats it held, because the later nodes that read
-// it are not repainted; a new value refuses the patch and the frame records
-// again (settleRow).
-function openRow(
-	rows: Readonly<Span<float32>>, ref shared: Vec<boolean>, row: int32,
-	limit: int32, floats: int32,
-): void {
-	const marked: boolean = row < (shared.length as int32) && shared[row];
-	if (!activeContext.limited) {
-		if (marked) { shared[row] = false; }
-		return;
-	}
-	if (!marked || row >= limit) { return; }
-	growTo(activeContext.watchedFloats, floats);
-	copyFloats(activeContext.watchedFloats, 0, rows, row * floats, floats);
-	activeContext.watchedRow = row;
-}
-
-function settleRow(rows: Readonly<Span<float32>>, floats: int32): void {
-	const row: int32 = activeContext.watchedRow;
-	if (row == NO_WATCHED_ROW) { return; }
-	activeContext.watchedRow = NO_WATCHED_ROW;
-	if (recordDiffers(rows, row * floats, activeContext.watchedFloats, 0, floats)) {
-		activeContext.writesRefused = true;
-	}
 }
 
 function writeShader(base: int32): void {
