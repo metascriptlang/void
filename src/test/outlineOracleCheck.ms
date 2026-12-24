@@ -1,4 +1,3 @@
-import { readFile } from "std/fs";
 import { JsonValue } from "std/serialize/json/types";
 import { loadFace, glyphIndex, pageTexel } from "../void2d/face";
 import {
@@ -9,6 +8,7 @@ import {
 	COVERAGE_OUTLINE_PER_PX,
 	acquireOutline,
 } from "../void2d/glyphAtlas";
+import { oracleRows } from "./oracleFile";
 
 const ORACLE_PATH: string = "tests/oracle/outline.json";
 const BASE64: string = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -68,20 +68,6 @@ function decode(text: string): Vec<uint8> {
 		}
 	}
 	return out;
-}
-
-function oracleCases(): JsonValue {
-	const text = readFile(ORACLE_PATH);
-	if (!text.ok) {
-		console.log(`outline oracle: ${ORACLE_PATH} cannot be read`);
-		unreachable;
-	}
-	const parsed = JSON.parseValue(text.value);
-	if (!parsed.ok) {
-		console.log(`outline oracle: ${ORACLE_PATH} is not JSON`);
-		unreachable;
-	}
-	return parsed.value.getDynamicField("cases");
 }
 
 function oursAt(atlas: GlyphAtlas, t: GlyphTile, x: int32, y: int32): int32 {
@@ -164,7 +150,7 @@ function closesCounters(row: JsonValue): boolean {
 }
 
 test "the outline tile agrees with Pillow's FreeType stroke union fill" {
-	const cases = oracleCases();
+	const cases = oracleRows("outline oracle", ORACLE_PATH, "cases");
 	let worstMae: float32 = 0.0;
 	let worstP99: float32 = 0.0;
 	let worstClosedP99: float32 = 0.0;
@@ -197,7 +183,7 @@ test "the outline tile agrees with Pillow's FreeType stroke union fill" {
 }
 
 test "the harness floor: the plain fill against Pillow at width zero" {
-	const cases = oracleCases();
+	const cases = oracleRows("outline oracle", ORACLE_PATH, "cases");
 	let worstMae: float32 = 0.0;
 	let worstP99: float32 = 0.0;
 	let measured: int32 = 0;
@@ -218,7 +204,7 @@ test "the harness floor: the plain fill against Pillow at width zero" {
 }
 
 test "the control: a plain fill held against the outline oracle fails every wide case" {
-	const cases = oracleCases();
+	const cases = oracleRows("outline oracle", ORACLE_PATH, "cases");
 	let failing: int32 = 0;
 	let wide: int32 = 0;
 	for (let i: int32 = 0; i < (cases.length() as int32); i++) {

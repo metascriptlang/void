@@ -47,6 +47,7 @@ import { sync, getBounds } from "../void2d/render";
 import { LIGATURE_TEXT, LIGATURE_SIZE } from "../../tests/golden/table";
 import { approx } from "./helpers";
 import { laid, laidRuns, shapedOf } from "./layoutHelpers";
+import { oracleRows } from "./oracleFile";
 
 const FIXTURE: string = "tests/fonts/shapeFixture.ttf";
 const CASCADIA: string = "tests/fonts/cascadiaSubset.ttf";
@@ -527,20 +528,6 @@ test "the golden ligature line lays out as its capture invariants assume" {
 	assert substituted >= 8;
 }
 
-function oracleRows(): JsonValue {
-	const text = readFile(ORACLE_PATH);
-	if (!text.ok) {
-		console.log(`shaped layout check: ${ORACLE_PATH} cannot be read`);
-		unreachable;
-	}
-	const parsed = JSON.parseValue(text.value);
-	if (!parsed.ok) {
-		console.log(`shaped layout check: ${ORACLE_PATH} is not JSON`);
-		unreachable;
-	}
-	return parsed.value.getDynamicField("rows");
-}
-
 function rightToLeft(codepoint: int32): boolean {
 	return (codepoint >= 0x590 && codepoint <= 0x8FF) ||
 		(codepoint >= 0xFB1D && codepoint <= 0xFEFF);
@@ -569,7 +556,7 @@ function oracleFont(row: JsonValue, path: string): FontId {
 }
 
 test "every left-to-right oracle row is laid out at the layout level as HarfBuzz shapes it" {
-	const rows = oracleRows();
+	const rows = oracleRows("shaped layout check", ORACLE_PATH, "rows");
 	const pendingText = readFile(PENDING_PATH);
 	assert pendingText.ok;
 	const pending: string = pendingText.ok ? pendingText.value : "";

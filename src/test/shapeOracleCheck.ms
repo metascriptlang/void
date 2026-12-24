@@ -9,6 +9,7 @@ import {
 	shaperFeature,
 	shaperGlyph,
 } from "../void2d/shaper";
+import { oracleRows } from "./oracleFile";
 
 const ORACLE_PATH: string = "tests/oracle/shapeFull.json";
 const PENDING_PATH: string = "tests/PENDING.md";
@@ -105,20 +106,6 @@ function rowDiff(row: JsonValue, plant: int32, compare: int32): string {
 	return "";
 }
 
-function oracleRows(): JsonValue {
-	const text = readFile(ORACLE_PATH);
-	if (!text.ok) {
-		console.log(`shape oracle: ${ORACLE_PATH} cannot be read`);
-		unreachable;
-	}
-	const parsed = JSON.parseValue(text.value);
-	if (!parsed.ok) {
-		console.log(`shape oracle: ${ORACLE_PATH} is not JSON`);
-		unreachable;
-	}
-	return parsed.value.getDynamicField("rows");
-}
-
 function judge(id: string, kind: string, diff: string, listed: boolean): int32 {
 	const entry: string = `${kind}:${id}`;
 	if (diff.length > 0 && !listed) {
@@ -133,7 +120,7 @@ function judge(id: string, kind: string, diff: string, listed: boolean): int32 {
 }
 
 test "every oracle row is shaped as HarfBuzz does, or its divergence is listed" {
-	const rows = oracleRows();
+	const rows = oracleRows("shape oracle", ORACLE_PATH, "rows");
 	const pendingText = readFile(PENDING_PATH);
 	if (!pendingText.ok) {
 		console.log(`shape oracle: ${PENDING_PATH} cannot be read`);
@@ -168,7 +155,7 @@ test "every oracle row is shaped as HarfBuzz does, or its divergence is listed" 
 }
 
 test "a wrong glyph id, cluster or offset in the snapshot is caught row by row" {
-	const rows = oracleRows();
+	const rows = oracleRows("shape oracle", ORACLE_PATH, "rows");
 	for (const plant of [PLANT_GLYPH, PLANT_CLUSTER, PLANT_OFFSET]) {
 		let caught: int32 = 0;
 		let tried: int32 = 0;
@@ -215,7 +202,7 @@ function passOf(row: JsonValue, direction: ShapeDirection): Pass {
 }
 
 test "a pass forced to the direction auto mode chose gives the glyphs auto mode gave" {
-	const rows = oracleRows();
+	const rows = oracleRows("shape oracle", ORACLE_PATH, "rows");
 	let compared: int32 = 0;
 	let mixed: int32 = 0;
 	for (let r: int32 = 0; r < (rows.length() as int32); r++) {
