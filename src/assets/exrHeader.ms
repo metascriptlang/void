@@ -99,21 +99,24 @@ function compressionName(code: int32): string {
 
 // Gives each channel its place in a texel: luminance and chroma, else red, green and blue, else
 // luminance alone, each with or without alpha (three.js EXRLoader.js:2966-3009).
-function placed(ref header: ExrHeader): string {
+function placeChannels(ref header: ExrHeader): Result<void, string> {
 	const names: string[] = [];
 	for (const channel of header.channels) { names.push(channel.name); }
 	header.chroma = names.includes("Y") && names.includes("RY") && names.includes("BY");
 	header.grey = !header.chroma && !(names.includes("R") && names.includes("G") && names.includes("B"));
 	if (header.grey && !names.includes("Y")) {
-		return `it has neither R, G and B nor Y among its channels (${names.join(", ")})`;
+		const held = names.join(", ");
+		return Result.err(`it has neither R, G and B nor Y among its channels (${held})`);
 	}
 	const slots: string[] = header.chroma ? ["Y", "RY", "BY", "A"] : header.grey ? ["Y", "", "", "A"] : ["R", "G", "B", "A"];
 	for (let c: int32 = 0; c < header.channels.length; c++) {
 		const slot = slots.indexOf(names[c]) as int32;
-		if (slot >= 0 && header.channels[c].sample == ExrSample.Uint) { return `its channel ${names[c]} holds whole numbers, not colour`; }
+		if (slot >= 0 && header.channels[c].sample == ExrSample.Uint) {
+			return Result.err(`its channel ${names[c]} holds whole numbers, not colour`);
+		}
 		header.channels[c].slot = slot;
 	}
-	return "";
+	return Result.ok(null);
 }
 
 // What the attributes of a part say, before any of it is held to be right.
@@ -182,30 +185,32 @@ function attributesOf(bytes: Readonly<Span<uint8>>, flags: int32): Result<Attrib
 	}
 }
 
-// Why Void does not draw a picture of these attributes, or "".
-function refusalOf(found: Readonly<Attributes>): string {
+// Whether Void draws a picture of these attributes, or why not.
+function checkAttributes(found: Readonly<Attributes>): Result<void, string> {
 	if (found.deep) {
-		return "it is a deep picture, with several samples a pixel; flatten it first";
+		return Result.err("it is a deep picture, with several samples a pixel; flatten it first");
 	}
-	if (found.channels.length == 0 || found.compression < 0) { return CUT_HEADER; }
+	if (found.channels.length == 0 || found.compression < 0) { return Result.err(CUT_HEADER); }
 	const problem = floatSizeProblem(found.width, found.height);
-	if (problem != "") { return problem; }
+	if (problem != "") { return Result.err(problem); }
 	if (found.compression >= COMPRESSIONS.length) {
 		const name = compressionName(found.compression);
-		return `its compression, ${name}, is not read; save it with ZIP, PIZ or DWAA`;
+		return Result.err(`its compression, ${name}, is not read; save it with ZIP, PIZ or DWAA`);
 	}
 	if (found.tiled && (found.tileWidth < 1 || found.tileHeight < 1)) {
-		return "its tiles have no size";
+		return Result.err("its tiles have no size");
 	}
 	for (const channel of found.channels) {
 		const thinned = channel.acrossEvery != 1 || channel.downEvery != 1;
 		const outOfStep = found.left % channel.acrossEvery != 0
 			|| found.top % channel.downEvery != 0;
 		if (thinned && (found.tiled || outOfStep)) {
-			return `its channel ${channel.name} is thinned out of step with the picture`;
+			return Result.err(
+				`its channel ${channel.name} is thinned out of step with the picture`,
+			);
 		}
 	}
-	return "";
+	return Result.ok(null);
 }
 
 // The attributes of the first part, and where the chunks of its largest level are listed.
@@ -214,8 +219,7 @@ export function headerOf(bytes: Readonly<Span<uint8>>): Result<ExrHeader, string
 	if (bytes[4] != 2) { return Result.err(`version ${bytes[4]} of OpenEXR is not read, only 2`); }
 	const flags = bytes[5] as int32;
 	const found = try attributesOf(bytes, flags);
-	const refusal = refusalOf(found);
-	if (refusal != "") { return Result.err(refusal); }
+	try checkAttributes(found);
 	const width = found.width as int32;
 	const height = found.height as int32;
 	const severalParts = (flags & MULTI_PART) != 0;
@@ -227,8 +231,7 @@ export function headerOf(bytes: Readonly<Span<uint8>>): Result<ExrHeader, string
 		tileHeight: found.tiled ? Math.min(found.tileHeight, height) : 0,
 		severalParts: severalParts, chroma: false, grey: false, chunks: 0, table: table,
 	};
-	const misplaced = placed(header);
-	if (misplaced != "") { return Result.err(misplaced); }
+	try placeChannels(header);
 	header.chunks = found.tiled
 		? piecesOf(width, header.tileWidth) * piecesOf(height, header.tileHeight)
 		: piecesOf(height, linesEach(header.compression));
