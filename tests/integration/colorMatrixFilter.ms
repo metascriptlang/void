@@ -7,15 +7,13 @@
 //   msc build tests/integration/colorMatrixFilter.ms --release \
 //     --output=out/colorMatrixFilter.exe && out/colorMatrixFilter.exe
 
-import { gfxSetup } from "../../src/host/gpu";
-import { setup2d } from "../../src/void2d/draw";
+import { openCapture2d } from "../capture/open2d";
 import { Scene2D, NodeRef, setFilter } from "../../src/void2d/node";
 import { presentAt } from "../../src/void2d/scene";
 import { Color, colorMatrixFilter, rgba } from "../../src/void2d/types";
 import { Mat4, identity } from "../../src/math/math3d";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCaptureWidth, voidCaptureHeight, voidCapturePixel,
-	voidCaptureExit,
+	voidCaptureGrab, voidCaptureWidth, voidCaptureHeight, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
 import { channel } from "../capture/pixels";
 
@@ -64,16 +62,6 @@ function build(): Scene2D {
 		fail("an identity colour matrix kept a filter step, so it would cost a target");
 	}
 	return s;
-}
-
-function init(): void {
-	gfxSetup();
-	setup2d();
-	console.log(`BACKEND ${voidCaptureBackend()}`);
-	if (voidCaptureBackend() == 0) {
-		console.log("SKIP this build has no readback path");
-		voidCaptureExit(3);
-	}
 }
 
 function clamp01(v: float64): float64 { return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v); }
@@ -148,4 +136,4 @@ function frame(): void {
 	stage++;
 }
 
-voidRunConfigured(WIDTH, HEIGHT, 1, 0, init, frame);
+voidRunConfigured(WIDTH, HEIGHT, 1, 0, openCapture2d, frame);

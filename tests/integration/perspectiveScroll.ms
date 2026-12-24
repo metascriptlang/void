@@ -7,16 +7,14 @@
 // because it blends two colours; every other pixel holds its colour within TOLERANCE levels.
 
 import { env } from "std/process";
-import { gfxSetup } from "../../src/host/gpu";
-import { setup2d } from "../../src/void2d/draw";
+import { openCapture2d } from "../capture/open2d";
 import { Scene2D, NodeRef, scrollTo } from "../../src/void2d/node";
 import { hitTest } from "../../src/void2d/render";
 import { vec2 } from "../../src/void2d/types";
 import { presentAt } from "../../src/void2d/scene";
 import { Color, rgba } from "../../src/void2d/types";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCaptureWidth, voidCaptureHeight, voidCapturePixel,
-	voidCaptureExit,
+	voidCaptureGrab, voidCaptureWidth, voidCaptureHeight, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
 import { channel } from "../capture/pixels";
 import { cssTilt } from "../harness/cssTilt";
@@ -70,16 +68,6 @@ function build(): Scene2D {
 	scroller = view;
 	tilted = card;
 	return s;
-}
-
-function init(): void {
-	gfxSetup();
-	setup2d();
-	console.log(`BACKEND ${voidCaptureBackend()}`);
-	if (voidCaptureBackend() == 0) {
-		console.log("SKIP this build has no readback path");
-		voidCaptureExit(3);
-	}
 }
 
 function tilt(): float64[] { return cssTilt(CARD_W, CARD_H, DEPTH, ANGLE); }
@@ -185,4 +173,4 @@ function frame(): void {
 	stage++;
 }
 
-voidRunConfigured(WIDTH, HEIGHT, 1, 0, init, frame);
+voidRunConfigured(WIDTH, HEIGHT, 1, 0, openCapture2d, frame);

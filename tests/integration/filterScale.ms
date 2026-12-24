@@ -7,8 +7,7 @@
 // both in 0..255. Measured on the Mac Metal window: blur 0.44 and 45, glow 1.04 and 115 (the
 // glow's sharp copy is rendered at the reduced scale too, so its edge softens).
 
-import { gfxSetup } from "../../src/host/gpu";
-import { setup2d } from "../../src/void2d/draw";
+import { openCapture2d } from "../capture/open2d";
 import { Scene2D } from "../../src/void2d/node";
 import { presentAt } from "../../src/void2d/scene";
 import { fillRoundedRect, fillEllipse } from "../../src/void2d/graphics";
@@ -16,8 +15,7 @@ import {
 	Color, Filter, rgba, blurFilter, glowFilter, withResolutionScale,
 } from "../../src/void2d/types";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCaptureWidth, voidCaptureHeight, voidCapturePixel,
-	voidCaptureExit,
+	voidCaptureGrab, voidCaptureWidth, voidCaptureHeight, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
 
 @include("../../src/host/bridge.h");
@@ -66,16 +64,6 @@ function subject(f: Filter, scale: float32): Scene2D {
 	host.setFilter(f.withResolutionScale(scale));
 	s.add(host);
 	return s;
-}
-
-function init(): void {
-	gfxSetup();
-	setup2d();
-	console.log(`BACKEND ${voidCaptureBackend()}`);
-	if (voidCaptureBackend() == 0) {
-		console.log("SKIP this build has no readback path");
-		voidCaptureExit(3);
-	}
 }
 
 function grab(slot: int32): void {
@@ -137,4 +125,4 @@ function frame(): void {
 	stage++;
 }
 
-voidRunConfigured(WIDTH, HEIGHT, 1, 0, init, frame);
+voidRunConfigured(WIDTH, HEIGHT, 1, 0, openCapture2d, frame);

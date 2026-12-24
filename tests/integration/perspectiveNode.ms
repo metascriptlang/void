@@ -6,14 +6,12 @@
 // A pixel within EDGE of an edge of the card or of the seam between the children is skipped,
 // because it blends two colours; every other pixel holds its colour within TOLERANCE levels.
 
-import { gfxSetup } from "../../src/host/gpu";
-import { setup2d } from "../../src/void2d/draw";
+import { openCapture2d } from "../capture/open2d";
 import { Scene2D } from "../../src/void2d/node";
 import { presentAt } from "../../src/void2d/scene";
 import { Color, rgba } from "../../src/void2d/types";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCaptureWidth, voidCaptureHeight, voidCapturePixel,
-	voidCaptureExit,
+	voidCaptureGrab, voidCaptureWidth, voidCaptureHeight, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
 import { channel } from "../capture/pixels";
 import { cssTilt } from "../harness/cssTilt";
@@ -55,16 +53,6 @@ function build(): Scene2D {
 	s.add(card);
 	card.setTransform3d(cssTilt(CARD_W, CARD_H, DEPTH, ANGLE));
 	return s;
-}
-
-function init(): void {
-	gfxSetup();
-	setup2d();
-	console.log(`BACKEND ${voidCaptureBackend()}`);
-	if (voidCaptureBackend() == 0) {
-		console.log("SKIP this build has no readback path");
-		voidCaptureExit(3);
-	}
 }
 
 function absf(v: float64): float64 { return v < 0.0 ? -v : v; }
@@ -145,4 +133,4 @@ function frame(): void {
 	stage++;
 }
 
-voidRunConfigured(WIDTH, HEIGHT, 1, 0, init, frame);
+voidRunConfigured(WIDTH, HEIGHT, 1, 0, openCapture2d, frame);
