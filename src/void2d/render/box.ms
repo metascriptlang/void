@@ -146,7 +146,7 @@ export function emitBox(
 				shadowOffset(shadow.offsetX, aligned, deviceAX),
 				shadowOffset(shadow.offsetY, aligned, deviceDX),
 				shadow.blur,
-				shadow.inset ? 1.0 : 0.0,
+				shadow.inset ? 2.0 : 0.0,
 			];
 			extra = rgba(shadow.color.r, shadow.color.g, shadow.color.b, shadow.color.a * na);
 		}

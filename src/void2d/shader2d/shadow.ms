@@ -1,4 +1,6 @@
-import { Vec2f, Vec4f, abs, clamp, exp, min, sign, sqrt, vec4f } from "../../shader/std";
+import {
+	Vec2f, Vec4f, abs, clamp, exp, max, min, pow, sign, sqrt, vec2f, vec4f,
+} from "../../shader/std";
 import { roundedRectDistance, cornerRadius, coverageFromDistance } from "./shapes";
 
 // GPUI's error function (shaders.wgsl:325), rational form; its polynomial error is orders below
@@ -69,4 +71,46 @@ export function shadowCoverage(
 		coverage = blurredCoverage(c, half, rr, sigma);
 	}
 	return coverage;
+}
+
+// Raph Levien's closed form for a blurred rounded rect, GPUI's prepare_blurred_rounded_rect
+// (shaders.wgsl:1068 @a923622), set up once a vertex: x the corner radius the blur leaves, y the
+// superellipse's exponent, z half the peak, w what the ends draw in, off the width when negative
+// and off the height when positive.
+export function cardBlur(size: Vec2f, radius: float32, sigma: float32): Vec4f {
+	const s = sigma * 1.4142135623730951;
+	const most = min(size.x, size.y) * 0.5;
+	const inner = min(sqrt(radius * radius + 1.3225 * s * s), most);
+	const outer = min(sqrt(radius * radius + 4.0 * s * s), most);
+	const reach = size * (0.5 / s);
+	const ends = 1.25 * s * (exp(-(reach.x * reach.x)) - exp(-(reach.y * reach.y)));
+	const longest = max(size.x + min(ends, 0.0), size.y - max(ends, 0.0));
+	const peak = 0.5 * erfApprox((longest - 0.5 * radius) * 0.5 / s);
+	return vec4f(outer, 2.0 * outer / inner, peak, ends);
+}
+
+// The share of the closed form in a shadow: 1 where it stays within 0.02 of the exact blur, 0 for a
+// pill, a circle or a wide blur, where it is up to 0.085 off and the four samples are nearer. The
+// share fades between them, so a radius or a blur that animates across moves no pixel at once.
+export function cardBlurShare(size: Vec2f, radius: float32, sigma: float32): float32 {
+	if (sigma <= 0.0) {
+		return 0.0;
+	}
+	const short = min(size.x, size.y);
+	return clamp(short / sigma - 4.0, 0.0, 1.0) *
+		clamp((short * 0.5 - radius) / sigma, 0.0, 1.0);
+}
+
+// GPUI's blurred_rounded_rect over what cardBlur set up.
+export function cardBlurCoverage(c: Vec2f, size: Vec2f, blur: Vec4f, sigma: float32): float32 {
+	const k = 0.7071067811865476 / sigma;
+	const drawn = vec2f(size.x + min(blur.w, 0.0), size.y - max(blur.w, 0.0));
+	const q = abs(c) - (drawn * 0.5 - vec2f(blur.x));
+	const past = max(q, vec2f(0.0));
+	let far = past.x + past.y;
+	if (past.x > 0.0 && past.y > 0.0) {
+		far = pow(pow(past.x, blur.y) + pow(past.y, blur.y), 1.0 / blur.y);
+	}
+	const d = far + min(max(q.x, q.y), 0.0) - blur.x;
+	return blur.z * (erfApprox(k * (min(size.x, size.y) + d)) - erfApprox(k * d));
 }

@@ -2,19 +2,23 @@ import {
 	Vec2f,
 	Vec3f,
 	Vec4f,
+	abs,
 	binding,
 	builtin,
 	clamp,
 	length,
 	max,
+	min,
 	mix,
 	sqrt,
 	vec2f,
+	vec3f,
 	vec4f,
 } from "../../shader/std";
 import { clipEdgeDistance, roundClipPoint } from "./clip";
 import { floorMod } from "./pattern";
 import { srgbToLinear, linearToOklab } from "./colour";
+import { cardBlur, cardBlurShare } from "./shadow";
 
 // viewport.xy the logical size, .w physical pixels per logical pixel.
 export struct UiParams {
@@ -76,6 +80,37 @@ function dilateStroke(width: float32, pixelsPerLocal: float32): float32 {
 	return max(width, 1.0 / pixelsPerLocal);
 }
 
+// The shape an instance's shadow blurs: xy its size, z its corner radius, w sigma; all zero for an
+// instance without one, or with corners of several radii, which only the integral draws.
+function castShape(input: UiAttributes): Vec4f {
+	const mode = input.iParams0.x;
+	const radii = input.iUvRadii;
+	const borders = input.iBorders;
+	const shadow = input.iParams1;
+	const carded = mode == 0.0 && input.iParams0.z < 0.5 && input.iColorExtra.w > 0.0;
+	const even = radii.x == radii.y && radii.y == radii.z && radii.z == radii.w;
+	if (!even || (!carded && mode != 1.0)) {
+		return vec4f(0.0);
+	}
+	const inset = (carded ? shadow.w : borders.w) > 0.5;
+	let size = 2.0 * borders.xy;
+	let radius: float32 = radii.x;
+	let sigma: float32 = borders.z;
+	if (carded) {
+		sigma = shadow.z;
+		size = input.iOriginSize.zw;
+		if (!inset) {
+			size = size - 2.0 * (vec2f(3.0 * sigma) + abs(shadow.xy));
+		}
+	} else {
+		const grown: float32 = inset ? -shadow.z : shadow.z;
+		size = size + vec2f(2.0 * grown);
+		radius = inset ? radius + grown : radius;
+	}
+	size = max(size, vec2f(0.0));
+	return vec4f(size, clamp(radius, 0.0, min(size.x, size.y) * 0.5), sigma);
+}
+
 // The unified UI pipeline (VOID2D.md "P2"): one program, one 124-byte stride and a per-instance
 // mode, so a card, its label and its image batch together. The SDF is evaluated in local space
 // (GPUI.md:35-39), and the quad is inflated by one device pixel on every side before the affine,
@@ -125,18 +160,29 @@ export function uiVs(input: UiAttributes, b: UiVertexBindings): UiVaryings {
 		floorMod(input.iParams0.w, 2.0) > 0.5;
 	const fill = input.iColorFill;
 	const extra = input.iColorExtra;
+	// A shadow the closed form draws carries it in the lanes three equal corner radii leave free, and
+	// its share of the shadow on top of the inset flag.
+	const cast = castShape(input);
+	const share = cardBlurShare(cast.xy, cast.z, cast.w);
+	let radii: Vec4f = mode == 2.0 ? vec4f(0.0) : input.iUvRadii;
+	let params0 = input.iParams0.yzw;
+	if (share > 0.0) {
+		const blur = cardBlur(cast.xy, cast.z, cast.w);
+		radii = vec4f(radii.x, blur.x, blur.y, blur.z);
+		params0 = vec3f(params0.xy, blur.w);
+	}
 	return {
 		vLocalHalf: vec4f(local - size * 0.5, size * 0.5),
 		vUvAa: vec4f(uv, aa, mode),
-		vRadii: mode == 2.0 ? vec4f(0.0) : input.iUvRadii,
+		vRadii: radii,
 		vBorders: mode == 0.0 ? vec4f(
 			dilateStroke(borders.x, sx),
 			dilateStroke(borders.y, sy),
 			dilateStroke(borders.z, sx),
 			dilateStroke(borders.w, sy),
 		) : borders,
-		vParams0: input.iParams0.yzw,
-		vParams1: input.iParams1,
+		vParams0: params0,
+		vParams1: input.iParams1 + vec4f(0.0, 0.0, 0.0, share),
 		vFill: oklabFill ? vec4f(linearToOklab(srgbToLinear(fill.xyz)), fill.w) : fill,
 		vBorder: input.iColorBorder,
 		vExtra: oklabFill ? vec4f(linearToOklab(srgbToLinear(extra.xyz)), extra.w) : extra,

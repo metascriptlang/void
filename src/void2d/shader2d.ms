@@ -99,6 +99,9 @@ export {
 	scanlineHalf,
 	blurredCoverage,
 	shadowCoverage,
+	cardBlur,
+	cardBlurShare,
+	cardBlurCoverage,
 } from "./shader2d/shadow";
 export { underlineDistance, dotDistance, dashDistance } from "./shader2d/underline";
 export { UiParams, UiVertexBindings, UiAttributes, UiVaryings, uiVs } from "./shader2d/uiVertex";

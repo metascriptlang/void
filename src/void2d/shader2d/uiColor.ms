@@ -36,7 +36,7 @@ import {
 	ellipseDistance,
 } from "./shapes";
 import { dashedBorderAlpha } from "./dashes";
-import { shadowCoverage } from "./shadow";
+import { cardBlurCoverage, shadowCoverage } from "./shadow";
 import { underlineDistance } from "./underline";
 
 export struct UiInput {
@@ -135,6 +135,24 @@ function boxFillAt(input: UiInput, p: Vec2f, half: Vec2f, aa: float32): Vec4f {
 	return floorMod(cell.x + cell.y, 2.0) > 0.5 ? input.vFill : input.vExtra;
 }
 
+// The shadow of a box of `half`, by the closed form for the share uiVs gave it.
+function castCoverage(
+	input: UiInput, p: Vec2f, half: Vec2f, radii: Vec4f, sigma: float32, share: float32,
+): float32 {
+	const offset = input.vParams1.xy;
+	const aa = input.vUvAa.z;
+	if (share <= 0.0) {
+		return shadowCoverage(p, half, radii, offset, sigma, aa);
+	}
+	const blur = vec4f(input.vRadii.yzw, input.vParams0.z);
+	const closed = cardBlurCoverage(p - offset, half * 2.0, blur, sigma);
+	// Interpolation may bring a share of 1 back a little short of it.
+	if (share > 0.99) {
+		return closed;
+	}
+	return mix(shadowCoverage(p, half, radii, offset, sigma, aa), closed, share);
+}
+
 export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 	const p = input.vLocalHalf.xy;
 	const half = input.vLocalHalf.zw;
@@ -157,9 +175,11 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 		return withEffect(b, vec4f(input.vFill.xyz * alpha, alpha), vec3f(1.0));
 	}
 	const extra = input.vExtra;
-	const radiiIn = input.vRadii;
 	const filled = mode == 0 && input.vParams0.y > 0.5;
 	const shadowed = !filled && extra.w > 0.0;
+	const insetFlag: float32 = input.vParams1.w > 1.5 ? 2.0 : 0.0;
+	const share: float32 = shadowed && mode < 2 ? input.vParams1.w - insetFlag : 0.0;
+	const radiiIn: Vec4f = share > 0.0 ? vec4f(input.vRadii.x) : input.vRadii;
 	const borderless = max(max(input.vBorders.x, input.vBorders.y),
 		max(input.vBorders.z, input.vBorders.w)) <= 0.0;
 	const unrounded = max(max(radiiIn.x, radiiIn.y), max(radiiIn.z, radiiIn.w)) <= 0.0;
@@ -208,22 +228,22 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 		const spread = input.vParams1.z;
 		let alpha: float32 = 0.0;
 		if (input.vBorders.w > 0.5) {
-			const blur = shadowCoverage(p, max(halfBox - vec2f(spread), vec2f(0.0)),
-				max(radiiIn - vec4f(spread), vec4f(0.0)), input.vParams1.xy, sigma, aa);
+			const blur = castCoverage(input, p, max(halfBox - vec2f(spread), vec2f(0.0)),
+				max(radiiIn - vec4f(spread), vec4f(0.0)), sigma, share);
 			alpha = (1.0 - blur) * coverageFromDistance(
 				roundedRectDistance(p, halfBox, cornerRadius(p, radiiIn)), aa);
 		} else {
-			const offset = input.vParams1.xy;
-			alpha = shadowCoverage(p, halfBox + vec2f(spread), radiiIn, offset, sigma, aa);
+			alpha = castCoverage(input, p, halfBox + vec2f(spread), radiiIn, sigma, share);
 		}
 		return withEffect(b, vec4f(extra.xyz * (extra.w * alpha), extra.w * alpha), vec3f(1.0));
 	}
 	// A shadowed box is one instance (cardOneInstance): the quad carries the shadow's extent, so
 	// the box's half is derived back from the emitter's margin, 3 sigma plus the offset per axis,
-	// nothing for an inset. vParams1 = (offsetX, offsetY, sigma, inset) while vExtra.a > 0, vExtra
-	// the shadow colour; the margin is one contract with render.ms, as aaWidthForAffine is.
+	// nothing for an inset. vParams1 = (offsetX, offsetY, sigma, 2 for an inset) while vExtra.a > 0,
+	// vExtra the shadow colour; the margin is one contract with render.ms, as aaWidthForAffine is.
 	let halfBox = half;
-	if (shadowed && input.vParams1.w <= 0.5) {
+	const dropped = shadowed && insetFlag == 0.0;
+	if (dropped) {
 		halfBox = half - (vec2f(3.0 * input.vParams1.z) + abs(input.vParams1.xy));
 	}
 	const r = cornerRadius(p, radiiIn);
@@ -276,13 +296,12 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 		under = mix(inner, outer, 1.0 - (1.0 - clear) * dash);
 	}
 	const border = input.vBorder;
-	const offset = input.vParams1.xy;
 	let alpha = fill.w * under + border.w * ring;
 	let rgb = fill.xyz * (fill.w * under) + border.xyz * (border.w * ring);
-	if (shadowed && input.vParams1.w > 0.5) {
+	if (shadowed && !dropped) {
 		// Inset: the complement of the blurred hole, clipped to the element, over the fill and
 		// under the border, GPUI's paint order (style.rs:711-740) and the multi-instance form's.
-		const blurCov = shadowCoverage(p, halfBox, radiiIn, offset, input.vParams1.z, aa);
+		const blurCov = castCoverage(input, p, halfBox, radiiIn, input.vParams1.z, share);
 		const sAlpha = (1.0 - blurCov) * outer * extra.w;
 		const fillAlpha = fill.w * inner;
 		const under = extra.xyz * sAlpha + fill.xyz * fillAlpha * (1.0 - sAlpha);
@@ -291,7 +310,7 @@ export function uiColor(input: UiInput, b: UiBindings): Vec4f {
 		rgb = border.xyz * ringAlpha + under * (1.0 - ringAlpha);
 		alpha = ringAlpha + underAlpha * (1.0 - ringAlpha);
 	} else if (shadowed) {
-		const sAlpha = shadowCoverage(p, halfBox, radiiIn, offset, input.vParams1.z, aa) * extra.w;
+		const sAlpha = castCoverage(input, p, halfBox, radiiIn, input.vParams1.z, share) * extra.w;
 		rgb = rgb + extra.xyz * sAlpha * (1.0 - alpha);
 		alpha = alpha + sAlpha * (1.0 - alpha);
 	}
