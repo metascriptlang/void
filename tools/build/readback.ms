@@ -491,7 +491,7 @@ const CHECKS: Check[] = [
 		runs: passes("bloom: ", bothPresets("VOID_BLOOM_PIXEL_ART")),
 	},
 	{ name: "decal", runs: passes("decal: ", [[], ["VOID_DECAL_STENCIL=1"]]) },
-	{ name: "sao", runs: passes("sao: ") },
+	{ name: "sao", runs: passes("sao: ", [[], ["VOID_SAO_OFF=1"]]) },
 	{ name: "screenColour", runs: passes("screen colour: ") },
 	{ name: "graphicsLine", runs: passes("graphicsLine: ") },
 	{ name: "particleFade", runs: particleFade() },
