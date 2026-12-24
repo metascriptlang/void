@@ -43,6 +43,29 @@ export function pushVertex(
 	return point;
 }
 
+// Where a mesh's index words and point records go: at the end of the recording, or past it when the node
+// being patched holds no room for all of them, which refuses the patch.
+export struct MeshRoom {
+	index: int32;
+	point: int32;
+}
+
+export function reserveMesh(indices: int32, points: int32): MeshRoom {
+	const ctx = activeContext;
+	const fits: boolean = !ctx.limited || (ctx.vertexTotal + indices <= ctx.limit.vertices &&
+		ctx.pointTotal + points <= ctx.limit.points);
+	const room: MeshRoom = fits ? { index: ctx.vertexTotal, point: ctx.pointTotal }
+		: { index: ctx.spill.vertices, point: ctx.spill.points };
+	if (!fits) {
+		ctx.spill = { ...ctx.spill, vertices: room.index + indices, points: room.point + points };
+	}
+	growWords(ctx.indices, room.index + indices);
+	growTo(ctx.points, (room.point + points) * VERTEX_FLOATS);
+	ctx.vertexTotal = ctx.vertexTotal + indices;
+	ctx.pointTotal = ctx.pointTotal + points;
+	return room;
+}
+
 export function repeatVertex(point: int32): void {
 	const at: int32 = vertexSlot();
 	growWords(activeContext.indices, at + 1);

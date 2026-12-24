@@ -1,7 +1,7 @@
-import { Scene2D, GraphicsMesh } from "../node";
+import { Scene2D, GraphicsMesh, PlacedMesh } from "../node";
 import { GRADIENT_RAMP_FLOATS, NO_SHADER } from "../displayList";
 import {
-	currentRenderScale, drawMeshRange, drawUiInstance, setEffect, setGradientEffect,
+	currentRenderScale, drawMeshRange, drawUiInstance, placeMesh, setEffect, setGradientEffect,
 } from "../draw";
 import { InstanceMode, UiInstance, uiInstance } from "../instance";
 import { Color, Transform2D, Vec2, rgba, vec2 } from "../types";
@@ -61,6 +61,38 @@ function roundInstance(shape: RoundShape, world: Transform2D, color: Color): UiI
 	};
 }
 
+// The records of the mesh being drawn, when it does not keep its own.
+let passing: float32[] = [];
+
+// Whether the mesh's records stand in its own `placed`; else they stand in `passing`.
+function placeGraphics(geometry: GraphicsMesh, world: Transform2D, alpha: float32): boolean {
+	const under: Transform2D = { ...world, tx: 0.0, ty: 0.0 };
+	const scale: float32 = currentRenderScale();
+	const last: PlacedMesh = geometry.placed;
+	if (last.scale != scale || last.alpha != alpha || last.under != under) {
+		geometry.placed = { records: [], under: under, scale: scale, alpha: alpha };
+		placeMesh(geometry.mesh, geometry.edges, world, alpha, passing);
+		return false;
+	}
+	if (geometry.placed.records.length != geometry.mesh.length) {
+		placeMesh(geometry.mesh, geometry.edges, world, alpha, geometry.placed.records);
+	}
+	return true;
+}
+
+function drawRange(
+	geometry: GraphicsMesh, kept: boolean, offset: int32, count: int32, view: uint32,
+	premultiplied: boolean, blend: BlendMode, world: Transform2D,
+): void {
+	if (kept) {
+		drawMeshRange(geometry.placed.records, geometry.indices, offset, count, view, premultiplied, blend,
+			world.tx, world.ty);
+	} else {
+		drawMeshRange(passing, geometry.indices, offset, count, view, premultiplied, blend, world.tx,
+			world.ty);
+	}
+}
+
 export function emitGraphics(
 	s: Scene2D, i: int32, world: Transform2D, na: float32, blend: BlendMode,
 ): void {
@@ -70,11 +102,11 @@ export function emitGraphics(
 	const ops: float32[] = geometry.records;
 	const byFormula: boolean = plain && allRoundFit(ops, evenScale(world));
 	const opTotal: int32 = ops.length as int32;
+	const kept: boolean = !byFormula && placeGraphics(geometry, world, na);
 	if (opTotal == 0) {
-		drawMeshRange(
-			geometry.mesh, geometry.edges, geometry.indices, 0,
-			geometry.indices.length as int32, geometry.source.view(),
-			geometry.alphaPremultiplied, blend, world, na);
+		drawRange(
+			geometry, kept, 0, geometry.indices.length as int32, geometry.source.view(),
+			geometry.alphaPremultiplied, blend, world);
 	} else {
 		const stride: int32 = GRAPHICS_OP_FLOATS;
 		for (let oi: int32 = 0; oi + stride <= opTotal; oi += stride) {
@@ -98,9 +130,9 @@ export function emitGraphics(
 					oi += stride;
 					joined += ops[oi + GFX_OP_INDEX_COUNT] as int32;
 				}
-				drawMeshRange(
-					geometry.mesh, geometry.edges, geometry.indices, offset, joined,
-					geometry.source.view(), geometry.alphaPremultiplied, blend, world, na);
+				drawRange(
+					geometry, kept, offset, joined, geometry.source.view(), geometry.alphaPremultiplied, blend,
+					world);
 			} else {
 				const c0: Color = rgba(
 					ops[oi + GFX_OP_COLOR0], ops[oi + GFX_OP_COLOR0 + 1],
@@ -120,9 +152,7 @@ export function emitGraphics(
 					ops[oi + GFX_OP_PARAMS], ops[oi + GFX_OP_PARAMS + 1],
 					ops[oi + GFX_OP_PARAMS + 2], ops[oi + GFX_OP_PARAMS + 3],
 					c0, c1, c2, geometry.ramps[rampAt..rampAt + rampFloats(kind)]);
-				drawMeshRange(
-					geometry.mesh, geometry.edges, geometry.indices, offset, count, 0, false,
-					blend, world, na);
+				drawRange(geometry, kept, offset, count, 0, false, blend, world);
 			}
 		}
 	}

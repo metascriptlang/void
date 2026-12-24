@@ -1,4 +1,6 @@
-import { Color, Tile, Bounds2D, Filter, Smooth, TextureSource } from "../types";
+import {
+	Color, Tile, Bounds2D, Filter, Smooth, TextureSource, Transform2D, identity2d,
+} from "../types";
 import { BlendMode } from "../../gpu/state";
 import { FlexStyle, YGNode } from "../../../../yoga/src/index";
 import { CornerRadii } from "../boxStyle";
@@ -109,6 +111,17 @@ export struct AnimFrames {
 	ended: boolean;
 }
 
+// A mesh's records under the map, scale and alpha it was last drawn with, but for the map's move. They
+// are kept from the second draw that asks for the same, so a Graphics that only moves is not placed again.
+export struct PlacedMesh {
+	records: float32[];
+	under: Transform2D;
+	scale: float32;
+	alpha: float32;
+}
+
+export const NOT_PLACED: PlacedMesh = { records: [], under: identity2d(), scale: -1.0, alpha: 0.0 };
+
 // `mesh` holds x y u v r g b a and `edges` EDGE_FLOATS for each vertex, stored where a triangle
 // first names it; `indices` names three a triangle, as h2d.Graphics keeps its content.
 export interface GraphicsMesh {
@@ -131,6 +144,7 @@ export interface GraphicsMesh {
 	drawnFrame: int32;
 	stillFrames: int32;
 	maskTile: int32;
+	placed: PlacedMesh;
 }
 
 export struct TileCell {

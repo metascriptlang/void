@@ -3,7 +3,7 @@
 // transform's max basis length, impeller/geometry/path_component.h kDefaultCurveTolerance). It draws
 // as a mask tile when it can (pictureMask.ms) and as a mesh otherwise, the mesh built when drawn.
 
-import { Scene2D, NodeRef, GraphicsMesh, Changed, DrawKind, graphics, dropPictureMask } from "./node";
+import { Scene2D, NodeRef, GraphicsMesh, NOT_PLACED, Changed, DrawKind, graphics, dropPictureMask } from "./node";
 import { Picture, FlatDraw, FlatGradient, PaintKind, flatten } from "./pictureData";
 import { GraphicsOpKind, fillContoursInto, fillContoursRampInto } from "./graphics";
 import { currentRenderScale } from "./draw";
@@ -69,6 +69,7 @@ export function refinePicture(s: Scene2D, i: int32): void {
 	m.fringed = false;
 	m.records = [];
 	m.ramps = [];
+	m.placed = NOT_PLACED;
 	m.meshed = false;
 	m.stale = true;
 	if (scale <= 0.0) { return; }

@@ -13,6 +13,8 @@ export {
 	Scroll2D,
 	AnimFrames,
 	GraphicsMesh,
+	PlacedMesh,
+	NOT_PLACED,
 	TileCell,
 	TileGroupRow,
 } from "./node/records";

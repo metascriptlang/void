@@ -28,7 +28,7 @@ export {
 export {
 	drawRect, drawImage, fillQuad, imageQuad, imageQuadUV, FRINGE_HALF_WIDTH, EDGE_FLOATS,
 	EDGE_NORMAL_BEFORE, EDGE_NORMAL_AFTER, EDGE_SHIFT, EDGE_LIMIT_BEFORE, EDGE_LIMIT_AFTER, EDGE_UV,
-	drawMeshRange,
+	drawMeshRange, placeMesh,
 } from "./draw/vertices";
 export {
 	drawSpriteAffine, rewriteSprite, beginSprites, appendSprite, drawUiInstance, drawUiInstancePart,

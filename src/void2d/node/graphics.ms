@@ -1,7 +1,7 @@
 import { WHITE_SOURCE } from "../types";
 import { claimRow } from "../freeRows";
 import { PICTURE_SETTLED_FRAMES, releasePictureMask } from "../pictureMask";
-import { DrawKind, Changed, GraphicsMesh } from "./records";
+import { DrawKind, Changed, GraphicsMesh, NOT_PLACED } from "./records";
 import { Scene2D } from "./store";
 import { NodeRef, refOf, liveRow, markChanged } from "./nodeRef";
 import { newRow } from "./rows";
@@ -19,6 +19,7 @@ export function emptyMesh(m: GraphicsMesh): void {
 	m.indices = [];
 	m.records = [];
 	m.ramps = [];
+	m.placed = NOT_PLACED;
 	dropPictureMask(m);
 }
 
@@ -28,6 +29,7 @@ export function graphics(this s: Scene2D): NodeRef {
 		records: [], ramps: [], source: WHITE_SOURCE, alphaPremultiplied: false, stale: true,
 		picture: null, pictureWidth: 0.0, pictureHeight: 0.0, flatScale: 0.0,
 		meshed: false, drawnFrame: -1, stillFrames: PICTURE_SETTLED_FRAMES, maskTile: -1,
+		placed: NOT_PLACED,
 	});
 	return s.refOf(s.newRow(DrawKind.Graphics, payload));
 }

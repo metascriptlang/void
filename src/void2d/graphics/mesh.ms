@@ -1,4 +1,4 @@
-import { NodeRef, GraphicsMesh, DrawKind, Changed } from "../node";
+import { NodeRef, GraphicsMesh, DrawKind, Changed, NOT_PLACED } from "../node";
 import { Vec2, Color, vec2, rgba } from "../types";
 import { EDGE_FLOATS, FRINGE_HALF_WIDTH } from "../draw";
 import { countMeshIndex } from "./records";
@@ -141,7 +141,9 @@ export function meshOf(g: NodeRef, call: string): GraphicsMesh {
 		stop(`${call} asked of a ${kind.toString()} node; only a Graphics has a mesh`);
 	}
 	g.scene.markChanged(i, Changed.Content);
-	return g.scene.meshes[g.scene.payloads[i]];
+	const target: GraphicsMesh = g.scene.meshes[g.scene.payloads[i]];
+	target.placed = NOT_PLACED;
+	return target;
 }
 
 export function setAntialias(this g: NodeRef, on: boolean): NodeRef {

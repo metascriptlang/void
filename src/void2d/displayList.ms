@@ -59,7 +59,7 @@ export {
 	NO_REPAINT, recordPaint, markPaintState, paintStateIn, paintStateOf, paintStartOf, paintEndOf,
 	setSpliceSource, currentSpliceSource, copyUiInstances, copyPainted,
 } from "./displayList/painted";
-export { pushVertex, repeatVertex } from "./displayList/vertices";
+export { MeshRoom, pushVertex, repeatVertex, reserveMesh } from "./displayList/vertices";
 export {
 	NO_INSTANCE_CLIP, pushUiInstance, pushUiInstancePart, pushGlyphInstance, recolourUiInstance,
 } from "./displayList/uiInstances";

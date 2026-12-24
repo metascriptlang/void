@@ -1,13 +1,14 @@
 import { void2dWhiteView } from "../batcher";
 import {
-	VERTEX_FLOATS, DrawContext2D, currentContext, pushVertex as pushVertexRaw, repeatVertex,
-	Pipeline,
+	VERTEX_FLOATS, DrawContext2D, MeshRoom, Pipeline, currentContext, pushVertex as pushVertexRaw,
+	repeatVertex, reserveMesh,
 } from "../displayList";
 import { Vec2, Color, Tile, Transform2D } from "../types";
 import { sqrtf } from "../../math/mat4";
 import { BlendMode } from "../../gpu/state";
 import { useRun } from "./run";
 import { currentRenderScale } from "./targets";
+import { copyFloats } from "../wordCopy";
 
 function pushVertex(
 	x: float32, y: float32, u: float32, v: float32,
@@ -129,7 +130,7 @@ function normalScale(m: Transform2D, inverseDet: float32, nx: float32, ny: float
 }
 
 function edgeMove(
-	edges: float32[],
+	edges: Readonly<Span<float32>>,
 	e: int32,
 	m: Transform2D,
 	inverseDet: float32,
@@ -166,46 +167,28 @@ function edgeMove(
 	return { x: x, y: y, coverage: coverage };
 }
 
-// Where each vertex of the range being drawn was written, by its distance from the range's first
-// one.
-const written: int32[] = [];
-
-export function drawMeshRange(
-	mesh: float32[],
-	edges: float32[],
-	indices: int32[],
-	indexOffset: int32,
-	indexCount: int32,
-	view: uint32,
-	premultiplied: boolean,
-	blend: BlendMode,
-	world: Transform2D,
-	alpha: float32,
+// The vertex records of a whole mesh under `world` but for its move, with its edges out by half a device
+// pixel: what drawMeshRange adds the move to.
+export function placeMesh(
+	mesh: Readonly<Span<float32>>, edges: Readonly<Span<float32>>, world: Transform2D, alpha: float32,
+	ref placed: float32[],
 ): void {
-	const upto: int32 = indexOffset + indexCount;
-	if (indexCount <= 0 || upto > (indices.length as int32)) { return; }
-	useRun(Pipeline.Vertex, view == 0 ? void2dWhiteView() : view, premultiplied, blend);
+	placed.length = mesh.length;
 	const det: float32 = world.a * world.d - world.b * world.c;
 	const scale: float32 = currentRenderScale();
 	const extrudes: boolean = (edges.length as int32) > 0 && scale > 0.0 &&
 		(det > EDGE_PARALLEL || det < -EDGE_PARALLEL);
 	const inverseDet: float32 = extrudes ? 1.0 / det : 0.0;
 	const worldPerDevice: float32 = extrudes ? 1.0 / scale : 0.0;
-	const first: int32 = indices[indexOffset];
-	written.length = 0;
-	for (let k: int32 = indexOffset; k < upto; k++) {
-		const at: int32 = indices[k] - first;
-		if (at < (written.length as int32)) {
-			repeatVertex(written[at]);
-			continue;
-		}
-		const i: int32 = indices[k] * VERTEX_FLOATS;
+	const count: int32 = (mesh.length as int32) / VERTEX_FLOATS;
+	for (let k: int32 = 0; k < count; k++) {
+		const i: int32 = k * VERTEX_FLOATS;
 		let lx: float32 = mesh[i];
 		let ly: float32 = mesh[i + 1];
 		let u: float32 = mesh[i + 2];
 		let v: float32 = mesh[i + 3];
 		let coverage: float32 = 1.0;
-		const e: int32 = indices[k] * EDGE_FLOATS;
+		const e: int32 = k * EDGE_FLOATS;
 		if (extrudes && edges[e + EDGE_SHIFT] != 0.0) {
 			const moved: EdgeMove = edgeMove(edges, e, world, inverseDet, worldPerDevice);
 			lx = lx + moved.x;
@@ -214,15 +197,39 @@ export function drawMeshRange(
 			v = v + edges[e + EDGE_UV + 2] * moved.x + edges[e + EDGE_UV + 3] * moved.y;
 			coverage = moved.coverage;
 		}
-		written.push(pushVertex(
-			world.a * lx + world.c * ly + world.tx,
-			world.b * lx + world.d * ly + world.ty,
-			u,
-			v,
-			mesh[i + 4],
-			mesh[i + 5],
-			mesh[i + 6],
-			mesh[i + 7] * alpha * coverage,
-		));
+		placed[i] = world.a * lx + world.c * ly;
+		placed[i + 1] = world.b * lx + world.d * ly;
+		placed[i + 2] = u;
+		placed[i + 3] = v;
+		placed[i + 4] = mesh[i + 4];
+		placed[i + 5] = mesh[i + 5];
+		placed[i + 6] = mesh[i + 6];
+		placed[i + 7] = mesh[i + 7] * alpha * coverage;
+	}
+}
+
+// Draws triangles named by `count` indices from `offset`, whose records placeMesh wrote, moved by
+// (tx, ty). A mesh numbers its vertices as its triangles first name them, so a range uses those from its
+// first index to its largest.
+export function drawMeshRange(
+	placed: Readonly<Span<float32>>, indices: Readonly<Span<int32>>, offset: int32, count: int32,
+	view: uint32, premultiplied: boolean, blend: BlendMode, tx: float32, ty: float32,
+): void {
+	if (count <= 0 || offset + count > (indices.length as int32)) { return; }
+	useRun(Pipeline.Vertex, view == 0 ? void2dWhiteView() : view, premultiplied, blend);
+	const ctx: DrawContext2D = currentContext();
+	const first: int32 = indices[offset];
+	let last: int32 = first;
+	for (let k: int32 = offset; k < offset + count; k++) { last = Math.max(last, indices[k]); }
+	const points: int32 = last - first + 1;
+	const room: MeshRoom = reserveMesh(count, points);
+	for (let k: int32 = 0; k < count; k++) {
+		ctx.indices[room.index + k] = (room.point + indices[offset + k] - first) as uint32;
+	}
+	const to: int32 = room.point * VERTEX_FLOATS;
+	copyFloats(ctx.points, to, placed, first * VERTEX_FLOATS, points * VERTEX_FLOATS);
+	for (let i: int32 = to; i < to + points * VERTEX_FLOATS; i += VERTEX_FLOATS) {
+		ctx.points[i] = ctx.points[i] + tx - ctx.originX;
+		ctx.points[i + 1] = ctx.points[i + 1] + ty - ctx.originY;
 	}
 }

@@ -149,8 +149,8 @@ export function noteRange(a: PaintIndex, b: PaintIndex): void {
 		activeContext.dirtyVertices = true;
 	}
 	const indices: int32 = b.vertices - a.vertices;
-	if (indices > 0 && firstDiff(activeContext.savedUi, ui * UI_WORDS, activeContext.indices,
-		a.vertices, indices, 1) !== null) {
+	if (!activeContext.dirtyVertices && indices > 0 && firstDiff(activeContext.savedUi, ui * UI_WORDS,
+		activeContext.indices, a.vertices, indices, 1) !== null) {
 		activeContext.dirtyVertices = true;
 	}
 }
