@@ -791,6 +791,9 @@ static void setEventHandlers(bool on) {
 static void frameUnlessHeld(void) {
 	const bool first = !voidWindow.initCalled;
 	if (first && !voidWebFirstFrameReady()) return;
+#if defined(VOID_GLES3)
+	if (emscripten_is_webgl_context_lost(emscripten_webgl_get_current_context())) return;
+#endif
 	voidWindowFrame();
 	if (first) voidWebFollowFocus();
 }
