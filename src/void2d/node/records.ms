@@ -108,8 +108,8 @@ export struct AnimFrames {
 	ended: boolean;
 }
 
-// `mesh` holds x y u v r g b a and `edges` EDGE_FLOATS for each vertex, stored where a triangle first names it;
-// `indices` names three a triangle, as h2d.Graphics keeps its content.
+// `mesh` holds x y u v r g b a and `edges` EDGE_FLOATS for each vertex, stored where a triangle
+// first names it; `indices` names three a triangle, as h2d.Graphics keeps its content.
 export interface GraphicsMesh {
 	mesh: float32[];
 	edges: float32[];
@@ -140,7 +140,8 @@ export struct TileCell {
 	scaleX: float32;
 	scaleY: float32;
 	rotation: float32;
-	// The shear after the scale and before the rotation: a point at local y moves by skew * y along x.
+	// The shear after the scale and before the rotation: a point at local y moves by skew * y
+	// along x.
 	skew: float32;
 }
 

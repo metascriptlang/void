@@ -23,8 +23,8 @@ export function emptyMesh(m: GraphicsMesh): void {
 
 export function graphics(this s: Scene2D): NodeRef {
 	const payload: int32 = claimRow(s.meshes, s.freeMeshes, {
-		mesh: [], edges: [], indices: [], antialias: true, fringed: false, vertexCount: 0, records: [], ramps: [],
-		source: WHITE_SOURCE, alphaPremultiplied: false, stale: true,
+		mesh: [], edges: [], indices: [], antialias: true, fringed: false, vertexCount: 0,
+		records: [], ramps: [], source: WHITE_SOURCE, alphaPremultiplied: false, stale: true,
 		picture: null, pictureWidth: 0.0, pictureHeight: 0.0, flatScale: 0.0,
 		meshed: false, drawnFrame: -1, stillFrames: PICTURE_SETTLED_FRAMES, maskTile: -1,
 	});

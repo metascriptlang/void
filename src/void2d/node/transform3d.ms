@@ -35,8 +35,8 @@ export function setTransform3d(this n: NodeRef, m: Readonly<Span<float64>> | nul
 		}
 	}
 	if (h.g == 0.0 && h.h == 0.0 && h.i == 0.0) {
-		stopOnMatrix3d("maps the whole plane to w = 0 (numbers 3, 7 and 15 are zero), so no point " +
-			"of it has a place on the screen");
+		stopOnMatrix3d("maps the whole plane to w = 0 (numbers 3, 7 and 15 are zero), " +
+			"so no point of it has a place on the screen");
 	}
 	n.scene.putProjection(i, h);
 	return n;

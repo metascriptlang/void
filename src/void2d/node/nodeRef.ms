@@ -40,7 +40,9 @@ export function liveRow(this n: NodeRef, call: string): int32 {
 	return i;
 }
 
-export function requireKind(n: NodeRef, i: int32, kind: DrawKind, call: string, what: string): void {
+export function requireKind(
+	n: NodeRef, i: int32, kind: DrawKind, call: string, what: string,
+): void {
 	const actual: DrawKind = n.scene.kinds[i];
 	if (actual === kind) { return; }
 	console.log(
@@ -96,7 +98,9 @@ export function projected(this s: Scene2D, i: int32): boolean {
 
 function planeMatrix(m: Homography2D): Transform2D {
 	if (!planar(m)) { return identity2d(); }
-	return { a: m.a / m.i, b: m.b / m.i, c: m.c / m.i, d: m.d / m.i, tx: m.tx / m.i, ty: m.ty / m.i };
+	return {
+		a: m.a / m.i, b: m.b / m.i, c: m.c / m.i, d: m.d / m.i, tx: m.tx / m.i, ty: m.ty / m.i,
+	};
 }
 
 export function local(this n: NodeRef): Local2D { return n.scene.locals[n.liveRow("local")]; }

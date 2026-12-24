@@ -117,7 +117,9 @@ export function group(this s: Scene2D): NodeRef {
 	return s.refOf(s.newRow(DrawKind.Group, NO_PAYLOAD));
 }
 
-export function sized(this s: Scene2D, kind: DrawKind, payload: int32, w: float32, h: float32): int32 {
+export function sized(
+	this s: Scene2D, kind: DrawKind, payload: int32, w: float32, h: float32,
+): int32 {
 	const i: int32 = s.newRow(kind, payload);
 	s.contents[i] = { ...s.contents[i], w: w, h: h };
 	return i;

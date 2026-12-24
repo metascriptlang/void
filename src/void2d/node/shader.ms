@@ -41,8 +41,8 @@ function claimShaderRow(this s: Scene2D): int32 {
 // the app's programs, with `block` written as its uniform block (writeUniform of the block type)
 // and one texture per Sampler2D param, each with a sampler index 0 to 3 (smooth bit 2, wrap bit 1;
 // none given is smooth and clamped). The views are read when this is called. `PixelColor.uv` is the
-// texture's under an image or a glyph, 0 to 1 over any other box, and (0, 0) in a Graphics fill that
-// has no gradient or picture.
+// texture's under an image or a glyph, 0 to 1 over any other box, and (0, 0) in a Graphics fill
+// that has no gradient or picture.
 export function setShader(
 	this n: NodeRef, shader: Shader2D, block: Readonly<Span<float32>>,
 	textures: TextureSource[] = [], samplers: Readonly<Span<int32>> = [],
@@ -110,7 +110,9 @@ export function shaderTexturesAt(this s: Scene2D, i: int32): AppTexture[] {
 	const out: AppTexture[] = [];
 	if (row == NO_SHADER_ROW) { return out; }
 	const count: int32 = shaderTextureCount(s.shaderUses[row]);
-	for (let t: int32 = 0; t < count; t++) { out.push(readAppTexture(s.shaderBlocks, row, count, t)); }
+	for (let t: int32 = 0; t < count; t++) {
+		out.push(readAppTexture(s.shaderBlocks, row, count, t));
+	}
 	return out;
 }
 

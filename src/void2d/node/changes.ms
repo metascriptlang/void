@@ -42,8 +42,8 @@ export function refreshOrder(this s: Scene2D): void {
 	s.waiting.length = kept;
 }
 
-// Takes the rows outside the tree off the dirty list, so the frame about to be drawn, which does not
-// visit them, does not clear their marks either.
+// Takes the rows outside the tree off the dirty list, so the frame about to be drawn, which does
+// not visit them, does not clear their marks either.
 export function parkOutside(this s: Scene2D): void {
 	let kept: int32 = 0;
 	for (let k: int32 = 0; k < (s.dirty.length as int32); k++) {

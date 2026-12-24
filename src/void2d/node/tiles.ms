@@ -71,8 +71,9 @@ export function appendTiles(this n: NodeRef, cells: TileCell[]): NodeRef {
 
 function sameShape(a: TileCell, b: TileCell): boolean {
 	return a.x == b.x && a.y == b.y && a.scaleX == b.scaleX && a.scaleY == b.scaleY &&
-		a.rotation == b.rotation && a.skew == b.skew && a.tile.source.sameAs(b.tile.source) && a.tile.w == b.tile.w &&
-		a.tile.h == b.tile.h && a.tile.dx == b.tile.dx && a.tile.dy == b.tile.dy;
+		a.rotation == b.rotation && a.skew == b.skew && a.tile.source.sameAs(b.tile.source) &&
+		a.tile.w == b.tile.w && a.tile.h == b.tile.h && a.tile.dx == b.tile.dx &&
+		a.tile.dy == b.tile.dy;
 }
 
 function putTile(this s: Scene2D, i: int32, index: int32, cell: TileCell): void {

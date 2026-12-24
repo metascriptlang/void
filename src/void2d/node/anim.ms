@@ -96,7 +96,8 @@ export function animDueSeconds(this a: AnimFrames): float32 {
 	let nudge: float32 = (due > 0.000001 ? due : 0.000001) * 0.0000001;
 	for (let k: int32 = 0; a.landing(due).current == a.current; k++) {
 		if (k == 64) {
-			console.log(`void2d: an Anim on frame ${a.current} with ${a.carryMs} ms carried never changes frame`);
+			console.log(`void2d: an Anim on frame ${a.current} with ${a.carryMs} ms carried ` +
+				"never changes frame");
 			unreachable;
 		}
 		due = due + nudge;
@@ -173,7 +174,9 @@ export function setFrames(this n: NodeRef, frames: Tile[]): NodeRef {
 	const delays: int32 = s.anims[p].delaysMs.length as int32;
 	const len: int32 = frames.length as int32;
 	if (delays != 0 && delays != len) {
-		console.log(`void2d: setFrames got ${len} frames for an Anim holding ${delays} frame delays`);
+		console.log(
+			`void2d: setFrames got ${len} frames for an Anim holding ${delays} frame delays`,
+		);
 		unreachable;
 	}
 	s.anims[p].frames = frames;

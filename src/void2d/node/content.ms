@@ -69,7 +69,8 @@ export function scaleGrid(
 export function setGridRepeat(this n: NodeRef, borders: boolean, center: boolean): NodeRef {
 	const i: int32 = n.liveRow("setGridRepeat");
 	requireKind(n, i, DrawKind.ScaleGrid, "setGridRepeat", "a border that repeats");
-	const repeats: int32 = (borders ? GRID_REPEATS_BORDERS : 0) | (center ? GRID_REPEATS_CENTER : 0);
+	const repeats: int32 = (borders ? GRID_REPEATS_BORDERS : 0) |
+		(center ? GRID_REPEATS_CENTER : 0);
 	if (n.scene.payloads[i] == repeats) { return n; }
 	n.scene.payloads[i] = repeats;
 	n.scene.markChanged(i, Changed.Content);
