@@ -16,7 +16,6 @@ export {
 	endWindowFrame,
 	imageAcquired,
 	screenPassBegins,
-	takeWindowFrameMs,
 	turnCanvas,
 	windowFrameUsed,
 } from "./backend/surface";

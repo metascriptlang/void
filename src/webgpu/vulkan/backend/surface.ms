@@ -8,7 +8,7 @@ import {
 	newFrameRing,
 	openFrames,
 } from "../frame";
-import { frameAcquireSemaphore, frameAcquired, frameUsed, queueFrameMs } from "../queue";
+import { frameAcquireSemaphore, frameAcquired, frameUsed } from "../queue";
 import { commanded } from "../status";
 import { stop } from "../../types.ms";
 import { NativeSwapchain } from "../../types/nativeHandles.ms";
@@ -78,8 +78,5 @@ export function endWindowFrame(image: uint64, present: uint64): void {
 
 // Whether the open window frame has work of its own, submitted or still to submit.
 export function windowFrameUsed(): boolean { return frameUsed(natives.commandQueue); }
-
-// GPU time of the window frames finished since the last call, 0 where the device cannot tell.
-export function takeWindowFrameMs(): float64 { return queueFrameMs(natives.commandQueue); }
 
 export function dropFrames(): void { ring = newFrameRing(0); }

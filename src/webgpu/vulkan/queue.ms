@@ -28,7 +28,6 @@ export {
 	frameAcquireSemaphore,
 	frameAcquired,
 	queueFrameBegin,
-	queueFrameMs,
 	queueFramesCreate,
 } from "./queue/frames";
 export { queueCompleted, queueWait } from "./queue/completion";

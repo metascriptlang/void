@@ -10,7 +10,6 @@ import {
 	vulkanSubmitReady,
 } from "../vulkan.h";
 import { STAGE_COLOR_ATTACHMENT_OUTPUT } from "../constants";
-import { stampEnd } from "../frameTime";
 import { ResourceError, checked } from "../status";
 import { stop } from "../../types.ms";
 import { frameBuffer, outsideOpened, staged } from "./recording";
@@ -155,7 +154,6 @@ export function queuePassEnded(ref q: CommandQueue): Result<void, ResourceError>
 }
 
 function submittedFrame(ref q: CommandQueue, present: uint64): Result<void, ResourceError> {
-	if (recorded(q)) { try checked(stampEnd(q.time, q.open)); }
 	const buffers = try ended(q);
 	const wait = q.waitPending ? q.frames[q.open].acquire : 0;
 	return submitted(q, buffers, wait, present, q.frames[q.open].fence, false);

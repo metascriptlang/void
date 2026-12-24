@@ -5,7 +5,6 @@ import {
 	imageAcquired,
 	keepQuietPipelines,
 	turnCanvas,
-	takeWindowFrameMs,
 	windowFrameUsed,
 } from "./backend.ms";
 import {
@@ -201,9 +200,6 @@ export function surfacePresent(surface: uint64): int32 {
 	}
 	return 1;
 }
-
-@exportName("voidVulkanFrameMs")
-export function frameMs(): float64 { return takeWindowFrameMs(); }
 
 @exportName("voidVulkanSurfaceView")
 export function surfaceView(surface: uint64): uint64 {

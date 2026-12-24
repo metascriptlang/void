@@ -1,5 +1,4 @@
 import { vulkanRecordCount } from "../vulkan.h";
-import { FrameTime, noFrameTime } from "../frameTime";
 
 export struct FrameSlot {
 	pool: uint64;
@@ -39,7 +38,6 @@ export struct CommandQueue {
 	holding: boolean;
 	waitPending: boolean;
 	screen: boolean;
-	time: FrameTime;
 }
 
 export function closedQueue(): CommandQueue {
@@ -62,7 +60,6 @@ export function closedQueue(): CommandQueue {
 		holding: false,
 		waitPending: false,
 		screen: false,
-		time: noFrameTime(),
 	};
 }
 

@@ -9,7 +9,6 @@ import {
 	vulkanSemaphoreCreate,
 	vulkanSemaphoreDestroy,
 } from "../vulkan.h";
-import { openFrameTime, readFrameTime, stampStart, takeFrameMs } from "../frameTime";
 import { ResourceError, checked } from "../status";
 import { stop } from "../../types.ms";
 import { waitThrough } from "./completion";
@@ -59,10 +58,8 @@ export function queueFramesCreate(ref q: CommandQueue, count: int32): Result<voi
 		}
 		q.frames.push(frame);
 	}
-	return checked(openFrameTime(q.time, count));
+	return Result.ok(null);
 }
-
-export function queueFrameMs(ref q: CommandQueue): float64 { return takeFrameMs(q.time); }
 
 function frameReset(ref frame: FrameSlot): Result<void, ResourceError> {
 	let fences: Vec<uint64> = [frame.fence];
@@ -97,14 +94,12 @@ export function queueFrameBegin(
 		);
 	}
 	try waitThrough(q, waitSerial);
-	try checked(readFrameTime(q.time, at));
 	try frameReset(q.frames[at]);
 	q.holding = false;
 	q.waitPending = false;
 	q.screen = false;
 	const commands = try frameBuffer(q.frames[at]);
 	vulkanRecordInto(commands, 0);
-	try checked(stampStart(q.time, at));
 	q.open = at;
 	staged(q, commands);
 	return Result.ok(null);
