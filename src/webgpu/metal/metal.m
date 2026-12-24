@@ -1,5 +1,6 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
+#include <os/lock.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -520,8 +521,61 @@ static void finishPipeline(MtlFunction vertex, MtlFunction fragment, int32_t dep
 
 enum { TICKET_SLOTS = 256 };
 
-// The newest ticket compiled in each slot. One that a later ticket's slot covers reads as compiled, so its draw makes it in place.
-static _Atomic int32_t s_compiled[TICKET_SLOTS];
+// The newest ticket compiled in each slot, with its state until mtlTakePipeline hands it over. One that a later ticket's slot covers
+// reads as compiled, so its draw makes it in place.
+static struct { int32_t ticket; id<MTLRenderPipelineState> state; } s_compiled[TICKET_SLOTS];
+static int32_t s_givenUp;
+static os_unfair_lock s_compiledLock = OS_UNFAIR_LOCK_INIT;
+
+static void keepCompiled(int32_t ticket, id<MTLRenderPipelineState> state) {
+	int32_t slot = ticket % TICKET_SLOTS;
+	id<MTLRenderPipelineState> dropped = nil;
+	os_unfair_lock_lock(&s_compiledLock);
+	if (ticket > s_givenUp && ticket > s_compiled[slot].ticket) {
+		dropped = s_compiled[slot].state;
+		s_compiled[slot].ticket = ticket;
+		s_compiled[slot].state = [state retain];
+	}
+	os_unfair_lock_unlock(&s_compiledLock);
+	[dropped release];
+}
+
+int32_t mtlPipelineAsked(int32_t ticket) {
+	os_unfair_lock_lock(&s_compiledLock);
+	int32_t answered = ticket <= s_givenUp || s_compiled[ticket % TICKET_SLOTS].ticket >= ticket;
+	os_unfair_lock_unlock(&s_compiledLock);
+	return answered;
+}
+
+int32_t mtlPipelineKept(int32_t ticket) {
+	int32_t slot = ticket % TICKET_SLOTS;
+	os_unfair_lock_lock(&s_compiledLock);
+	int32_t kept = s_compiled[slot].ticket == ticket && s_compiled[slot].state != nil;
+	os_unfair_lock_unlock(&s_compiledLock);
+	return kept;
+}
+
+MtlPipeline mtlTakePipeline(int32_t ticket) {
+	int32_t slot = ticket % TICKET_SLOTS;
+	id<MTLRenderPipelineState> state = nil;
+	os_unfair_lock_lock(&s_compiledLock);
+	if (ticket > 0 && s_compiled[slot].ticket == ticket) {
+		state = s_compiled[slot].state;
+		s_compiled[slot].state = nil;
+	}
+	os_unfair_lock_unlock(&s_compiledLock);
+	return (MtlPipeline)state;
+}
+
+void mtlGiveUpPipelines(int32_t issued) {
+	os_unfair_lock_lock(&s_compiledLock);
+	s_givenUp = issued;
+	for (int32_t i = 0; i < TICKET_SLOTS; i++) {
+		[s_compiled[i].state release];
+		s_compiled[i].state = nil;
+	}
+	os_unfair_lock_unlock(&s_compiledLock);
+}
 
 void mtlAskPipeline(
 	MtlDevice device,
@@ -534,15 +588,11 @@ void mtlAskPipeline(
 	finishPipeline(vertex, fragment, depthFormat, stencilFormat, sampleCount);
 	[(id<MTLDevice>)device newRenderPipelineStateWithDescriptor:s_pipeline
 		completionHandler:^(id<MTLRenderPipelineState> state, NSError *error) {
-			_Atomic int32_t *slot = &s_compiled[ticket % TICKET_SLOTS];
-			int32_t newest = atomic_load(slot);
-			while (newest < ticket && !atomic_compare_exchange_weak(slot, &newest, ticket)) {}
+			keepCompiled(ticket, state);
 		}];
 	[s_pipeline release];
 	s_pipeline = nil;
 }
-
-int32_t mtlPipelineAsked(int32_t ticket) { return atomic_load(&s_compiled[ticket % TICKET_SLOTS]) >= ticket; }
 
 MtlPipeline mtlNewPipeline(
 	MtlDevice device,

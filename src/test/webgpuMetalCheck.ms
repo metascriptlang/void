@@ -39,6 +39,7 @@ import { mkdir, readFileBytes, writeFile } from "std/fs";
 import { exec } from "std/process";
 import { getCurrentDepthTexture, getCurrentTexture, requestDevice } from "../webgpu/device.ms";
 import { bindStats, mapWaitedFrame, nativeCommandBuffer, nativeQueue, nativeTexture, pendingReleases } from "../webgpu/metal/backend.ms";
+import { mtlPipelineKept } from "../webgpu/metal/metal.h";
 import { shaderBytecodeFromBase64 } from "../shader/dxbc.ms";
 import { glslComputeIr } from "../shader/emit";
 import {
@@ -242,7 +243,12 @@ test "pipelines asked for are compiled on another thread, and are made from what
 		assert turns < 2000;
 		await sleepAsync(1);
 	}
-	for (const count of [1, 4]) { assert flatPipeline(device, module, count).id != 0; }
+	for (const count of [1, 4]) { assert mtlPipelineKept(tickets[count == 1 ? 0 : 1]) != 0; }
+	for (const at of [0, 1]) {
+		let descriptor = flatDescriptor(module, at == 0 ? 1 : 4);
+		descriptor.asked = tickets[at];
+		assert device.createRenderPipeline(descriptor).id != 0 && mtlPipelineKept(tickets[at]) == 0;
+	}
 	const late = device.askRenderPipeline(flatDescriptor(module, 1));
 	assert late > tickets[1];
 	device.destroy();

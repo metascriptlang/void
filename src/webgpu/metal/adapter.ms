@@ -1,3 +1,4 @@
+import { giveUpPipelines } from "./pipeline";
 import {
 	GPUAdapterInfo,
 	GPUDevice,
@@ -90,6 +91,7 @@ export function shutdown(): void {
 	mtlFrameSemaphoreWaitAll();
 	mtlForgetSubmitted();
 	mtlReleaseAllPending();
+	giveUpPipelines();
 	releaseDevice();
 }
 

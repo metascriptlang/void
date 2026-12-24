@@ -162,8 +162,8 @@ MtlPipeline mtlNewPipeline(
 	int32_t depthFormat,
 	int32_t stencilFormat,
 	int32_t sampleCount);
-// Compiles what mtlNewPipeline(the same) will ask for on a thread of Metal's, which keeps the
-// binaries; mtlPipelineAsked answers 1 from then on for `ticket`, which counts up from 1.
+// Compiles what mtlNewPipeline(the same) would make on a thread of Metal's. mtlPipelineAsked answers 1 from then on for `ticket`,
+// which counts up from 1, and mtlTakePipeline gives the pipeline, or NULL where it failed or is no longer kept.
 void mtlAskPipeline(
 	MtlDevice device,
 	MtlFunction vertex,
@@ -173,6 +173,10 @@ void mtlAskPipeline(
 	int32_t sampleCount,
 	int32_t ticket);
 int32_t mtlPipelineAsked(int32_t ticket);
+int32_t mtlPipelineKept(int32_t ticket);
+MtlPipeline mtlTakePipeline(int32_t ticket);
+// Before the device goes: releases what nobody took, and keeps nothing of the first `issued` tickets that ends later.
+void mtlGiveUpPipelines(int32_t issued);
 void mtlReleasePipeline(MtlPipeline pipeline);
 MtlDepthState mtlNewDepthState(
 	MtlDevice device,

@@ -48,7 +48,9 @@ import {
 	mtlNewComputePipeline,
 	mtlNewDepthState,
 	mtlNewPipeline,
+	mtlGiveUpPipelines,
 	mtlPipelineAsked,
+	mtlTakePipeline,
 	mtlPipelineAttribute,
 	mtlPipelineColor,
 	mtlPipelineLabel,
@@ -103,8 +105,7 @@ function describe(descriptor: GPURenderPipelineDescriptor, ref slot: PipelineSlo
 
 let issued: int32 = 0;
 
-// Metal starts at once and answers on a thread of its own; createRenderPipeline then finds the
-// binaries it kept.
+// Metal starts at once and answers on a thread of its own; createRenderPipeline then takes the state.
 export function askRenderPipeline(descriptor: GPURenderPipelineDescriptor): int32 {
 	const s = shaderRecords.slotIndex(descriptor.vertex.module.id);
 	checkedRenderModule(shaders[s].compute != null);
@@ -128,20 +129,25 @@ export function startAskedPipelines(): void {}
 
 export function renderPipelineWaits(ticket: int32): boolean { return mtlPipelineAsked(ticket) == 0; }
 
+export function giveUpPipelines(): void { mtlGiveUpPipelines(issued); }
+
 export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDescriptor): void {
 	const s = shaderRecords.slotIndex(descriptor.vertex.module.id);
 	checkedRenderModule(shaders[s].compute != null);
 	let slot: PipelineSlot = { shader: descriptor.vertex.module.id };
 	describe(descriptor, slot);
 	const pixels = depthPixelsOf(descriptor);
-	slot.state = mtlNewPipeline(
-		device,
-		shaders[s].vertex,
-		shaders[s].fragment,
-		pixels.depth as int32,
-		pixels.stencil as int32,
-		descriptor.multisample.count,
-	);
+	slot.state = mtlTakePipeline(descriptor.asked);
+	if (slot.state == null) {
+		slot.state = mtlNewPipeline(
+			device,
+			shaders[s].vertex,
+			shaders[s].fragment,
+			pixels.depth as int32,
+			pixels.stencil as int32,
+			descriptor.multisample.count,
+		);
+	}
 	if (slot.state == null) {
 		stopWithLog(`newRenderPipelineStateWithDescriptor failed for ${labelOf(descriptor.label)}`);
 	}
