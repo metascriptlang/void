@@ -38,7 +38,11 @@ export {
 	RoundClip, NO_ROUND_CLIP, Clip, NO_CLIP, EMPTY_CLIP, MaskClip, NO_MASK_CLIP, NO_MASK,
 	PaintState, PaintIndex, ScopeRecord, NO_PAINT,
 } from "./displayList/records";
-import { Bounds2D, Color, Transform2D, rgba } from "./types";
+export {
+	SAVED_RUN_FLOATS, DrawContext2D, setContextIssuedHook, contextCount, create, twin, useContext,
+	isDefaultContext, useDefaultContext, currentContext, retireContext, resetContext, contextSerial,
+} from "./displayList/context";
+import { Bounds2D, Color, Transform2D } from "./types";
 import { overlap } from "./boxInterior";
 import { Homography2D, identityHomography } from "./homography";
 import { Mat4 } from "../math/math3d";
@@ -48,11 +52,11 @@ import { zeroFlags } from "./zeros";
 import {
 	COMMAND_FLOATS, commandViewOf, CMD_KIND, CMD_BREAK, CMD_VERTEX_OFFSET, CMD_VERTEX_COUNT,
 	CMD_VIEW, CMD_BLEND, CMD_SAMPLER, SAMPLER_COUNT, CMD_EFFECT, CMD_CLIP_X, CMD_CLIP_Y, CMD_CLIP_W,
-	CMD_CLIP_H, CMD_ARG0, CMD_ARG1, CMD_SHADER, CMD_SHADER_BLOCK, NO_SHADER, CMD_RT_MODE,
-	CMD_CLEAR_R, CMD_CLEAR_G, CMD_CLEAR_B, CMD_CLEAR_A, CMD_PIPELINE, CMD_INSTANCE_OFFSET,
-	CMD_INSTANCE_COUNT, CMD_CLIP_U_X, CMD_CLIP_U_Y, CMD_CLIP_U_MIN, CMD_CLIP_U_MAX, CMD_CLIP_V_X,
-	CMD_CLIP_V_Y, CMD_CLIP_V_MIN, CMD_CLIP_V_MAX, CMD_VIEW_HIGH, CMD_SCOPE, CMD_CLIP_ROUND_U,
-	CMD_CLIP_ROUND_V, CMD_CLIP_RADII, CMD_HOMOGRAPHY, SCOPE_FLOATS, NO_SCOPE,
+	CMD_CLIP_H, CMD_ARG0, CMD_ARG1, CMD_SHADER, CMD_SHADER_BLOCK, CMD_RT_MODE, CMD_CLEAR_R,
+	CMD_CLEAR_G, CMD_CLEAR_B, CMD_CLEAR_A, CMD_PIPELINE, CMD_INSTANCE_OFFSET, CMD_INSTANCE_COUNT,
+	CMD_CLIP_U_X, CMD_CLIP_U_Y, CMD_CLIP_U_MIN, CMD_CLIP_U_MAX, CMD_CLIP_V_X, CMD_CLIP_V_Y,
+	CMD_CLIP_V_MIN, CMD_CLIP_V_MAX, CMD_VIEW_HIGH, CMD_SCOPE, CMD_CLIP_ROUND_U, CMD_CLIP_ROUND_V,
+	CMD_CLIP_RADII, CMD_HOMOGRAPHY, SCOPE_FLOATS, NO_SCOPE,
 } from "./commandFields";
 import { InstanceMode, UI_PARAM_MODE, UiInstance, packChannel } from "./instance";
 import { floatBits, floatOfBits } from "./floatBits";
@@ -71,6 +75,8 @@ import {
 	RoundClip, NO_ROUND_CLIP, Clip, NO_CLIP, MaskClip, PaintState, PaintIndex, ScopeRecord,
 	NO_PAINT,
 } from "./displayList/records";
+import { NO_WATCHED_ROW, DrawContext2D, resetContext, activeContext } from "./displayList/context";
+import { growTo, growWords } from "./displayList/grow";
 
 export const MAX_APP_TEXTURES: int32 = 4;
 export const SHADER_TEXTURE_FLOATS: int32 = 3;
@@ -86,8 +92,6 @@ export function refuseSpriteJoin(shader: int32): void {
 	while ((noJoinShaders.length as int32) <= shader) { noJoinShaders.push(false); }
 	noJoinShaders[shader] = true;
 }
-
-const NO_WATCHED_ROW: int32 = -1;
 
 export enum Program2D {
 	Vertex,
@@ -178,314 +182,6 @@ export function commandHomography(cmds: Readonly<Span<float32>>, base: int32): H
 }
 
 export const NO_REPAINT: int32 = -1;
-
-const TARGET_DEPTH_RESERVED: int32 = 8;
-export const SAVED_RUN_FLOATS: int32 = 5;
-
-export interface DrawContext2D {
-	id: int32;
-	commands: Vec<float32>;
-	effects: Vec<float32>;
-	blocks: Vec<float32>;
-	points: Vec<float32>;
-	indices: Vec<uint32>;
-	uiInstances: Vec<uint32>;
-	spriteInstances: Vec<float32>;
-	targetCommands: Vec<float32>;
-	commandTotal: int32;
-	targetCommandTotal: int32;
-	effectTotal: int32;
-	blockTotal: int32;
-	pointTotal: int32;
-	vertexTotal: int32;
-	uiInstanceTotal: int32;
-	spriteInstanceTotal: int32;
-	targetMarks: Vec<int32>;
-	targetClipSaves: Vec<Clip>;
-	targetClipRecordedSaves: Vec<boolean>;
-	targetScaleSaves: Vec<float32>;
-	targetDepthNow: int32;
-	// The clip the replay is under. A scissor is a command, not a call, so the emitter tracks
-	// what it last recorded and only records a change.
-	clip: Clip;
-	clipRecorded: boolean;
-	renderTargetScale: float32;
-	masks: Vec<MaskClip>;
-	maskTotal: int32;
-	paintStarts: Vec<PaintIndex>;
-	paintEnds: Vec<PaintIndex>;
-	paintStates: Vec<PaintState>;
-	paintSerials: Vec<int32>;
-	paintEnd: PaintIndex;
-	painted: boolean;
-	paintedW: float32;
-	paintedH: float32;
-	paintedDpi: float32;
-	paintedSmooth: boolean;
-	paintedGeneration: int32;
-	paintedTextures: int32;
-	paintedFonts: int32;
-	targetsPending: boolean;
-	uploadAll: boolean;
-	dirtyVertices: boolean;
-	dirtySprites: boolean;
-	dirtyUi: Vec<int32>;
-	dirtyUiTotal: int32;
-	uiSkipped: int32;
-	uiCopied: int32;
-	resetSerial: int32;
-	segmented: boolean;
-	segmentStart: int32;
-	limited: boolean;
-	limit: PaintIndex;
-	spill: PaintIndex;
-	writesRefused: boolean;
-	scopes: Vec<ScopeRecord>;
-	scopeTotal: int32;
-	scopeNow: int32;
-	cameraScope: int32;
-	scopeValues: Vec<float32>;
-	targetScopeSaves: Vec<int32>;
-	originX: float32;
-	originY: float32;
-	runStart: int32;
-	runOpen: boolean;
-	curPipeline: Pipeline;
-	runReason: BreakReason;
-	curView: uint32;
-	curBlend: BlendMode;
-	curSampler: int32;
-	sceneSmooth: boolean;
-	curEffect: int32;
-	curShader: int32;
-	curBlock: int32;
-	curHomography: Homography2D;
-	frameLive: boolean;
-	fbW: float32;
-	fbH: float32;
-	frameDpi: float32;
-	targetsFlushed: boolean;
-	prepared: boolean;
-	preparedFrame: uint32;
-	screenCursor: int32;
-	openingInstances: int32;
-	openingPass: int64;
-	savedView: Vec<uint32>;
-	savedRun: Vec<float32>;
-	savedSize: Vec<float32>;
-	curMat: Mat4;
-	curAdd: Color;
-	curKey: Color;
-	clipStack: Vec<MaskClip>;
-	maskIndices: Vec<int32>;
-	clipDepth: int32;
-	laneRunWasOpen: boolean;
-	scopeDepths: Vec<int32>;
-	saved: Vec<float32>;
-	savedUi: Vec<uint32>;
-	sharedEffects: Vec<boolean>;
-	sharedBlocks: Vec<boolean>;
-	watchedRow: int32;
-	watchedFloats: Vec<float32>;
-	effectBase: int32;
-	laneOrder: Vec<int32>;
-	laneSourceOffsets: Vec<int32>;
-	laneSourceCounts: Vec<int32>;
-	laneOutputs: Vec<int32>;
-	laneOffsets: Vec<int32>;
-	laneOut: Vec<float32>;
-	laneScratch: Vec<float32>;
-	laneScratchUi: Vec<uint32>;
-	laneBySprite: Vec<int32>;
-	laneByUi: Vec<int32>;
-	laneByVertex: Vec<int32>;
-}
-
-let serials: Vec<int32> = [];
-let freeContextIds: Vec<int32> = [];
-
-let contextIssuedHook: ((id: int32) => void) | null = null;
-
-export function setContextIssuedHook(hook: (id: int32) => void): void { contextIssuedHook = hook; }
-export function contextCount(): int32 { return serials.length as int32; }
-
-// Each starts with one record's worth of zeros so that `arr[0]` is always in bounds: a
-// frame that records no effect at all would otherwise index an empty array to take its
-// address. Counts come from the `*Total` variables, never from `.length`, so the seed is
-// invisible to every reader.
-export function create(this typeof DrawContext2D): DrawContext2D {
-	if ((freeContextIds.length as int32) > 0) { return DrawContext2D.twin(freeContextIds.pop()); }
-	serials.push(0);
-	const id: int32 = (serials.length as int32) - 1;
-	if (contextIssuedHook != null) { contextIssuedHook(id); }
-	return DrawContext2D.twin(id);
-}
-
-export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
-	return {
-		id: id,
-		commands: new Array(COMMAND_FLOATS),
-		effects: new Array(EFFECT_FLOATS),
-		blocks: new Array(SHADER_BLOCK_FLOATS),
-		points: new Array(VERTEX_FLOATS),
-		indices: [],
-		uiInstances: new Array(UI_WORDS),
-		spriteInstances: new Array(REC_SPRITE_FLOATS),
-		targetCommands: new Array(COMMAND_FLOATS),
-		commandTotal: 0,
-		targetCommandTotal: 0,
-		effectTotal: 0,
-		blockTotal: 0,
-		pointTotal: 0,
-		vertexTotal: 0,
-		uiInstanceTotal: 0,
-		spriteInstanceTotal: 0,
-		targetMarks: new Array(TARGET_DEPTH_RESERVED),
-		targetClipSaves: new Array(TARGET_DEPTH_RESERVED),
-		targetClipRecordedSaves: new Array(TARGET_DEPTH_RESERVED),
-		targetScaleSaves: new Array(TARGET_DEPTH_RESERVED),
-		targetDepthNow: 0,
-		clip: NO_CLIP,
-		clipRecorded: false,
-		renderTargetScale: 0.0,
-		masks: [],
-		maskTotal: 0,
-		paintStarts: [],
-		paintEnds: [],
-		paintStates: [],
-		paintSerials: [],
-		paintEnd: NO_PAINT,
-		painted: false,
-		paintedW: 0.0,
-		paintedH: 0.0,
-		paintedDpi: 0.0,
-		paintedSmooth: false,
-		paintedGeneration: 0,
-		paintedTextures: 0,
-		paintedFonts: 0,
-		targetsPending: false,
-		uploadAll: false,
-		dirtyVertices: false,
-		dirtySprites: false,
-		dirtyUi: new Array(2),
-		dirtyUiTotal: 0,
-		uiSkipped: 0,
-		uiCopied: 0,
-		resetSerial: 0,
-		segmented: false,
-		segmentStart: 0,
-		limited: false,
-		limit: NO_PAINT,
-		spill: NO_PAINT,
-		writesRefused: false,
-		scopes: [],
-		scopeTotal: 0,
-		scopeNow: NO_SCOPE,
-		cameraScope: NO_SCOPE,
-		scopeValues: new Array(SCOPE_FLOATS),
-		targetScopeSaves: new Array(TARGET_DEPTH_RESERVED),
-		originX: 0.0,
-		originY: 0.0,
-		runStart: 0,
-		runOpen: false,
-		curPipeline: Pipeline.Vertex,
-		runReason: BreakReason.First,
-		curView: 0,
-		curBlend: BlendMode.Alpha,
-		curSampler: 0,
-		sceneSmooth: true,
-		curEffect: NO_EFFECT,
-		curShader: NO_SHADER,
-		curBlock: 0,
-		curHomography: identityHomography(),
-		frameLive: true,
-		fbW: 0.0,
-		fbH: 0.0,
-		frameDpi: 1.0,
-		targetsFlushed: false,
-		prepared: false,
-		preparedFrame: 0,
-		screenCursor: 0,
-		openingInstances: 0,
-		openingPass: 0,
-		savedView: new Array(TARGET_DEPTH_RESERVED),
-		savedRun: new Array(TARGET_DEPTH_RESERVED * SAVED_RUN_FLOATS),
-		savedSize: new Array(TARGET_DEPTH_RESERVED * 4),
-		curMat: NO_COLOR_MATRIX,
-		curAdd: rgba(0.0, 0.0, 0.0, 0.0),
-		curKey: rgba(0.0, 0.0, 0.0, 0.0),
-		clipStack: new Array(16),
-		maskIndices: new Array(16),
-		clipDepth: 0,
-		laneRunWasOpen: false,
-		scopeDepths: [],
-		saved: [],
-		savedUi: [],
-		sharedEffects: [],
-		sharedBlocks: [],
-		watchedRow: NO_WATCHED_ROW,
-		watchedFloats: [],
-		effectBase: 0,
-		laneOrder: [],
-		laneSourceOffsets: [],
-		laneSourceCounts: [],
-		laneOutputs: [],
-		laneOffsets: [],
-		laneOut: [],
-		laneScratch: [],
-		laneScratchUi: [],
-		laneBySprite: [],
-		laneByUi: [],
-		laneByVertex: [],
-	};
-}
-
-export function useContext(next: DrawContext2D): void { activeContext = next; }
-export function isDefaultContext(context: DrawContext2D): boolean {
-	return context === defaultContext;
-}
-export function useDefaultContext(): void { activeContext = defaultContext; }
-export function currentContext(): DrawContext2D { return activeContext; }
-
-export function retireContext(id: int32): void {
-	serials[id] = serials[id] + 1;
-	freeContextIds.push(id);
-	if (activeContext.id == id) { useDefaultContext(); }
-}
-
-export function resetContext(): void {
-	activeContext.commandTotal = 0;
-	activeContext.targetCommandTotal = 0;
-	activeContext.effectTotal = 0;
-	activeContext.blockTotal = 0;
-	activeContext.pointTotal = 0;
-	activeContext.vertexTotal = 0;
-	activeContext.uiInstanceTotal = 0;
-	activeContext.spriteInstanceTotal = 0;
-	activeContext.clipRecorded = false;
-	// The rect too, not only the flag. Leaving it meant the first command of a new frame
-	// carried the last clip of the previous one; `popClip` records (0,0,0,0) at depth zero so
-	// a balanced frame always ended clear and production never noticed, but an unbalanced one
-	// would have scissored to a stale rect - and T1 found it at once, because a snapshot then
-	// depended on which test had run before it in the same process.
-	activeContext.clip = NO_CLIP;
-	activeContext.renderTargetScale = 0.0;
-	activeContext.targetDepthNow = 0;
-	activeContext.maskTotal = 0;
-	activeContext.targetsPending = true;
-	activeContext.uploadAll = true;
-	activeContext.limited = false;
-	activeContext.scopeTotal = 0;
-	activeContext.scopeNow = NO_SCOPE;
-	activeContext.cameraScope = NO_SCOPE;
-	activeContext.dirtyVertices = false;
-	activeContext.dirtySprites = false;
-	activeContext.dirtyUiTotal = 0;
-	serials[activeContext.id] = serials[activeContext.id] + 1;
-	activeContext.resetSerial = serials[activeContext.id];
-}
-
-export function contextSerial(id: int32): int32 { return serials[id]; }
 
 export function pushScope(record: ScopeRecord): int32 {
 	const at: int32 = activeContext.scopeTotal;
@@ -935,14 +631,6 @@ function commandSlot(): int32 {
 	const at: int32 = activeContext.spill.commands;
 	activeContext.spill = { ...activeContext.spill, commands: at + 1 };
 	return at;
-}
-
-function growTo(ref stream: Vec<float32>, length: int32): void {
-	if ((stream.length as int32) < length) { stream.length = length; }
-}
-
-function growWords(ref stream: Vec<uint32>, length: int32): void {
-	if ((stream.length as int32) < length) { stream.length = length; }
 }
 
 export const NO_INSTANCE_CLIP: float32 = 1.0e9;
@@ -2179,6 +1867,3 @@ test "a command carries the pipeline set the replay must bind" {
 	assert commandField(1, CMD_RT_MODE) == 1.0;
 	setRenderTargetMode(false);
 }
-
-const defaultContext: DrawContext2D = DrawContext2D.create();
-let activeContext: DrawContext2D = defaultContext;
