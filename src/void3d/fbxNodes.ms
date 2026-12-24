@@ -429,7 +429,8 @@ function asciiText(bytes: Readonly<Span<uint8>>, ref at: int32): Result<FbxValue
 	value.length = at - value.from;
 	at++;
 	if (value.length <= LONGEST_TEXT) {
-		value.text = textOf(bytes, value.from, value.from + value.length).replaceAll("&quot;", '"');
+		value.text =
+			textOf(bytes, value.from, value.from + value.length).replaceAll("&quot;", "\"");
 	}
 	return Result.ok(value);
 }
