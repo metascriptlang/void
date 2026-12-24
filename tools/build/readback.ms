@@ -576,6 +576,43 @@ const CHECKS: Check[] = [
 		],
 	},
 	{ name: "levelChurn", runs: levelChurn() },
+	{ name: "appMaterialTextures", runs: passes("appMaterial textures:") },
+	{ name: "blockFrame", runs: passes("compressed blocks:") },
+	{ name: "copyAlpha", runs: passes("copy alpha:") },
+	{ name: "drawFrameStats", runs: passes("draw frame stats:") },
+	{ name: "gltfColour", runs: passes("gltf colour:") },
+	{
+		name: "materialLodBias",
+		runs: [
+			...passes("lod bias", [
+				["VOID_LOD_BIAS=0"],
+				["VOID_LOD_BIAS=2"],
+				["VOID_LOD_BIAS=2", "VOID_LOD_LIT=1"],
+			]),
+			refused(["the centre drew .*, not level 2"], ["VOID_LOD_BIAS=0", "VOID_LOD_EXPECT=2"]),
+		],
+	},
+	{ name: "mipFrame", runs: [...passes("mip frame:"), refused(["^FAIL mip frame: stage"], ["VOID_MIP_OFF=1"])] },
+	{
+		name: "particleVisual",
+		runs: bothPresets("VOID_PARTICLE_VISUAL_PIXEL_ART").flatMap((env: string[]): Run[] => [
+			...passes("particle visual:", [env]),
+			...["1", "2", "3"].map(
+				(control: string): Run =>
+					refused(["^FAIL particle visual:"], [...env, `VOID_PARTICLE_VISUAL_CONTROL=${control}`]),
+			),
+		]),
+	},
+	{ name: "pbrCrowdedKey", runs: passes("crowded key") },
+	{ name: "runUniformGuard", runs: passes("run uniform guard") },
+	{
+		name: "skyScreen",
+		runs: [
+			...passes("skyScreen:"),
+			refused(["^FAIL skyScreen: stage"], ["VOID_SKY_SCREEN_UNSCALED=1"]),
+			refused(["recompose refused the kept frame"], ["VOID_SKY_SCREEN_MARK=1"]),
+		],
+	},
 ];
 
 // Each host reads its own backend back: Metal, D3D12, and GL core on Linux, where the build hosts
