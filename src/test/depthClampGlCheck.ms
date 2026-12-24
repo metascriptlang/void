@@ -9,7 +9,6 @@ import "../webgpu/device.ms";
 import { BLUE, GREEN, colourTarget, pixel, vertexBuffer } from "./webgpuFixtures.ms";
 import { drawGreen, greenDescriptor, greenShader, openGlDevice } from "./glTestDevice";
 
-
 function farPipeline(device: GPUDevice, module: GPUShaderModule, clamp: boolean): GPURenderPipeline {
 	let descriptor = greenDescriptor(module, "far");
 	descriptor.primitive.unclippedDepth = clamp;

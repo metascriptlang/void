@@ -9,7 +9,6 @@ import "../webgpu/device.ms";
 import { BLUE, GREEN, SIZE, colourTarget, pixel, vertexBuffer } from "./webgpuFixtures.ms";
 import { drawGreen, greenDescriptor, greenShader, openGlDevice } from "./glTestDevice";
 
-
 function trianglePipeline(device: GPUDevice, module: GPUShaderModule, line: boolean): GPURenderPipeline {
 	let descriptor = greenDescriptor(module, "triangle");
 	descriptor.primitive.polygonMode = line ? "line" : "fill";
