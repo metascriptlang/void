@@ -292,6 +292,7 @@ import "./gltfDocumentCheck";
 import "./gltfPointerCheck";
 import "./physicalShaderCheck";
 import "./physicalMaterialCheck";
+import "./surfaceEffectsCheck";
 import "./coveragePortCheck";
 import "./frameClockPortCheck";
 import "./animationSheetCheck";
