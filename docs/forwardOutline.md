@@ -46,6 +46,10 @@ const frame = renderFrame(forward, items, cameraValues, lightValues,
 if (!frame.ok) { unreachable; }
 ```
 
+The drawing is mixed in last, over the Overlay phase and before FXAA. `OUTLINE_EFFECT` in the list
+of `setEffects` mixes it in there instead, so that the effects after it, and the Overlay phase, draw
+over the lines.
+
 `renderFrame` owns its screen pass and commit as before. Composing callers use
 `prepareFrame` then draw through `drawToScreen` inside caller's screen pass, or `endPrepared`
 when consuming `colorTarget` themselves. In every case `colorTarget` holds final image.
@@ -94,8 +98,8 @@ passes use three extra bases (`OutlineMask`, `OutlineMix`, `OutlineWidth`), belo
 
 ## Cost and acceptance boundary
 
-Enabled path adds four full-resolution targets: lit RGBA8, normals RGBA8, depth, grayscale
-mask RGBA8, plus linear sampler and two fullscreen passes. Existing baseline colour/depth
+Enabled path adds four full-resolution targets: a second colour RGBA8, which FXAA and an app's
+effects share, normals RGBA8, depth, grayscale mask RGBA8, plus linear sampler and two fullscreen passes. Existing baseline colour/depth
 remain owned. Approximate additional attachment storage: 16 bytes × framebuffer pixels when
 depth is 32-bit, excluding driver overhead. MRT adds normal bandwidth; mask performs18 nearest depth/normal reads; mix performs9
 reference FXAA coverage reads plus one lit-image fetch. Widths other than2 lazily add one

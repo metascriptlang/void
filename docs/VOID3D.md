@@ -3563,7 +3563,8 @@ Bevy's: `intensity`, `lowFrequencyBoost`, `lowFrequencyBoostCurvature`, `highPas
 soft `threshold` with `thresholdSoftness` (0, the default, blooms everything), `compositeMode`
 (`EnergyConserving`, the default, or `Additive`) and `maxMipDimension`. An LDR preset, or settings
 out of range, stop by name. **NEW MECHANISM** against Heaps, approved by void-manager 2026-10-09:
-Heaps' 3D renderer has no bloom (only `h2d.filter.Bloom`), so Bevy owns the shape.
+`h3d` has no bloom (only `h2d.filter.Bloom`; the one Heaps' projects use is `hrt/prefab/rfx/Bloom.hx`
+of HeapsIO/hide, a blurred copy added in the tone map), so Bevy owns the shape.
 
 **References, read.** Bevy `157e1ce6bc66fadca9f57260c18a16d743c11ed5`
 `crates/bevy_post_process/src/bloom/`: `bloom.wesl` (`soft_threshold` :23, `karis_average` :40,
