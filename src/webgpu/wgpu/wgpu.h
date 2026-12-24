@@ -132,8 +132,8 @@ WgPipeline wgCreatePipeline(
 	const double *depthBias,
 	const char *label);
 // Compiles what wgCreatePipeline(the same) would make while the page goes on. `ticket` counts up
-// from 1; once wgPipelineAnswered says 1 for it, wgTakePipeline gives the pipeline, or NULL where
-// it failed or is no longer kept.
+// from 1. It ends with one call of wgpu/pipeline.ms wgPipelineAnswer, which owns the pipeline: NULL
+// where the compile failed.
 void wgAskPipeline(
 	WgModule vertex,
 	const char *vertexEntry,
@@ -145,11 +145,7 @@ void wgAskPipeline(
 	const double *depthBias,
 	const char *label,
 	int32_t ticket);
-int32_t wgPipelinesCompiling(void);
 int32_t wgProcessors(void);
-int32_t wgPipelineAnswered(int32_t ticket);
-void wgGiveUpPipeline(int32_t ticket);
-WgPipeline wgTakePipeline(int32_t ticket);
 void wgReleasePipeline(WgPipeline pipeline);
 WgPipeline wgCreateComputePipeline(
 	WgModule module,

@@ -37,10 +37,7 @@ int32_t wgSetup(void *native) {
 	return 1;
 }
 
-static void forgetTickets(void);
-
 void wgShutdown(void) {
-	forgetTickets();
 	if (pass) wgpuRenderPassEncoderRelease(pass);
 	if (computePass) wgpuComputePassEncoderRelease(computePass);
 	if (commands) wgpuCommandBufferRelease(commands);
@@ -459,65 +456,22 @@ static WGPUPipelineLayout pipelineLayoutOf(WgLayout uniformLayout, WgLayout reso
 	return wgpuDeviceCreatePipelineLayout(device, &desc);
 }
 
-enum { TICKET_SLOTS = 256 };
-
-// The newest ticket answered in each slot, with its pipeline until wgTakePipeline hands it over.
-// A ticket whose slot a later one covers reads as answered without a pipeline.
-static struct { int32_t ticket; WGPURenderPipeline pipeline; } asked[TICKET_SLOTS];
-static int32_t compiling;
-static uintptr_t askedDevice;
-
-static void answerTicket(int32_t ticket, WGPURenderPipeline pipeline) {
-	int32_t slot = ticket % TICKET_SLOTS;
-	if (asked[slot].ticket > ticket) {
-		if (pipeline) wgpuRenderPipelineRelease(pipeline);
-		return;
-	}
-	if (asked[slot].pipeline) wgpuRenderPipelineRelease(asked[slot].pipeline);
-	asked[slot].ticket = ticket;
-	asked[slot].pipeline = pipeline;
-}
-
-static void forgetTickets(void) {
-	for (int32_t i = 0; i < TICKET_SLOTS; i++) {
-		if (asked[i].pipeline) wgpuRenderPipelineRelease(asked[i].pipeline);
-		asked[i].pipeline = NULL;
-	}
-	compiling = 0;
-	askedDevice++;
-}
+// wgpu/pipeline.ms.
+void wgPipelineAnswer(int32_t ticket, WgPipeline pipeline);
 
 static void onPipelineCompiled(
 	WGPUCreatePipelineAsyncStatus status,
 	WGPURenderPipeline pipeline,
 	WGPUStringView message,
 	void *ticket,
-	void *askingDevice) {
+	void *unused) {
 	(void)status;
 	(void)message;
-	if ((uintptr_t)askingDevice != askedDevice) {
-		if (pipeline) wgpuRenderPipelineRelease(pipeline);
-		return;
-	}
-	compiling--;
-	answerTicket((int32_t)(intptr_t)ticket, pipeline);
+	(void)unused;
+	wgPipelineAnswer((int32_t)(intptr_t)ticket, (WgPipeline)pipeline);
 }
-
-int32_t wgPipelinesCompiling(void) { return compiling; }
 
 int32_t wgProcessors(void) { return emscripten_num_logical_cores(); }
-
-int32_t wgPipelineAnswered(int32_t ticket) { return asked[ticket % TICKET_SLOTS].ticket >= ticket; }
-
-void wgGiveUpPipeline(int32_t ticket) { answerTicket(ticket, NULL); }
-
-WgPipeline wgTakePipeline(int32_t ticket) {
-	int32_t slot = ticket % TICKET_SLOTS;
-	if (ticket == 0 || asked[slot].ticket != ticket) return NULL;
-	WGPURenderPipeline pipeline = asked[slot].pipeline;
-	asked[slot].pipeline = NULL;
-	return (WgPipeline)pipeline;
-}
 
 // With a ticket above 0 the browser compiles the pipeline and answers later, and this returns NULL.
 static WGPURenderPipeline createPipeline(
@@ -613,15 +567,13 @@ static WGPURenderPipeline createPipeline(
 			answer.mode = WGPUCallbackMode_AllowSpontaneous;
 			answer.callback = onPipelineCompiled;
 			answer.userdata1 = (void *)(intptr_t)ticket;
-			answer.userdata2 = (void *)askedDevice;
-			compiling++;
 			wgpuDeviceCreateRenderPipelineAsync(device, &desc, answer);
 		} else {
 			pipeline = wgpuDeviceCreateRenderPipeline(device, &desc);
 		}
 		wgpuPipelineLayoutRelease(layout);
 	} else if (ticket > 0) {
-		answerTicket(ticket, NULL);
+		wgPipelineAnswer(ticket, NULL);
 	}
 	return pipeline;
 }

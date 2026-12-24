@@ -19,7 +19,7 @@ import { cachedCanvas } from "../validate.ms";
 import { Limit, WGPUFeatureName, checkMirroredConstants } from "./constants";
 import { formatInfo } from "./conv";
 import { stop, stopOnMember } from "./stop";
-import { dropWaiting } from "../askedPipelines.ms";
+import { dropAskedPipelines } from "./pipeline";
 import { wgAdapterIsFallback, wgHasFeature, wgLimit, wgSetup, wgShutdown } from "./wgpu.h";
 
 @passC("--use-port=emdawnwebgpu");
@@ -50,7 +50,7 @@ export function formatRenderable(format: GPUTextureFormat): boolean {
 }
 
 export function shutdown(): void {
-	dropWaiting();
+	dropAskedPipelines();
 	wgShutdown();
 }
 

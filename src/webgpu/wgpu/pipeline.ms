@@ -70,15 +70,13 @@ import {
 	wgAskPipeline,
 	wgCreateComputePipeline,
 	wgCreatePipeline,
-	wgGiveUpPipeline,
-	wgPipelineAnswered,
-	wgPipelinesCompiling,
 	wgProcessors,
 	wgReleaseComputePipeline,
 	wgReleasePipeline,
-	wgTakePipeline,
 } from "./wgpu.h";
-import { mostCompiling, queuePipeline, startWaiting } from "../askedPipelines.ms";
+import {
+	answerPipeline, dropPipelines, giveUpPipeline, mostCompiling, pipelineWaits, queuePipeline, startWaiting,
+} from "../askedPipelines.ms";
 
 struct PipelineSlot {
 	shader: uint32;
@@ -115,6 +113,36 @@ function partsOf(descriptor: GPURenderPipelineDescriptor): PipelineParts {
 	return { state: state, depthBias: depthBias };
 }
 
+struct MadePipeline {
+	ticket: int32;
+	native: Ptr<WgPipelineImpl>;
+}
+
+// What each ticket left until createRenderPipeline takes it.
+let made: Vec<MadePipeline> = [];
+
+@exportName("wgPipelineAnswer")
+export function takeAnswer(ticket: int32, native: Ptr<WgPipelineImpl>): void {
+	if (!answerPipeline(ticket)) { wgReleasePipeline(native); }
+	else if (native != null) { made.push({ ticket: ticket, native: native }); }
+	startAskedPipelines();
+}
+
+export function dropAskedPipelines(): void {
+	dropPipelines();
+	for (const kept of made) { wgReleasePipeline(kept.native); }
+	made = [];
+}
+
+function takeMade(ticket: int32): Ptr<WgPipelineImpl> {
+	giveUpPipeline(ticket);
+	const at = made.findIndex((kept) => kept.ticket == ticket);
+	if (at < 0) { return null as unknown as Ptr<WgPipelineImpl>; }
+	const native = made[at].native;
+	made.splice(at, 1);
+	return native;
+}
+
 function askNow(ticket: int32, descriptor: GPURenderPipelineDescriptor): void {
 	const s = shaderRecords.slotIndex(descriptor.vertex.module.id);
 	const parts = partsOf(descriptor);
@@ -138,19 +166,18 @@ export function askRenderPipeline(descriptor: GPURenderPipelineDescriptor): int3
 }
 
 export function startAskedPipelines(): void {
-	const free = mostCompiling(wgProcessors()) - wgPipelinesCompiling();
-	startWaiting(free, askNow, (ticket) => { wgGiveUpPipeline(ticket); });
+	startWaiting(mostCompiling(wgProcessors()), askNow);
 }
 
 export function renderPipelineWaits(ticket: int32): boolean {
 	startAskedPipelines();
-	return wgPipelineAnswered(ticket) == 0;
+	return pipelineWaits(ticket);
 }
 
 export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDescriptor): void {
 	const s = shaderRecords.slotIndex(descriptor.vertex.module.id);
 	checkedRenderModule(shaders[s].compute != null);
-	let native: Ptr<WgPipelineImpl> = wgTakePipeline(descriptor.asked);
+	let native: Ptr<WgPipelineImpl> = takeMade(descriptor.asked);
 	if (native == null) {
 		const parts = partsOf(descriptor);
 		native = wgCreatePipeline(

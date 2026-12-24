@@ -53,7 +53,9 @@ import {
 } from "./native";
 import { ShaderSlot, shaders } from "./shader";
 import { stopOnMember } from "./stop";
-import { dropWaiting, mostCompiling, queuePipeline, startWaiting } from "../askedPipelines.ms";
+import {
+	answerPipeline, dropPipelines, giveUpPipeline, mostCompiling, pipelineWaits, queuePipeline, startWaiting,
+} from "../askedPipelines.ms";
 
 struct PipelineSlot {
 	shader: uint32;
@@ -271,17 +273,12 @@ function toJs(this descriptor: GPURenderPipelineDescriptor): Js {
 	return labelled(native, descriptor.label);
 }
 
-// What each ticket left until createRenderPipeline takes it: NONE where it failed.
-let answered: Map<int32, Js> = new Map();
-let compiling: int32 = 0;
-let askedDevice: int32 = 0;
+// What each ticket left until createRenderPipeline takes it.
+let made: Map<int32, Js> = new Map();
 
-// What was asked of a lost device is asked again of the next one.
 export function dropAskedPipelines(): void {
-	dropWaiting();
-	answered = new Map();
-	compiling = 0;
-	askedDevice++;
+	dropPipelines();
+	made = new Map();
 }
 
 extern function processors(): int32 from "((navigator.hardwareConcurrency??8)|0)";
@@ -292,12 +289,9 @@ extern function compileInto(
 ): void from "((d,p,a)=>{d.createRenderPipelineAsync(p).then(a,()=>a(null))})(#,#,#)";
 
 function askNow(ticket: int32, descriptor: GPURenderPipelineDescriptor): void {
-	const asking = askedDevice;
-	compiling++;
 	compileInto(device, descriptor.toJs(), (pipeline: Js): void => {
-		if (asking != askedDevice) { return; }
-		compiling--;
-		answered.set(ticket, pipeline);
+		if (answerPipeline(ticket) && !isNone(pipeline)) { made.set(ticket, pipeline); }
+		startAskedPipelines();
 	});
 }
 
@@ -307,12 +301,12 @@ export function askRenderPipeline(descriptor: GPURenderPipelineDescriptor): int3
 }
 
 export function startAskedPipelines(): void {
-	startWaiting(mostCompiling(processors()) - compiling, askNow, (ticket) => { answered.set(ticket, NONE); });
+	startWaiting(mostCompiling(processors()), askNow);
 }
 
 export function renderPipelineWaits(ticket: int32): boolean {
 	startAskedPipelines();
-	return !answered.has(ticket);
+	return pipelineWaits(ticket);
 }
 
 export function createRenderPipeline(
@@ -320,8 +314,9 @@ export function createRenderPipeline(
 	descriptor: GPURenderPipelineDescriptor,
 ): void {
 	checkedRenderModule(shaders[shaderRecords.slotIndex(descriptor.vertex.module.id)].isCompute);
-	const kept: Js = answered.get(descriptor.asked) ?? NONE;
-	answered.delete(descriptor.asked);
+	const kept: Js = made.get(descriptor.asked) ?? NONE;
+	made.delete(descriptor.asked);
+	giveUpPipeline(descriptor.asked);
 	put(pipelines, id, {
 		shader: descriptor.vertex.module.id,
 		native: isNone(kept) ? device.createRenderPipeline(descriptor.toJs()) : kept,
