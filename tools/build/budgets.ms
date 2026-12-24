@@ -82,7 +82,7 @@ const FRAME: [string, string][] = [
 			"emitLabel emitStyledImage localBounds boxRenderBounds animFrame placedBounds " +
 			"cellBounds emitImage appendTile quadTile rewriteTile drawScaleGrid " +
 			"sharedGlyphView renderScaleGrid showsEditing faded segmentBox emitRunBox " +
-			"emitRunLine emitDecorations neighbourSpan emitSelection emitCaret emitTiles " +
+			"emitRunLine emitDecorations neighbourSpan emitHighlights emitCaret emitTiles " +
 			"cellMatrix tileBounds drawnEnd tileTint retilable queueRetile retileRow " +
 			"lanesFor laneParent openLanes closeEnclosure closeLanes remapLaneRows " +
 			"checkNoOverlap",
