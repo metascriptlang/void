@@ -1,5 +1,6 @@
 import { Vec3, vec3, identity } from "../../math/math3d";
 import { PassState, passState } from "../../gpu/door";
+import { stop } from "../stop";
 import { DrawContext } from "../draw/context";
 import { Slots, LAST_GENERATION, vacate } from "../slots";
 import { CullingCollider } from "../frustum";
@@ -16,8 +17,7 @@ let sceneSerials: int32 = 0;
 export function create(this typeof Scene3D, context: DrawContext): Scene3D {
 	context.requireOpen("Scene3D.create");
 	if (sceneSerials == LAST_GENERATION) {
-		console.log("void3d: Scene3D.create has no serial left for a new scene");
-		unreachable;
+		stop("Scene3D.create has no serial left for a new scene");
 	}
 	sceneSerials = sceneSerials + 1;
 	let scene: Scene3D = {
@@ -84,10 +84,7 @@ function ownedRows(scene: Scene3D): int32 {
 
 export function closeScene(scene: Scene3D): void {
 	if (scene.closed) { stopOnClosed("closeScene"); }
-	if (passState() != PassState.None) {
-		console.log("void3d: closeScene with a pass open; endPass ends it");
-		unreachable;
-	}
+	if (passState() != PassState.None) { stop("closeScene with a pass open; endPass ends it"); }
 	const count: int32 = ownedRows(scene);
 	checkPins(scene, count, "closeScene");
 	for (let i = 0; i < count; i++) {

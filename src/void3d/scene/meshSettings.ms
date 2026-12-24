@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { DrawContext } from "../draw/context";
 import { elementCount } from "../draw/gpuMesh";
 import { MeshId, MaterialId } from "../draw/handles";
@@ -23,10 +24,7 @@ export function setMeshOf(scene: Scene3D, id: NodeId3D, mesh: MeshId): Result<in
 	const row: int32 = scene.nodes[node].payload;
 	const shown: MeshId = scene.meshes[row].mesh;
 	if (scene.meshes[row].morph !== null) {
-		console.log(
-			"void3d: setMeshOf on a morph node, whose targets move the mesh it was added with",
-		);
-		unreachable;
+		stop("setMeshOf on a morph node, whose targets move the mesh it was added with");
 	}
 	const lod = scene.meshes[row].lod;
 	if (lod !== null && (!context.hasMesh(mesh) ||
@@ -132,7 +130,6 @@ export function setMeshRange(
 }
 
 function stopOnRowlessMaterial(node: int32): void {
-	console.log(`void3d: setMaterialOf on instanced node ${node} with a program that reads no ` +
+	stop(`setMaterialOf on instanced node ${node} with a program that reads no ` +
 		"instance rows; setMeshInstances(null) first");
-	unreachable;
 }

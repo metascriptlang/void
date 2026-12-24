@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { DrawContext } from "../draw/context";
 import { tallyMaterialPin, clearMaterialTally } from "../draw/materials";
 import { tallyMeshPin, clearMeshTally } from "../draw/meshHolders";
@@ -34,6 +35,5 @@ export function checkPins(scene: Scene3D, count: int32, call: string): void {
 }
 
 export function stopOnPinTaken(call: string): void {
-	console.log(`void3d: ${call} found a node's pin taken through the context`);
-	unreachable;
+	stop(`${call} found a node's pin taken through the context`);
 }

@@ -2,6 +2,7 @@
 // in storage, or on the CPU, into a mesh of the node's own. As in the reference the GPU does it
 // where it can (bevy_pbr render/morph.rs), and the mesh is then shared by every node that draws it.
 
+import { stop } from "../stop";
 import { MorphInstance, MeshTargets } from "../draw/meshTargets";
 import { targetsOf } from "../draw/meshHolders";
 import { DrawContext } from "../draw/context";
@@ -145,6 +146,5 @@ export function syncStoredMorph(scene: Scene3D, row: int32, morph: SceneMorph): 
 }
 
 function stopOnRefusedMesh(row: int32): never {
-	console.log(`void3d: the mesh of morph node row ${row} could not be deformed or uploaded`);
-	unreachable;
+	stop(`the mesh of morph node row ${row} could not be deformed or uploaded`);
 }

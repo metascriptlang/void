@@ -1,4 +1,5 @@
 import { identity } from "../../math/math3d";
+import { stop } from "../stop";
 import { claim } from "../slots";
 import { DEFAULT_LAYERS } from "../layers";
 import { NodeFlag, NO_NODE_3D, NodeKind, Transform3D, NodeId3D, Object3D } from "./node";
@@ -86,8 +87,7 @@ export function unlink(scene: Scene3D, index: int32): void {
 }
 
 function stopOnMove(call: string, reason: string): void {
-	console.log(`void3d: ${call} ${reason}`);
-	unreachable;
+	stop(`${call} ${reason}`);
 }
 
 function placeNode(

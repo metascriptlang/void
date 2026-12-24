@@ -1,4 +1,5 @@
 import { Vec3, Mat4 } from "../../math/math3d";
+import { stop } from "../stop";
 import { DrawContext } from "../draw/context";
 import { MeshId, MaterialId } from "../draw/handles";
 import { Slots } from "../slots";
@@ -118,15 +119,13 @@ function stopOnDeadId(this scene: Scene3D, id: NodeId3D, call: string): int32 {
 	if (scene.closed) { stopOnClosed(call); }
 	const rows: int32 = scene.slots.generations.length as int32;
 	if (id.index < 0 || id.index >= rows) {
-		console.log(`void3d: ${call} on node id ${id.index}, which names no node of this scene`);
-		unreachable;
+		stop(`${call} on node id ${id.index}, which names no node of this scene`);
 	}
 	if (id.scene != scene.serial) { stopOnForeignNode(id, call); }
-	console.log(
-		`void3d: ${call} on stale node ${id.index}: the handle has generation ` +
+	stop(
+		`${call} on stale node ${id.index}: the handle has generation ` +
 		`${id.generation}, the row ${scene.slots.generations[id.index]}`,
 	);
-	unreachable;
 }
 
 export function kindRow(this scene: Scene3D, id: NodeId3D, kind: NodeKind, call: string): int32 {
@@ -141,16 +140,14 @@ export function payloadRow(this scene: Scene3D, id: NodeId3D, kind: NodeKind, ca
 }
 
 export function stopOnClosed(call: string): void {
-	console.log(`void3d: ${call} on a scene that was closed`);
-	unreachable;
+	stop(`${call} on a scene that was closed`);
 }
 
 function stopOnWrongKind(this scene: Scene3D, row: int32, kind: NodeKind, call: string): int32 {
-	console.log(
-		`void3d: ${call} asked of a ${scene.nodes[row].kind.toString()} node ${row}; ` +
+	stop(
+		`${call} asked of a ${scene.nodes[row].kind.toString()} node ${row}; ` +
 		`only a ${kind.toString()} node has it`,
 	);
-	unreachable;
 }
 
 export function rootId(this scene: Scene3D): NodeId3D {
@@ -172,6 +169,5 @@ export function requireOwn(this scene: Scene3D, id: NodeId3D, call: string): voi
 }
 
 function stopOnForeignNode(id: NodeId3D, call: string): void {
-	console.log(`void3d: ${call} on node ${id.index} of another scene`);
-	unreachable;
+	stop(`${call} on node ${id.index} of another scene`);
 }

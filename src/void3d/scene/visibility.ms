@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { CullingCollider, CullingColliderError, validateCullingCollider } from "../frustum";
 import { layerBit, layersEnable, layersDisable, layersToggle } from "../layers";
 import { NodeFlag, NodeId3D } from "./node";
@@ -50,8 +51,7 @@ export function setCullingCollider(
 }
 
 function stopOnBadCollider(error: CullingColliderError): void {
-	console.log(`void3d: setCullingCollider refuses a ${error.toString()} collider`);
-	unreachable;
+	stop(`setCullingCollider refuses a ${error.toString()} collider`);
 }
 
 export function cullingColliderOf(this scene: Scene3D, id: NodeId3D): CullingCollider | null {

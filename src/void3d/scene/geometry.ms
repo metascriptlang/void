@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { SkinGeometryError, syncBounds, boundsCurrent, setSourceVertices } from "../skinGeometry";
 import { syncSkinPose, jointsMoved } from "../skinPose";
 import {
@@ -96,6 +97,5 @@ export function syncSceneMorphGeometry(scene: Scene3D): Result<int32, MorphGeome
 }
 
 export function stopOnSyncError(call: string, error: SceneSyncError): void {
-	console.log(`void3d: ${call} cannot publish ${error.toString()} geometry`);
-	unreachable;
+	stop(`${call} cannot publish ${error.toString()} geometry`);
 }

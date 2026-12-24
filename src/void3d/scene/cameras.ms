@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { Camera3D, CameraError, rotationOfBasis } from "../camera";
 import { DEFAULT_LAYERS } from "../layers";
 import { NO_NODE_3D, NodeKind, Transform3D, NodeId3D } from "./node";
@@ -47,8 +48,7 @@ function cameraRow(scene: Scene3D, id: NodeId3D, call: string): int32 {
 }
 
 function stopOnUnboundCamera(id: NodeId3D, call: string): int32 {
-	console.log(`void3d: ${call} on node ${id.index} without a camera binding`);
-	unreachable;
+	stop(`${call} on node ${id.index} without a camera binding`);
 }
 
 export function setCameraOf(scene: Scene3D, id: NodeId3D, camera: Camera3D): void {
