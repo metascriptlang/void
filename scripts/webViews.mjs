@@ -204,6 +204,7 @@ async function refused(backend) {
 
 // tests/web/textFocus.ms: a copy from a key event leaves the hidden textarea, the one an IME composes
 // into, focused, and the app hears of no focus change; a blur of the window itself still reaches it.
+// While another field of the page has the focus the app hears no key and no paste, and is told so.
 async function typing(backend) {
 	const s = await chrome.newPage(lineOf);
 	await s.send('Runtime.enable');
@@ -217,6 +218,12 @@ async function typing(backend) {
 	const press = (type, key, code, modifiers) => s.send('Input.dispatchKeyEvent', {
 		type, key, code: `Key${key.toUpperCase()}`, windowsVirtualKeyCode: code, modifiers,
 	});
+	const click = async () => {
+		for (const type of ['mousePressed', 'mouseReleased']) {
+			await s.send('Input.dispatchMouseEvent', { type, x: 100, y: 100, button: 'left', clickCount: 1 });
+		}
+		await evaluate(s, `new Promise((done) => setTimeout(done, 0))`);
+	};
 	try {
 		await s.send('Page.navigate', { url: `${baseUrl}/${backend}/textFocus.html` });
 		for (let waited = 0; waited < 30000 && !s.logs.includes('typing: ready'); waited += 100) await sleep(100);
@@ -238,6 +245,37 @@ async function typing(backend) {
 		const blur = s.logs.length;
 		await evaluate(s, `window.dispatchEvent(new FocusEvent('blur')); true`);
 		says('a blur of the window releases the held key and is told', heard(blur) === 'typing: key 66 up, typing: unfocused', heard(blur));
+		await evaluate(s, `window.dispatchEvent(new FocusEvent('focus')); true`);
+
+		const stroke = async () => { await press('rawKeyDown', 'b', 66, 0); await press('keyUp', 'b', 66, 0); await evaluate(s, 'true'); };
+		await press('rawKeyDown', 'b', 66, 0);
+		const left = s.logs.length;
+		await evaluate(s, `document.getElementById('field').focus(); true`);
+		says('a field of the page that takes the focus releases the held key and is told', heard(left) === 'typing: key 66 up, typing: unfocused', heard(left));
+		const beside = s.logs.length;
+		await stroke();
+		await evaluate(s, `document.getElementById('field').dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: new DataTransfer() })); true`);
+		says('a key and a paste of that field stay in it', heard(beside) === '', heard(beside));
+
+		const back = s.logs.length;
+		await click();
+		await stroke();
+		says('a click on the canvas takes the keyboard back', heard(back) === 'typing: focused, typing: key 66 up', heard(back));
+
+		await evaluate(s, `document.getElementById('gone').focus(); true`);
+		const removed = s.logs.length;
+		await evaluate(s, `document.getElementById('gone').remove(); true`);
+		await stroke();
+		says('a focused field the page removes gives the keyboard back', heard(removed) === 'typing: focused, typing: key 66 up', heard(removed));
+
+		await press('rawKeyDown', 't', 84, 0);
+		await press('keyUp', 't', 84, 0);
+		await evaluate(s, `document.getElementById('field').focus(); true`);
+		const plain = s.logs.length;
+		await click();
+		await stroke();
+		const at = await evaluate(s, `document.activeElement.tagName`);
+		says('a click takes the keyboard back with text input off', heard(plain) === 'typing: focused, typing: key 66 up' && at === 'BODY', `${heard(plain)}, focus on ${at}`);
 	} finally {
 		await s.close();
 	}

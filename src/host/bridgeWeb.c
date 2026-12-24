@@ -74,7 +74,13 @@ EM_JS(void, voidJsImeSetup, (int preedit, int textInput), {
 		if (e.key === 'Tab') e.preventDefault();
 	});
 	canvas.addEventListener('pointerdown', () => {
-		if (Module.voidImeOn) setTimeout(() => input.focus({ preventScroll: true }), 0);
+		if (Module.voidImeOn) {
+			setTimeout(() => input.focus({ preventScroll: true }), 0);
+			return;
+		}
+		canvas.focus({ preventScroll: true });
+		const at = canvas.getRootNode().activeElement ?? document.activeElement;
+		if (at && at !== canvas) at.blur();
 	});
 	Module.voidImeInput = input;
 	Module.voidImeOn = false;

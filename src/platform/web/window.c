@@ -21,6 +21,8 @@
 static struct {
 	VoidWebDesc desc;
 	uint16_t mouseButtons;
+	bool focusInPage;
+	bool copying;
 #if defined(VOID_WGPU)
 	struct {
 		WGPUInstance instance;
@@ -365,7 +367,49 @@ static void initGpu(void) {
 
 EM_JS_DEPS(voidWebWindow, "$findCanvasEventTarget,$specialHTMLTargets,$withStackSave,$stringToUTF8OnStack");
 
+static void releaseKey(VoidKeyCode key) {
+	if (!voidWindowEventsEnabled()) return;
+	voidWindowInitEvent(VOID_EVENT_KEY_UP);
+	voidWindow.event.keyCode = key;
+	voidWindowCallEvent();
+}
+
+static void tellFocus(bool focused) {
+	if (!focused) voidKeysHeldRelease(&voidWindow.keysHeld, releaseKey);
+	voidWindowAppEvent(focused ? VOID_EVENT_FOCUSED : VOID_EVENT_UNFOCUSED);
+}
+
+EM_JS(int, voidJsPageHasFocus, (void), {
+	const canvas = Module.voidWebTarget;
+	const at = canvas.getRootNode().activeElement ?? document.activeElement;
+	return at && at !== canvas && at !== Module.voidImeInput && at !== document.body && at !== document.documentElement ? 1 : 0;
+});
+
+EMSCRIPTEN_KEEPALIVE int voidWebFollowFocus(void) {
+	if (!voidWindowEventsEnabled() || s.copying) return s.focusInPage;
+	const bool inPage = voidJsPageHasFocus() != 0;
+	if (inPage != s.focusInPage) {
+		s.focusInPage = inPage;
+		tellFocus(!inPage);
+	}
+	return inPage;
+}
+
+EM_JS(void, voidJsAddFocusListeners, (void), {
+	Module.voidFocusMoved = (event) => {
+		if (event.type === 'focusin' || event.relatedTarget === null) _voidWebFollowFocus();
+	};
+	document.addEventListener('focusin', Module.voidFocusMoved);
+	document.addEventListener('focusout', Module.voidFocusMoved);
+});
+
+EM_JS(void, voidJsRemoveFocusListeners, (void), {
+	document.removeEventListener('focusin', Module.voidFocusMoved);
+	document.removeEventListener('focusout', Module.voidFocusMoved);
+});
+
 EMSCRIPTEN_KEEPALIVE void voidWebOnPaste(const char *utf8) {
+	if (voidWebFollowFocus()) return;
 	free(voidWindow.clipboard);
 	voidWindow.clipboard = strdup(utf8);
 	if (voidWindow.clipboard == NULL) fail("strdup for the pasted text");
@@ -645,7 +689,7 @@ static bool wheelCallback(int type, const EmscriptenWheelEvent *e, void *userDat
 
 static bool keyCallback(int type, const EmscriptenKeyboardEvent *e, void *userData) {
 	(void)userData;
-	if (!voidWindowEventsEnabled()) return false;
+	if (!voidWindowEventsEnabled() || voidWebFollowFocus()) return false;
 	VoidAppEventType eventType;
 	switch (type) {
 		case EMSCRIPTEN_EVENT_KEYDOWN: eventType = VOID_EVENT_KEY_DOWN; break;
@@ -699,18 +743,11 @@ static bool touchCallback(int type, const EmscriptenTouchEvent *e, void *userDat
 	return true;
 }
 
-static void releaseKey(VoidKeyCode key) {
-	if (!voidWindowEventsEnabled()) return;
-	voidWindowInitEvent(VOID_EVENT_KEY_UP);
-	voidWindow.event.keyCode = key;
-	voidWindowCallEvent();
-}
-
 static bool focusCallback(int type, const EmscriptenFocusEvent *e, void *userData) {
 	(void)e;
 	(void)userData;
-	if (type != EMSCRIPTEN_EVENT_FOCUS) voidKeysHeldRelease(&voidWindow.keysHeld, releaseKey);
-	voidWindowAppEvent(type == EMSCRIPTEN_EVENT_FOCUS ? VOID_EVENT_FOCUSED : VOID_EVENT_UNFOCUSED);
+	if (voidWebFollowFocus()) return false;
+	tellFocus(type == EMSCRIPTEN_EVENT_FOCUS);
 	return true;
 }
 
@@ -734,9 +771,11 @@ static void setEventHandlers(bool on) {
 	if (on) {
 		voidJsAddClipboardListener();
 		voidJsAddDropListeners();
+		voidJsAddFocusListeners();
 	} else {
 		voidJsRemoveClipboardListener();
 		voidJsRemoveDropListeners();
+		voidJsRemoveFocusListeners();
 	}
 	// Not in the capture phase, where the window also hears every element of the page (SDL 21fc76c
 	// SDL_emscriptenevents.c:1423).
@@ -750,8 +789,10 @@ static void setEventHandlers(bool on) {
 }
 
 static void frameUnlessHeld(void) {
-	if (!voidWindow.initCalled && !voidWebFirstFrameReady()) return;
+	const bool first = !voidWindow.initCalled;
+	if (first && !voidWebFirstFrameReady()) return;
 	voidWindowFrame();
+	if (first) voidWebFollowFocus();
 }
 
 static bool animationFrame(double time, void *userData) {
@@ -811,7 +852,11 @@ void voidWebRun(const VoidWebDesc *desc) {
 int voidWebSampleCount(void) { return s.desc.sampleCount; }
 void voidWebConsumeEvent(void) { voidWindow.eventConsumed = true; }
 void voidWindowSetTitle(const char *title) { voidJsSetDocumentTitle(title); }
-void voidWindowSetClipboard(const char *utf8) { voidJsWriteClipboard(utf8); }
+void voidWindowSetClipboard(const char *utf8) {
+	s.copying = true;
+	voidJsWriteClipboard(utf8);
+	s.copying = false;
+}
 const char *voidWindowClipboard(void) { return voidWindow.clipboard ? voidWindow.clipboard : ""; }
 
 void voidWindowSetCursor(int cursor) {

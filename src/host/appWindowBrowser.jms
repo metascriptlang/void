@@ -50,7 +50,9 @@ class BrowserWindow extends AppWindowPlatform {
 	}
 
 	initDone(): void {
-		this.running("initDone").state.initCalled = true;
+		const live = this.running("initDone");
+		live.state.initCalled = true;
+		live.followFocus();
 	}
 
 	resized(size: CanvasSize): void {
@@ -105,7 +107,14 @@ class BrowserWindow extends AppWindowPlatform {
 		return this.running("frameDuration").state.timing.smoothDt;
 	}
 	setClipboard(text: string): void {
+		const live = this.live;
+		if (live === null) {
+			writeClipboard(text);
+			return;
+		}
+		live.copying = true;
 		writeClipboard(text);
+		live.copying = false;
 	}
 	clipboard(): string {
 		return this.running("clipboard").state.clipboard;

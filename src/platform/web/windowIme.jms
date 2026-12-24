@@ -28,6 +28,9 @@ extern function focusLater(
 extern function blurIfFocused(
 	input: Js,
 ): void from "((i)=>{if(document.activeElement===i)i.blur();})(#)";
+extern function takeFocus(
+	canvas: Js,
+): void from "((c)=>{c.focus({preventScroll:true});const at=c.getRootNode().activeElement??document.activeElement;if(at&&at!==c)at.blur();})(#)";
 extern function placeInput(
 	input: Js,
 	canvas: Js,
@@ -143,6 +146,8 @@ export class WindowIme {
 		this.add(this.canvas, "pointerdown", (event: Js): boolean => {
 			if (this.on) {
 				focusLater(input);
+			} else {
+				takeFocus(this.canvas);
 			}
 			return false;
 		});

@@ -70,6 +70,11 @@ extern function setCursorStyle(
 extern function clipboardText(
 	event: Js,
 ): string from "#.clipboardData.getData('text')";
+extern function pageHasFocus(
+	canvas: Js,
+	input: Js,
+): boolean from "((c,i)=>{const at=c.getRootNode().activeElement??document.activeElement;return !!at&&at!==c&&at!==i&&at!==document.body&&at!==document.documentElement;})(#,#)";
+extern function anotherElementTakesIt(event: Js): boolean from "(#.relatedTarget!==null)";
 extern function stopPropagation(event: Js): void from "#.stopPropagation()";
 extern function droppedFiles(event: Js): Js from "#.dataTransfer.files";
 extern function fileName(file: Js): string from "#.name";
@@ -123,6 +128,8 @@ export class WindowEvents {
 	window: AppWindow;
 	ime: WindowIme;
 	imeInput: ImeInput;
+	focusInPage: boolean = false;
+	copying: boolean = false;
 	removers: (() => void)[] = [];
 
 	constructor(
@@ -298,7 +305,7 @@ export class WindowEvents {
 	}
 
 	key(event: Js, type: AppEventType): boolean {
-		if (!this.enabled()) {
+		if (!this.enabled() || this.followFocus()) {
 			return false;
 		}
 		let e = this.state.initEvent(type);
@@ -337,6 +344,22 @@ export class WindowEvents {
 		this.deliverKey(e);
 	}
 
+	followFocus(): boolean {
+		if (!this.enabled() || this.copying) {
+			return this.focusInPage;
+		}
+		const inPage = pageHasFocus(this.canvas, this.ime.input);
+		if (inPage != this.focusInPage) {
+			this.focusInPage = inPage;
+			this.focus(!inPage);
+		}
+		return inPage;
+	}
+
+	windowFocus(focused: boolean): boolean {
+		return this.followFocus() ? false : this.focus(focused);
+	}
+
 	focus(focused: boolean): boolean {
 		if (!focused) {
 			this.window.keysHeld.release((key: int32): void => {
@@ -348,6 +371,9 @@ export class WindowEvents {
 	}
 
 	paste(event: Js): boolean {
+		if (this.followFocus()) {
+			return false;
+		}
 		this.state.clipboard = clipboardText(event);
 		this.emit(AppEventType.ClipboardPasted);
 		return false;
@@ -447,8 +473,18 @@ export class WindowEvents {
 			this.drop(event),
 		);
 		this.ime.open();
-		this.addBubble(windowTarget(), "focus", (event: Js): boolean => this.focus(true));
-		this.addBubble(windowTarget(), "blur", (event: Js): boolean => this.focus(false));
+		this.addBubble(windowTarget(), "focus", (event: Js): boolean => this.windowFocus(true));
+		this.addBubble(windowTarget(), "blur", (event: Js): boolean => this.windowFocus(false));
+		this.addBubble(documentTarget(), "focusin", (event: Js): boolean => {
+			this.followFocus();
+			return false;
+		});
+		this.addBubble(documentTarget(), "focusout", (event: Js): boolean => {
+			if (!anotherElementTakesIt(event)) {
+				this.followFocus();
+			}
+			return false;
+		});
 	}
 
 	addBubble(target: Js, name: string, handler: (event: Js) => boolean): void {

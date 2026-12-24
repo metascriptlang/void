@@ -101,6 +101,7 @@ const canvas = Object.assign(target(), {
 	setAttribute: (k, v) => attrs.set(k, v),
 	removeAttribute: (k) => attrs.delete(k),
 	getBoundingClientRect: () => ({ left: 0, top: 0 }),
+	getRootNode: () => document,
 	insertAdjacentElement() {},
 	requestPointerLock() {},
 	getContext(kind) {
