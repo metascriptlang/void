@@ -3,6 +3,7 @@ import {
 	computeModule,
 	isComputeSource,
 	programSource,
+	programSourceOrAbsent,
 	targetArms,
 	wordsBase64,
 } from "../descriptor";
@@ -100,6 +101,8 @@ export macro shaderBuild(
 	const kind = stringValue(product);
 	const base = stringValue(name);
 	const compute = kind == "shaderCompute" || kind == "shaderComputeModule";
+	// One whose vertex stage reads storage, which GLSL ES 3.00 has none of: its module is empty there.
+	const stored = kind == "storedSegmentModule";
 	function refused(message: string): never {
 		error(kind + " '" + base + "': " + message, name);
 	}
@@ -121,10 +124,11 @@ export macro shaderBuild(
 	if (armIndex < 0) { error(kind + ": no shader target for this build's target", name); }
 	function descriptorOf(armIndex: int32): Node {
 		const arm = targetArms()[armIndex];
-		const source = programSource(linked, arm.target);
+		const source = stored ? programSourceOrAbsent(linked, arm.target, true) :
+			programSource(linked, arm.target);
 		if (!source.ok) { refused(source.error); }
 		const s = source.value;
-		if (s.refusal != "") { refused(s.refusal); }
+		if (s.refusal != "" && !stored) { refused(s.refusal); }
 		const bindingRefusal = shaderBindingsRefusal(
 			s.reflection.bindings,
 			isComputeSource(s),
@@ -170,7 +174,7 @@ export macro shaderBuild(
 		if (!slots.ok) { refused(slots.error); }
 		return arrayNode(slots.value.map((n) => integerNode(n, name)), name);
 	}
-	if (kind == "segmentModule") {
+	if (kind == "segmentModule" || stored) {
 		return called(
 			twoBackends ? bindSym("segmentModuleEither") : bindSym("segmentModuleOf"),
 			printed.concat([slotsOf(ResourceKind.Texture), slotsOf(ResourceKind.Sampler)]),

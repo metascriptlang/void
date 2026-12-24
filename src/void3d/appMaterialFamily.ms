@@ -156,16 +156,13 @@ export struct RowStages {
 	fragmentText: string;
 	features: string[];
 	effects: string[];
+	needsVertexStorage: boolean;
 }
 
 export function rowStages(rowName: string): Result<RowStages, string> {
 	const at = rowIndexOf(rowName);
 	if (at < 0) { return Result.err("programKeys.txt has no row '" + rowName + "'"); }
 	const row = try programRow(at);
-	if (row.needsVertexStorage) {
-		return Result.err("row '" + rowName + "' needs VERTEX_STORAGE, which an app family does " +
-			"not build yet");
-	}
 	const vertexText = stageText(row.source, row.vertex);
 	const fragmentText = stageText(row.source, row.fragment);
 	if (vertexText === null || fragmentText === null) {
@@ -174,6 +171,7 @@ export function rowStages(rowName: string): Result<RowStages, string> {
 	return Result.ok({
 		vertexText: vertexText, fragmentText: fragmentText, features: row.features,
 		effects: programEffects(row.source, row.fragment, row.features),
+		needsVertexStorage: row.needsVertexStorage,
 	});
 }
 
@@ -210,6 +208,10 @@ export macro appMaterial(name: Node, rows: Node, effects: Node): Node {
 			error("appMaterial '" + name.name + "': " + stages.error, rows.elements[k]);
 		}
 		const row = stages.value;
+		if (row.needsVertexStorage) {
+			error("appMaterial '" + name.name + "': row '" + rowName + "' needs VERTEX_STORAGE, " +
+				"which an app family does not draw yet", rows.elements[k]);
+		}
 		const segments: Node[] = [];
 		for (const own of row.effects) { segments.push(textNode(own, rows.elements[k])); }
 		for (const e of effects.elements) {
