@@ -147,6 +147,7 @@ import {
 	sinusUv,
 } from "./shader3d/surfaceUv";
 import { mappedNormal, parallaxUv } from "./shader3d/normalMap";
+import { cubeMapped } from "./shader3d/cubeMap";
 
 export { VertexParams, LightParams, FrameParams, ShadowParams } from "./shader3d/sceneBlocks";
 export {
@@ -245,6 +246,7 @@ export {
 	backUv,
 } from "./shader3d/surfaceUv";
 export { mappedNormal, unpackedNormal, parallaxLayers, parallaxUv } from "./shader3d/normalMap";
+export { cubeMapped } from "./shader3d/cubeMap";
 
 export const PARTICLE_CORNERS: Vec2f[6] = [
 	vec2f(-0.5, -0.5), vec2f(0.5, -0.5), vec2f(0.5, 0.5),
@@ -2297,39 +2299,6 @@ export function litShade(
 		}
 	}
 	return vec4f(linearToSrgb(albedo * light + surface.emission), surface.alpha);
-}
-
-// Heaps' CubeMap (h3d/shader/CubeMap.hx:10-20): the colour's rgb times the material's cube texel
-// along the normal, or along the view reflected in it.
-export function cubeMapped(
-	b: LitBindings,
-	key: LitKey,
-	color: Vec4f,
-	n: Vec3f,
-	position: Vec3f,
-): Vec4f {
-	const at = cubeDirection(key, n, position, b.frameParams.cameraPosition.xyz);
-	return vec4f(color.rgb * textureSample(b.reflectionTexture, b.reflectionSampler, at).rgb,
-		color.a);
-}
-
-export function cubeMapped(
-	b: UnlitBindings,
-	key: LitKey,
-	color: Vec4f,
-	n: Vec3f,
-	position: Vec3f,
-): Vec4f {
-	const at = cubeDirection(key, n, position, b.frameParams.cameraPosition.xyz);
-	return vec4f(color.rgb * textureSample(b.reflectionTexture, b.reflectionSampler, at).rgb,
-		color.a);
-}
-
-function cubeDirection(key: LitKey, n: Vec3f, position: Vec3f, eye: Vec3f): Vec3f {
-	if (key.cubeReflection) {
-		return reflect(-normalize(eye - position), n);
-	}
-	return n;
 }
 
 // PENDING3D: material-saturation-only
