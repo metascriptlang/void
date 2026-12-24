@@ -4,7 +4,6 @@ import {
 	MeshId,
 	MaterialId,
 	MeshUploadError,
-	HandleError,
 	addMeshData,
 	addImageTexture,
 	addTexture,
@@ -24,7 +23,7 @@ import { TextureData, TextureId, TextureUploadError } from "../texture";
 import { ImageEntry } from "../../assets/imageLoad";
 import { GltfSceneError } from "./error";
 import { GltfAssets, releaseHolds } from "./assets";
-import { DEFAULT_SOURCE, usesDefaultMaterial } from "./meshMaterials";
+import { DEFAULT_SOURCE, sourceAt } from "./meshMaterials";
 import { isConsistent } from "./documentCheck";
 import { gltfProgramOf, declaresPbr } from "./programs";
 import { GltfMaterialSetup, pbrValuesOf } from "./blocks";
@@ -36,16 +35,6 @@ import { skinnedMorph } from "./skins";
 enum MeshUse {
 	Plain,
 	Skinned,
-}
-
-function undone(
-	context: DrawContext,
-	assets: GltfAssets,
-	error: GltfSceneError,
-): Result<GltfAssets, GltfSceneError> {
-	const released: Result<void, HandleError> = releaseHolds(assets);
-	if (!released.ok) { unreachable; }
-	return Result.err(error);
 }
 
 export function addGltfAssets(
@@ -60,6 +49,26 @@ export function addGltfAssets(
 		return Result.err(GltfSceneError.BadSetup);
 	}
 	if (!isConsistent(data)) { return Result.err(GltfSceneError.InvalidData); }
+	const uses: Vec<BitSet<MeshUse>> = try meshUsesOf(data);
+	try requirePrograms(data, setup, uses);
+	let assets: GltfAssets = {
+		context: context,
+		bindings: [],
+		meshes: [],
+		materials: [],
+		textures: [],
+		physical: [],
+		closed: false,
+	};
+	const filled: Result<void, GltfSceneError> = fillAssets(assets, data, setup, uses);
+	if (!filled.ok) {
+		if (!releaseHolds(assets).ok) { unreachable; }
+		return Result.err(filled.error);
+	}
+	return Result.ok(assets);
+}
+
+function meshUsesOf(data: GltfData): Result<Vec<BitSet<MeshUse>>, GltfSceneError> {
 	let uses: Vec<BitSet<MeshUse>> = [];
 	for (let mesh = 0; mesh < data.meshes.length; mesh++) { uses.push(0 as BitSet<MeshUse>); }
 	let hasSkin: boolean = false;
@@ -80,39 +89,57 @@ export function addGltfAssets(
 		}
 	}
 	if (hasSkin && !validateGltfGraph(data).ok) { return Result.err(GltfSceneError.InvalidData); }
+	return Result.ok(move uses);
+}
+
+function requireProgram(key: ProgramKey): Result<void, GltfSceneError> {
+	if (key.pbr && !declaresPbr(key)) { return Result.err(GltfSceneError.PbrFeatureRefused); }
+	if (!key.pbr && !declares(key)) { return Result.err(GltfSceneError.UndeclaredProgram); }
+	return Result.ok(null);
+}
+
+function requirePrograms(
+	data: GltfData,
+	setup: GltfMaterialSetup,
+	uses: Readonly<Span<BitSet<MeshUse>>>,
+): Result<void, GltfSceneError> {
+	const receiveShadows: boolean = setup.receiveShadows ?? true;
 	for (let mesh = 0; mesh < uses.length; mesh++) {
 		if (!uses[mesh].has(MeshUse.Skinned)) { continue; }
-		const material: int32 = data.meshMaterials[mesh];
-		const source: GltfMaterial = material == DEFAULT_MATERIAL
-			? DEFAULT_SOURCE : data.materials[material];
-		const skinned: ProgramKey = gltfProgramOf(source, (setup.receiveShadows ?? true)).withSkin();
-		if (skinned.pbr) {
-			if (!declaresPbr(skinned)) { return Result.err(GltfSceneError.PbrFeatureRefused); }
-		} else if (!declares(skinned)) {
-			return Result.err(GltfSceneError.UndeclaredProgram);
-		}
+		const source: GltfMaterial = sourceAt(data, data.meshMaterials[mesh]);
+		try requireProgram(gltfProgramOf(source, receiveShadows).withSkin());
 	}
 	for (const material of data.materials) {
-		if (material.physical !== null && physicalDrawingOf() === null) { return Result.err(GltfSceneError.PhysicalOff); }
-		const key: ProgramKey = gltfProgramOf(material, (setup.receiveShadows ?? true));
-		if (key.pbr) {
-			if (!declaresPbr(key)) { return Result.err(GltfSceneError.PbrFeatureRefused); }
-			if (!pbrValuesOf(material, key).ok) {
-				return Result.err(GltfSceneError.PbrValueRefused);
-			}
-			continue;
+		if (material.physical !== null && physicalDrawingOf() === null) {
+			return Result.err(GltfSceneError.PhysicalOff);
 		}
-		if (!declares(key)) { return Result.err(GltfSceneError.UndeclaredProgram); }
+		const key: ProgramKey = gltfProgramOf(material, receiveShadows);
+		try requireProgram(key);
+		if (key.pbr && !pbrValuesOf(material, key).ok) {
+			return Result.err(GltfSceneError.PbrValueRefused);
+		}
 	}
-	let assets: GltfAssets = {
-		context: context,
-		bindings: [],
-		meshes: [],
-		materials: [],
-		textures: [],
-		physical: [],
-		closed: false,
-	};
+	return Result.ok(null);
+}
+
+function fillAssets(
+	assets: GltfAssets,
+	data: GltfData,
+	setup: GltfMaterialSetup,
+	uses: Readonly<Span<BitSet<MeshUse>>>,
+): Result<void, GltfSceneError> {
+	try addTextures(assets, data);
+	try addMaterials(assets, data, setup);
+	let skinMaterials: Vec<MaterialId | null> = [];
+	for (const _material of assets.materials) { skinMaterials.push(null); }
+	for (let mesh = 0; mesh < (data.meshes.length as int32); mesh++) {
+		try bindMesh(assets, data, setup, mesh, uses[mesh], skinMaterials);
+	}
+	return bindSkinMorphs(assets, data);
+}
+
+function addTextures(assets: GltfAssets, data: GltfData): Result<void, GltfSceneError> {
+	const context: DrawContext = assets.context;
 	const images = data.textureImages;
 	for (let i = 0; i < (data.textures.length as int32); i++) {
 		const texture: TextureData = data.textures[i];
@@ -121,101 +148,106 @@ export function addGltfAssets(
 			? addTexture(context, texture)
 			: addImageTexture(context, image, texture.filter, texture.wrap, texture.mipFilter,
 				texture.dataTexels, true, texture.minFilter, texture.wrapV);
-		if (!added.ok) { return undone(context, assets, GltfSceneError.TextureRefused); }
+		if (!added.ok) { return Result.err(GltfSceneError.TextureRefused); }
 		assets.textures.push(added.value);
 	}
+	return Result.ok(null);
+}
+
+// The document's own, then the default one when a mesh names none.
+function addMaterials(
+	assets: GltfAssets, data: GltfData, setup: GltfMaterialSetup,
+): Result<void, GltfSceneError> {
 	for (let i = 0; i < data.materials.length; i++) {
 		const material: GltfMaterial = data.materials[i];
-		const made: Result<MaterialId, GltfSceneError> =
-			madeMaterial(assets, i, setup, material, gltfTextureRoles(material, assets.textures));
-		if (!made.ok) { return undone(context, assets, made.error); }
-		assets.materials.push(made.value);
+		const roles: GltfTextureRoles = gltfTextureRoles(material, assets.textures);
+		const made: MaterialId = try madeMaterial(assets, i, setup, material, roles);
+		assets.materials.push(made);
 	}
-	const defaultIndex: int32 = assets.materials.length as int32;
-	if (usesDefaultMaterial(data)) {
-		const made: Result<MaterialId, GltfSceneError> =
-			madeMaterial(assets, DEFAULT_MATERIAL, setup, DEFAULT_SOURCE, NO_ROLES);
-		if (!made.ok) { return undone(context, assets, made.error); }
-		assets.materials.push(made.value);
+	if (data.meshMaterials.includes(DEFAULT_MATERIAL)) {
+		const made: MaterialId =
+			try madeMaterial(assets, DEFAULT_MATERIAL, setup, DEFAULT_SOURCE, NO_ROLES);
+		assets.materials.push(made);
 	}
-	let skinMaterials: Vec<MaterialId | null> = [];
-	for (let material = 0; material < assets.materials.length; material++) {
-		skinMaterials.push(null);
-	}
-	for (let i = 0; i < (data.meshes.length as int32); i++) {
-		const material: int32 = data.meshMaterials[i];
-		const index: int32 = material == DEFAULT_MATERIAL ? defaultIndex : material;
-		const skinned: boolean = uses[i].has(MeshUse.Skinned);
-		const onlySkinned: boolean = skinned && !uses[i].has(MeshUse.Plain);
-		let skinMaterial: MaterialId | null = null;
-		let skinMesh: MeshId | null = null;
-		let skinShape: SkinShape | null = null;
-		if (skinned) {
-			const cached = skinMaterials[index];
-			if (cached !== null) {
-				skinMaterial = cached;
-			} else {
-				const source: GltfMaterial = material == DEFAULT_MATERIAL
-					? DEFAULT_SOURCE : data.materials[material];
-				const base = context.materials[assets.materials[index].index];
-				const roles: GltfTextureRoles = {
-					texture: base.texture, emissive: base.emissiveTexture,
-					normal: base.normalTexture,
-					metalRough: base.metalRoughTexture, occlusion: base.occlusionTexture,
-				};
-				const made = madeMaterial(assets, material, setup, source, roles, true);
-				if (!made.ok) { return undone(context, assets, made.error); }
-				skinMaterials[index] = made.value;
-				assets.materials.push(made.value);
-				skinMaterial = made.value;
-			}
-		}
-		let primary: MeshData = data.meshes[i];
-		let primaryMaterial: MaterialId = assets.materials[index];
-		if (onlySkinned) {
-			const source = data.skinMeshes[i];
-			if (source === null || skinMaterial === null) {
-				return undone(context, assets, GltfSceneError.InvalidData);
-			}
-			primary = source.mesh;
-			primaryMaterial = skinMaterial;
-		}
-		const added: Result<MeshId, MeshUploadError> = addMeshData(context, primary);
-		if (!added.ok) { return undone(context, assets, GltfSceneError.MeshRefused); }
-		assets.meshes.push(added.value);
-		if (onlySkinned) {
-			skinMesh = added.value;
-		} else if (skinned) {
-			const source = data.skinMeshes[i];
-			if (source === null) { return undone(context, assets, GltfSceneError.InvalidData); }
-			const uploaded = addMeshData(context, source.mesh);
-			if (!uploaded.ok) { return undone(context, assets, GltfSceneError.MeshRefused); }
-			assets.meshes.push(uploaded.value);
-			skinMesh = uploaded.value;
-		}
-		if (skinMesh !== null) {
-			const source = data.skinMeshes[i];
-			if (source === null) { return undone(context, assets, GltfSceneError.InvalidData); }
-			const shape = SkinShape.of(source.mesh, source.influences);
-			if (!shape.ok) { return undone(context, assets, GltfSceneError.InvalidData); }
-			skinShape = shape.value;
-		}
+	return Result.ok(null);
+}
+
+// What draws the mesh: its own vertices for the plain nodes, its skin's for the skinned ones, and
+// where only skinned nodes draw it, its skin's alone.
+function bindMesh(
+	assets: GltfAssets,
+	data: GltfData,
+	setup: GltfMaterialSetup,
+	mesh: int32,
+	use: BitSet<MeshUse>,
+	ref skinMaterials: Vec<MaterialId | null>,
+): Result<void, GltfSceneError> {
+	const material: int32 = data.meshMaterials[mesh];
+	const index: int32 =
+		material == DEFAULT_MATERIAL ? data.materials.length as int32 : material;
+	if (!use.has(MeshUse.Skinned)) {
+		const held: MeshId = try holdMesh(assets, data.meshes[mesh]);
 		assets.bindings.push({
-			mesh: added.value, material: primaryMaterial,
-			skinMesh: skinMesh, skinMaterial: skinMaterial, skinShape: skinShape,
-			skinMorph: null,
+			mesh: held, material: assets.materials[index],
+			skinMesh: null, skinMaterial: null, skinShape: null, skinMorph: null,
 		});
+		return Result.ok(null);
 	}
+	const skinMaterial: MaterialId =
+		try skinMaterialOf(assets, data, setup, material, index, skinMaterials);
+	const source = data.skinMeshes[mesh];
+	if (source === null) { return Result.err(GltfSceneError.InvalidData); }
+	let own: MeshId | null = null;
+	if (use.has(MeshUse.Plain)) { own = try holdMesh(assets, data.meshes[mesh]); }
+	const skinMesh: MeshId = try holdMesh(assets, source.mesh);
+	const shape = SkinShape.of(source.mesh, source.influences);
+	if (!shape.ok) { return Result.err(GltfSceneError.InvalidData); }
+	assets.bindings.push({
+		mesh: own ?? skinMesh, material: own === null ? skinMaterial : assets.materials[index],
+		skinMesh: skinMesh, skinMaterial: skinMaterial, skinShape: shape.value, skinMorph: null,
+	});
+	return Result.ok(null);
+}
+
+function holdMesh(assets: GltfAssets, mesh: MeshData): Result<MeshId, GltfSceneError> {
+	const added: Result<MeshId, MeshUploadError> = addMeshData(assets.context, mesh);
+	if (!added.ok) { return Result.err(GltfSceneError.MeshRefused); }
+	assets.meshes.push(added.value);
+	return Result.ok(added.value);
+}
+
+// The skinned material beside `assets.materials[index]`, made once for every mesh that asks.
+function skinMaterialOf(
+	assets: GltfAssets,
+	data: GltfData,
+	setup: GltfMaterialSetup,
+	material: int32,
+	index: int32,
+	ref skinMaterials: Vec<MaterialId | null>,
+): Result<MaterialId, GltfSceneError> {
+	const known = skinMaterials[index];
+	if (known !== null) { return Result.ok(known); }
+	const base = assets.context.materials[assets.materials[index].index];
+	const roles: GltfTextureRoles = {
+		texture: base.texture, emissive: base.emissiveTexture, normal: base.normalTexture,
+		metalRough: base.metalRoughTexture, occlusion: base.occlusionTexture,
+	};
+	const made: MaterialId =
+		try madeMaterial(assets, material, setup, sourceAt(data, material), roles, true);
+	skinMaterials[index] = made;
+	assets.materials.push(made);
+	return Result.ok(made);
+}
+
+function bindSkinMorphs(assets: GltfAssets, data: GltfData): Result<void, GltfSceneError> {
 	for (const node of data.nodes) {
 		if (node.skin === null || node.morph === null) { continue; }
 		const first: int32 = data.morphs[node.morph].firstPrimitive;
 		if (first < 0 || first >= assets.bindings.length) {
-			return undone(context, assets, GltfSceneError.InvalidData);
+			return Result.err(GltfSceneError.InvalidData);
 		}
 		if (assets.bindings[first].skinMorph !== null) { continue; }
-		const skinned = skinnedMorph(data, node.morph);
-		if (!skinned.ok) { return undone(context, assets, skinned.error); }
-		assets.bindings[first].skinMorph = skinned.value;
+		assets.bindings[first].skinMorph = try skinnedMorph(data, node.morph);
 	}
-	return Result.ok(assets);
+	return Result.ok(null);
 }

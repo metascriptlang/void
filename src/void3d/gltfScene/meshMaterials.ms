@@ -14,11 +14,8 @@ export const DEFAULT_SOURCE: GltfMaterial = {
 	normalTexture: NO_TEXTURE_INDEX, uvTransform: IDENTITY_TEXTURE_TRANSFORM, unlit: false,
 };
 
-export function usesDefaultMaterial(data: GltfData): boolean {
-	for (const material of data.meshMaterials) {
-		if (material == DEFAULT_MATERIAL) { return true; }
-	}
-	return false;
+export function sourceAt(data: GltfData, material: int32): GltfMaterial {
+	return material == DEFAULT_MATERIAL ? DEFAULT_SOURCE : data.materials[material];
 }
 
 // KHR_materials_unlit: "additional lighting should not be applied", so its node starts as no
