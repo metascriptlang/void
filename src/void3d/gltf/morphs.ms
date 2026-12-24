@@ -31,7 +31,8 @@ export function hasMorphTargets(primitives: JsonValue): boolean {
 	return false;
 }
 
-// `physical`: its material is drawn by the physical program, which needs no tangents.
+// One without targets is morphed by none, glTF 2.0 section 3.7.2.2. `physical`: its material is drawn
+// by the physical program, which needs no tangents.
 export function addMorphPrimitive(
 	ref morph: MorphRead, primitive: JsonValue, drawn: PrimitiveMesh, physical: boolean,
 	table: AccessorTable, place: GltfPlace,
@@ -40,15 +41,11 @@ export function addMorphPrimitive(
 	let targets = loadMorphTargets(primitive, drawn, physical, table, cause);
 	if (!targets.ok) { return Result.err(place.failure(targets.error, ".targets", cause)); }
 	const count: int32 = targets.value.length as int32;
-	if (count == 0) {
-		return Result.err(place.failure(GltfError.CountMismatch, ".targets",
-			"primitive has no morph targets while its siblings have them"));
-	}
-	if (morph.targetCount > 0 && count != morph.targetCount) {
+	if (count > 0 && morph.targetCount > 0 && count != morph.targetCount) {
 		return Result.err(place.failure(GltfError.CountMismatch, ".targets",
 			`primitive has ${count} morph targets, its siblings ${morph.targetCount}`));
 	}
-	morph.targetCount = count;
+	if (count > 0) { morph.targetCount = count; }
 	morph.primitives.push({
 		base: drawn.mesh, sourceVertexCount: drawn.sourceCount,
 		sourceVertices: [...drawn.vertexSources], targets: move targets.value,

@@ -303,6 +303,20 @@ test "weights animation reads normalized ubyte and short outputs, not plain inte
 	}
 }
 
+test "a primitive without targets beside one with them stays as it is" {
+	for (const first of [true, false]) {
+		const pair = first ? primitive("") + "," + primitive(TARGETS_TWO)
+			: primitive(TARGETS_TWO) + "," + primitive("");
+		const loaded = loadGltf(triangleDocument(pair, `,"weights":[1,1]`), triangleBytes());
+		assert loaded.ok && loaded.value.morphs[0].targetCount == 2;
+		if (!loaded.ok) { continue; }
+		const still = loaded.value.morphs[0].data.primitives[first ? 0 : 1].targetVertexXyz;
+		const moved = loaded.value.morphs[0].data.primitives[first ? 1 : 0].targetVertexXyz;
+		assert still.length == moved.length;
+		assert !still.some((value) => value != 0.0) && moved.some((value) => value != 0.0);
+	}
+}
+
 test "morph import refuses by name and never drops a target or channel" {
 	const bytes = triangleBytes();
 	const two = primitive(TARGETS_TWO);
@@ -314,8 +328,6 @@ test "morph import refuses by name and never drops a target or channel" {
 	assert refuses(triangleDocument(primitive(""), `,"weights":[1]`), bytes,
 		GltfError.CountMismatch);
 	assert refuses(triangleDocument(primitive(""), "", `,"weights":[1]`), bytes, GltfError.BadNode);
-	assert refuses(triangleDocument(two + "," + primitive("")), bytes, GltfError.CountMismatch);
-	assert refuses(triangleDocument(primitive("") + "," + two), bytes, GltfError.CountMismatch);
 	assert refuses(triangleDocument(two + "," + primitive('[{"POSITION":2}]')), bytes,
 		GltfError.CountMismatch);
 	assert refuses(triangleDocument(primitive('[{"POSITION":2,"TEXCOORD_0":3}]')), bytes,
