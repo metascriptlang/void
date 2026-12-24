@@ -45,7 +45,7 @@ import {
 	vec4i,
 	vec4u,
 } from "../shader/std";
-import { opcodeOf, spirvProbe } from "./shaderProbeModules";
+import { opcodes, spirvProbe } from "./shaderProbeModules";
 import { BOOL, BVEC3, block, column, field, io, model, resource, tiny } from "./shaderProbeModules";
 import { printedFor } from "./shaderProbePrint";
 
@@ -300,10 +300,6 @@ test "MSL spells a select by a bool vector as metal's select" {
 		"  bool3 pickedFlags = select(below, noLess, bool3(true, false, true));\n" +
 		"  int whole = select(in.signedLow.x, in.signedHigh.x, all(differ));\n");
 	assert msl.includes("weigh(any(above), 1.0)") && msl.includes("any((!same))");
-}
-
-function opcodes(words: uint32[][], opcode: int32): int32 {
-	return words.filter((i) => opcodeOf(i) == opcode).length as int32;
 }
 
 test "SPIR-V tests each lane with the opcode of its type and selects by a bool vector" {

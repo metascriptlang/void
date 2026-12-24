@@ -14,7 +14,7 @@ import {
 	modfResultType,
 } from "../shader/ir";
 import { ShaderTarget } from "../shader/layout";
-import { opcodeOf, spirvProbe } from "./shaderProbeModules";
+import { extensions, spirvProbe } from "./shaderProbeModules";
 import { VEC4, tiny } from "./shaderProbeModules";
 import {
 	FrexpResultVec3f,
@@ -247,14 +247,6 @@ test "MSL writes the struct and a static helper over metal's modf and frexp" {
 		"static inline __attribute__((always_inline)) FrexpResultVec2f frexpVec2f(float2 arg) {\n  int2 other;\n" +
 		"  float2 part = frexp(arg, other);\n  return FrexpResultVec2f{part, other};\n}\n");
 	assert frexp.indexOf("struct FrexpResultF32") < frexp.indexOf("static inline __attribute__((always_inline)) void frexpFs");
-}
-
-function opcodes(words: uint32[][], opcode: int32): int32 {
-	return words.filter((i) => opcodeOf(i) == opcode).length as int32;
-}
-
-function extensions(words: uint32[][], number: uint32): int32 {
-	return words.filter((i) => opcodeOf(i) == 12 && i[4] == number).length as int32;
 }
 
 test "SPIR-V calls GLSL.std.450's ModfStruct and FrexpStruct and extracts the fields" {

@@ -11,7 +11,9 @@ import { glslCompute, glslComputeIr, glslIr, glslLinked, glslLinkedIr } from "..
 import { ShaderModule } from "../shader/ir";
 import { ShaderTarget, storageElementLayout, uniformBlockLayout } from "../shader/layout";
 import { reflectProgram } from "../shader/reflect";
-import { SPIRV_PUSH_CONSTANT, SPIRV_UNIFORM, opcodeOf, spirvBlockOffsets, spirvProbe } from "./shaderProbeModules";
+import {
+	SPIRV_PUSH_CONSTANT, SPIRV_UNIFORM, opcodeOf, opcodes, spirvBlockOffsets, spirvProbe,
+} from "./shaderProbeModules";
 import {
 	Mat2x2f,
 	Mat2x3f,
@@ -376,10 +378,6 @@ function resourceNamed(m: ShaderModule, name: string): int32 {
 	const at = m.resources.findIndex((r) => r.name == name);
 	if (at < 0) { throw new Error("no resource " + name); }
 	return at as int32;
-}
-
-function opcodes(words: uint32[][], opcode: int32): int32 {
-	return words.filter((i) => opcodeOf(i) == opcode).length as int32;
 }
 
 test "the block of non-square matrices reads as its own columns on every GLSL" {

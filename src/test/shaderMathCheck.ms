@@ -43,7 +43,9 @@ import {
 	vec4i,
 	vec4u,
 } from "../shader/std";
-import { SPIRV_PUSH_CONSTANT, opcodeOf, spirvBlockOffsets, spirvProbe } from "./shaderProbeModules";
+import {
+	SPIRV_PUSH_CONSTANT, extensions, opcodes, spirvBlockOffsets, spirvProbe,
+} from "./shaderProbeModules";
 import { VEC4, tiny } from "./shaderProbeModules";
 import { printedFor } from "./shaderProbePrint";
 
@@ -352,14 +354,6 @@ test "MSL counts with clz and ctz, casts with as_type, and has the rest by name"
 	assert slope.includes("dfdx(in.low)") && slope.includes("dfdy(in.low)") &&
 		slope.includes("fwidth(in.low)");
 	assert !slope.includes("Coarse(") && !slope.includes("Fine(");
-}
-
-function opcodes(words: uint32[][], opcode: int32): int32 {
-	return words.filter((i) => opcodeOf(i) == opcode).length as int32;
-}
-
-function extensions(words: uint32[][], number: uint32): int32 {
-	return words.filter((i) => opcodeOf(i) == 12 && i[4] == number).length as int32;
 }
 
 test "SPIR-V counts with FindUMsb and FindILsb, casts with OpBitcast, takes the capability" {
