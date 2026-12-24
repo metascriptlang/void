@@ -2,6 +2,7 @@ import { createBindGroup, destroy, getBindGroupLayout } from "../../webgpu/devic
 import {
 	GPUBindGroup,
 	GPUBindGroupDescriptor,
+	GPUBindGroupLayout,
 	GPUComputePipeline,
 	GPU_RESOURCE_GROUP,
 } from "../../webgpu/types.ms";
@@ -12,7 +13,6 @@ import {
 	DOOR_SAMPLER_SLOTS,
 	DOOR_VIEW_SLOTS,
 	readsSlot,
-	slotBit,
 } from "./slots";
 import { countGroupMade } from "./stats";
 
@@ -117,7 +117,7 @@ export function cachedGroup(key: BindKey): GPUBindGroup {
 
 // bgfx's StateCacheLru (renderer.h:578-600 @0d1856c): keys of one hash live side by side, and a
 // full cache gives up the group used longest ago.
-export function cacheGroup(key: BindKey, group: GPUBindGroup): void {
+function cacheGroup(key: BindKey, group: GPUBindGroup): void {
 	let at = bindCache.length as int32;
 	if (at == BIND_GROUP_CACHE) {
 		at = oldestBind;
@@ -135,6 +135,40 @@ export function cacheGroup(key: BindKey, group: GPUBindGroup): void {
 	linkNewest(at);
 }
 
+// `textures` are the view slots of `key` that hold a view; its storage slots hold a buffer.
+export function makeGroup(
+	key: BindKey, label: string, layout: GPUBindGroupLayout, textures: uint32, samplers: uint32,
+): GPUBindGroup {
+	let descriptor = { label, layout } as GPUBindGroupDescriptor;
+	let n = 0;
+	for (let i = 0; i < DOOR_VIEW_SLOTS; i++) {
+		if (readsSlot(key.storage, i)) {
+			descriptor.entries[n] = {
+				binding: i,
+				buffer: { id: key.views[i] },
+				offset: key.offsets[i],
+				size: key.sizes[i],
+			};
+			n++;
+		} else if (readsSlot(textures, i)) {
+			descriptor.entries[n] = { binding: i, textureView: { id: key.views[i] } };
+			n++;
+		}
+	}
+	for (let i = 0; i < DOOR_SAMPLER_SLOTS; i++) {
+		if (!readsSlot(samplers, i)) { continue; }
+		descriptor.entries[n] = {
+			binding: DOOR_SAMPLER_BINDING_BASE + i,
+			sampler: { id: key.samplers[i] },
+		};
+		n++;
+	}
+	const group = device.createBindGroup(descriptor);
+	countGroupMade();
+	cacheGroup(key, group);
+	return group;
+}
+
 export function doorStorageGroup(
 	pipeline: GPUComputePipeline,
 	buffers: uint32,
@@ -147,9 +181,8 @@ export function doorStorageGroup(
 ): GPUBindGroup {
 	let key: BindKey = { pipeline: pipeline.id, storage: buffers };
 	for (let i = 0; i < DOOR_VIEW_SLOTS; i++) {
-		const bit = slotBit(i);
-		if (((buffers | views) & bit) != 0) { key.views[i] = resources[i]; }
-		if ((buffers & bit) == 0) { continue; }
+		if (readsSlot(buffers | views, i)) { key.views[i] = resources[i]; }
+		if (!readsSlot(buffers, i)) { continue; }
 		if (i < offsets.length) { key.offsets[i] = offsets[i]; }
 		if (i < sizes.length) { key.sizes[i] = sizes[i]; }
 	}
@@ -158,36 +191,6 @@ export function doorStorageGroup(
 	}
 	const held = cachedGroup(key);
 	if (held.id != 0) { return held; }
-	let descriptor = {
-		label: "applyComputeBindings",
-		layout: pipeline.getBindGroupLayout(GPU_RESOURCE_GROUP),
-	} as GPUBindGroupDescriptor;
-	let n = 0;
-	for (let i = 0; i < DOOR_VIEW_SLOTS; i++) {
-		const bit = slotBit(i);
-		if ((buffers & bit) != 0) {
-			descriptor.entries[n] = {
-				binding: i,
-				buffer: { id: key.views[i] },
-				offset: key.offsets[i],
-				size: key.sizes[i],
-			};
-			n++;
-		} else if ((views & bit) != 0) {
-			descriptor.entries[n] = { binding: i, textureView: { id: key.views[i] } };
-			n++;
-		}
-	}
-	for (let i = 0; i < DOOR_SAMPLER_SLOTS; i++) {
-		if (!readsSlot(samplerSlots, i)) { continue; }
-		descriptor.entries[n] = {
-			binding: DOOR_SAMPLER_BINDING_BASE + i,
-			sampler: { id: key.samplers[i] },
-		};
-		n++;
-	}
-	const group = device.createBindGroup(descriptor);
-	countGroupMade();
-	cacheGroup(key, group);
-	return group;
+	const layout = pipeline.getBindGroupLayout(GPU_RESOURCE_GROUP);
+	return makeGroup(key, "applyComputeBindings", layout, views, samplerSlots);
 }

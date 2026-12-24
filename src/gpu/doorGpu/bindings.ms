@@ -1,16 +1,10 @@
 import {
-	createBindGroup,
 	getBindGroupLayout,
 	setBindGroup,
 	setIndexBuffer,
 	setVertexBuffer,
 } from "../../webgpu/device.ms";
-import {
-	GPUBindGroup,
-	GPUBindGroupDescriptor,
-	GPU_MAX_VERTEX_BUFFERS,
-	GPU_RESOURCE_GROUP,
-} from "../../webgpu/types.ms";
+import { GPU_MAX_VERTEX_BUFFERS, GPU_RESOURCE_GROUP } from "../../webgpu/types.ms";
 import {
 	DOOR_BINDING_INDEX_BUFFER,
 	DOOR_BINDING_LENGTH,
@@ -19,8 +13,7 @@ import {
 	DOOR_BINDING_VIEW,
 } from "../doorWords.ms";
 import { stop } from "../stop";
-import { BindKey, cacheGroup, cachedGroup } from "./bindGroups";
-import { device } from "./device";
+import { BindKey, cachedGroup, makeGroup } from "./bindGroups";
 import {
 	DoorStorageBinding,
 	applied,
@@ -30,45 +23,91 @@ import {
 	stopInComputePass,
 } from "./openPass";
 import { pipelines } from "./pipelines";
-import { DOOR_SAMPLER_BINDING_BASE, DOOR_SAMPLER_SLOTS, DOOR_VIEW_SLOTS, readsSlot } from "./slots";
-import { countBind, countGroupMade } from "./stats";
+import { DOOR_SAMPLER_SLOTS, DOOR_VIEW_SLOTS, readsSlot } from "./slots";
+import { countBind } from "./stats";
 
-function resourceGroup(key: BindKey): GPUBindGroup {
-	const held = cachedGroup(key);
-	if (held.id != 0) { return held; }
-	const record = pipelines[current];
-	let descriptor = {
-		label: "applyBindings",
-		layout: record.pipeline.getBindGroupLayout(GPU_RESOURCE_GROUP),
-	} as GPUBindGroupDescriptor;
-	let n = 0;
+function bindVertexBuffers(
+	bindings: Readonly<Span<uint32>>, vertexOffsets: Readonly<Span<int32>>,
+): void {
+	for (let i = 0; i < GPU_MAX_VERTEX_BUFFERS; i++) {
+		const buffer = bindings[DOOR_BINDING_VERTEX_BUFFER + i];
+		const offset = i < vertexOffsets.length ? vertexOffsets[i] : 0;
+		const held = applied.valid && buffer == applied.words[i] && offset == applied.offsets[i];
+		if (buffer != 0 && !held) {
+			pass.setVertexBuffer(i, { id: buffer }, offset as int64);
+			countBind();
+		}
+		applied.words[i] = buffer;
+		applied.offsets[i] = offset;
+	}
+}
+
+function bindIndexBuffer(buffer: uint32): void {
+	const held = applied.valid && buffer == applied.words[DOOR_BINDING_INDEX_BUFFER];
+	if (pipelines[current].indexed && !held) {
+		pass.setIndexBuffer({ id: buffer }, pipelines[current].indexFormat, 0);
+		countBind();
+	}
+	applied.words[DOOR_BINDING_INDEX_BUFFER] = buffer;
+}
+
+function holdsResources(
+	bindings: Readonly<Span<uint32>>,
+	storage: Readonly<Span<DoorStorageBinding>>,
+	textureMask: uint32,
+	samplerMask: uint32,
+	storageMask: uint32,
+): boolean {
+	if (!applied.valid) { return false; }
 	for (let i = 0; i < DOOR_VIEW_SLOTS; i++) {
-		if (!readsSlot(record.textureMask, i)) { continue; }
-		descriptor.entries[n] = { binding: i, textureView: { id: key.views[i] } };
-		n++;
+		const at = DOOR_BINDING_VIEW + i;
+		if (readsSlot(textureMask, i) && bindings[at] != applied.words[at]) { return false; }
 	}
 	for (let i = 0; i < DOOR_SAMPLER_SLOTS; i++) {
-		if (!readsSlot(record.samplerMask, i)) { continue; }
-		descriptor.entries[n] = {
-			binding: DOOR_SAMPLER_BINDING_BASE + i,
-			sampler: { id: key.samplers[i] },
-		};
-		n++;
+		const at = DOOR_BINDING_SAMPLER + i;
+		if (readsSlot(samplerMask, i) && bindings[at] != applied.words[at]) { return false; }
 	}
 	for (let i = 0; i < DOOR_VIEW_SLOTS; i++) {
-		if (!readsSlot(key.storage, i)) { continue; }
-		descriptor.entries[n] = {
-			binding: i,
-			buffer: { id: key.views[i] },
-			offset: key.offsets[i],
-			size: key.sizes[i],
-		};
-		n++;
+		if (!readsSlot(storageMask, i)) { continue; }
+		const same = i < (storage.length as int32) && storage[i].buffer != 0 &&
+			storage[i] == applied.storage[i];
+		if (!same) { return false; }
 	}
-	const group = device.createBindGroup(descriptor);
-	countGroupMade();
-	cacheGroup(key, group);
-	return group;
+	return true;
+}
+
+function bindResources(
+	bindings: Readonly<Span<uint32>>,
+	storage: Readonly<Span<DoorStorageBinding>>,
+	textureMask: uint32,
+	samplerMask: uint32,
+	storageMask: uint32,
+): void {
+	let key: BindKey = { pipeline: pipelines[current].pipeline.id, storage: storageMask };
+	for (let i = 0; i < DOOR_VIEW_SLOTS; i++) {
+		if (readsSlot(textureMask, i)) { key.views[i] = bindings[DOOR_BINDING_VIEW + i]; }
+	}
+	for (let i = 0; i < DOOR_SAMPLER_SLOTS; i++) {
+		if (readsSlot(samplerMask, i)) { key.samplers[i] = bindings[DOOR_BINDING_SAMPLER + i]; }
+	}
+	for (let i = 0; i < DOOR_VIEW_SLOTS; i++) {
+		if (!readsSlot(storageMask, i)) { continue; }
+		if (i >= (storage.length as int32) || storage[i].buffer == 0) {
+			stop(`applyBindings holds no buffer for the storage slot ${i} pipeline ` +
+				`${pipelines[current].pipeline.id} reads`);
+		}
+		key.views[i] = storage[i].buffer;
+		key.offsets[i] = storage[i].offset;
+		key.sizes[i] = storage[i].size;
+		applied.storage[i] = storage[i];
+	}
+	let group = cachedGroup(key);
+	if (group.id == 0) {
+		const layout = pipelines[current].pipeline.getBindGroupLayout(GPU_RESOURCE_GROUP);
+		group = makeGroup(key, "applyBindings", layout, textureMask, samplerMask);
+	}
+	pass.setBindGroup(GPU_RESOURCE_GROUP, group, []);
+	countBind();
 }
 
 // `vertexOffsets` are sokol's vertex_buffer_offsets, in bytes.
@@ -88,74 +127,20 @@ export function doorApplyStorageBindings(
 	stopInComputePass("applyBindings");
 	if (screenDropped) { return; }
 	if (bindings.length < DOOR_BINDING_LENGTH) {
-		stop("applyBindings descriptor holds " + String(bindings.length) + " of " +
-			String(DOOR_BINDING_LENGTH) + " words");
+		stop(`applyBindings descriptor holds ${bindings.length} of ${DOOR_BINDING_LENGTH} words`);
 	}
 	if (current < 0) { stop("applyBindings before applyPipeline"); }
-	for (let i = 0; i < GPU_MAX_VERTEX_BUFFERS; i++) {
-		const buffer = bindings[DOOR_BINDING_VERTEX_BUFFER + i];
-		const offset = i < vertexOffsets.length ? vertexOffsets[i] : 0;
-		if (buffer != 0 && (!applied.valid || buffer != applied.words[i] || offset != applied.offsets[i])) {
-			pass.setVertexBuffer(i as int32, { id: buffer }, offset as int64);
-			countBind();
-		}
-		applied.words[i] = buffer;
-		applied.offsets[i] = offset;
-	}
-	const indexBuffer = bindings[DOOR_BINDING_INDEX_BUFFER];
-	if (pipelines[current].indexed && (!applied.valid || indexBuffer != applied.words[DOOR_BINDING_INDEX_BUFFER])) {
-		pass.setIndexBuffer({ id: indexBuffer }, pipelines[current].indexFormat, 0);
-		countBind();
-	}
-	applied.words[DOOR_BINDING_INDEX_BUFFER] = indexBuffer;
+	bindVertexBuffers(bindings, vertexOffsets);
+	bindIndexBuffer(bindings[DOOR_BINDING_INDEX_BUFFER]);
 	const textureMask = pipelines[current].textureMask;
 	const samplerMask = pipelines[current].samplerMask;
 	const storageMask = pipelines[current].storageMask;
-	let sameResources = applied.valid;
-	for (let i = 0; sameResources && i < DOOR_VIEW_SLOTS; i++) {
-		const at = DOOR_BINDING_VIEW + i;
-		const read = readsSlot(textureMask, i);
-		if (read && bindings[at] != applied.words[at]) { sameResources = false; }
-	}
-	for (let i = 0; sameResources && i < DOOR_SAMPLER_SLOTS; i++) {
-		const at = DOOR_BINDING_SAMPLER + i;
-		const read = readsSlot(samplerMask, i);
-		if (read && bindings[at] != applied.words[at]) { sameResources = false; }
-	}
-	if (textureMask == 0 && samplerMask == 0 && storageMask == 0) {
+	if ((textureMask | samplerMask | storageMask) == 0) {
 		applied.valid = true;
 		return;
 	}
-	for (let i = 0; sameResources && i < DOOR_VIEW_SLOTS; i++) {
-		if (!readsSlot(storageMask, i)) { continue; }
-		sameResources = i < (storage.length as int32) && storage[i].buffer != 0 &&
-			storage[i] == applied.storage[i];
-	}
-	if (sameResources) { return; }
-	let key: BindKey = { pipeline: pipelines[current].pipeline.id, storage: storageMask };
-	for (let i = 0; i < DOOR_VIEW_SLOTS; i++) {
-		if (readsSlot(textureMask, i)) {
-			key.views[i] = bindings[DOOR_BINDING_VIEW + i];
-		}
-	}
-	for (let i = 0; i < DOOR_SAMPLER_SLOTS; i++) {
-		if (readsSlot(samplerMask, i)) {
-			key.samplers[i] = bindings[DOOR_BINDING_SAMPLER + i];
-		}
-	}
-	for (let i = 0; i < DOOR_VIEW_SLOTS; i++) {
-		if (!readsSlot(storageMask, i)) { continue; }
-		if (i >= (storage.length as int32) || storage[i].buffer == 0) {
-			stop(`applyBindings holds no buffer for the storage slot ${i} pipeline ` +
-				`${pipelines[current].pipeline.id} reads`);
-		}
-		key.views[i] = storage[i].buffer;
-		key.offsets[i] = storage[i].offset;
-		key.sizes[i] = storage[i].size;
-		applied.storage[i] = storage[i];
-	}
-	pass.setBindGroup(GPU_RESOURCE_GROUP, resourceGroup(key), []);
-	countBind();
+	if (holdsResources(bindings, storage, textureMask, samplerMask, storageMask)) { return; }
+	bindResources(bindings, storage, textureMask, samplerMask, storageMask);
 	for (let i = DOOR_BINDING_VIEW; i < DOOR_BINDING_LENGTH; i++) { applied.words[i] = bindings[i]; }
 	applied.valid = true;
 }
