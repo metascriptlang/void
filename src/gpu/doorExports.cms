@@ -1,20 +1,13 @@
 // The door's C ABI (door.h) for the C targets: each wrapper gives a doorGpu.ms function the
 // name its C caller links, so the JS build carries none of them.
 
-import {
-	doorSetup,
-	doorShutdown,
-	doorValid,
-	doorContextGeneration,
-	doorMakeTexture,
-	doorMakeTextureView,
-	doorReadScreen,
-	doorBeginScreenPass,
-	doorBeginColorPass,
-	doorEndPass,
-	doorCommit,
-	doorPassState,
-} from "./doorGpu";
+import { doorBeginScreenPass, doorCommit, doorReadScreen } from "./doorGpu";
+import { doorContextGeneration, doorValid } from "./doorGpu/device";
+import { doorSetup, doorShutdown } from "./doorGpu/lifecycle";
+import { doorPassState } from "./doorGpu/openPass";
+import { doorBeginColorPass, doorEndPass } from "./doorGpu/passes";
+import { doorMakeTexture } from "./doorGpu/textures";
+import { doorMakeTextureView } from "./doorGpu/views";
 
 @exportName("doorSetup")
 export function exportSetup(

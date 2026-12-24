@@ -1,6 +1,6 @@
 // What a pipeline is made from and found by, as one value (h3d.impl.PipelineCache's signature).
 
-import { IndexType } from "../doorGpu.ms";
+import { IndexType } from "../doorGpu/pipelineDescriptor";
 import { RenderState } from "../state";
 import { TargetLayout } from "../target";
 

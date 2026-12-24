@@ -1,6 +1,6 @@
 // The text a run's pipeline keys are kept in between runs, one line a key, and its reader.
 
-import { IndexType } from "../doorGpu.ms";
+import { IndexType } from "../doorGpu/pipelineDescriptor";
 import { stop } from "../stop";
 import { PipelineKey } from "./key";
 

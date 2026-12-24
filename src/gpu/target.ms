@@ -21,12 +21,14 @@ import {
 	beginScreenPassWith,
 	passAttachesView,
 } from "./door";
-import { ColorAttachment, DepthAttachment, fullMipChain } from "./doorGpu.ms";
+import { ColorAttachment, DepthAttachment } from "./doorGpu/passes";
+import { fullMipChain } from "./doorGpu/textureBytes";
 import { stop } from "./stop";
 import { stopOnTooManyColors } from "./target/layout";
 import { stopOnOtherContext, stopOnReleased } from "./target/owner";
 
-export { ColorAttachment, DepthAttachment, TargetLayout } from "./doorGpu.ms";
+export { ColorAttachment, DepthAttachment } from "./doorGpu/passes";
+export { TargetLayout } from "./doorGpu/pipelineDescriptor";
 export {
 	SWAPCHAIN_LAYOUT,
 	layoutOf,

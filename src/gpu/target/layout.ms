@@ -7,7 +7,8 @@ import {
 	environmentSampleCount,
 	MAX_COLOR_ATTACHMENTS,
 } from "../door";
-import { ColorAttachment, DepthAttachment, TargetLayout } from "../doorGpu.ms";
+import { ColorAttachment, DepthAttachment } from "../doorGpu/passes";
+import { TargetLayout } from "../doorGpu/pipelineDescriptor";
 import { stop } from "../stop";
 
 // The swapchain: formats and MSAA sample count are whatever the host set up.

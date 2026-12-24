@@ -15,7 +15,7 @@ import {
 	imageAlive,
 	contextGeneration,
 } from "./door";
-import { fullMipChain } from "./doorGpu.ms";
+import { fullMipChain } from "./doorGpu/textureBytes";
 import { ColorAttachment } from "./target";
 import { stop } from "./stop";
 

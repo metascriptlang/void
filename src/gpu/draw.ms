@@ -1,28 +1,29 @@
 import "./door";
 import { stop } from "./stop";
+import { doorApplyStorageBindings } from "./doorGpu/bindings";
 import {
 	DOOR_BUFFER_INDEX,
 	DOOR_BUFFER_INDIRECT,
 	DOOR_BUFFER_STORAGE,
 	DOOR_BUFFER_TRANSIENT,
 	DOOR_BUFFER_VERTEX,
-	DoorStorageBinding,
-	doorApplyPipeline,
-	doorApplyStencilReference,
-	doorApplyStorageBindings,
-	doorApplyUniformsOf,
 	doorAppendBufferOf,
-	doorUniformStamp,
 	doorBufferAlive,
 	doorDestroyBuffer,
-	doorDraw,
-	doorDrawCounted,
-	doorDrawIndirect,
 	doorMakeBuffer,
 	doorMakeBufferOf,
 	doorUpdateBufferOf,
 	doorUpdateBufferRangeOf,
-} from "./doorGpu.ms";
+} from "./doorGpu/buffers";
+import {
+	doorApplyPipeline,
+	doorApplyStencilReference,
+	doorDraw,
+	doorDrawCounted,
+	doorDrawIndirect,
+} from "./doorGpu/draws";
+import { DoorStorageBinding } from "./doorGpu/openPass";
+import { doorApplyUniformsOf, doorUniformStamp } from "./doorGpu/uniforms";
 import {
 	DOOR_BINDING_INDEX_BUFFER,
 	DOOR_BINDING_LENGTH,
@@ -31,7 +32,7 @@ import {
 	DOOR_BINDING_VIEW,
 } from "./doorWords.ms";
 
-export { DoorStorageBinding } from "./doorGpu.ms";
+export { DoorStorageBinding } from "./doorGpu/openPass";
 
 export const BINDING_VERTEX_BUFFER: int32 = DOOR_BINDING_VERTEX_BUFFER;
 export const BINDING_INDEX_BUFFER: int32 = DOOR_BINDING_INDEX_BUFFER;

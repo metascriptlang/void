@@ -17,29 +17,29 @@ import {
 	DUMMY_SAMPLER_BINDING,
 } from "../webgpu/types.ms";
 import "../webgpu/device.ms";
+import { doorStorageGroup } from "./doorGpu/bindGroups";
+import { DOOR_BUFFER_STORAGE, doorMakeBufferOf } from "./doorGpu/buffers";
+import { doorContextGeneration, doorDevice } from "./doorGpu/device";
+import { doorLingerComputePass, doorTakeLingeringComputePass, frameEncoder } from "./doorGpu/frame";
 import {
-	DOOR_BUFFER_STORAGE,
+	doorCloseComputePass,
+	doorOpenComputePass,
+	doorRequireComputePass,
+} from "./doorGpu/openPass";
+import {
 	DOOR_SAMPLER_BINDING_BASE,
 	DOOR_SAMPLER_SLOTS,
 	DOOR_UNIFORM_SLOTS,
 	DOOR_VIEW_SLOTS,
-	doorCloseComputePass,
-	doorContextGeneration,
-	doorDevice,
-	doorMakeBufferOf,
-	doorOpenComputePass,
-	doorRequireComputePass,
+} from "./doorGpu/slots";
+import {
 	doorRetireUniformGroup,
 	doorStageUniformsOf,
-	doorStorageGroup,
 	doorUniformGroup,
 	doorUniformGroupThisFrame,
 	doorUniformRingId,
 	doorUniformRingsMixed,
-	doorLingerComputePass,
-	doorTakeLingeringComputePass,
-	frameEncoder,
-} from "./doorGpu.ms";
+} from "./doorGpu/uniforms";
 
 struct ComputeProgram {
 	source: (index: int32) => GPUShaderModuleDescriptor;

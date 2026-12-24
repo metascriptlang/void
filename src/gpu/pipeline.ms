@@ -10,7 +10,8 @@ import { RenderState } from "./state";
 import { TargetLayout } from "./target";
 import { PipelineKey } from "./pipeline/key";
 import { INDEX_TYPE_MAX, keyText } from "./pipeline/keyText";
-import { IndexType, PipelineDescriptor, doorLayoutCount, stencilTargetRefusal } from "./doorGpu.ms";
+import { doorLayoutCount } from "./doorGpu/layouts";
+import { IndexType, PipelineDescriptor, stencilTargetRefusal } from "./doorGpu/pipelineDescriptor";
 import {
 	makeShader,
 	uniformSlotMask,
@@ -25,7 +26,7 @@ import {
 	PassState,
 } from "./door";
 
-export { IndexType } from "./doorGpu.ms";
+export { IndexType } from "./doorGpu/pipelineDescriptor";
 export { PipelineKey, targetLayout, renderState, toString } from "./pipeline/key";
 export {
 	keyText,

@@ -16,7 +16,8 @@ import {
 	viewAlive,
 	contextGeneration,
 } from "./door";
-import { blockFormatOn, blockImageBytes, fullMipChain, mipSide } from "./doorGpu.ms";
+import { blockFormatOn } from "./doorGpu/deviceFormats";
+import { blockImageBytes, fullMipChain, mipSide } from "./doorGpu/textureBytes";
 import { longestTextureSide } from "./feature";
 import { stop } from "./stop";
 
