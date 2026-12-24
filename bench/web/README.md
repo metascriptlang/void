@@ -74,7 +74,10 @@ version and the msc build.
   `buildGpui.sh web`, which says what it needs. Both read the same two font files.
 - GPUI is built with one thread, which its stable toolchain allows. With threads it needs a nightly compiler.
 - The canvas is 1280×720. The phases run in turn, five of the editor and seven of the terminal, each 20 warm-up frames and 120 measured ones.
-  A page says on the console when a phase ends, and the result has a row for each.
+  A page says on the console when a phase ends, and the result has a row for each. Its CPU is the time the page
+  itself gives for a frame, as the native pair compares it: GPUI's mutation, draw and present, Void's total. The
+  callbacks alone miss GPUI's drawing (0.05 ms whatever the phase, 2026-12-24). The intervals say nothing here:
+  Chrome runs without a frame limit, which Void follows and GPUI does not.
 
 ## What is measured, and how to read it
 

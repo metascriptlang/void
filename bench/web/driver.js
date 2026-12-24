@@ -27,15 +27,27 @@
 		return { cpuMedianMs: median(cpu), cpuP95Ms: p95(cpu), intervalMedianMs: median(interval), intervalP95Ms: p95(interval) };
 	}
 	// A scene of phases says on the console when each one ends; every phase warms up on its own first frames.
+	// It also says each measured frame's own time, which is its CPU: GPUI draws outside the callbacks timed below.
+	// Void gives the total in ms after a 0, GPUI mutation, draw and present in ns (tests/bench/gpuiParity/compare.py).
 	const phases = [];
+	let own = [];
+	function ownMs(line) {
+		const words = String(line).split(' ');
+		if (words[0] !== 'SAMPLE') return null;
+		return words[2] === '0' ? Number(words[7]) : (Number(words[5]) + Number(words[6]) + Number(words[7])) / 1e6;
+	}
 	let phaseStart = 0;
 	if (PHASES > 0) {
 		const log = console.log.bind(console);
 		console.log = (...line) => {
 			log(...line);
+			const ms = ownMs(line[0]);
+			if (ms !== null) { own.push(ms); return; }
 			const done = /^PHASE_DONE \S+ (\S+)/.exec(line[0]);
 			if (done === null) return;
-			phases.push({ name: done[1], ...span(phaseStart, frames.length) });
+			if (own.length === 0) throw new Error(`phase ${done[1]} gave no SAMPLE line`);
+			phases.push({ name: done[1], ...span(phaseStart, frames.length), cpuMedianMs: median(own), cpuP95Ms: p95(own) });
+			own = [];
 			phaseStart = frames.length;
 			if (phases.length === PHASES) setTimeout(finish);
 		};
