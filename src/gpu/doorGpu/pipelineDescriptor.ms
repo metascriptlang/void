@@ -1,8 +1,10 @@
 import {
 	GPUBlendFactor,
 	GPUBlendOperation,
+	GPUBlendState,
 	GPUCompareFunction,
 	GPUCullMode,
+	GPUDepthStencilState,
 	GPURenderPipelineDescriptor,
 	GPUShaderModule,
 	GPUStencilFaceState,
@@ -115,8 +117,7 @@ const BLEND_OPERATIONS: GPUBlendOperation[5] = [
 // "" when a pipeline with or without a stencil can draw to a depth attachment of this format.
 export function stencilTargetRefusal(stencil: boolean, depth: PixelFormat): string {
 	if (!stencil || depth == PixelFormat.DepthStencil) { return ""; }
-	return "a stencil on a " + depth.toString() + " target, which has no stencil bits; " +
-		"DepthStencil does";
+	return `a stencil on a ${depth.toString()} target, which has no stencil bits; DepthStencil does`;
 }
 
 function stencilFaceOf(face: StencilFace): GPUStencilFaceState {
@@ -137,25 +138,60 @@ function colorFormatAt(targets: TargetLayout, index: int32): PixelFormat {
 	};
 }
 
-@noinline export function pipelineDescriptorOf(description: PipelineDescriptor): GPURenderPipelineDescriptor {
+function stopOnRefusedState(state: RenderState, depth: PixelFormat): void {
+	const refusal = stencilTargetRefusal(
+		state.stencil != null,
+		depth == PixelFormat.Default ? doorEnvironmentDepthFormat() : depth,
+	);
+	if (refusal != "") { stop(`makePipeline: ${refusal}`); }
+	if (state.depthClamp) {
+		requireFeature(Feature.DepthClipControl, "makePipeline with depthClamp");
+	}
+	if (state.wireframe) { requireFeature(Feature.PolygonModeLine, "makePipeline with wireframe"); }
+}
+
+function depthStencilOf(state: RenderState, format: PixelFormat): GPUDepthStencilState {
+	let made: GPUDepthStencilState = {
+		format: depthTextureFormat(format),
+		depthWriteEnabled: state.depthWrite,
+		depthCompare: COMPARE_FUNCTIONS[state.depthTest as int32],
+		depthBias: state.depthBias,
+		depthBiasSlopeScale: state.depthSlope,
+		stencilFront: stencilFaceOf(KEEP_STENCIL_FACE),
+		stencilBack: stencilFaceOf(KEEP_STENCIL_FACE),
+	};
+	const stencil: Stencil | null = state.stencil;
+	if (stencil != null) {
+		made.stencilFront = stencilFaceOf(stencil.front);
+		made.stencilBack = stencilFaceOf(stencil.back);
+		made.stencilReadMask = stencil.readMask as uint32;
+		made.stencilWriteMask = stencil.writeMask as uint32;
+	}
+	return made;
+}
+
+function blendOf(state: RenderState): GPUBlendState {
+	return {
+		color: {
+			operation: BLEND_OPERATIONS[state.blendOperation as int32],
+			srcFactor: BLEND_FACTORS[state.blendSource as int32],
+			dstFactor: BLEND_FACTORS[state.blendDestination as int32],
+		},
+		alpha: {
+			operation: BLEND_OPERATIONS[state.blendAlphaOperation as int32],
+			srcFactor: ALPHA_BLEND_FACTORS[state.blendAlphaSource as int32],
+			dstFactor: ALPHA_BLEND_FACTORS[state.blendAlphaDestination as int32],
+		},
+	};
+}
+
+@noinline export function pipelineDescriptorOf(
+	description: PipelineDescriptor,
+): GPURenderPipelineDescriptor {
 	const layout = layoutAt(description.layout);
 	const state = description.state;
-	const srcColor = BLEND_FACTORS[state.blendSource as int32];
-	const dstColor = BLEND_FACTORS[state.blendDestination as int32];
-	const srcAlpha = ALPHA_BLEND_FACTORS[state.blendAlphaSource as int32];
-	const dstAlpha = ALPHA_BLEND_FACTORS[state.blendAlphaDestination as int32];
-	const opColor = BLEND_OPERATIONS[state.blendOperation as int32];
-	const opAlpha = BLEND_OPERATIONS[state.blendAlphaOperation as int32];
-	const writeMask = (state.colorMask as uint32) as int32;
-	const depthFormat = description.targets.depth;
-	const stencil: Stencil | null = state.stencil;
-	const stencilRefusal = stencilTargetRefusal(
-		stencil != null,
-		depthFormat == PixelFormat.Default ? doorEnvironmentDepthFormat() : depthFormat,
-	);
-	if (stencilRefusal != "") { stop("makePipeline: " + stencilRefusal); }
-	if (state.depthClamp) { requireFeature(Feature.DepthClipControl, "makePipeline with depthClamp"); }
-	if (state.wireframe) { requireFeature(Feature.PolygonModeLine, "makePipeline with wireframe"); }
+	const depth = description.targets.depth;
+	stopOnRefusedState(state, depth);
 	const module: GPUShaderModule = { id: description.shader };
 	let descriptor = {
 		label: "makePipeline",
@@ -171,39 +207,20 @@ function colorFormatAt(targets: TargetLayout, index: int32): PixelFormat {
 		fragment: { module },
 		asked: description.asked,
 	} as GPURenderPipelineDescriptor;
-	if (depthFormat != PixelFormat.None) {
-		descriptor.depthStencil = {
-			format: depthTextureFormat(depthFormat),
-			depthWriteEnabled: state.depthWrite,
-			depthCompare: COMPARE_FUNCTIONS[state.depthTest as int32],
-			depthBias: state.depthBias,
-			depthBiasSlopeScale: state.depthSlope,
-			stencilFront: stencilFaceOf(KEEP_STENCIL_FACE),
-			stencilBack: stencilFaceOf(KEEP_STENCIL_FACE),
-		};
-		if (stencil != null) {
-			descriptor.depthStencil.stencilFront = stencilFaceOf(stencil.front);
-			descriptor.depthStencil.stencilBack = stencilFaceOf(stencil.back);
-			descriptor.depthStencil.stencilReadMask = stencil.readMask as uint32;
-			descriptor.depthStencil.stencilWriteMask = stencil.writeMask as uint32;
-		}
-	}
+	if (depth != PixelFormat.None) { descriptor.depthStencil = depthStencilOf(state, depth); }
+	const blend = blendOf(state);
 	for (let i = 0; i < DOOR_MAX_COLOR_ATTACHMENTS; i++) {
 		const format = colorFormatAt(description.targets, i);
 		if (format == PixelFormat.None) { break; }
 		descriptor.fragment.targets[i] = {
 			format: colorTextureFormat(format),
 			blendEnabled: state.blends(),
-			blend: {
-				color: { operation: opColor, srcFactor: srcColor, dstFactor: dstColor },
-				alpha: { operation: opAlpha, srcFactor: srcAlpha, dstFactor: dstAlpha },
-			},
-			writeMask,
+			blend,
+			writeMask: (state.colorMask as uint32) as int32,
 		};
 	}
 	return descriptor;
 }
-
 
 test "the state tables hold one entry per member of the enum that indexes them" {
 	assert CULL_MODES.length as int32 == (Face.Front as int32) + 1;
