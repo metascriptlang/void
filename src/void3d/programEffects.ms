@@ -51,6 +51,30 @@ const EFFECTS: EffectRow[] = [
 	{
 		source: "CORE",
 		fragment: "shadowLitTexturedFs",
+		feature: "UV_TRANSFORM",
+		segmentIr: glslSegmentIr(uvSinus),
+	},
+	{
+		source: "CORE",
+		fragment: "shadowLitTexturedFs",
+		feature: "UV_TRANSFORM",
+		segmentIr: glslSegmentIr(flipbookFrames),
+	},
+	{
+		source: "CORE",
+		fragment: "shadowLitTexturedFs",
+		feature: "UV_TRANSFORM",
+		segmentIr: glslSegmentIr(uvFlipbook),
+	},
+	{
+		source: "CORE",
+		fragment: "shadowLitTexturedFs",
+		feature: "UV_TRANSFORM",
+		segmentIr: glslSegmentIr(uvColorKey),
+	},
+	{
+		source: "CORE",
+		fragment: "shadowLitTexturedFs",
 		feature: "DISSOLVE",
 		segmentIr: glslSegmentIr(dissolveDiscard),
 	},
