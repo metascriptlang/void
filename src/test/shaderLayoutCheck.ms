@@ -327,7 +327,7 @@ test "a stage that reads more textures than WebGPU gives one is refused by name"
 	assert slots(m, ShaderTarget.Wgsl) == "slotFs reads 17 textures; a stage takes 16";
 }
 
-test "GLSL 430 numbers a program's storage buffers from 0, one point for both stages" {
+test "GLSL 430 numbers a program's storage buffers from 0 by binding, one point for both stages" {
 	let m = slotModule();
 	m.structs.push(block("Row", [field("value", vectorType(ScalarKind.F32, 4))]));
 	const rows = arrayType(structType(1), -1);
@@ -341,8 +341,8 @@ test "GLSL 430 numbers a program's storage buffers from 0, one point for both st
 	m.functions[1].body = [reads(first + 1), reads(first + 2), ...m.functions[1].body];
 	const gl = slots(m, ShaderTarget.Glsl430);
 	for (const slot of [
-		"joints Vertex 1/14 0", "named Vertex 1/18 1", "weights Fragment 1/16 2",
-		"named Fragment 1/18 1",
+		"joints Vertex 1/14 0", "weights Fragment 1/16 1", "named Vertex 1/18 2",
+		"named Fragment 1/18 2",
 	]) {
 		if (!gl.includes(slot)) { console.log(`no ${slot} in ${gl}`); }
 		assert gl.includes(slot);
