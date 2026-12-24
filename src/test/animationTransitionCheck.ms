@@ -2,31 +2,15 @@ import { vec3 } from "../math/math3d";
 import { DrawContext } from "../void3d/draw";
 import { Scene3D, Transform3D, NodeId3D, addGroup, rootId } from "../void3d/scene";
 import {
-	GltfCurve, GltfCurvePath, GltfCurveMode, GltfPoseTrack, GltfWeightCurve, GltfWeightTrack,
-	forValues, forWeightValues, sampleWeightsInto, sampleWeights,
+	GltfCurvePath, GltfPoseTrack, GltfWeightTrack, sampleWeightsInto, sampleWeights,
 } from "../void3d/gltfCurve";
 import { AnimationRestTarget } from "../void3d/animationCompose";
 import {
 	AnimationTransition, AnimationTransitionClip, AnimationTransitionError, AnimationWeightRest,
 	advance, evaluate, evaluateMasked, isFinished, commit,
 } from "../void3d/animationTransition";
+import { close, curve, weightCurve } from "./animationHelpers";
 
-
-function close(actual: float32, expected: float32): boolean {
-	return Math.abs(actual - expected) < 0.000002;
-}
-
-function curve(path: GltfCurvePath, times: Vec<float32>, values: Vec<float32>): GltfCurve {
-	const made = GltfCurve.forValues(path, GltfCurveMode.Linear, times, values);
-	if (!made.ok) { unreachable; }
-	return made.value;
-}
-
-function weightCurve(count: int32, times: Vec<float32>, values: Vec<float32>): GltfWeightCurve {
-	const made = GltfWeightCurve.forWeightValues(GltfCurveMode.Linear, count, times, values);
-	if (!made.ok) { unreachable; }
-	return made.value;
-}
 
 function targets(): Vec<AnimationRestTarget> {
 	return [

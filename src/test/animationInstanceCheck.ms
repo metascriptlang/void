@@ -1,8 +1,6 @@
-import { vec3, eulerQuat } from "../math/math3d";
+import { eulerQuat } from "../math/math3d";
 import { DrawContext } from "../void3d/draw";
-import {
-	Scene3D, NodeId3D, Transform3D, addGroup, setName, setLocal, remove, setRetargetAnim,
-} from "../void3d/scene";
+import { Scene3D, NodeId3D, Transform3D, setLocal, remove, setRetargetAnim } from "../void3d/scene";
 import {
 	AnimationClock, AnimationError, Interpolation, ObjectAnimation, addTrack, bindTracks,
 	syncPose, createInstance,
@@ -10,21 +8,12 @@ import {
 import { GltfCurve, GltfCurvePath, GltfCurveMode, GltfPoseTrack } from "../void3d/gltfCurve";
 import { GltfPose, GltfPoseError, bind, bindByName, samplePose } from "../void3d/gltfPose";
 import { approx } from "./helpers";
+import { named, slide } from "./animationHelpers";
 
 function clockOf(frames: int32): AnimationClock {
 	const made = AnimationClock.forFrames(frames, 1.0, Interpolation.Linear);
 	if (!made.ok) { unreachable; }
 	return made.value;
-}
-
-function named(scene: Scene3D, parent: NodeId3D, name: string): NodeId3D {
-	const added: NodeId3D = addGroup(scene, parent, Transform3D.identity());
-	setName(scene, added, name);
-	return added;
-}
-
-function slide(x: float32): Transform3D {
-	return Transform3D.fromTranslation(vec3(x, 0.0, 0.0));
 }
 
 function localOf(scene: Scene3D, id: NodeId3D): Transform3D {

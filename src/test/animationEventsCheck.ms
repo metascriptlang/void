@@ -12,21 +12,7 @@ import {
 	seekWithEvents,
 } from "../void3d/animation";
 import { approx } from "./helpers";
-
-function clockOf(frames: int32, sampling: float64, interpolation: Interpolation): AnimationClock {
-	const made: Result<AnimationClock, AnimationError> =
-		AnimationClock.forFrames(frames, sampling, interpolation);
-	if (made.ok) { return made.value; }
-	return {
-		frameCount: 0,
-		sampling: 0.0,
-		speed: 0.0,
-		frame: 0.0,
-		loop: false,
-		pause: true,
-		interpolation: interpolation,
-	};
-}
+import { clockOf } from "./animationHelpers";
 
 function eventsOn(clock: AnimationClock, frames: Readonly<Span<int32>>, names: Readonly<Span<string>>): AnimationEvents {
 	let events: AnimationEvents = AnimationEvents.empty();

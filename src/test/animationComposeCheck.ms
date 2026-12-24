@@ -10,10 +10,7 @@ import {
 	stageSmoothCompose,
 	stageExclusiveCompose,
 } from "../void3d/animationCompose";
-
-function closeFloat(actual: float32, expected: float32): boolean {
-	return Math.abs(actual - expected) < 0.000002;
-}
+import { close as closeFloat } from "./animationHelpers";
 
 function noComponents(): BitSet<AnimationComponent> {
 	return 0 as BitSet<AnimationComponent>;

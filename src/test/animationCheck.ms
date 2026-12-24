@@ -36,21 +36,7 @@ import {
 } from "../void3d/animation";
 import { approx } from "./helpers";
 import { contextOf } from "./drawHelpers";
-
-function clockOf(frames: int32, sampling: float64, interpolation: Interpolation): AnimationClock {
-	const made: Result<AnimationClock, AnimationError> =
-		AnimationClock.forFrames(frames, sampling, interpolation);
-	if (made.ok) { return made.value; }
-	return {
-		frameCount: 0,
-		sampling: 0.0,
-		speed: 0.0,
-		frame: 0.0,
-		loop: false,
-		pause: true,
-		interpolation: interpolation,
-	};
-}
+import { clockOf, named, slide } from "./animationHelpers";
 
 function moved(ref clock: AnimationClock, dt: float64): boolean {
 	const advanced: Result<boolean, AnimationError> = update(clock, dt);
@@ -59,12 +45,6 @@ function moved(ref clock: AnimationClock, dt: float64): boolean {
 
 function pair(first: int32, second: int32, weight: float32): KeyPair {
 	return { first: first, second: second, weight: weight };
-}
-
-function named(scene: Scene3D, parent: NodeId3D, name: string): NodeId3D {
-	const added: NodeId3D = addGroup(scene, parent, Transform3D.identity());
-	setName(scene, added, name);
-	return added;
 }
 
 function namedMesh(
@@ -83,10 +63,6 @@ function namedMesh(
 	if (!added.ok) { return NO_NODE_ID; }
 	setName(scene, added.value, name);
 	return added.value;
-}
-
-function slide(x: float32): Transform3D {
-	return Transform3D.fromTranslation(vec3(x, 0.0, 0.0));
 }
 
 function turn(angle: float32): Transform3D {
