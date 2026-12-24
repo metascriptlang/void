@@ -1,4 +1,4 @@
-// A running 32-bit FNV-1a over little-endian ints, as the C recorded its digests.
+// 32-bit FNV-1a, as the C recorded its digests: over little-endian ints or over lines of text.
 
 const FNV_OFFSET: uint32 = 2166136261;
 const FNV_PRIME: uint32 = 16777619;
@@ -13,4 +13,14 @@ export function mix(d: Digest, byte: int32): void {
 
 export function mixInt(d: Digest, value: int32): void {
 	for (let i: int32 = 0; i < 4; i++) { mix(d, (value >> (8 * i)) & 255); }
+}
+
+// The digest of `lines`, each ended by a newline.
+export function linesDigest(lines: string[]): string {
+	let d = new Digest();
+	for (const line of lines) {
+		const text = line + "\n";
+		for (let i: int32 = 0; i < text.byteLength(); i++) { mix(d, text.byteAt(i)); }
+	}
+	return `${d.h}`;
 }

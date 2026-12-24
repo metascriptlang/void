@@ -33,8 +33,6 @@ const KEYS: int32[] = [0, 65, 256, 257, 511, 512, -1, 32, 340, 87];
 const TEXTS: string[] = ["", "a", "héllo", "日本語", "line\nbreak", "😀"];
 const DROPPED: string[] = ["a", "b/c", "日"];
 const TITLE_COUNT: int32 = 8;
-const FNV_OFFSET: uint64 = 2166136261;
-const FNV_PRIME: uint64 = 16777619;
 
 function titleOf(pick: int32): string {
 	if (pick == 0) { return ""; }
@@ -363,15 +361,4 @@ export function appWindowScriptRun(ops: int32[], mobile: boolean): string[] {
 	const window = new AppWindow(new ScriptPlatform(script));
 	for (let at: int32 = 0; at < ops.length; at += OP_WORDS) { step(script, window, ops, at); }
 	return script.log;
-}
-
-export function appWindowScriptDigest(lines: string[]): string {
-	let hash: uint64 = FNV_OFFSET;
-	for (const line of lines) {
-		const text = line + "\n";
-		for (let i: int32 = 0; i < text.byteLength(); i++) {
-			hash = ((hash ^ (text.byteAt(i) as uint64)) * FNV_PRIME) % 4294967296;
-		}
-	}
-	return `${hash}`;
 }

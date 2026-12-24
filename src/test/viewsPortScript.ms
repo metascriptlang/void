@@ -20,8 +20,6 @@ const GARBAGE_IDS: int32[] = [-5, 0, 1, 2, 31, 32, 33, 1000, 97, 2147483647];
 const SIZES: int32[] = [-1, 0, 1, 5, 64, 640];
 const SCALES: float32[] = [1.0, 2.0, 0.5, -2.5, 0.0, 1.5, 1234567.0, -0.00001, 0.3333333, -123456789.0, -3.4028235e38, 1.1];
 const SAMPLE_COUNTS: int32[] = [0, 1, 2, 3, 4, 8];
-const FNV_OFFSET: uint64 = 2166136261;
-const FNV_PRIME: uint64 = 16777619;
 
 class Script {
 	log: string[] = [];
@@ -209,15 +207,4 @@ export function viewsScriptRun(ops: int32[], lastGeneration: int32): string[] {
 	views.setMessagePump((): void => { script.log.push("pump"); });
 	for (let at: int32 = 0; at < ops.length; at += OP_WORDS) { step(script, views, ops, at); }
 	return script.log;
-}
-
-export function viewsScriptDigest(lines: string[]): string {
-	let hash: uint64 = FNV_OFFSET;
-	for (const line of lines) {
-		const text = line + "\n";
-		for (let i: int32 = 0; i < text.byteLength(); i++) {
-			hash = ((hash ^ (text.byteAt(i) as uint64)) * FNV_PRIME) % 4294967296;
-		}
-	}
-	return `${hash}`;
 }

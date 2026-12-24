@@ -1,5 +1,6 @@
-import { appWindowScriptDigest, appWindowScriptOps, appWindowScriptRun } from "./appWindowPortScript";
+import { appWindowScriptOps, appWindowScriptRun } from "./appWindowPortScript";
 import { AppWindow, AppWindowPlatform } from "../host/appWindow";
+import { linesDigest } from "./fnvDigest";
 
 // FNV-1a digests of the transcripts of seeds 1 to 8, 400 ops each, recorded from the C
 // appWindow.c before the port replaced it: its shell build (the iOS and Android stand-ins and
@@ -29,7 +30,7 @@ const DESKTOP_PINS: string[] = [
 function differing(pins: string[], mobile: boolean): int32 {
 	let bad: int32 = 0;
 	for (let i: int32 = 0; i < pins.length; i++) {
-		const got = appWindowScriptDigest(appWindowScriptRun(appWindowScriptOps(i + 1, 400, mobile), mobile));
+		const got = linesDigest(appWindowScriptRun(appWindowScriptOps(i + 1, 400, mobile), mobile));
 		if (got != pins[i]) {
 			bad++;
 			console.log(`DIFFERS ${mobile ? "mobile" : "desktop"} seed ${i + 1}: ${got} vs ${pins[i]}`);

@@ -1,5 +1,6 @@
 import { Views, ViewsPlatform } from "../host/views";
-import { viewsScriptChurnOps, viewsScriptDigest, viewsScriptOps, viewsScriptRun } from "./viewsPortScript";
+import { viewsScriptChurnOps, viewsScriptOps, viewsScriptRun } from "./viewsPortScript";
+import { linesDigest } from "./fnvDigest";
 
 // FNV-1a digests of the transcripts of seeds 1 to 8 (odd seeds plain, even seeds churn), 500 ops
 // each, with the generation limit at 3, recorded from the C views.c before the port replaced it.
@@ -19,7 +20,7 @@ test "the host views reproduce the transcripts recorded from the C" {
 	for (let i: int32 = 0; i < VIEWS_PINS.length; i++) {
 		const seed = i + 1;
 		const ops = seed % 2 == 0 ? viewsScriptChurnOps(seed, 500) : viewsScriptOps(seed, 500);
-		const got = viewsScriptDigest(viewsScriptRun(ops, 3));
+		const got = linesDigest(viewsScriptRun(ops, 3));
 		if (got != VIEWS_PINS[i]) {
 			bad++;
 			console.log(`DIFFERS seed ${seed}: ${got} vs ${VIEWS_PINS[i]}`);
