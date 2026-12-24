@@ -4,6 +4,7 @@
 
 import { Node, NodeKind, createNodeAt, stringValue } from "std/meta";
 import { glslIr, glslLinkedIr } from "../shader/emit";
+import { textNode } from "../shader/nodes";
 import { SegmentModule, shaderBuild } from "../shader/program";
 import { AppMaterialFamily, appMaterialFamily, rowStages } from "./appMaterialFamily";
 import { turnPhysical } from "./gltfPhysical";
@@ -28,21 +29,23 @@ struct PhysicalRow {
 	module: SegmentModule;
 }
 
-// Each named row of programKeys.txt drawn with `fragment`, linked on that row's own features.
-macro physicalRows(names: Node, fragment: Node): Node {
+// Each named row of programKeys.txt drawn with the two stage texts, linked on that row's own features.
+macro physicalRows(names: Node, vertex: Node, fragment: Node): Node {
+	const vertexText: string = stringValue(vertex);
+	const fragmentText: string = stringValue(fragment);
 	const rows: Node[] = [];
 	for (const name of names.elements) {
 		const stages = rowStages(stringValue(name));
 		if (!stages.ok) { error(stages.error, name); }
-		const label: Node = createNodeAt(NodeKind.StringLiteral,
-			{ value: "physical." + stringValue(name) }, name.location);
-		const features: Node = createNodeAt(NodeKind.StringLiteral,
-			{ value: stages.value.features.join(":") }, name.location);
+		const label: Node = textNode("physical." + stringValue(name), name);
+		const features: Node = textNode(stages.value.features.join(":"), name);
+		const vertexNode: Node = textNode(vertexText, name);
+		const fragmentNode: Node = textNode(fragmentText, name);
 		rows.push(quote {
 			({
 				name: ${name},
-				module: shaderBuild(${label}, glslIr(physicalVs),
-					glslLinkedIr(${fragment}, physicalVs), "", "segmentModule", [], ${features}),
+				module: shaderBuild(${label}, ${vertexNode}, ${fragmentNode}, "", "segmentModule",
+					[], ${features}),
 			})
 		});
 	}
@@ -62,13 +65,13 @@ const SURFACES: PhysicalRow[] = physicalRows([
 	"skinLitTexturedPbrMapsNormalMapCutoutShadowedUvB",
 	"skinLitTexturedPbrMapsNormalMapShadowedUvBPcf5",
 	"skinLitTexturedPbrMapsNormalMapCutoutShadowedUvBPcf5",
-], physicalFs);
+], glslIr(physicalVs), glslLinkedIr(physicalFs, physicalVs));
 const CASTERS: PhysicalRow[] = physicalRows([
 	"shadowLitTexturedNormalMapUvB",
 	"shadowLitTexturedPbrNormalMapCutoutUvB",
 	"skinShadowLitTexturedNormalMapUvB",
 	"skinShadowLitTexturedPbrNormalMapCutoutUvB",
-], physicalShadowFs);
+], glslIr(physicalVs), glslLinkedIr(physicalShadowFs, physicalVs));
 
 // Where physicalFs reads maps 2 to 7, by shader3d.ms LitBindings; a caster reads none of them.
 const MAP_VIEWS: Vec<int32> = [1, 2, 3, 5, 14, 15];
