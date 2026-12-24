@@ -90,7 +90,7 @@ import {
 } from "./material";
 import { TextureId, NO_TEXTURE } from "./texture";
 import { drawPendingMips } from "./mipGeneration";
-import { Vec3, vec3 } from "../math/math3d";
+import { Vec3, vec3, Mat4 } from "../math/math3d";
 import { TargetLayout } from "../gpu/target";
 import {
 	PassState,
@@ -139,12 +139,16 @@ import {
 } from "./draw";
 import { UniformError, ownRange, disownRange } from "./uniformPool";
 import {
-	PassList, collectVisible, collectVisibleCulled, sortBackToFront, sortByLayer, sortByMaterial,
+	PassList,
+	collectVisible,
+	collectVisibleCulled,
+	sortBackToFront,
+	sortByLayer,
+	sortByMaterial,
 	sortByBins,
 	drawPassList,
 } from "./passList";
 import { screenMesh, screenItem, makeScreenTriangle } from "./screenFx";
-import { Mat4 } from "../math/math3d";
 import { Frustum3D } from "./frustum";
 import { ItemCulls } from "./itemCull";
 import { ResidentRows, releaseResidentRows, uploadResidentRows } from "./residentRows";
@@ -152,19 +156,38 @@ import { uploadSkinJoints } from "./skinJoints";
 import { uploadMorphs } from "./morphStore";
 import { Feature, hasFeature } from "../gpu/feature";
 import {
-	STEP_CHECK_ITEMS, STEP_FRAME_BLOCKS, STEP_COLLECT, STEP_SORT_OPAQUE, STEP_SORT_OTHERS,
-	stepClock, endStep,
+	STEP_CHECK_ITEMS,
+	STEP_FRAME_BLOCKS,
+	STEP_COLLECT,
+	STEP_SORT_OPAQUE,
+	STEP_SORT_OTHERS,
+	stepClock,
+	endStep,
 } from "./frameSteps";
 import {
-	DirShadowMap, ShadowKind, ShadowSamplingKind, castsAll, drawShadows, carryShadows,
+	DirShadowMap,
+	ShadowKind,
+	ShadowSamplingKind,
+	castsAll,
+	drawShadows,
+	carryShadows,
 	sceneTexture,
 } from "./dirShadowMap";
 import {
-	SpotShadowError, NOT_A_RECORD, spotCasters, spotShadowView, casterRecord, recordKind,
+	SpotShadowError,
+	NOT_A_RECORD,
+	spotCasters,
+	spotShadowView,
+	casterRecord,
+	recordKind,
 } from "./spotShadow";
 import { CubeShadowError, cubeCasters, cubeShadowViews } from "./cubeShadow";
 import {
-	CameraView, CAMERA_EYE, CAMERA_NEAR, CAMERA_PROJECTION_X, CAMERA_PROJECTION_Y,
+	CameraView,
+	CAMERA_EYE,
+	CAMERA_NEAR,
+	CAMERA_PROJECTION_X,
+	CAMERA_PROJECTION_Y,
 } from "./camera";
 import { screenRatioFor, rangeFor } from "./meshLod";
 import { ClusterAssignment, ClusterConfig } from "./clusters";
@@ -181,6 +204,9 @@ import {
 	uploadFrame,
 } from "./clusterFrame";
 import { DistanceFog, fogRefusal, writeFog } from "./fog";
+import { RendererError, meshError, materialError, castError } from "./renderer/errors";
+
+export { RendererError, castError } from "./renderer/errors";
 
 export interface Renderer {
 	readonly context: DrawContext;
@@ -286,69 +312,6 @@ export interface Renderer {
 	closed: boolean;
 }
 
-export enum RendererError {
-	UniformPoolFull,
-	CameraBlockLength,
-	LightBlockLength,
-	ProgramNotDrawn,
-	// The material's appMaterial family names no program row for the key it is drawn with here.
-	AppMaterialRow,
-	MaterialBlock,
-	VertexLayout,
-	MaterialTexture,
-	QuadMesh,
-	UniformsReplaced,
-	TextureReplaced,
-	StaleMesh,
-	StaleMaterial,
-	ForeignMesh,
-	ForeignMaterial,
-	ProgramNotCast,
-	CasterBlock,
-	SkinPose,
-	Instances,
-	DrawRange,
-	MeshLod,
-	CameraPosition,
-	MeshWrite,
-	// The pixel-art preset's toon lights are points: a spot, rectangle or capsule slot has no
-	// toon term there, and drawing it as a point would light the wrong place.
-	ShapedLightPreset,
-	// The pixel-art preset has no decal pass, so a Decal-phase item would not be drawn.
-	DecalPreset,
-	// The pixel-art preset draws none of the tone-map phases (BeforeToneMap, AfterToneMap, Overlay).
-	TonePhasePreset,
-	// The light block's spot caster is no spot record of it, or makes no camera
-	// (lightShape.ms perspectiveCamera).
-	BadShadowSpot,
-	// The light block names a spot caster and no spot map is attached (attachSpotShadow).
-	SpotShadowUnattached,
-	// The light block's cube caster is no point, rectangle or capsule record of it, or its range
-	// does not reach past its near plane (cubeShadow.ms).
-	BadCubeShadow,
-	// The light block names a cube caster and no cube map is attached (attachCubeShadow).
-	CubeShadowUnattached,
-	// The frame has a positioned light and no view to cluster it in (setCameraView).
-	ClusterViewUnset,
-	// The camera block is not the view's viewProj: the lights would be clustered in another view.
-	ClusterViewStale,
-	// clusters.ms refused the view or a light (a zero-sized target, a light out of range).
-	ClusterAssign,
-	ClusterUpload,
-	// The light block's cookie spot is no spot record of it, or makes no camera.
-	BadCookieSpot,
-	// The cookie spot's texture is not a live one of this context: released, or another's.
-	StaleCookie,
-	// A material's pass has a stencil and the scene depth has no stencil bits (depthStencil).
-	StencilTarget,
-	// A SoftParticle material outside Alpha and Additive, the lists drawn over a copy of the scene
-	// depth.
-	SoftParticlePhase,
-	// A SoftParticle material whose blend does not weigh the colour by its alpha (SoftAdd), so the
-	// fade would not show.
-	SoftParticleBlend,
-}
-
 // The scene depth a renderer allocates: DepthStencil only when it opted into stencils.
 export function sceneDepthFormat(stencil: boolean): PixelFormat {
 	return stencil ? PixelFormat.DepthStencil : PixelFormat.Depth;
@@ -359,14 +322,6 @@ export const RENDERER_UNIFORM_LENGTH: int32 =
 	VERTEX_UNIFORM_LENGTH + LIGHT_UNIFORM_LENGTH + FRAME_UNIFORM_LENGTH + FRAME_UNIFORM_LENGTH;
 
 const NO_GLOBALS: Vec<UniformBlock> = [];
-
-function meshError(context: DrawContext, id: MeshId): RendererError {
-	return context.issuedMesh(id) ? RendererError.StaleMesh : RendererError.ForeignMesh;
-}
-
-function materialError(context: DrawContext, id: MaterialId): RendererError {
-	return context.issuedMaterial(id) ? RendererError.StaleMaterial : RendererError.ForeignMaterial;
-}
 
 // createDrawing checked that the pool fits the block, and the renderer owns it, so nothing but
 // the renderer can release it.
@@ -598,14 +553,6 @@ function writeEnvironment(renderer: Renderer): void {
 	renderer.frameValues[FRAME_ENV_LEVELS] = environment.specLevels() as float32;
 	renderer.frameValues[FRAME_ENV_COS] = Math.cos(environment.rotation as float64) as float32;
 	renderer.frameValues[FRAME_ENV_SIN] = Math.sin(environment.rotation as float64) as float32;
-}
-
-export function castError(error: ProgramError): RendererError {
-	return match (error) {
-		ProgramError.NotDrawn => RendererError.ProgramNotCast,
-		ProgramError.BlockShort => RendererError.CasterBlock,
-		ProgramError.AppMaterialRow => RendererError.AppMaterialRow,
-	};
 }
 
 function stopOnWrongShadow(call: string, found: ShadowKind): void {

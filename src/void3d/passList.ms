@@ -10,9 +10,23 @@
 // allocates nothing.
 
 import {
-	DrawContext, DrawItem, SceneTexture, programOf, drawnFor, localBounds, drawBatchWith, drawItemWith,
-	stageListRows, endListRows, stageRows, appendListRows, requireNoList, MESH_INSTANCE_STRIDE,
-	appendSlots, drawKeptBatch, alone,
+	DrawContext,
+	DrawItem,
+	SceneTexture,
+	programOf,
+	drawnFor,
+	localBounds,
+	drawBatchWith,
+	drawItemWith,
+	stageListRows,
+	endListRows,
+	stageRows,
+	appendListRows,
+	requireNoList,
+	MESH_INSTANCE_STRIDE,
+	appendSlots,
+	drawKeptBatch,
+	alone,
 } from "./draw";
 import { ResidentRows } from "./residentRows";
 import { Feature, hasFeature } from "../gpu/feature";
@@ -27,7 +41,12 @@ import { Frustum3D, inFrustum } from "./frustum";
 import { identity } from "../math/math3d";
 import { center } from "./bounds";
 import {
-	STEP_DRAW_LOOP, STEP_STAGE_CUT, STEP_STAGE_ROWS, STEP_APPEND_ROWS, stepClock, endStep,
+	STEP_DRAW_LOOP,
+	STEP_STAGE_CUT,
+	STEP_STAGE_ROWS,
+	STEP_APPEND_ROWS,
+	stepClock,
+	endStep,
 } from "./frameSteps";
 import { ItemCulls, trusts, sameBatchBins } from "./itemCull";
 import { VisibleRange } from "./visibleRange";
