@@ -1,20 +1,18 @@
-import { readFile } from "std/fs";
 import { JsonValue } from "std/serialize/json/types";
 import { Vec3, vec3, Mat4 } from "../math/math3d";
-import {
-	ParticleSystemAsset, RenderMode, RenderAlignment, SimulationSpace,
-} from "../particles/asset";
+import { ParticleSystemAsset, RenderMode, SimulationSpace } from "../particles/asset";
 import { constantCurve } from "../particles/curve";
 import { ParticleSystem, playSystem, updateSystem } from "../particles/system";
 import { vec3f, vec4f, mat4x4f, length } from "../shader/std";
 import { AtlasTile } from "../void3d/billboard";
-import {
-	Camera3D, CameraBasis, CameraView, ProjectionKind, resolve, writeCameraBlock,
-} from "../void3d/camera";
+import { CameraView, writeCameraBlock } from "../void3d/camera";
 import {
 	ParticleWriter3D, PARTICLE_VISUAL_INSTANCE_STRIDE, writeParticles,
 } from "../void3d/particleWriter";
 import { ParticleVisualAttributes, VertexBindings, particleVisualVs } from "../void3d/shader3d";
+import {
+	TEXEL_HEIGHT, TEXEL_WIDTH, alignmentOf, emitterWorld, flipped, golden, unityView,
+} from "./unityGoldens";
 
 // Each p3d_ golden in tests/unity/goldens is one World-space particle seen by a placed camera,
 // from a moved and turned emitter; Unity's BakeMesh gives its four world corners. The replay
@@ -23,33 +21,14 @@ import { ParticleVisualAttributes, VertexBindings, particleVisualVs } from "../v
 // Void right-handed, so every point and vector crosses with z negated: the picture and the
 // clockwise rotation value are the same, the cross products of the rules change sign.
 
-const GOLDEN_DIR: string = "tests/unity/goldens/";
 const SEED: uint32 = 12345;
 const TOL: float32 = 1e-3;
-const TEXEL_WIDTH: int32 = 300;
-const TEXEL_HEIGHT: int32 = 200;
 // Unity splits a Simulate(dt) longer than 0.03 s into equal sub-steps; the replay does the same.
 const MAX_PARTICLE_DT: float32 = 0.03;
 const WHOLE: AtlasTile = { u: 0.0, v: 0.0, u2: 1.0, v2: 1.0 };
 // BakeMesh's corners are top-left, top-right, bottom-right, bottom-left; these are the vertex
 // indices of the same corners in PARTICLE_CORNERS.
 const BAKED_VERTEX: int32[4] = [5, 2, 1, 0];
-
-function golden(name: string): JsonValue {
-	const text = readFile(`${GOLDEN_DIR}${name}.json`);
-	if (!text.ok) { unreachable; }
-	const parsed = JSON.parseValue(text.value);
-	if (!parsed.ok) { unreachable; }
-	return parsed.value;
-}
-
-function numberAt(v: JsonValue, k: int32): float32 {
-	return v.at(k).asNumber() as float32;
-}
-
-function flipped(v: JsonValue): Vec3 {
-	return vec3(numberAt(v, 0), numberAt(v, 1), -numberAt(v, 2));
-}
 
 // The settings write a vector as "[x, y, z]" or "(x, y, z)".
 function triple(text: string): Vec3 {
@@ -65,16 +44,6 @@ function renderModeOf(name: string): RenderMode {
 	if (name == "HorizontalBillboard") { return RenderMode.HorizontalBillboard; }
 	if (name == "VerticalBillboard") { return RenderMode.VerticalBillboard; }
 	console.log(`unity parity: render mode ${name} has no 3D case`);
-	unreachable;
-}
-
-function alignmentOf(name: string): RenderAlignment {
-	if (name == "View") { return RenderAlignment.View; }
-	if (name == "World") { return RenderAlignment.World; }
-	if (name == "Local") { return RenderAlignment.Local; }
-	if (name == "Facing") { return RenderAlignment.Facing; }
-	if (name == "Velocity") { return RenderAlignment.Velocity; }
-	console.log(`unity parity: alignment ${name} has no 3D case`);
 	unreachable;
 }
 
@@ -104,7 +73,7 @@ function assetOf(settings: JsonValue): ParticleSystemAsset {
 	a.velocityOverLifetime.y = constantCurve(velocity.y);
 	a.velocityOverLifetime.z = constantCurve(-velocity.z);
 	a.renderer.renderMode = renderModeOf(settings.getDynamicField("renderMode").asString());
-	a.renderer.alignment = alignmentOf(settings.getDynamicField("alignment").asString());
+	a.renderer.alignment = alignmentOf(settings.getDynamicField("alignment").asString(), "3D");
 	a.renderer.pivot = triple(settings.getDynamicField("pivot").asString());
 	a.renderer.lengthScale = settings.getDynamicField("lengthScale").asNumber() as float32;
 	a.renderer.velocityScale = settings.getDynamicField("velocityScale").asNumber() as float32;
@@ -117,51 +86,13 @@ function assetOf(settings: JsonValue): ParticleSystemAsset {
 	return a;
 }
 
-// The emitter's transform in Void's frame: its axes are the rows, its local +z is the negated
-// mirror of Unity's forward.
-function emitterWorld(e: JsonValue): Mat4 {
-	const right: Vec3 = flipped(e.getDynamicField("right"));
-	const up: Vec3 = flipped(e.getDynamicField("up"));
-	const forward: Vec3 = flipped(e.getDynamicField("forward"));
-	const at: Vec3 = flipped(e.getDynamicField("pos"));
-	return {
-		m11: right.x, m12: right.y, m13: right.z, m14: 0.0,
-		m21: up.x, m22: up.y, m23: up.z, m24: 0.0,
-		m31: -forward.x, m32: -forward.y, m33: -forward.z, m34: 0.0,
-		m41: at.x, m42: at.y, m43: at.z, m44: 1.0,
-	};
-}
-
 function viewOf(cam: JsonValue): CameraView {
-	const orientation: CameraBasis = {
-		right: flipped(cam.getDynamicField("right")),
-		up: flipped(cam.getDynamicField("up")),
-		forward: flipped(cam.getDynamicField("forward")),
-	};
 	const aspect: float32 = cam.getDynamicField("aspect").asNumber() as float32;
-	let camera: Camera3D = {
-		position: flipped(cam.getDynamicField("pos")), yaw: 0.0, pitch: 0.0,
-		orientation: orientation, nearPlane: 0.1, farPlane: 200.0,
-		projection: { kind: ProjectionKind.Perspective, fovY: 1.0 },
-	};
-	if (cam.getDynamicField("orthographic").asBoolean()) {
-		const height: float32 = 2.0 * (cam.getDynamicField("orthographicSize").asNumber() as float32);
-		camera.projection = {
-			kind: ProjectionKind.Orthographic, worldPerTexel: height / (TEXEL_HEIGHT as float32), snap: false,
-		};
-	} else {
-		camera.projection = {
-			kind: ProjectionKind.Perspective,
-			fovY: (cam.getDynamicField("fov").asNumber() * 0.017453292519943295) as float32,
-		};
-	}
 	if (Math.abs((aspect as float64) - (TEXEL_WIDTH as float64) / (TEXEL_HEIGHT as float64)) > 1e-6) {
 		console.log("unity parity: the capture's aspect is not the replay's target aspect");
 		unreachable;
 	}
-	const resolved = camera.resolve(TEXEL_WIDTH, TEXEL_HEIGHT);
-	if (!resolved.ok) { unreachable; }
-	return resolved.value;
+	return unityView(cam);
 }
 
 function bindingsOf(view: CameraView): VertexBindings {

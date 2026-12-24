@@ -1,4 +1,3 @@
-import { readFile } from "std/fs";
 import { JsonValue } from "std/serialize/json/types";
 import {
 	Vec3, vec3, Mat4, identity, translation, inverseAffine, transformDirection, normalized, dot, length, lengthSquared, scaled,
@@ -19,13 +18,13 @@ import {
 import { EffectInstance, playEffect, updateEffect } from "../particles/effect";
 import { shapeMatrix } from "../particles/shape";
 import { twoTriangles } from "./particleVolumes";
+import { golden } from "./unityGoldens";
 
 // Each golden in tests/unity/goldens is read at test time and replayed through the Void
 // simulation at the same dt, one step per frame. A case whose particles depend on Unity's RNG
 // compares only what holds for any draw (counts, bounds, relations between a particle's own
 // quantities) and says so in its name.
 
-const GOLDEN_DIR: string = "tests/unity/goldens/";
 const SEED: uint32 = 12345;
 const TOL: float32 = 1e-4;
 // The goldens store colours as Color32.
@@ -108,14 +107,6 @@ function disagree(q: int32, label: string, k: int32, i: int32, what: string, uni
 function agree(q: int32, label: string, k: int32, i: int32, what: string, unity: float64, actual: float32, tol: float32): void {
 	const d: float64 = unity - (actual as float64);
 	if (d > (tol as float64) || d < -(tol as float64) || d != d) { disagree(q, label, k, i, what, unity, actual as float64); }
-}
-
-function golden(name: string): JsonValue {
-	const text = readFile(`${GOLDEN_DIR}${name}.json`);
-	if (!text.ok) { unreachable; }
-	const parsed = JSON.parseValue(text.value);
-	if (!parsed.ok) { unreachable; }
-	return parsed.value;
 }
 
 function numberAt(v: JsonValue, k: int32): float64 {

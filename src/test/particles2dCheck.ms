@@ -1,5 +1,3 @@
-import { readFile } from "std/fs";
-import { JsonValue } from "std/serialize/json/types";
 import { vec3 } from "../math/math3d";
 import { sinf, cosf } from "../math/mat4";
 import {
@@ -13,6 +11,7 @@ import { Tile, Transform2D, rgba, tile, identity2d, trs2d, vec2 } from "../void2
 import { ParticleEmitter2D, Particles2DErrorKind, particles, play, setParticleBlend, update } from "../void2d/particles2d";
 import { BlendMode } from "../gpu/state";
 import { approx, fakeTexture } from "./helpers";
+import { golden } from "./unityGoldens";
 
 function fresh(): Scene2D { return Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0)); }
 
@@ -233,14 +232,6 @@ function unityAsset(q: UnityQuad): ParticleSystemAsset {
 	a.renderer.minParticleSize = q.minSize;
 	a.renderer.maxParticleSize = q.maxSize;
 	return a;
-}
-
-function golden(name: string): JsonValue {
-	const text = readFile(`tests/unity/goldens/${name}.json`);
-	if (!text.ok) { unreachable; }
-	const parsed = JSON.parseValue(text.value);
-	if (!parsed.ok) { unreachable; }
-	return parsed.value;
 }
 
 // The cell's corners in Unity's y-up frame, top-left first, as the baked quad lists them.

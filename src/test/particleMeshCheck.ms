@@ -10,15 +10,13 @@ import {
 	ParticleSystem, playSystem, updateSystem, mix, POS_X, POS_Y, POS_Z, SIZE_X,
 } from "../particles/system";
 import {
-	Camera3D, CameraBasis, CameraView, ProjectionKind, resolve,
-} from "../void3d/camera";
-import {
 	writeParticles, ParticleWriter3D, ParticleWriteError, PARTICLE_MESH_INSTANCE_STRIDE,
 	PARTICLE_VISUAL_INSTANCE_STRIDE,
 } from "../void3d/particleWriter";
 import {
 	writeMeshParticles, meshIndexOf, MeshDrawOrder, MeshRun,
 } from "../void3d/particleMeshWriter";
+import { alignmentOf, emitterWorld, flipped, golden, numberAt, unityView } from "./unityGoldens";
 
 // Each m3d_ golden in tests/unity/goldens is a group of Mesh-mode particles seen by a placed
 // camera, from a moved and turned emitter; Unity's BakeMesh gives every particle's world vertices
@@ -31,8 +29,6 @@ const REQUIRE_GOLDENS: boolean = true;
 const GOLDEN_DIR: string = "tests/unity/goldens/";
 const SEED: uint32 = 12345;
 const TOL: float32 = 1e-3;
-const TEXEL_WIDTH: int32 = 300;
-const TEXEL_HEIGHT: int32 = 200;
 const MAX_PARTICLE_DT: float32 = 0.03;
 const DEGREE: float32 = 0.017453292519943295;
 const ALIGNMENTS: string[5] = ["view", "world", "local", "facing", "velocity"];
@@ -54,42 +50,16 @@ function caseNames(): Vec<string> {
 	return names;
 }
 
-function golden(name: string): JsonValue {
-	const text = readFile(`${GOLDEN_DIR}${name}.json`);
-	if (!text.ok) { unreachable; }
-	const parsed = JSON.parseValue(text.value);
-	if (!parsed.ok) { unreachable; }
-	return parsed.value;
-}
-
 function present(name: string): boolean {
 	return readFile(`${GOLDEN_DIR}${name}.json`).ok;
-}
-
-function numberAt(v: JsonValue, k: int32): float32 {
-	return v.at(k).asNumber() as float32;
 }
 
 function unityVec(v: JsonValue): Vec3 {
 	return vec3(numberAt(v, 0), numberAt(v, 1), numberAt(v, 2));
 }
 
-function flipped(v: JsonValue): Vec3 {
-	return vec3(numberAt(v, 0), numberAt(v, 1), -numberAt(v, 2));
-}
-
 function radians(v: float32): float32 {
 	return v * DEGREE;
-}
-
-function alignmentOf(name: string): RenderAlignment {
-	if (name == "View") { return RenderAlignment.View; }
-	if (name == "World") { return RenderAlignment.World; }
-	if (name == "Local") { return RenderAlignment.Local; }
-	if (name == "Facing") { return RenderAlignment.Facing; }
-	if (name == "Velocity") { return RenderAlignment.Velocity; }
-	console.log(`unity parity: alignment ${name} has no mesh case`);
-	unreachable;
 }
 
 // The asset the capture builds: no shape, a burst of identical particles at t = 0 drifting with
@@ -133,7 +103,7 @@ function assetOf(settings: JsonValue): ParticleSystemAsset {
 	a.velocityOverLifetime.y = constantCurve(velocity.y);
 	a.velocityOverLifetime.z = constantCurve(-velocity.z);
 	a.renderer.renderMode = RenderMode.Mesh;
-	a.renderer.alignment = alignmentOf(settings.getDynamicField("alignment").asString());
+	a.renderer.alignment = alignmentOf(settings.getDynamicField("alignment").asString(), "mesh");
 	a.renderer.pivot = unityVec(settings.getDynamicField("pivot"));
 	a.renderer.flip = unityVec(settings.getDynamicField("flip"));
 	const meshes = settings.getDynamicField("meshes");
@@ -146,48 +116,6 @@ function assetOf(settings: JsonValue): ParticleSystemAsset {
 		a.renderer.meshDistribution = MeshDistribution.NonUniformRandom;
 	}
 	return a;
-}
-
-function emitterWorld(e: JsonValue): Mat4 {
-	const right: Vec3 = flipped(e.getDynamicField("right"));
-	const up: Vec3 = flipped(e.getDynamicField("up"));
-	const forward: Vec3 = flipped(e.getDynamicField("forward"));
-	const at: Vec3 = flipped(e.getDynamicField("pos"));
-	return {
-		m11: right.x, m12: right.y, m13: right.z, m14: 0.0,
-		m21: up.x, m22: up.y, m23: up.z, m24: 0.0,
-		m31: -forward.x, m32: -forward.y, m33: -forward.z, m34: 0.0,
-		m41: at.x, m42: at.y, m43: at.z, m44: 1.0,
-	};
-}
-
-function viewOf(cam: JsonValue): CameraView {
-	const orientation: CameraBasis = {
-		right: flipped(cam.getDynamicField("right")),
-		up: flipped(cam.getDynamicField("up")),
-		forward: flipped(cam.getDynamicField("forward")),
-	};
-	let camera: Camera3D = {
-		position: flipped(cam.getDynamicField("pos")), yaw: 0.0, pitch: 0.0,
-		orientation: orientation, nearPlane: 0.1, farPlane: 200.0,
-		projection: { kind: ProjectionKind.Perspective, fovY: 1.0 },
-	};
-	if (cam.getDynamicField("orthographic").asBoolean()) {
-		const half: float32 = cam.getDynamicField("orthographicSize").asNumber() as float32;
-		const height: float32 = 2.0 * half;
-		camera.projection = {
-			kind: ProjectionKind.Orthographic, worldPerTexel: height / (TEXEL_HEIGHT as float32),
-			snap: false,
-		};
-	} else {
-		camera.projection = {
-			kind: ProjectionKind.Perspective,
-			fovY: (cam.getDynamicField("fov").asNumber() * 0.017453292519943295) as float32,
-		};
-	}
-	const resolved = camera.resolve(TEXEL_WIDTH, TEXEL_HEIGHT);
-	if (!resolved.ok) { unreachable; }
-	return resolved.value;
 }
 
 // A mesh vertex (already in Void's frame) through instance `inst`'s affine rows.
@@ -265,7 +193,7 @@ function replay(name: string): int32 {
 			const done = updateSystem(sys, dt / (substeps as float64), world);
 			if (!done.ok) { unreachable; }
 		}
-		const view = viewOf(pose.getDynamicField("camera"));
+		const view = unityView(pose.getDynamicField("camera"));
 		const written = writeMeshParticles(
 			writer, sys, view.eye, view.basis.forward, view.basis.up, boundsOf(meshes),
 			MeshDrawOrder.AsDrawn, out, runs);
