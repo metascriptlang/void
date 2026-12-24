@@ -201,15 +201,15 @@ export function shutdown(): void {
 	deviceName = "";
 	if (kept.grew && kept.path != "") { writeKept(kept.path, takePipelines(kept), vulkanAdapterDriverVersion()); }
 	kept = noKeptPipelines();
-	pass.closeRenderPasses(cache);
 	pipelines.closePipelines(p);
 	for (const pool of queryPools) {
 		if (pool != 0) { resources.retire(r, resources.RetiredKind.QueryPool, pool, resources.NO_ALLOCATION); }
 	}
 	queryPools = [0];
 	if (cache.work != 0) { resources.retire(r, resources.RetiredKind.QueryPool, cache.work, resources.NO_ALLOCATION); }
-	cache = pass.newRenderPassCache();
 	const closed = resources.closeResources(r);
+	pass.closeRenderPasses(cache);
+	cache = pass.newRenderPassCache();
 	r = resources.closedResources();
 	ring = newFrameRing(0);
 	if (!closed.ok) { stopOnResource("destroy", closed.error); }
