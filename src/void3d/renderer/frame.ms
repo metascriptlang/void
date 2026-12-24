@@ -82,6 +82,17 @@ function adoptContext(renderer: Renderer): void {
 	}
 }
 
+function writeCamera(
+	renderer: Renderer, camera: Readonly<Span<float32>>,
+): Result<int32, UniformError> {
+	if (!renderer.reversedDepth) {
+		return writeUniforms(renderer.context, renderer.cameraBlock, camera);
+	}
+	for (let i = 0; i < camera.length; i++) { renderer.cameraValues[i] = camera[i]; }
+	viewProjOf(camera).withReversedDepth().writeTo(renderer.cameraValues, 0);
+	return writeUniforms(renderer.context, renderer.cameraBlock, renderer.cameraValues);
+}
+
 function viewProjOf(camera: Readonly<Span<float32>>): Mat4 {
 	return {
 		m11: camera[0], m12: camera[1], m13: camera[2], m14: camera[3],
@@ -195,8 +206,7 @@ export function beginFrame(
 		if (view === null) { return Result.err(RendererError.ClusterViewUnset); }
 		if (!viewMatches(view, camera)) { return Result.err(RendererError.ClusterViewStale); }
 	}
-	const cameraWritten: Result<int32, UniformError> =
-		writeUniforms(context, renderer.cameraBlock, camera);
+	const cameraWritten: Result<int32, UniformError> = writeCamera(renderer, camera);
 	if (!cameraWritten.ok) { return Result.err(RendererError.CameraBlockLength); }
 	writeLightValues(renderer, lights, asked.cookie);
 	const assigned: Result<ClusterAssignment, ClusterFrameError> = renderer.clusters.assignFrame(

@@ -103,10 +103,12 @@ export function writeSaoBlock(
 	settings: ScalableAoSettings,
 	view: CameraView,
 	out: Span<float32>,
+	reversedDepth: boolean = false,
 ): void {
 	const m: Mat4 = view.viewProj;
 	const orthographic: boolean = m.m14 == 0.0 && m.m24 == 0.0 && m.m34 == 0.0;
-	view.inverseViewProj.writeTo(out, SAO_INVERSE_VIEW_PROJ);
+	const back: Mat4 = reversedDepth ? m.withReversedDepth().inverse() : view.inverseViewProj;
+	back.writeTo(out, SAO_INVERSE_VIEW_PROJ);
 	const forward = view.basis.forward;
 	out[SAO_VIEW_DEPTH] = forward.x;
 	out[SAO_VIEW_DEPTH + 1] = forward.y;
@@ -255,7 +257,7 @@ export function draw(
 	context.materials[index].texture1 = noiseOf(pass).asView();
 	context.materials[index].sampler0 = pass.pointSampler.asHandle();
 	context.materials[index].sampler1 = pass.noiseSampler.asHandle();
-	writeSaoBlock(settings, view, pass.values);
+	writeSaoBlock(settings, view, pass.values, depth.reversed);
 	const written: Result<int32, UniformError> = writeUniforms(context, pass.block, pass.values);
 	if (!written.ok) { stopOnFailedWrite("ScalableAoPass.draw", written.error); }
 	pass.colors[0] = pass.occlusion.asColor(LoadAction.DontCare, NO_CLEAR);

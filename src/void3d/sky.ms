@@ -55,9 +55,10 @@ export struct SkyInput {
 	@builtin(position) position: Vec4f;
 }
 
-// skyLook: x the light's power squared, y the mip read, z hdrMax. skyTurn: the
-// cosine and sine of the environment's rotation. skyTone: the scene's frame vector (FRAME_TIME..
-// FRAME_TONE_MODE), so the sky is exposed and encoded as every scene program's colour is.
+// skyLook: x the light's power squared, y the mip read, z hdrMax. skyTurn: the cosine and sine of
+// the environment's rotation, z the depth of the far plane. skyTone: the scene's frame vector
+// (FRAME_TIME..FRAME_TONE_MODE), so the sky is exposed and encoded as every scene program's colour
+// is.
 export struct SkyParams {
 	skyInverseViewProj: Mat4x4f;
 	skyLook: Vec4f;
@@ -76,10 +77,14 @@ const SKY_LOOK: int32 = 16;
 const SKY_TURN: int32 = 20;
 const SKY_TONE: int32 = 24;
 
-export function skyVs(input: FullscreenAttributes): SkyVaryings {
+export struct SkyVertexBindings {
+	@binding(0) skyParams: SkyParams;
+}
+
+export function skyVs(input: FullscreenAttributes, b: SkyVertexBindings): SkyVaryings {
 	return {
 		ndc: vec4f(input.position, 0.0, 0.0),
-		clip: vec4f(input.position, 1.0, 1.0),
+		clip: vec4f(input.position, b.skyParams.skyTurn.z, 1.0),
 	};
 }
 
@@ -168,6 +173,7 @@ export function writeSkyParams(
 	environment: Environment,
 	camera: Readonly<Span<float32>>,
 	frame: Readonly<Span<float32>>,
+	reversedDepth: boolean = false,
 ): void {
 	writeSkyCamera(sky.params, camera);
 	sky.params[SKY_LOOK] = environment.power * environment.power;
@@ -177,7 +183,7 @@ export function writeSkyParams(
 	sky.params[SKY_LOOK + 3] = 0.0;
 	sky.params[SKY_TURN] = Math.cos(environment.rotation as float64) as float32;
 	sky.params[SKY_TURN + 1] = Math.sin(environment.rotation as float64) as float32;
-	sky.params[SKY_TURN + 2] = 0.0;
+	sky.params[SKY_TURN + 2] = reversedDepth ? 0.0 : 1.0;
 	sky.params[SKY_TURN + 3] = 0.0;
 	for (let i = 0; i < 4; i++) { sky.params[SKY_TONE + i] = frame[i]; }
 }

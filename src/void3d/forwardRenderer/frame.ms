@@ -15,7 +15,7 @@ import "../bloom";
 import { FxaaPass } from "../fxaa";
 import { AmbientOcclusion } from "../ambientOcclusion";
 import { FrameReflections } from "../reflectionHook";
-import { ProgramError } from "../gpu3d";
+import { Program, ProgramError } from "../gpu3d";
 import { EffectStep, isOwnPass, readsDepth } from "../screenEffect";
 import { ForwardOutlinePass } from "../forwardOutline";
 import { ToneMapPass, linearBackground, shownBackground } from "../toneMap";
@@ -71,11 +71,23 @@ function adoptContext(renderer: ForwardRenderer): void {
 }
 
 function resizeTargets(renderer: ForwardRenderer, width: int32, height: int32): void {
-	if (renderer.colorTarget.isAllocatedAt(width, height)) { return; }
+	if (renderer.colorTarget.isAllocatedAt(width, height)) {
+		if (renderer.sceneDepth.reversed != renderer.depthTarget.reversed) { attachDepth(renderer); }
+		return;
+	}
 	renderer.colorTarget.resize(width, height);
 	renderer.depthTarget.resize(width, height);
 	renderer.targetEpoch = renderer.targetEpoch + 1;
 	renderer.sceneColors[0] = renderer.colorTarget.asColor(LoadAction.Clear, renderer.background);
+	attachDepth(renderer);
+	const toneMap: ToneMapPass | null = renderer.toneMap;
+	if (toneMap === null) { return; }
+	toneMap.target.resize(width, height);
+	renderer.hdrColors[0] =
+		toneMap.target.asColor(LoadAction.Clear, linearBackground(renderer.background));
+}
+
+function attachDepth(renderer: ForwardRenderer): void {
 	renderer.sceneDepth =
 		renderer.depthTarget.asDepth(
 			LoadAction.Clear, FAR_DEPTH, StoreAction.DontCare,
@@ -84,11 +96,6 @@ function resizeTargets(renderer: ForwardRenderer, width: int32, height: int32): 
 	renderer.toneDepth =
 		renderer.depthTarget.asDepth(LoadAction.Load, FAR_DEPTH, StoreAction.Store);
 	renderer.blendedDepth = renderer.toneDepth;
-	const toneMap: ToneMapPass | null = renderer.toneMap;
-	if (toneMap === null) { return; }
-	toneMap.target.resize(width, height);
-	renderer.hdrColors[0] =
-		toneMap.target.asColor(LoadAction.Clear, linearBackground(renderer.background));
 }
 
 // Starts each colour in the target its passes leave for the one that reads it last.
@@ -168,6 +175,7 @@ export function prepareFrame(
 		const phases: ForwardError | null = outlinePhases(renderer.core.context, items);
 		if (phases !== null) { return Result.err(phases); }
 	}
+	if (renderer.core.reversedDepth) { stopOnStandardDepth(renderer.core.context, outline, items); }
 	if (renderer.sky.shows() && renderer.core.environment === null) {
 		return Result.err(ForwardError.SkyWithoutEnvironment);
 	}
@@ -206,11 +214,26 @@ export function prepareFrame(
 		const depth: RenderTarget = outline !== null ? outline.depth : renderer.depthTarget;
 		renderer.seen = {
 			view: depth.asTexture(),
-			camera: depthCamera(viewProjOf(camera), width, height),
+			camera: depthCamera(viewProjOf(camera), width, height, renderer.core.reversedDepth),
 		};
 	}
 	closePrepare(renderer.core);
 	return Result.ok((items.length as int32) - renderer.core.culledCount);
+}
+
+// The programs whose text still reads a depth that grows away from the eye.
+// PENDING3D: reversed-depth-lines-and-outlines
+function stopOnStandardDepth(
+	context: DrawContext, outline: ForwardOutlinePass | null, items: Readonly<Span<DrawItem>>,
+): void {
+	if (outline !== null) { stop("a frame with setReverseDepth on draws no outline yet"); }
+	for (const item of items) {
+		if (!context.hasMaterial(item.material)) { continue; }
+		const program: Program = context.materials[item.material.index].program.program;
+		if (program == Program.Line || program == Program.Outline) {
+			stop(`a frame with setReverseDepth on draws no ${program.toString()} material yet`);
+		}
+	}
 }
 
 function beginScene(
@@ -250,7 +273,8 @@ function prepareTargets(
 	}
 	const environment: Environment | null = renderer.core.environment;
 	if (renderer.sky.shows() && environment !== null) {
-		writeSkyParams(renderer.sky, environment, camera, renderer.core.frameValues);
+		writeSkyParams(renderer.sky, environment, camera, renderer.core.frameValues,
+			renderer.core.reversedDepth);
 	}
 	const context: DrawContext = renderer.core.context;
 	context.materials[renderer.copyMaterial.index].texture0 = renderer.colorTarget.asTexture();

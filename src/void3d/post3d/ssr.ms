@@ -47,7 +47,8 @@ export const SSR_ROUGHEST: float32 = 0.7;
 // SSR.outputMipLevel holds a level over 14 in eight bits.
 export const SSR_LEVELS: float32 = 14.0;
 
-// ssrLevel.xy: the size of the level read.
+// ssrLevel.xy: the size of the level read, z and w what a stored depth is added to and multiplied
+// by.
 export struct SsrLevelParams {
 	ssrLevel: Vec4f;
 }
@@ -58,7 +59,9 @@ export struct SsrDepthBindings {
 }
 
 export function ssrDepthFs(input: PostInput, b: SsrDepthBindings): Vec4f {
-	return vec4f(textureLoad(b.ssrSource, vec2i(input.position.xy), 0).x, 0.0, 0.0, 1.0);
+	const level = b.ssrLevelParams.ssrLevel;
+	const stored = textureLoad(b.ssrSource, vec2i(input.position.xy), 0).x;
+	return vec4f(level.z + level.w * stored, 0.0, 0.0, 1.0);
 }
 
 function nearestOf(b: SsrDepthBindings, held: float32, at: Vec2i): float32 {

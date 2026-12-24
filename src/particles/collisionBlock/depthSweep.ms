@@ -19,8 +19,8 @@ export struct DepthRows {
 	viewEye: Vec4f;
 	// xyz the way the camera looks, w the offset that makes the eye's depth 0.
 	viewForward: Vec4f;
-	// xy the buffer's size, z how thick a surface is or -1 for no far side, w texels to the
-	// normal's neighbours.
+	// xy the buffer's size, z how thick a surface is or -1 for no far side, w the depth of the far
+	// plane.
 	viewScreen: Vec4f;
 }
 
@@ -71,8 +71,9 @@ function onScreen(pixel: Vec3f, v: DepthRows): boolean {
 		&& pixel.x < v.viewScreen.x && pixel.y < v.viewScreen.y;
 }
 
-// `step` texels along an axis from `x`, turned back where the buffer ends.
-function beside(x: float32, step: float32, size: float32): float32 {
+// The normal's neighbour along an axis from `x`, on the other side where the buffer ends.
+function beside(x: float32, size: float32, v: DepthRows): float32 {
+	const step: float32 = v.viewEye.w == 1.0 ? 32.0 : 2.0;
 	return x + step < size ? x + step : x - step;
 }
 
@@ -133,13 +134,13 @@ export function depthRead(
 	if (q.read == 2) {
 		n.surface = seen;
 		return reading(
-			n, 3, vec2f(beside(q.pixel.x, v.viewScreen.w, v.viewScreen.x), q.pixel.y), v,
+			n, 3, vec2f(beside(q.pixel.x, v.viewScreen.x, v), q.pixel.y), v,
 		);
 	}
 	if (q.read == 3) {
 		n.across = seen - q.surface;
 		const from: Vec3f = pixelOf(q.point, v);
-		return reading(n, 4, vec2f(from.x, beside(from.y, v.viewScreen.w, v.viewScreen.y)), v);
+		return reading(n, 4, vec2f(from.x, beside(from.y, v.viewScreen.y, v)), v);
 	}
 	const toEye: Vec3f = v.viewEye.w == 1.0
 		? scaled(v.viewForward.xyz, -1.0)

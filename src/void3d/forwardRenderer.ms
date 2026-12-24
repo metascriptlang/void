@@ -21,6 +21,7 @@ export {
 	setBloom,
 	setFxaa,
 	setScalableAo,
+	setReverseDepth,
 	setEffects,
 	writeEffect,
 	setOutlineBlend,

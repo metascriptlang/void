@@ -227,7 +227,12 @@ function into(pass: SsrPass, view: uint32, format: PixelFormat): void {
 	};
 }
 
-function drawNearest(pass: SsrPass, depthView: uint32, triangle: uint32): void {
+// The pyramid holds a depth that grows away from the eye, whichever way the scene's runs.
+function drawNearest(
+	pass: SsrPass, depthView: uint32, reversedDepth: boolean, triangle: uint32,
+): void {
+	pass.level[2] = reversedDepth ? 1.0 : 0.0;
+	pass.level[3] = reversedDepth ? -1.0 : 1.0;
 	const target: RenderTarget = pass.nearest;
 	const views: Vec<uint32> = pass.nearestLevels.views;
 	for (let level = 0; level < views.length; level++) {
@@ -299,7 +304,7 @@ export function draw(
 	pass.reflectionLevels.follow(pass.reflections);
 	pass.levels.resize(width, height);
 	const smooth: uint32 = context.linearClampSampler();
-	drawNearest(pass, depthView, triangle);
+	drawNearest(pass, depthView, depth.reversed, triangle);
 
 	writeSsrBlock(
 		pass.settings,

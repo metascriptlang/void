@@ -160,7 +160,10 @@ export const SCREEN_CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
 // The scene pass's layout with the depth this renderer allocates.
 export function sceneLayout(this renderer: ForwardRenderer): TargetLayout {
 	const layout: TargetLayout = renderer.toneMap !== null ? FORWARD_HDR_LAYOUT : FORWARD_LAYOUT;
-	return { ...layout, depth: sceneDepthFormat(renderer.core.depthStencil) };
+	return {
+		...layout, depth: sceneDepthFormat(renderer.core.depthStencil),
+		reversedDepth: renderer.core.reversedDepth,
+	};
 }
 
 export function fromCore(error: RendererError): ForwardError {

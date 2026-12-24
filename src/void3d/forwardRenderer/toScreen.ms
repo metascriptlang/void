@@ -67,7 +67,7 @@ export function drawDepthToScreen(
 	if (seen.view == 0 || !screenHasDepth()) { return false; }
 	drawSceneDepthCopy(renderer.softDepthCopy, seen.view, SWAPCHAIN_LAYOUT,
 		(seen.camera.width as float32) / (screenWidth as float32),
-		(seen.camera.height as float32) / (screenHeight as float32));
+		(seen.camera.height as float32) / (screenHeight as float32), seen.camera.reversed);
 	return true;
 }
 

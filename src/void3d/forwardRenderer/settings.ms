@@ -65,6 +65,20 @@ export function setFxaa(renderer: ForwardRenderer, on: boolean): void {
 	renderer.core.changed = true;
 }
 
+// Stores the scene's depth from 1 at the camera's near plane to 0 at its far one, h3d.Camera's
+// reverseDepth: two surfaces far away keep their order where the depth as made ties them, at 100
+// units with planes at 0.05 and 4000 those a centimetre apart. Off as made, because a shader of the
+// app's that reads the scene depth (an effect, a depthSeen of its own) then takes 0 for the far
+// plane. The camera the app passes, its materials' states and the screen's own depth stay as they
+// are. GL and WebGL2, whose clip space starts at -1, gain about six times there and the others two
+// thousand.
+export function setReverseDepth(renderer: ForwardRenderer, on: boolean): void {
+	if (renderer.closed) { stopOnClosed("setReverseDepth"); }
+	renderer.core.reversedDepth = on;
+	renderer.depthTarget.reversed = on;
+	renderer.core.changed = true;
+}
+
 // Darkens the ambient and environment light where the opaque scene crowds a surface, and leaves the
 // sun and the lights alone; null turns it off, as made. A frame with it on draws its opaque list
 // once more, for the depth alone, and needs the camera view of setCameraView

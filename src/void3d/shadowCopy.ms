@@ -41,7 +41,8 @@ export function depthCopyFs(input: PostInput, b: DepthCopyBindings): DepthCopyOu
 shaderProgram(depthCopyProgram, fullscreenVs, depthCopyFs);
 
 export struct SceneDepthCopyParams {
-	// xy the texels of the source a pixel of the pass spans.
+	// xy the texels of the source a pixel of the pass spans, z and w what the depth it stores is
+	// added to and multiplied by.
 	sceneDepthScale: Vec4f;
 }
 
@@ -51,8 +52,9 @@ export struct SceneDepthCopyBindings {
 }
 
 export function sceneDepthCopyFs(input: PostInput, b: SceneDepthCopyBindings): DepthCopyOutput {
-	const at = input.position.xy * b.sceneDepthCopyParams.sceneDepthScale.xy;
-	return { depth: textureLoad(b.copiedDepth, vec2i(at), 0).x };
+	const scale = b.sceneDepthCopyParams.sceneDepthScale;
+	const at = input.position.xy * scale.xy;
+	return { depth: scale.z + scale.w * textureLoad(b.copiedDepth, vec2i(at), 0).x };
 }
 
 shaderProgram(sceneDepthCopyProgram, fullscreenVs, sceneDepthCopyFs);
@@ -92,12 +94,14 @@ export function drawDepthCopy(
 	draw(0, 3, 1);
 }
 
+// `turned` writes 1 minus the depth the source stores.
 export function drawSceneDepthCopy(
 	copy: DepthCopy, source: uint32, targets: TargetLayout, scaleX: float32 = 1.0, scaleY: float32 = 1.0,
+	turned: boolean = false,
 ): void {
 	if (copy.closed) { stopOnClosedCopy("drawSceneDepthCopy"); }
 	bindCopy(copy, sceneDepthCopyProgram, source, targets);
-	const params: Vec<float32> = [scaleX, scaleY, 0.0, 0.0];
+	const params: Vec<float32> = [scaleX, scaleY, turned ? 1.0 : 0.0, turned ? -1.0 : 1.0];
 	applyUniforms(0, params);
 	draw(0, 3, 1);
 }

@@ -184,7 +184,7 @@ function drawToneMapPhase(
 	const linear: boolean = phase == Phase.BeforeToneMap && core.linearOutput;
 	const layout: TargetLayout = {
 		...(linear ? FORWARD_HDR_LAYOUT : FORWARD_LAYOUT),
-		depth: sceneDepthFormat(core.depthStencil),
+		depth: sceneDepthFormat(core.depthStencil), reversedDepth: core.reversedDepth,
 	};
 	beginPass(frame.keptColors(), depth, "late items");
 	drawPhase(core, phase, items, layout);

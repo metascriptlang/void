@@ -103,6 +103,10 @@ export interface Renderer {
 	// Whether the scene depth the owning renderer allocates is DepthStencil, so a material's
 	// Pass.stencil can test it.
 	depthStencil: boolean;
+	// Whether the scene depth runs from 1 at the near plane to 0 at the far one (setReverseDepth): the
+	// camera block then holds `cameraValues`, the frame's camera with that projection.
+	reversedDepth: boolean;
+	cameraValues: Vec<float32>;
 	// h3d.scene.pbr.Renderer's `env`: the image-based light of every pbr key (attachEnvironment).
 	environment: Environment | null;
 	// What a pbr key reads with no environment attached, made once per GPU context.

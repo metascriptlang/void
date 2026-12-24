@@ -64,7 +64,7 @@ export function simInitOnCs(input: SimInput, b: StepBindings): void {
 		const right = seenTexel(seed, 1, view);
 		const down = seenTexel(seed, 2, view);
 		const stored = textureLoad(b.sceneDepth, middle, 0).x;
-		if (!(stored < 1.0)) { return; }
+		if (stored == view.viewScreen.w) { return; }
 		raw = seenSpot(
 			seenPoint(middle, stored, view),
 			seenPoint(right, textureLoad(b.sceneDepth, right, 0).x, view),

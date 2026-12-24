@@ -61,6 +61,8 @@
 // expect forward.unprepared.drawToScreen: void3d: drawToScreen with no prepared frame; call prepareFrame first
 // expect pixelArt.closed.endPrepared: void3d: endPrepared on a pixel-art preset that was closed
 // expect pixelArt.closed.prepareFrame: void3d: prepareFrame on a pixel-art preset that was closed
+// expect forward.reversed.outline: void3d: a frame with setReverseDepth on draws no outline yet
+// expect forward.reversed.line: void3d: a frame with setReverseDepth on draws no Line material yet
 // expect outline.blendNan: void3d: setOutlineBlend needs a finite blend in [0,1]
 // expect outline.blendRange: void3d: setOutlineBlend needs a finite blend in [0,1]
 // expect outline.closed.setOutlineBlend: void3d: setOutlineBlend on a forward preset that was closed
@@ -78,7 +80,7 @@ import {
 	Program,
 	ProgramKey,
 } from "../../../src/void3d/gpu3d";
-import { Phase } from "../../../src/void3d/material";
+import { Material, MaterialKind, Phase } from "../../../src/void3d/material";
 import {
 	DrawContext,
 	DrawItem,
@@ -86,6 +88,7 @@ import {
 	MeshId,
 	MeshUploadError,
 	NO_MATERIAL,
+	addMaterial,
 	addMesh,
 	closeContext,
 } from "../../../src/void3d/draw";
@@ -121,9 +124,11 @@ import {
 	ForwardError,
 	FORWARD_UNIFORM_LENGTH,
 	FORWARD_HDR_UNIFORM_LENGTH,
+	FORWARD_OUTLINE_UNIFORM_LENGTH,
 	setBloom,
 	setOutlineBlend,
 	setOutlineSettings,
+	setReverseDepth,
 	prepareFrame,
 	drawToScreen,
 	endPrepared,
@@ -269,6 +274,18 @@ function forwardCase(name: string): boolean {
 		forward.core.prepared = true;
 		const _again: Result<int32, ForwardError> =
 			prepareFrame(forward, items, blocks, blocks, 64, 64);
+	} else if (name == "forward.reversed.outline" || name == "forward.reversed.line") {
+		let forward: ForwardRenderer =
+			forwardOn(DrawContext.withUniformCapacity(FORWARD_OUTLINE_UNIFORM_LENGTH));
+		setReverseDepth(forward, true);
+		if (name == "forward.reversed.outline") { setOutlineBlend(forward, 1.0); }
+		const line = addMaterial(forward.core.context, Material.ofKind(Program.Line, MaterialKind.Opaque));
+		if (!line.ok) { unreachable; }
+		let drawn: Vec<DrawItem> = [
+			{ mesh: forward.core.screenMesh, material: line.value, world: identity() },
+		];
+		const _refused: Result<int32, ForwardError> =
+			prepareFrame(forward, drawn, blocks, blocks, 64, 64);
 	} else if (name == "forward.noScreenPass.drawToScreen") {
 		let forward: ForwardRenderer = openForward(false);
 		forward.core.prepared = true;

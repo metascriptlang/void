@@ -115,6 +115,8 @@ export function createDrawing(
 		spotShadow: null,
 		cubeShadow: null,
 		depthStencil: false,
+		reversedDepth: false,
+		cameraValues: new Array(VERTEX_UNIFORM_LENGTH),
 		environment: null,
 		blackCube: 0,
 		blackCubeView: 0,

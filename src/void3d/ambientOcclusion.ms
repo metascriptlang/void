@@ -11,7 +11,7 @@ import { Material, Phase } from "./material";
 import { DrawContext, DrawItem } from "./draw";
 import { CameraView } from "./camera";
 import { Renderer } from "./renderer";
-import { DepthPrograms, drawDepths, none, resolve } from "./depthDraw";
+import { DEPTH_LAYOUT, DepthPrograms, drawDepths, none, resolve } from "./depthDraw";
 import { ScalableAoPass } from "./sao";
 import { BLUR_UNIFORM_LENGTH, BlurPass, BlurSettings } from "./blur";
 
@@ -74,10 +74,12 @@ export function draw(
 		if (hides(context.materials[items[at].material.index])) { pass.order.push(at); }
 	}
 	pass.depth.resize(width, height);
+	pass.depth.reversed = core.reversedDepth;
 	beginPass(NO_COLORS, pass.depth.asDepth(LoadAction.Clear, FAR_DEPTH, StoreAction.Store),
 		"occlusion depth");
 	drawDepths(context, items, pass.order[0..pass.order.length], pass.programs, [core.cameraBlock],
-		(material) => RenderState.defaults().withCulling(material.pass.culling));
+		(material) => RenderState.defaults().withCulling(material.pass.culling),
+		{ ...DEPTH_LAYOUT, reversedDepth: core.reversedDepth });
 	endPass();
 	pass.sao.resize(width, height);
 	pass.sao.draw(core, pass.depth, view);

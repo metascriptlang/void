@@ -83,6 +83,7 @@ export function drawDepths(
 	programs: Readonly<DepthPrograms>,
 	globals: Readonly<Span<UniformBlock>>,
 	stateOf: (material: Readonly<Material>) => RenderState,
+	targets: TargetLayout = DEPTH_LAYOUT,
 ): void {
 	stageListRows(context, items, order);
 	const count: int32 = order.length as int32;
@@ -94,9 +95,9 @@ export function drawDepths(
 		let end: int32 = i + 1;
 		while (end < count && items[first].sameBatch(items[order[end]])) { end = end + 1; }
 		if (end - i == 1) {
-			drawItemWith(context, items[first], program, state, DEPTH_LAYOUT, globals, NO_SCENE_TEXTURE);
+			drawItemWith(context, items[first], program, state, targets, globals, NO_SCENE_TEXTURE);
 		} else {
-			drawBatchWith(context, items, order[i..end], program, state, DEPTH_LAYOUT, globals, NO_SCENE_TEXTURE);
+			drawBatchWith(context, items, order[i..end], program, state, targets, globals, NO_SCENE_TEXTURE);
 		}
 		i = end;
 	}

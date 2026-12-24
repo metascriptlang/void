@@ -12,6 +12,8 @@ export struct DepthCamera {
 	eye: Vec3;
 	forward: Vec3;
 	orthographic: boolean;
+	// The buffer's depth runs from 1 at the near plane to 0 at the far one, and so does toClip's.
+	reversed: boolean;
 	width: int32;
 	height: int32;
 }
@@ -27,14 +29,17 @@ export function noSceneDepth(): SceneDepth {
 	return {
 		view: 0,
 		camera: {
-			toClip: identity(), eye: zero, forward: zero, orthographic: false, width: 0, height: 0,
+			toClip: identity(), eye: zero, forward: zero, orthographic: false, reversed: false,
+			width: 0, height: 0,
 		},
 	};
 }
 
 // The camera of `viewProj`. A perspective one's eye is where w and both screen axes are 0 and it
 // looks where w grows; an orthographic one looks where depth grows, from its near plane's middle.
-export function depthCamera(viewProj: Mat4, width: int32, height: int32): DepthCamera {
+export function depthCamera(
+	viewProj: Mat4, width: int32, height: int32, reversed: boolean = false,
+): DepthCamera {
 	const back: Mat4 = viewProj.inverse();
 	const orthographic: boolean = viewProj.m14 == 0.0 && viewProj.m24 == 0.0 && viewProj.m34 == 0.0;
 	const eye: Vec3 = orthographic
@@ -44,7 +49,8 @@ export function depthCamera(viewProj: Mat4, width: int32, height: int32): DepthC
 		? vec3(viewProj.m13, viewProj.m23, viewProj.m33)
 		: vec3(viewProj.m14, viewProj.m24, viewProj.m34);
 	return {
-		toClip: viewProj, eye, forward: forward.normalized(), orthographic, width, height,
+		toClip: reversed ? viewProj.withReversedDepth() : viewProj, eye, forward: forward.normalized(),
+		orthographic, reversed, width, height,
 	};
 }
 
