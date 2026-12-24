@@ -28,7 +28,9 @@ a binding of its own. This is Heaps' order: `hxsl/Flatten.hx` `Flatten.flatten` 
 before `GlslOut`/`HlslOut` run (Heaps `b9aa6dcb`). The WebGPU shape is kept for every backend:
 uniform blocks in group 0, textures and samplers in group 1, a sampler at `MAX_VIEW_SLOTS` plus
 its binding; HLSL and MSL take a uniform block's or sampler's native register from the
-author's `@binding`.
+author's `@binding`. GL numbers a program's storage buffers densely, one point for both stages, as
+Dawn does (`src/dawn/native/opengl/PipelineLayoutGL.cpp`, `ssboIndex`): a binding is a slot of the
+door and may pass `GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS`, 8 at least.
 
 Two resources of one kind may share a binding in a module, as `LitBindings` gives one view slot
 to `backTexture` and to `metalRoughTexture`, because each program key reads at most one of them:
@@ -101,11 +103,14 @@ program refuses one uniform declared at two bindings.
 
 ## Conventions the IR fixes
 
-- **No Y flip, no clip-Z remap.** Every printer writes the position the author computed. Clip
-  space is the host's: the projection the app builds is the backend's. sokol-shdc did the same
-  unless a program asked for `fixup_clipspace` or `flip_vert_y` (sokol-tools `0c591c3`
-  `src/shdc/spirvcross.cc` `to_glsl`, `to_hlsl`, `to_msl` set both from the program's options,
-  off by default), and no Void program asked.
+- **One clip space, WebGPU's.** The IR holds the position the author computed, y up and z from 0
+  to w, and an app builds one projection for every backend. GLSL turns it where the entry returns
+  (`printGlsl.ms` `toGlClip`): y by the way the target's rows run, and z to GL's -w..w, as Tint
+  writes `2 * z - w` (Dawn `da6952f30`, `src/tint/lang/glsl/writer/raise/shader_io.cc:273-284`). So
+  GL's depth buffer holds what every other backend's does. sokol-shdc left both alone unless a
+  program asked for `fixup_clipspace` or `flip_vert_y` (sokol-tools `0c591c3`
+  `src/shdc/spirvcross.cc`), and while Void did the same with z, GL kept clip z in the upper half
+  of its depth range and each reader of a depth texture had to undo it.
 - **Matrices are column-major,** as WGSL, GLSL and MSL hold them, and the host uploads them so.
   HLSL prints each matrix transposed under `row_major`, so `M * v` becomes `mul(v, M)` on the
   same bytes (`printHlsl.ms`, the note above `printHlsl`).

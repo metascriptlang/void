@@ -5808,17 +5808,15 @@ the oracles), with the other lane's uncommitted `shader3d.ms` and `scene.ms` edi
 
 **Morph targets and scene deformation.** `gltf.ms` `loadMorphTargets` reads POSITION, NORMAL and
 TANGENT deltas, mesh default weights and node weights; `gltfCurve.ms` `GltfWeightTrack` decodes
-weight tracks. `scene.ms` `SceneMorph` holds one instance's weights and mirrors the deformed
-primitive into a private dynamic mesh (`syncSceneMorphGeometry`), so bounds, culling, picking, the
-shadow pass and the next upload read one deformation. It is the skin idiom with the roles swapped:
-skin deforms on the GPU and mirrors on the CPU, morph deforms on the CPU and the GPU reads it.
+weight tracks. `scene.ms` `SceneMorph` holds one instance's weights. Where the vertex stage has the
+storage the nodes share their mesh and the GPU moves it; elsewhere each node's deformed primitive goes
+into a private dynamic mesh ("One store for every morph" below), and bounds, culling and picking read
+the same weights either way.
 Refused by name: a primitive whose target count differs from its siblings', a target carrying an
 attribute other than the three or one the primitive lacks, generated tangents under morph (supply
 TANGENT), and a weights channel on a node whose mesh has no targets. Skin and morph on one node
-(`addSkinMorphMeshNode`) morph first on the CPU, hand the morphed vertices to the skin geometry,
-then skin on the GPU, the order glTF 2.0 section 3.7.3.3 gives; every part of one skin mesh holds
-a mesh of its own. Reference: the commits cite no Heaps line for the morph mechanism;
-`h3d/prim/Blendshape.hx` is the family anchor in `heaps3dParity.md`. Acceptance:
+(`addSkinMorphMeshNode`) morph first, then skin, the order glTF 2.0 section 3.7.3.3 gives. The
+family anchor in `heaps3dParity.md` is `h3d/prim/Blendshape.hx`, which moves positions alone. Acceptance:
 `gltfMorphImportCheck` 7, `morphSceneCheck` 6, `morphSkinSceneCheck` 8.
 
 **Dynamic mesh upload.** `draw.ms` `addDynamicMeshData`, `setMeshVertices`, `uploadDirtyMeshes`;
@@ -6684,7 +6682,7 @@ default wgpu backend), 1920x1080, no vsync, the frame time compared. The workloa
 | 2 | `transform_hierarchy <preset>`: windowless propagation; presets `large_tree` (non-uniform, depth 18, branch 8), `wide_tree`, `deep_tree`, `chain` (depth 2500), `update_leaves`, `update_shallow`, `humanoids_active` / `_inactive` / `_mixed` (4000 rigs of 68 nodes) (`transform_hierarchy.rs:29-156`) | `Scene3D` sync, CPU only | built: `tests/bench/benchHierarchy.ms` with `BENCH_HIERARCHY=<preset>`, group nodes moved with `setLocal` and synced with `syncWorld` each frame. Bevy's rng is unseeded and its step time-driven (`:293`, `:258-263`), so the trees match in shape and update probability, not node for node |
 | 3 | `many_materials`: 10x10 cubes, one material each, every base colour rewritten each frame, a shadowed directional light with Bevy's default 4 cascades (`many_materials.rs:15`, `:71-74`, `:91-106`; `bevy_light/src/cascade.rs:142-156`) | material uniform writes, one shadow map; a material colour in every lit and pbr block (`gpu3d.ms` `MATERIAL_COLOR`, "Material colour, as built") | cascades, or Bevy run against one |
 | 4 | `many_foxes`: 1000 skinned `Fox.glb`, cascaded shadows (`many_foxes.rs:27`, `:245-257`) | skinning, one shadow map; flat normals for `Fox.glb`'s primitive, which has no `NORMAL` ("glTF flat normals, as built"; the asset itself not loaded since) | cascades (absent: "Not built" of the shadow row) or Bevy run against one cascade |
-| 5 | `many_morph_targets`: 1024 `MorphStressTest.gltf` with animated weights (`many_morph_targets.rs:116`) | morph deform on the CPU (`SceneMorph`; Bevy deforms in the vertex stage, `morph.wgsl`); the loader decodes the asset's `data:` URI buffer ("glTF buffer data: URIs, as built") and reads its occlusion map at `TEXCOORD_1` ("A second uv set for the occlusion map, as built"; the asset itself not loaded since) | whatever the load meets next |
+| 5 | `many_morph_targets`: 1024 `MorphStressTest.gltf` with animated weights (`many_morph_targets.rs:116`) | morph deform in the vertex stage, as Bevy's `morph.wesl` ("One store for every morph"); the loader decodes the asset's `data:` URI buffer ("glTF buffer data: URIs, as built") and reads its occlusion map at `TEXCOORD_1` ("A second uv set for the occlusion map, as built"; the asset itself not loaded since) | whatever the load meets next |
 | 6 | `many_lights`: 100k point lights of range 0.3 on a sphere of radius 50 (`many_lights.rs:50-82`) | clustered forward lighting over data textures, wired on the CPU ("Clustered lights") | the regenerated shaders and a GPU run |
 
 Measured per arm: the median and p99 of the frame time over a fixed number of frames after a
@@ -7085,6 +7083,25 @@ the set cached at `requestDevice`, as `limits()` does (Dawn `Device.cpp:1928`, w
 palettes -> joint buffer: 19.2, 19.5, 17.9 -> 11.4, 10.5, 11.2 ms a frame. One phase run of the joint
 buffer: cpuFrame 11.8, of which prepareFrame 2.6, skinSync 4.2, samplePose 2.4, refreshRest 1.2,
 syncWorld 1.1. Not measured since: Bevy (5.2 ms on 2026-12-04), Metal and Vulkan frame times.
+
+**One store for every morph (2026-12-24).** A morph moves its vertices in the vertex stage, before the
+skin, as `bevy_pbr/src/render/morph.wesl` and `mesh.wesl` do at `451aa55b1`: the weights, the offsets and
+a descriptor a node are in storage (`morphStore.ms`), and the instance row names the descriptor, so nodes
+of one mesh batch whatever their weights. The offsets are stored once, with the mesh
+(`draw/meshTargets.ms`), in slabs no larger than a storage binding may be, as the reference's
+`mesh/allocator.rs` keeps its own; a frame uploads the weights that changed. Every mesh row of
+`programKeys.txt` has a `MORPHED` twin (`morphStoreCheck` fails on a row without one).
+- *Where the CPU still deforms* (`scene/morphPath.ms` `storedTargets`): a device whose vertex stage reads
+  fewer than four storage buffers (WebGL2, GLES 3.0), an app family, whose rows cannot need storage, a
+  node whose instance rows the app writes, since the descriptor sits where their colour goes, and a range
+  of a mesh without indices, whose first vertex HLSL leaves out of the vertex index. A node changes path
+  when what decides it changes. The reference's own fallback, a 3D texture of offsets, is not ported.
+- *Bounds are a cover*: the base box grown by each target's box of offsets times its weight. It holds
+  every deformed vertex and costs targets, not vertices, but is wider than the deformed box. The
+  reference culls by the base box, and on its bench's own asset that box misses the mesh in 975 of 1058
+  frames.
+- A pick deforms the one mesh it tests, as it does for a skin.
+- An outline node of a morphed node follows its shape; the reference has none.
 
 **A skin's pose is checked once and written once (2026-12-22).** `syncSkinPose` kept its worlds, joint
 matrices and palette blocks twice, current and pending, tested both factors and the product of every
@@ -7986,7 +8003,7 @@ const rim = addOutlineNode(scene, meshNode, material.value);
   that draws the same mesh, range, and for a skinned node the same skin geometry and palette.
   Heaps keeps several passes on one material; a void3d material has one pass and one block, so
   the second pass is a second node. A level-of-detail node is refused (`SceneError.MeshLod`), and
-  a morphed or instanced node stops by name, because the child would draw other geometry.
+  an instanced node stops by name, because the child would draw other geometry.
 - `distance` moves clip depth by a fraction of clip w, as Heaps does, rather than the render
   state's depth bias, whose units depend on the depth format and backend.
 - The fragment writes the colour through the frame's tone map, as the line program does, so an
