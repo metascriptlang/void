@@ -17,7 +17,7 @@ import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError,
 	addMeshNode, addLightNode, setAmbient, refresh, collectLights,
 } from "../../src/void3d/scene";
-import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
+import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { attachShadow } from "../../src/void3d/renderer";
 import { CascadeConfig, CascadeError } from "../../src/void3d/cascades";
@@ -131,9 +131,7 @@ function viewOf(): CameraView {
 		nearPlane: 0.1, farPlane: 20.0,
 		projection: { kind: ProjectionKind.Perspective, fovY: 0.6 },
 	};
-	const view: Result<CameraView, CameraError> = camera.resolve(WIDTH, HEIGHT);
-	if (view.ok) { return view.value; }
-	unreachable;
+	return accepted(camera.resolve(WIDTH, HEIGHT), "the camera");
 }
 
 function greenAt(view: CameraView, point: Vec3): int64 {

@@ -18,7 +18,7 @@ import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightError, LightInstance, LightKind,
 	addMeshNode, addLightNode, setAmbient, refresh, collectLights,
 } from "../../src/void3d/scene";
-import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
+import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { setCameraView, setCameraPosition } from "../../src/void3d/renderer";
 import {
@@ -28,6 +28,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { tiltedView } from "../harness/views";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -132,17 +133,7 @@ function init(): void {
 	setAmbient(scene, vec3(0.3, 0.3, 0.3));
 }
 
-function viewOf(): CameraView {
-	const camera: Camera3D = {
-		position: EYE, yaw: 0.0, pitch: 0.785398, nearPlane: 0.1, farPlane: 20.0,
-		projection: {
-			kind: ProjectionKind.Orthographic, worldPerTexel: WORLD_PER_TEXEL, snap: false,
-		},
-	};
-	const view: Result<CameraView, CameraError> = camera.resolve(WIDTH, HEIGHT);
-	if (view.ok) { return view.value; }
-	unreachable;
-}
+function viewOf(): CameraView { return tiltedView(EYE, WORLD_PER_TEXEL, WIDTH, HEIGHT); }
 
 // Whether the quad at z reads the base's blue half, from the pixel's blue against its red.
 function blueAt(view: CameraView, z: float32): boolean {

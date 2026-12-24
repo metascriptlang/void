@@ -17,7 +17,7 @@ import {
 	addMeshData, addMaterial, reserveUniforms, writeUniforms,
 } from "../../src/void3d/draw";
 import { UniformError } from "../../src/void3d/uniformPool";
-import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
+import { CameraView } from "../../src/void3d/camera";
 import { attachEnvironment, setCameraPosition } from "../../src/void3d/renderer";
 import { Environment, EnvironmentError } from "../../src/void3d/environment";
 import {
@@ -34,6 +34,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { flatView } from "../harness/views";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -136,16 +137,7 @@ function init(): void {
 	if (fromProbe.ok) { probe = fromProbe.value; }
 }
 
-function viewOf(): CameraView {
-	const camera: Camera3D = {
-		position: vec3(0.0, 0.0, 4.0), yaw: 0.0, pitch: 0.0,
-		nearPlane: 0.1, farPlane: 10.0,
-		projection: { kind: ProjectionKind.Orthographic, worldPerTexel: 0.02, snap: false },
-	};
-	const view: Result<CameraView, CameraError> = camera.resolve(WIDTH, HEIGHT);
-	if (view.ok) { return view.value; }
-	unreachable;
-}
+function viewOf(): CameraView { return flatView(vec3(0.0, 0.0, 4.0), 0.02, WIDTH, HEIGHT); }
 
 function constantCube(value: float32): TextureCube {
 	let texels: float32[] = [];

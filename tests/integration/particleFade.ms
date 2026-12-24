@@ -8,7 +8,7 @@ import {
 	DrawContext, DrawItem, MeshId, MaterialId, StreamError, MaterialError,
 	addMaterial, addStreamMesh, writeStream,
 } from "../../src/void3d/draw";
-import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
+import { CameraView } from "../../src/void3d/camera";
 import { ParticleSystemAsset, ParticleSortMode, SimulationSpace } from "../../src/particles/asset";
 import { constantCurve } from "../../src/particles/curve";
 import {
@@ -29,6 +29,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { plainLook } from "../harness/pixelArt";
+import { flatView } from "../harness/views";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -142,16 +143,7 @@ function init(): void {
 	}
 }
 
-function viewOf(): CameraView {
-	const camera: Camera3D = {
-		position: vec3(0.0, 0.0, 4.0), yaw: 0.0, pitch: 0.0,
-		nearPlane: 0.1, farPlane: 10.0,
-		projection: { kind: ProjectionKind.Orthographic, worldPerTexel: 0.02, snap: false },
-	};
-	const view: Result<CameraView, CameraError> = camera.resolve(WIDTH, HEIGHT);
-	if (view.ok) { return view.value; }
-	unreachable;
-}
+function viewOf(): CameraView { return flatView(vec3(0.0, 0.0, 4.0), 0.02, WIDTH, HEIGHT); }
 
 function write(index: int32, x: float32, z: float32, grey: float32, alpha: float32): void {
 	values[0] = x;

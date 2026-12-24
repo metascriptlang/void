@@ -38,6 +38,7 @@ import {
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit, voidCaptureEnvInt,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -259,9 +260,7 @@ function viewOf(at: Stage): CameraView {
 		position: vec3(0.0, 0.0, 4.0), yaw: 0.0, pitch: 0.0, nearPlane: 0.1, farPlane: 20.0,
 		projection: at.perspective ? perspective : orthographic,
 	};
-	const view = camera.resolve(WIDTH, HEIGHT);
-	if (!view.ok) { unreachable; }
-	return view.value;
+	return accepted(camera.resolve(WIDTH, HEIGHT), "the camera");
 }
 
 // How much of the particle shows over a surface at `sceneZ`: none of it behind one, and URP's rule

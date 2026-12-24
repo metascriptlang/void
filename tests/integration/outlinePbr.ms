@@ -31,6 +31,7 @@ import { ForwardOutlineSettings } from "../../src/void3d/forwardOutline";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -186,9 +187,7 @@ function viewOf(): CameraView {
 		position: EYE, yaw: 0.0, pitch: 0.25, nearPlane: 1.0, farPlane: 20.0,
 		projection: { kind: ProjectionKind.Perspective, fovY: 0.8 },
 	};
-	const view = camera.resolve(WIDTH, HEIGHT);
-	if (view.ok) { return view.value; }
-	unreachable;
+	return accepted(camera.resolve(WIDTH, HEIGHT), "the camera");
 }
 
 function lineAt(x: int32, y: int32): int32 {

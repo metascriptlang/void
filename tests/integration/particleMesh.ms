@@ -19,7 +19,7 @@ import { ParticleWriter3D, PARTICLE_MESH_INSTANCE_STRIDE } from "../../src/void3
 import {
 	MeshDrawOrder, MeshRun, meshIndexOf, writeMeshParticles,
 } from "../../src/void3d/particleMeshWriter";
-import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
+import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import {
 	ForwardRenderer, FORWARD_UNIFORM_LENGTH, closeForward, renderFrame as renderForward,
@@ -32,6 +32,7 @@ import {
 	voidCaptureWritePng,
 } from "../capture/capture.h";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
+import { flatView } from "../harness/views";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -173,15 +174,7 @@ function place(slot: int32, at: Vec3): void {
 	system.data[POS_Z * cap + slot] = at.z;
 }
 
-function viewOf(): CameraView {
-	const camera: Camera3D = {
-		position: vec3(0, 0, 4), yaw: 0, pitch: 0, nearPlane: 0.1, farPlane: 10,
-		projection: { kind: ProjectionKind.Orthographic, worldPerTexel: 0.02, snap: false },
-	};
-	const made = camera.resolve(WIDTH, HEIGHT);
-	if (made.ok) { return made.value; }
-	unreachable;
-}
+function viewOf(): CameraView { return flatView(vec3(0.0, 0.0, 4.0), 0.02, WIDTH, HEIGHT); }
 
 function probe(view: CameraView, at: Vec3): int64 {
 	const screen = view.project(at, SCREEN, true);

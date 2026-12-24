@@ -16,7 +16,7 @@ import {
 	addMeshNode, addLightNode, setAmbient, refresh, collectLights, setCastShadows,
 	setReceiveShadows,
 } from "../../src/void3d/scene";
-import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
+import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { attachShadow } from "../../src/void3d/renderer";
 import { DirShadowMap, DIR_SHADOW_UNIFORM_LENGTH } from "../../src/void3d/dirShadowMap";
@@ -27,6 +27,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { tiltedView } from "../harness/views";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -127,16 +128,7 @@ function init(): void {
 }
 
 function viewOf(): CameraView {
-	const camera: Camera3D = {
-		position: vec3(0.0, 4.0, 4.0), yaw: 0.0, pitch: 0.785398,
-		nearPlane: 0.1, farPlane: 20.0,
-		projection: {
-			kind: ProjectionKind.Orthographic, worldPerTexel: WORLD_PER_TEXEL, snap: false,
-		},
-	};
-	const view: Result<CameraView, CameraError> = camera.resolve(WIDTH, HEIGHT);
-	if (view.ok) { return view.value; }
-	unreachable;
+	return tiltedView(vec3(0.0, 4.0, 4.0), WORLD_PER_TEXEL, WIDTH, HEIGHT);
 }
 
 function rgbAt(view: CameraView, point: Vec3): int64 {

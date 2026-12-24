@@ -33,6 +33,7 @@ import {
 	voidCaptureWritePng,
 } from "../capture/capture.h";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -165,9 +166,7 @@ function viewOf(): CameraView {
 		camera.yaw = 0.2;
 		camera.projection = { kind: ProjectionKind.Perspective, fovY: 1.0 };
 	}
-	const made = camera.resolve(WIDTH, HEIGHT);
-	if (made.ok) { return made.value; }
-	unreachable;
+	return accepted(camera.resolve(WIDTH, HEIGHT), "the camera");
 }
 
 function probe(view: CameraView, root: Vec3, x: float32, y: float32): int64 {

@@ -31,7 +31,7 @@ import { SkinPose, bind as bindSkinPose } from "../../src/void3d/skinPose";
 import { SkinGeometry, bind as bindSkinGeometry } from "../../src/void3d/skinGeometry";
 import { SkinPalette, create as createPalette } from "../../src/void3d/skinPalette";
 import { SkinInfluences } from "../../src/void3d/skinInfluences";
-import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
+import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { Renderer, attachShadow } from "../../src/void3d/renderer";
 import {
@@ -466,9 +466,7 @@ function viewOf(): CameraView {
 			kind: ProjectionKind.Orthographic, worldPerTexel: WORLD_PER_TEXEL, snap: false,
 		},
 	};
-	const view: Result<CameraView, CameraError> = camera.resolve(WIDTH, HEIGHT);
-	if (view.ok) { return view.value; }
-	unreachable;
+	return accepted(camera.resolve(WIDTH, HEIGHT), "the camera");
 }
 
 function rgbAt(view: CameraView, point: Vec3): int64 {

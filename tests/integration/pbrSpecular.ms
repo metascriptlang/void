@@ -25,7 +25,7 @@ import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError,
 	addMeshNode, addLightNode, setAmbient, refresh, collectLights,
 } from "../../src/void3d/scene";
-import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
+import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { setCameraPosition } from "../../src/void3d/renderer";
 import {
@@ -35,6 +35,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { flatView } from "../harness/views";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -210,18 +211,7 @@ function init(): void {
 	setCameraPosition(forward.core, EYE);
 }
 
-function viewOf(): CameraView {
-	const camera: Camera3D = {
-		position: EYE, yaw: 0.0, pitch: 0.0,
-		nearPlane: 0.1, farPlane: 10.0,
-		projection: {
-			kind: ProjectionKind.Orthographic, worldPerTexel: WORLD_PER_TEXEL, snap: false,
-		},
-	};
-	const view: Result<CameraView, CameraError> = camera.resolve(WIDTH, HEIGHT);
-	if (view.ok) { return view.value; }
-	unreachable;
-}
+function viewOf(): CameraView { return flatView(EYE, WORLD_PER_TEXEL, WIDTH, HEIGHT); }
 
 function rgbAt(view: CameraView, point: Vec3): int64 {
 	const at: Vec3 = view.project(point, SCREEN, true);

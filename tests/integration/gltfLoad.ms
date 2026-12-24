@@ -139,9 +139,7 @@ function viewOf(): CameraView {
 		position: vec3(0.2, 0.0, 7.0), yaw: 0.0, pitch: 0.0, nearPlane: 0.5, farPlane: 30.0,
 		projection: { kind: ProjectionKind.Perspective, fovY: 1.0471975512 },
 	};
-	const view = camera.resolve(WIDTH, HEIGHT);
-	if (view.ok) { return view.value; }
-	unreachable;
+	return accepted(camera.resolve(WIDTH, HEIGHT), "the camera");
 }
 
 function draw(view: CameraView): void {

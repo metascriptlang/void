@@ -39,7 +39,7 @@ import {
 	refresh,
 	collectLights,
 } from "../../src/void3d/scene";
-import { Camera3D, ProjectionKind, CameraView, CameraError } from "../../src/void3d/camera";
+import { Camera3D, ProjectionKind, CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { upload } from "../../src/void3d/palette";
 import {
@@ -66,6 +66,7 @@ import {
 	voidCaptureExit,
 } from "../capture/capture.h";
 import { plainLook } from "../harness/pixelArt";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -209,9 +210,7 @@ function viewOf(): CameraView {
 		farPlane: 30.0,
 		projection: { kind: ProjectionKind.Perspective, fovY: 1.0471975512 },
 	};
-	const resolved: Result<CameraView, CameraError> = camera.resolve(WIDTH, HEIGHT);
-	if (resolved.ok) { return resolved.value; }
-	unreachable;
+	return accepted(camera.resolve(WIDTH, HEIGHT), "the camera");
 }
 
 function rgbOf(pixel: int64): uint32 {

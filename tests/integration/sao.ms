@@ -19,7 +19,7 @@ import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame, setScalableAo,
 } from "../../src/void3d/forwardRenderer";
 import { AMBIENT_OCCLUSION_UNIFORM_LENGTH } from "../../src/void3d/ambientOcclusion";
-import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
+import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { ScalableAoSettings } from "../../src/void3d/sao";
 import {
@@ -119,11 +119,7 @@ function camera(): Camera3D {
 	};
 }
 
-function viewOf(): CameraView {
-	const view: Result<CameraView, CameraError> = camera().resolve(WIDTH, HEIGHT);
-	if (view.ok) { return view.value; }
-	unreachable;
-}
+function viewOf(): CameraView { return accepted(camera().resolve(WIDTH, HEIGHT), "the camera"); }
 
 function init(): void {
 	if (voidCaptureBackend() == 0) { voidCaptureExit(3); }

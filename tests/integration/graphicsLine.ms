@@ -11,7 +11,7 @@ import {
 	addMeshData, addMaterial, reserveUniforms, writeUniforms,
 } from "../../src/void3d/draw";
 import { UniformError } from "../../src/void3d/uniformPool";
-import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
+import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import {
 	Graphics3D, GraphicsError, lineStyle, moveTo, lineTo, writeLineBlock,
 } from "../../src/void3d/graphics3d";
@@ -71,11 +71,7 @@ function camera(): Camera3D {
 	};
 }
 
-function viewOf(): CameraView {
-	const view: Result<CameraView, CameraError> = camera().resolve(WIDTH, HEIGHT);
-	if (view.ok) { return view.value; }
-	unreachable;
-}
+function viewOf(): CameraView { return accepted(camera().resolve(WIDTH, HEIGHT), "the camera"); }
 
 function drawn(result: Result<void, GraphicsError>, what: string): void {
 	if (!result.ok) { fail(`${what} was refused: ${result.error.toString()}`); }

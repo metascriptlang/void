@@ -74,9 +74,7 @@ function viewOf(): CameraView {
 		position: vec3(0.0, 0.0, 2.2), yaw: 0.0, pitch: 0.0, nearPlane: 0.5, farPlane: 10.0,
 		projection: { kind: ProjectionKind.Perspective, fovY: 1.0471975512 },
 	};
-	const view = camera.resolve(WIDTH, HEIGHT);
-	if (view.ok) { return view.value; }
-	unreachable;
+	return accepted(camera.resolve(WIDTH, HEIGHT), "the camera");
 }
 
 function mount(loaded: GltfEntry): void {

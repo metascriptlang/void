@@ -17,7 +17,7 @@ import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError, LightShape,
 	addMeshNode, addLightNode, setAmbient, setLightCookie, refresh, collectLights,
 } from "../../src/void3d/scene";
-import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
+import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { spotShadowView, SpotShadowError } from "../../src/void3d/spotShadow";
 import { setCameraView, setCameraPosition, cookieMapOf } from "../../src/void3d/renderer";
@@ -141,9 +141,7 @@ function viewOf(): CameraView {
 			kind: ProjectionKind.Orthographic, worldPerTexel: WORLD_PER_TEXEL, snap: false,
 		},
 	};
-	const view: Result<CameraView, CameraError> = camera.resolve(WIDTH, HEIGHT);
-	if (view.ok) { return view.value; }
-	unreachable;
+	return accepted(camera.resolve(WIDTH, HEIGHT), "the camera");
 }
 
 function pixelAt(view: CameraView, point: Vec3): int64 {

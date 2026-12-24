@@ -25,9 +25,7 @@ import {
 	refresh, collectLights, closeScene,
 } from "../../src/void3d/scene";
 import { ANCHOR_TOP_LEFT } from "../../src/void3d/billboard";
-import {
-	Camera3D, CameraBasis, CameraView, CameraError, ProjectionKind,
-} from "../../src/void3d/camera";
+import { Camera3D, CameraBasis, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame as renderForward,
@@ -122,9 +120,7 @@ function cameraOf(stageNumber: int32): Camera3D {
 }
 
 function viewOf(): CameraView {
-	const view: Result<CameraView, CameraError> = cameraOf(stage).resolve(WIDTH, HEIGHT);
-	if (view.ok) { return view.value; }
-	unreachable;
+	return accepted(cameraOf(stage).resolve(WIDTH, HEIGHT), "the camera");
 }
 
 function unlitBlock(): UniformBlock {

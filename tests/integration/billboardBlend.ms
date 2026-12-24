@@ -17,7 +17,7 @@ import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	AtlasTile, BillboardInstance, BILLBOARD_INSTANCE_STRIDE, ANCHOR_CENTER,
 } from "../../src/void3d/billboard";
-import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
+import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame as renderForward,
@@ -30,6 +30,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
+import { flatView } from "../harness/views";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -129,16 +130,7 @@ function init(): void {
 }
 
 function viewOf(): CameraView {
-	const camera: Camera3D = {
-		position: vec3(0.0, 0.0, 4.0), yaw: 0.0, pitch: 0.0,
-		nearPlane: 0.1, farPlane: 10.0,
-		projection: {
-			kind: ProjectionKind.Orthographic, worldPerTexel: WORLD_PER_TEXEL, snap: false,
-		},
-	};
-	const view: Result<CameraView, CameraError> = camera.resolve(WIDTH, HEIGHT);
-	if (view.ok) { return view.value; }
-	unreachable;
+	return flatView(vec3(0.0, 0.0, 4.0), WORLD_PER_TEXEL, WIDTH, HEIGHT);
 }
 
 function rgbAt(view: CameraView, x: float32, y: float32 = 0.0): int64 {

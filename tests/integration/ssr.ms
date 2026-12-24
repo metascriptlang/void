@@ -51,6 +51,7 @@ import {
 	voidCaptureEnvInt,
 	voidCaptureExit,
 } from "../capture/capture.h";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -218,11 +219,7 @@ function viewOf(): CameraView {
 		farPlane: 40.0,
 		projection: { kind: ProjectionKind.Perspective, fovY: 1.1 },
 	};
-	const view = camera.resolve(WIDTH, HEIGHT);
-	if (view.ok) {
-		return view.value;
-	}
-	unreachable;
+	return accepted(camera.resolve(WIDTH, HEIGHT), "the camera");
 }
 
 function settings(): SsrSettings {

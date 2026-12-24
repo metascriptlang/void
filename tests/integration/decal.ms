@@ -15,7 +15,7 @@ import {
 	addMeshData, addMaterial, addTexture, reserveUniforms, writeUniforms,
 } from "../../src/void3d/draw";
 import { UniformError } from "../../src/void3d/uniformPool";
-import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
+import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { DecalOverlay, DecalError, DecalPass, decalBlock } from "../../src/void3d/decal";
 import { setExposure } from "../../src/void3d/renderer";
 import {
@@ -294,9 +294,7 @@ function viewOf(): CameraView {
 			kind: ProjectionKind.Orthographic, worldPerTexel: WORLD_PER_TEXEL, snap: false,
 		},
 	};
-	const view: Result<CameraView, CameraError> = camera.resolve(WIDTH, HEIGHT);
-	if (view.ok) { return view.value; }
-	unreachable;
+	return accepted(camera.resolve(WIDTH, HEIGHT), "the camera");
 }
 
 function channel(x: int32, y: int32, shift: int64): float32 {

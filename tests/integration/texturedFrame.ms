@@ -61,7 +61,7 @@ import {
 	collectLights,
 	NO_NODE_ID,
 } from "../../src/void3d/scene";
-import { Camera3D, ProjectionKind, CameraView, CameraError } from "../../src/void3d/camera";
+import { Camera3D, ProjectionKind, CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { setCameraView } from "../../src/void3d/renderer";
 import { PickHit, PickError, pickNearest } from "../../src/void3d/pick";
@@ -324,9 +324,7 @@ function viewOf(): CameraView {
 		projection: { kind: ProjectionKind.Orthographic, worldPerTexel: 0.01, snap: false },
 	};
 	const camera: Camera3D = outlined ? orthographic : perspective;
-	const resolved: Result<CameraView, CameraError> = camera.resolve(WIDTH, HEIGHT);
-	if (resolved.ok) { return resolved.value; }
-	unreachable;
+	return accepted(camera.resolve(WIDTH, HEIGHT), "the camera");
 }
 
 function stage(frameIndex: int32): int32 {

@@ -15,7 +15,7 @@ import {
 	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMaterial, addTexture, reserveUniforms, writeUniforms,
 } from "../../src/void3d/draw";
 import { FilterMode, Wrap } from "../../src/gpu/state";
-import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
+import { CameraView } from "../../src/void3d/camera";
 import { ParticleSystemAsset, ShapeType, SimTarget, SimulationSpace } from "../../src/particles/asset";
 import { constantCurve, constantColor, rgbaColor } from "../../src/particles/curve";
 import { AUTO_GPU_BACKEND, GPU_SIM_MIN_CAPACITY } from "../../src/particles/simTarget";
@@ -26,6 +26,7 @@ import {
 import { LowResView } from "../../src/void3d/blit";
 import { ForwardRenderer, ForwardError, renderFrame } from "../../src/void3d/forwardRenderer";
 import { voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit } from "../capture/capture.h";
+import { flatView } from "../harness/views";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -147,16 +148,7 @@ function init(): void {
 	if (systems[1].simTarget != SimTarget.Cpu) { fail("Cpu was not obeyed"); }
 }
 
-function viewOf(): CameraView {
-	const camera: Camera3D = {
-		position: vec3(0.0, 0.0, 4.0), yaw: 0.0, pitch: 0.0,
-		nearPlane: 0.1, farPlane: 10.0,
-		projection: { kind: ProjectionKind.Orthographic, worldPerTexel: 0.02, snap: false },
-	};
-	const view: Result<CameraView, CameraError> = camera.resolve(WIDTH, HEIGHT);
-	if (view.ok) { return view.value; }
-	unreachable;
-}
+function viewOf(): CameraView { return flatView(vec3(0.0, 0.0, 4.0), 0.02, WIDTH, HEIGHT); }
 
 // Byte `shift` (24 red, 16 green) of the pixel over world (x, y).
 function byteAt(view: CameraView, x: float32, y: float32, shift: int64): int32 {

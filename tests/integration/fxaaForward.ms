@@ -12,7 +12,7 @@ import {
 import {
 	Scene3D, Transform3D, addMeshNode, setAmbient, refresh, collectLights,
 } from "../../src/void3d/scene";
-import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
+import { CameraView } from "../../src/void3d/camera";
 import {
 	ForwardRenderer, FORWARD_HDR_UNIFORM_LENGTH, FORWARD_OUTLINE_UNIFORM_LENGTH, closeForward,
 	renderFrame, setFxaa, setOutlineBlend,
@@ -21,6 +21,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 	voidCaptureSlotsDiffer,
 } from "../capture/capture.h";
+import { flatView } from "../harness/views";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -86,15 +87,7 @@ function init(): void {
 	setAmbient(scene, vec3(1.0, 1.0, 1.0));
 }
 
-function viewOf(): CameraView {
-	const camera: Camera3D = {
-		position: vec3(0.0, 0.0, 4.0), yaw: 0.0, pitch: 0.0, nearPlane: 0.1, farPlane: 10.0,
-		projection: { kind: ProjectionKind.Orthographic, worldPerTexel: 0.01, snap: false },
-	};
-	const view = camera.resolve(WIDTH, HEIGHT);
-	if (view.ok) { return view.value; }
-	unreachable;
-}
+function viewOf(): CameraView { return flatView(vec3(0.0, 0.0, 4.0), 0.01, WIDTH, HEIGHT); }
 
 function blendedPixels(slot: int32): int32 {
 	let count: int32 = 0;
