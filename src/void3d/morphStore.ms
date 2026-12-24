@@ -19,8 +19,15 @@ const MAX_MORPH_OFFSETS: int32 = 0x7fffffff / MORPH_OFFSET_FLOATS;
 const MIN_SLAB_ROWS: int32 = 4096;
 const MAX_MORPH_WEIGHTS: int32 = 1 << 30;
 
+// One buffer of offsets. An object, as SkinJoints is: msc refuses `ref slabs[i]` where the callee
+// can reach a spawn that moves an array, as every buffer call does on Vulkan
+// (~/metascript/.inbox/compiler/2026-12-23-moving-a-callees-own-local-into-a-spawn-makes-every-ref-element-argument-refused.md).
+export interface MorphSlab {
+	offsets: StoredRows<float32>;
+}
+
 export struct MorphStore {
-	slabs: Vec<StoredRows<float32>>;
+	slabs: Vec<MorphSlab>;
 	weights: StoredRows<float32>;
 	descriptors: StoredRows<uint32>;
 }
@@ -63,24 +70,24 @@ export function storeOffsets(
 	const count: int32 = (primitive.targetVertexXyz.length as int32) / 9;
 	if (count > slabRows) { return null; }
 	let slab: int32 = 0;
-	while (slab < store.slabs.length && !store.slabs[slab].hasRoom(count)) { slab++; }
+	while (slab < store.slabs.length && !store.slabs[slab].offsets.hasRoom(count)) { slab++; }
 	if (slab == store.slabs.length) {
-		store.slabs.push(storedRows(
-			"morph offsets", MORPH_OFFSET_FLOATS, MIN_SLAB_ROWS, slabRows, 0.0 as float32));
+		store.slabs.push({ offsets: storedRows(
+			"morph offsets", MORPH_OFFSET_FLOATS, MIN_SLAB_ROWS, slabRows, 0.0 as float32) });
 	}
-	const first: int32 = store.slabs[slab].takeRun(count);
+	const first: int32 = store.slabs[slab].offsets.takeRun(count);
 	for (let vector = 0; vector < count * 3; vector++) {
 		const at: int32 = first * MORPH_OFFSET_FLOATS + vector * 4;
 		for (let axis = 0; axis < 3; axis++) {
-			store.slabs[slab].values[at + axis] = primitive.targetVertexXyz[vector * 3 + axis];
+			store.slabs[slab].offsets.values[at + axis] = primitive.targetVertexXyz[vector * 3 + axis];
 		}
 	}
-	store.slabs[slab].markWritten(first, count);
+	store.slabs[slab].offsets.markWritten(first, count);
 	return { slab, first, count };
 }
 
 export function freeOffsets(ref store: MorphStore, stored: StoredOffsets): void {
-	store.slabs[stored.slab].giveRun(stored.first, stored.count);
+	store.slabs[stored.slab].offsets.giveRun(stored.first, stored.count);
 }
 
 export function writeWeights(
@@ -105,18 +112,18 @@ export function storeDescriptor(ref store: MorphStore, named: MorphDescriptor): 
 export function uploadMorphs(ref store: MorphStore): int64 {
 	let written: int64 = store.weights.upload() + store.descriptors.upload();
 	for (let slab = 0; slab < store.slabs.length; slab++) {
-		if (store.slabs[slab].count == 0) {
-			store.slabs[slab].releaseBuffer();
-			store.slabs[slab].values = [];
+		if (store.slabs[slab].offsets.count == 0) {
+			store.slabs[slab].offsets.releaseBuffer();
+			store.slabs[slab].offsets.values = [];
 			continue;
 		}
-		written += store.slabs[slab].upload();
+		written += store.slabs[slab].offsets.upload();
 	}
 	return written;
 }
 
 export function releaseMorphs(ref store: MorphStore): void {
-	for (let slab = 0; slab < store.slabs.length; slab++) { store.slabs[slab].releaseBuffer(); }
+	for (let slab = 0; slab < store.slabs.length; slab++) { store.slabs[slab].offsets.releaseBuffer(); }
 	store.weights.releaseBuffer();
 	store.descriptors.releaseBuffer();
 }

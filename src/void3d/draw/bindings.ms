@@ -194,7 +194,7 @@ export function bindItem(
 	context.storage[KEPT_ROWS_SLOT] = { buffer: kept, offset: 0, size: 0 };
 	const morphs: MorphStore = context.morphs;
 	context.storage[MORPH_WEIGHTS_SLOT].buffer = morph === null ? 0 : morphs.weights.buffer;
-	context.storage[MORPH_OFFSETS_SLOT].buffer = morph === null ? 0 : morphs.slabs[morph.slab].buffer;
+	context.storage[MORPH_OFFSETS_SLOT].buffer = morph === null ? 0 : morphs.slabs[morph.slab].offsets.buffer;
 	context.storage[MORPH_DESCRIPTORS_SLOT].buffer = morph === null ? 0 : morphs.descriptors.buffer;
 	applyStorageBindings(context.bindings, context.storage);
 }

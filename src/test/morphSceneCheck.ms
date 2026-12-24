@@ -335,9 +335,9 @@ when (voidDummy) {
 			assert remove(scene, node.value) == 1 && remove(scene, second.value) == 1;
 			assert scene.morphNodes == 0 && context.meshPins[0] == 0 && context.liveMeshes() == 1;
 			assert context.morphs.descriptors.count == 0 && context.morphs.weights.count == 0;
-			if (stored) { assert context.morphs.slabs[0].count == 6; }
+			if (stored) { assert context.morphs.slabs[0].offsets.count == 6; }
 			assert releaseMesh(context, context.meshAt(0)).ok;
-			if (stored) { assert context.morphs.slabs[0].count == 0; }
+			if (stored) { assert context.morphs.slabs[0].offsets.count == 0; }
 		});
 	}
 

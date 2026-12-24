@@ -61,12 +61,12 @@ function boundTo(store: MorphStore, slab: int32): VertexBindings {
 		weights.push({ weight: store.weights.values[i] });
 	}
 	let offsets: MorphOffset[] = [];
-	for (let row = 0; row < store.slabs[slab].count; row++) {
+	for (let row = 0; row < store.slabs[slab].offsets.count; row++) {
 		const at: int32 = row * MORPH_OFFSET_FLOATS;
 		offsets.push({
-			position: quad(store.slabs[slab].values, at),
-			normal: quad(store.slabs[slab].values, at + 4),
-			tangent: quad(store.slabs[slab].values, at + 8),
+			position: quad(store.slabs[slab].offsets.values, at),
+			normal: quad(store.slabs[slab].offsets.values, at + 4),
+			tangent: quad(store.slabs[slab].offsets.values, at + 8),
 		});
 	}
 	let named: ShaderDescriptor[] = [];
@@ -142,7 +142,7 @@ test "a stored morph moves a vertex as the CPU morph does, each of one mesh by i
 	const large: MorphData = morphedStrip(30, 5, 900);
 	const smallFirst: int32 = stored(store, small).first;
 	const largeFirst: int32 = stored(store, large).first;
-	assert smallFirst == 0 && largeFirst == 12 && store.slabs[0].count == 12 + 150;
+	assert smallFirst == 0 && largeFirst == 12 && store.slabs[0].offsets.count == 12 + 150;
 	const a = described(store, large, largeFirst, [0.25, 0.0, -1.0, 0.5, 2.0]);
 	const b = described(store, small, smallFirst, [1.0, -0.5]);
 	const c = described(store, large, largeFirst, [0.0, 0.75, 0.0, 0.0, 0.1]);
@@ -195,11 +195,11 @@ when (voidDummy) {
 		let store: MorphStore = MorphStore.empty();
 		const data: MorphData = morphedStrip(30, 5, 900);
 		const run: StoredOffsets = stored(store, data);
-		assert uploadMorphs(store) == 150 * 48 && store.slabs[0].buffer != 0;
+		assert uploadMorphs(store) == 150 * 48 && store.slabs[0].offsets.buffer != 0;
 		freeOffsets(store, run);
 		commit();
-		assert uploadMorphs(store) == 0 && store.slabs[0].buffer == 0;
-		assert store.slabs[0].values.length == 0;
+		assert uploadMorphs(store) == 0 && store.slabs[0].offsets.buffer == 0;
+		assert store.slabs[0].offsets.values.length == 0;
 		assert stored(store, data).slab == 0 && uploadMorphs(store) == 150 * 48;
 	}
 }

@@ -420,6 +420,6 @@ when (voidDummy) {
 		assert refreshChecked(scene, items).ok && items.length == 2;
 		assert items[0].morph !== null && items[1].morph !== null;
 		assert items[0].mesh == items[1].mesh && items[0].sameBatch(items[1]);
-		assert context.morphs.slabs[0].count == 3 && context.morphs.descriptors.count == 2;
+		assert context.morphs.slabs[0].offsets.count == 3 && context.morphs.descriptors.count == 2;
 	}
 }
