@@ -1,6 +1,6 @@
 import { ForwardRenderer } from "../void3d/forwardRenderer";
 import { Vec4 } from "../math/math3d";
-import { RenderState } from "../gpu/state";
+import { Compare, RenderState } from "../gpu/state";
 import { BloomSettings, natural } from "../void3d/bloom";
 import { DrawContext, DrawItem, MeshId, addMaterial, reserveUniforms } from "../void3d/draw";
 import { ForwardOutlineSettings, defaults } from "../void3d/forwardOutline";
@@ -37,7 +37,8 @@ when (voidDummy) {
 			const block = reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
 			if (!block.ok) { unreachable; }
 			const material = addMaterial(context, {
-				...Material.keyed(ProgramKey.of(Program.Lit), RenderState.defaults(), phase),
+				...Material.keyed(ProgramKey.of(Program.Lit),
+					RenderState.defaults().withDepth(phase == Phase.Opaque, Compare.LessEqual), phase),
 				uniforms: block.value,
 			});
 			if (!material.ok) { unreachable; }
@@ -72,12 +73,12 @@ when (voidDummy) {
 	}
 
 	test "a frame's passes go by their names, the outline after the overlay when no list places it" {
-		assert passesOf([]) ==
-			"scene, bloom, tone map, late items, outline mask, outline width, outline, fxaa";
+		const passes: string = passesOf([]);
+		assert passes == "scene, bloom, tone map, late items, outline mask, outline width, outline, fxaa", passes;
 	}
 
 	test "an outline placed among the effects is drawn before the overlay" {
-		assert passesOf([OUTLINE_EFFECT]) ==
-			"scene, bloom, tone map, outline mask, outline width, outline, late items, fxaa";
+		const passes: string = passesOf([OUTLINE_EFFECT]);
+		assert passes == "scene, bloom, tone map, outline mask, outline width, outline, late items, fxaa", passes;
 	}
 }
