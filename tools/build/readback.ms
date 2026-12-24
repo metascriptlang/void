@@ -1,9 +1,8 @@
 // The void3d programs of tests/integration, and the rows each is judged by (tools/build/runs.ms).
-import { BuildNode, LazyPath } from "std/build";
-import { define } from "std/meta";
+import { BuildNode, LazyPath, host } from "std/build";
 import { Check, Run, Screen, judgeAnswers, judged, passes, refused } from "./runs";
 
-const hostOs: string = @comptime { return define("os"); };
+const hostOs = host().os;
 
 function bothPresets(name: string, more: string[] = []): string[][] {
 	return ["0", "1"].map((preset: string): string[] => [`${name}=${preset}`, ...more]);

@@ -17,6 +17,7 @@ import {
 	fail,
 	findProgram,
 	glob,
+	host,
 	mscExe,
 	option,
 	path,
@@ -30,7 +31,6 @@ import {
 } from "std/build";
 import { exists, readFile } from "std/fs";
 import { basename, dirname } from "std/fs/path";
-import { define } from "std/meta";
 import { allocations, benchCounters, modulesOff } from "./tools/build/budgets";
 import { captureChecks } from "./tools/build/captures";
 import { integrationChecks, shownWindowChecks } from "./tools/build/integration";
@@ -90,7 +90,7 @@ const BACKENDS: string[][] = [
 	[DUMMY],
 ];
 
-const hostOs: string = @comptime { return define("os"); };
+const hostOs = host().os;
 // An installed msc sits in `bin/` with std one level up; a build host's and a checkout's sit beside it.
 const mscDir = dirname(mscExe());
 const mscHome = exists(`${mscDir}/std`) ? mscDir : dirname(mscDir);
