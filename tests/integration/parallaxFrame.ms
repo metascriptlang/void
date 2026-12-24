@@ -1,17 +1,17 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3, quatBetween } from "../../src/math/math3d";
-import { RenderState, FilterMode, Wrap } from "../../src/gpu/state";
+import { RenderState } from "../../src/gpu/state";
 import { Material, Phase, pbrBlock } from "../../src/void3d/material";
 import { PbrResponseError } from "../../src/void3d/pbrResponse";
 import { MeshData, MeshError, Rgba, addTexturedQuad, addTangents } from "../../src/void3d/meshData";
-import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
+import { TextureId } from "../../src/void3d/texture";
 import {
 	Program, ProgramKey, MATERIAL_PARALLAX, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 	PBR_MATERIAL_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial, addTexture,
+	addMaterial,
 } from "../../src/void3d/draw";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightError, LightInstance, LightKind,
@@ -30,6 +30,7 @@ import { accepted } from "../harness/accepted";
 import { tiltedView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { texelGrid } from "../harness/texels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -73,12 +74,7 @@ function fail(message: string): void {
 }
 
 function texture(pixels: uint32[], height: int32): TextureId {
-	const data: TextureData = {
-		pixels: pixels, width: 1, height: height, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	};
-	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
+	return texelGrid(context, pixels, 1, height);
 }
 
 // The control draws the same key at amount 0, so only the amount moves the edge.

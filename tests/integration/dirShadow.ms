@@ -14,10 +14,10 @@ import {
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial, addTexture, rebuildMeshes,
+	addMaterial, rebuildMeshes,
 } from "../../src/void3d/draw";
-import { TextureId, TextureUploadError, NO_TEXTURE } from "../../src/void3d/texture";
-import { FilterMode, Wrap, RenderState, BlendMode } from "../../src/gpu/state";
+import { NO_TEXTURE } from "../../src/void3d/texture";
+import { RenderState, BlendMode } from "../../src/gpu/state";
 import { contextGeneration } from "../../src/gpu/door";
 import { textureViewAt } from "../../src/test/drawHelpers";
 import {
@@ -48,6 +48,7 @@ import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { texelRow } from "../harness/texels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -196,21 +197,15 @@ function dissolvingCaster(): void {
 		values[emissiveBase(key) + EMISSIVE_STRENGTH] = 1.0;
 	}
 	const block = materialBlock(context, values);
-	const white: Result<TextureId, TextureUploadError> = addTexture(context, {
-		pixels: [0xFFFFFFFF], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	});
-	const noise: Result<TextureId, TextureUploadError> = addTexture(context, {
-		pixels: [0xFF000033, 0xFF0000CC], width: 2, height: 1,
-		filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	});
-	if (!white.ok || !noise.ok) { unreachable; }
+	const white = texelRow(context, [0xFFFFFFFF]);
+	const noise = texelRow(context, [0xFF000033, 0xFF0000CC]);
 	const base: Material = Material.ofKind(Program.LitTextured, MaterialKind.Opaque);
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...base,
 		program: { ...key, shadowed: true },
-		texture: white.value,
-		dissolveTexture: key.dissolve ? noise.value : NO_TEXTURE,
-		emissiveTexture: key.emissive ? white.value : NO_TEXTURE,
+		texture: white,
+		dissolveTexture: key.dissolve ? noise : NO_TEXTURE,
+		emissiveTexture: key.emissive ? white : NO_TEXTURE,
 		uniforms: block,
 	});
 	if (!added.ok) { fail(`the caster was refused: ${added.error.toString()}`); }
@@ -247,24 +242,15 @@ function premultipliedCard(): void {
 		values[MATERIAL_ALPHA_KILL] = key.cutout ? 0.5 : 0.0;
 	}
 	const block = materialBlock(context, values);
-	const base: Result<TextureId, TextureUploadError> = addTexture(context, melting ? {
-		pixels: [CARD_RED], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	} : {
-		pixels: [0x00000000, CARD_RED], width: 2, height: 1,
-		filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	});
-	const noise: Result<TextureId, TextureUploadError> = addTexture(context, {
-		pixels: [0xFF000033, 0xFF0000CC], width: 2, height: 1,
-		filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	});
-	if (!base.ok || !noise.ok) { unreachable; }
+	const base = texelRow(context, melting ? [CARD_RED] : [0x00000000, CARD_RED]);
+	const noise = texelRow(context, [0xFF000033, 0xFF0000CC]);
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.keyed(
 			key, RenderState.defaults().withBlendMode(BlendMode.AlphaAdd), Phase.Alpha,
 		).withShadows(ShadowCasting.On, false),
-		texture0: textureViewAt(context, base.value.index),
-		sampler0: context.textures[base.value.index].sampler,
-		dissolveTexture: melting ? noise.value : NO_TEXTURE,
+		texture0: textureViewAt(context, base.index),
+		sampler0: context.textures[base.index].sampler,
+		dissolveTexture: melting ? noise : NO_TEXTURE,
 		uniforms: block,
 	});
 	if (!added.ok) { fail(`the card was refused: ${added.error.toString()}`); }
@@ -291,15 +277,12 @@ function isUnlitGround(): boolean {
 function unlitGround(): void {
 	const values: Vec<float32> = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
 	const block = materialBlock(context, values);
-	const base: Result<TextureId, TextureUploadError> = addTexture(context, {
-		pixels: [0xFFFFFFFF], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	});
-	if (!base.ok) { unreachable; }
+	const base = texelRow(context, [0xFFFFFFFF]);
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.ofKind(Program.UnlitTextured, MaterialKind.Opaque)
 			.withShadows(ShadowCasting.Off, true),
-		texture0: textureViewAt(context, base.value.index),
-		sampler0: context.textures[base.value.index].sampler,
+		texture0: textureViewAt(context, base.index),
+		sampler0: context.textures[base.index].sampler,
 		uniforms: block,
 	});
 	if (!added.ok) { fail(`the unlit ground was refused: ${added.error.toString()}`); }

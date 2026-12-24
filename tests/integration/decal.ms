@@ -2,17 +2,17 @@ import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import {
 	Vec3, Vec4, vec3, scaling, rotationX, translation, srgbToLinear, linearToSrgb,
 } from "../../src/math/math3d";
-import { RenderState, FilterMode, Wrap } from "../../src/gpu/state";
+import { RenderState } from "../../src/gpu/state";
 import { MeshData, MeshError, Rgba, addQuad, addTexturedQuad } from "../../src/void3d/meshData";
 import { Material, MaterialKind, Phase } from "../../src/void3d/material";
-import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
+import { TextureId } from "../../src/void3d/texture";
 import {
 	Program, UNLIT_MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_COLOR, DECAL_UNIFORM_LENGTH,
 	VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, NO_MESH,
-	addMeshData, addMaterial, addTexture,
+	addMeshData, addMaterial,
 } from "../../src/void3d/draw";
 import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { DecalOverlay, DecalError, DecalPass, decalBlock } from "../../src/void3d/decal";
@@ -25,6 +25,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { materialBlock } from "../harness/materialBlock";
+import { texelRow } from "../harness/texels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -183,15 +184,6 @@ function unitBox(): MeshId {
 	return upload(data);
 }
 
-function white(): TextureId {
-	let data: TextureData = {
-		pixels: [0xFFFFFFFF], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	};
-	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
-}
-
 function added(material: Material): MaterialId {
 	const id: Result<MaterialId, MaterialError> = addMaterial(context, material);
 	if (id.ok) { return id.value; }
@@ -259,7 +251,7 @@ function init(): void {
 	if (voidCaptureBackend() == 0) { voidCaptureExit(3); }
 	gfxSetup();
 	makeHdr();
-	const texture: TextureId = white();
+	const texture: TextureId = texelRow(context, [0xFFFFFFFF]);
 	for (const at of STAGES) {
 		const phase: Phase | null = at.phase;
 		decals.push(phase === null ? decal(texture, at) : toneItem(texture, at, phase));

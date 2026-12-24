@@ -1,10 +1,10 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3, srgbToLinear, linearToSrgb } from "../../src/math/math3d";
-import { RenderState, BlendMode, FilterMode, Wrap } from "../../src/gpu/state";
+import { RenderState, BlendMode } from "../../src/gpu/state";
 import { PipelineCache, declaresBlock } from "../../src/gpu/pipeline";
 import { Material, Phase } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
-import { TextureData, TextureId, TextureUploadError, NO_TEXTURE } from "../../src/void3d/texture";
+import { TextureId, NO_TEXTURE } from "../../src/void3d/texture";
 import {
 	Program, MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_COLOR,
 	VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, LIGHT_UNIFORM_SLOT, doorProgram, ProgramKey,
@@ -12,7 +12,7 @@ import {
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial, addTexture,
+	addMaterial,
 } from "../../src/void3d/draw";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError, NO_NODE_ID,
@@ -36,6 +36,7 @@ import { flatView } from "../harness/views";
 import { channel } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { texelGrid } from "../harness/texels";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -163,11 +164,7 @@ export function initUnlit(): void {
 			expectedTinted[offset] = expectedChannel(TEXELS[texel], component, true);
 		}
 	}
-	const data: TextureData = {
-		pixels: TEXELS, width: 2, height: 2, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	};
-	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, data);
-	if (!uploaded.ok) { unreachable; }
+	const texture = texelGrid(context, TEXELS, 2, 2);
 	for (let i = 0; i < 3; i++) {
 		const tinted: boolean = i == 1;
 		let mesh: MeshData = MeshData.withUvs();
@@ -181,7 +178,7 @@ export function initUnlit(): void {
 		if (!uploadedMesh.ok) { unreachable; }
 		const lit: boolean = i == 2 ||
 			(i == 0 && voidCaptureEnvInt("VOID_UNLIT_LIT_CONTROL", 0) != 0);
-		const material: MaterialId = madeMaterial(uploaded.value, lit, tinted);
+		const material: MaterialId = madeMaterial(texture, lit, tinted);
 		const placed: Result<NodeId3D, SceneError> = addMeshNode(
 			scene, scene.rootId(), Transform3D.fromTranslation(vec3(positions[i], 0.0, 0.0)),
 			uploadedMesh.value, material,

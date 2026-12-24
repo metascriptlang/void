@@ -1,15 +1,13 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Mat4, Vec3, Vec4, vec3, identity } from "../../src/math/math3d";
-import { FilterMode, Wrap } from "../../src/gpu/state";
 import { Material } from "../../src/void3d/material";
 import {
 	MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addDynamicMeshData,
-	addMaterial, addTexture,
+	addMaterial,
 } from "../../src/void3d/draw";
-import { TextureId, TextureUploadError } from "../../src/void3d/texture";
 import {
 	Scene3D, LightError, setAmbient, refresh, collectLights,
 } from "../../src/void3d/scene";
@@ -29,6 +27,7 @@ import { accepted } from "../harness/accepted";
 import { tiltedView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { texelRow } from "../harness/texels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -79,19 +78,11 @@ function makeTrail(): Trail {
 	unreachable;
 }
 
-function redTexture(): TextureId {
-	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, {
-		pixels: [RED_TEXEL], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	});
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
-}
-
 function init(): void {
 	gfxSetup();
 	const block = materialBlock(context, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
 	const made: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.trail(redTexture()), uniforms: block,
+		...Material.trail(texelRow(context, [RED_TEXEL])), uniforms: block,
 	});
 	if (!made.ok) { stop(`the trail material was refused: ${made.error.toString()}`); }
 	if (!made.ok) { return; }

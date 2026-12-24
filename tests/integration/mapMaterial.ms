@@ -1,18 +1,18 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3, quatBetween, linearToSrgb, srgbToLinear } from "../../src/math/math3d";
-import { RenderState, FilterMode, Wrap } from "../../src/gpu/state";
+import { RenderState } from "../../src/gpu/state";
 import { Material, Phase } from "../../src/void3d/material";
 import {
 	MeshData, MeshError, Rgba, Uv, addTexturedVertex, addTriangle, addTangents,
 } from "../../src/void3d/meshData";
-import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
+import { TextureId } from "../../src/void3d/texture";
 import {
 	Program, ProgramKey, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 	EMISSIVE_COLOR, EMISSIVE_STRENGTH, EMISSIVE_LENGTH, emissiveBase,
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial, addTexture,
+	addMaterial,
 } from "../../src/void3d/draw";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightError, LightInstance, LightKind,
@@ -34,6 +34,7 @@ import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { texelRow } from "../harness/texels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -95,15 +96,7 @@ function fail(message: string): void {
 	failures = failures + 1;
 }
 
-function texture(pixels: uint32[]): TextureId {
-	const data: TextureData = {
-		pixels: pixels, width: pixels.length as int32, height: 1,
-		filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	};
-	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
-}
+function texture(pixels: uint32[]): TextureId { return texelRow(context, pixels); }
 
 // The control draws every quad with its key's features off and names no map.
 function materialFor(key: ProgramKey, strength: float32, colour: Vec3): Material {

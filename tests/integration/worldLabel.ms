@@ -1,21 +1,21 @@
 import { env } from "std/process";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
-import { RenderState, BlendMode, FilterMode, Wrap } from "../../src/gpu/state";
+import { RenderState, BlendMode, FilterMode } from "../../src/gpu/state";
 import { RenderTarget } from "../../src/gpu/target";
 import { setup2d } from "../../src/void2d/draw";
 import { rgba } from "../../src/void2d/types";
 import "../../src/void2d/render";
 import { Material, Phase } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
-import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
+import { TextureId } from "../../src/void3d/texture";
 import {
 	Program, ProgramKey, MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_UNIFORM_LENGTH,
 	MOVING_UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, HandleError,
-	addMeshData, addMaterial, addTexture, releaseMaterial, releaseMesh, releaseTexture,
+	addMeshData, addMaterial, releaseMaterial, releaseMesh, releaseTexture,
 } from "../../src/void3d/draw";
 import { liveRanges } from "../../src/void3d/uniformPool";
 import {
@@ -43,6 +43,7 @@ import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { channel } from "../capture/pixels";
 import { materialBlock } from "../harness/materialBlock";
+import { texelRow } from "../harness/texels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -148,12 +149,7 @@ function init(): void {
 	setup2d();
 	pixelArt = env.get("VOID_WORLD_LABEL_PRESET").equals("pixelArt");
 	control = env.get("VOID_WORLD_LABEL_CONTROL");
-	let data: TextureData = {
-		pixels: [BACKDROP_TEXEL], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	};
-	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, data);
-	if (!uploaded.ok) { unreachable; }
-	backdrop = uploaded.value;
+	backdrop = texelRow(context, [BACKDROP_TEXEL]);
 	const wall: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.plain(Program.UnlitTextured, RenderState.defaults(), Phase.Opaque),
 		texture: backdrop,

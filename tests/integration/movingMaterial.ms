@@ -3,9 +3,7 @@ import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { RenderState, FilterMode, Wrap, Face } from "../../src/gpu/state";
 import { Material, MaterialKind, Phase, movingDefaults, passFor } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
-import {
-	TextureData, TextureId, TextureUploadError, NO_TEXTURE,
-} from "../../src/void3d/texture";
+import { TextureData, TextureId, NO_TEXTURE } from "../../src/void3d/texture";
 import {
 	Program, ProgramKey, UNLIT_MATERIAL_COLOR, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 	MOVING_UV_MATRIX, MOVING_UV_OFFSET, MOVING_UV_SCROLL, MOVING_BACK_UV_MATRIX,
@@ -118,9 +116,7 @@ function texture(pixels: uint32[], wrap: Wrap): TextureId {
 		pixels: pixels, width: pixels.length as int32, height: 1,
 		filter: FilterMode.Nearest, wrap: wrap,
 	};
-	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
+	return accepted(addTexture(context, data), "a texture");
 }
 
 // The control draws every quad with its key's features off, over the plain block.

@@ -1,15 +1,15 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec4, vec3 } from "../../src/math/math3d";
-import { FilterMode, Wrap, Face } from "../../src/gpu/state";
+import { Face } from "../../src/gpu/state";
 import { Material, MaterialKind } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
-import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
+import { TextureId } from "../../src/void3d/texture";
 import {
 	Program, UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial, addTexture,
+	addMaterial,
 } from "../../src/void3d/draw";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightError, addMeshNode, refresh, collectLights,
@@ -42,6 +42,7 @@ import { flatView } from "../harness/views";
 import { green, red } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { texelRow } from "../harness/texels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -93,15 +94,6 @@ function fail(message: string): void {
 	voidCaptureExit(1);
 }
 
-function white(): TextureId {
-	const data: TextureData = {
-		pixels: [0xFFFFFFFF], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	};
-	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
-}
-
 function material(color: Vec4, culled: boolean, layer: int32, image: TextureId): MaterialId {
 	const block = materialBlock(context, [0.0, 0.0, 0.0, 0.0, color.x, color.y, color.z, color.w]);
 	const base: Material = Material.ofKind(Program.UnlitTextured, MaterialKind.Opaque);
@@ -139,7 +131,7 @@ function columnX(column: int32): float32 {
 function init(): void {
 	if (voidCaptureBackend() == 0) { voidCaptureExit(3); }
 	gfxSetup();
-	const image: TextureId = white();
+	const image: TextureId = texelRow(context, [0xFFFFFFFF]);
 	const same: MaterialId = material(RED, true, 0, image);
 	for (let i = 0; i < ROW; i++) { quad(columnX(i), SAME_Y, same); }
 	for (let i = 0; i < ROW; i++) {

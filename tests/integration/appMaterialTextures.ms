@@ -1,6 +1,6 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
-import { BlendMode, FilterMode, Wrap, RenderState } from "../../src/gpu/state";
+import { BlendMode, Wrap, RenderState } from "../../src/gpu/state";
 import {
 	Sampler, Texture2d, Vec2f, Vec4f, cos, sin, textureSample, vec2f, vec4f,
 } from "../../src/shader/std";
@@ -10,14 +10,14 @@ import {
 	Material, Phase, TypedBlock, withSegments, withSegmentTextures,
 } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
-import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
+import { TextureId } from "../../src/void3d/texture";
 import {
 	Program, ProgramKey, UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
 	LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial, addTexture, reserveBlock, writeBlock,
+	addMaterial, reserveBlock, writeBlock,
 } from "../../src/void3d/draw";
 import { UniformError } from "../../src/void3d/uniformPool";
 import {
@@ -35,6 +35,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
 import { materialBlock } from "../harness/materialBlock";
+import { texelGrid } from "../harness/texels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -118,12 +119,7 @@ function fail(message: string): void {
 function uploaded(pixels: Vec<uint32>, width: int32, height: int32): TextureId {
 	let shared: uint32[] = [];
 	for (const p of pixels) { shared.push(p); }
-	const data: TextureData = {
-		pixels: shared, width: width, height: height, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	};
-	const made: Result<TextureId, TextureUploadError> = addTexture(context, data);
-	if (made.ok) { return made.value; }
-	unreachable;
+	return texelGrid(context, shared, width, height);
 }
 
 function cpuTexture(pixels: Vec<uint32>, width: int32, height: int32): Texture2d {

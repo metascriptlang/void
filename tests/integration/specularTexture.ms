@@ -4,7 +4,6 @@ import { RenderState, FilterMode, Wrap } from "../../src/gpu/state";
 import { makeImage, makeSampler, makeTextureView } from "../../src/gpu/door";
 import { Material, Phase, pbrBlock } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
-import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
 import {
 	PbrResponseError, PbrSurface, pbrDielectricF0,
 } from "../../src/void3d/pbrResponse";
@@ -14,7 +13,7 @@ import {
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial, addTexture,
+	addMaterial,
 } from "../../src/void3d/draw";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightError, LightInstance, LightKind,
@@ -34,6 +33,7 @@ import { flatView } from "../harness/views";
 import { channelsWithin } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { texelRow } from "../harness/texels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -101,15 +101,6 @@ function expectedBytes(at: Vec3): Vec3 {
 		toByte(lit.value.z) as float32);
 }
 
-function white(): TextureId {
-	const data: TextureData = {
-		pixels: [0xFFFFFFFF], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	};
-	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
-}
-
 function material(): MaterialId {
 	const key: ProgramKey = control ? ProgramKey.of(Program.LitTextured).withPbr() :
 		ProgramKey.of(Program.LitTextured).withPbr().withSpecularTexture();
@@ -124,7 +115,7 @@ function material(): MaterialId {
 	const reserved = materialBlock(context, values);
 	const plain: Material = {
 		...Material.keyed(key, RenderState.defaults(), Phase.Opaque),
-		texture: white(), uniforms: reserved,
+		texture: texelRow(context, [0xFFFFFFFF]), uniforms: reserved,
 	};
 	const halves: uint32[] = [0xFF000000, 0xFFFFFFFF];
 	const made: Result<MaterialId, MaterialError> = addMaterial(context, control ? plain : {

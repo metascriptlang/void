@@ -1,15 +1,14 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec4, vec3 } from "../../src/math/math3d";
-import { FilterMode, Wrap } from "../../src/gpu/state";
 import { Material, MaterialKind } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
-import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
+import { TextureId } from "../../src/void3d/texture";
 import {
 	Program, UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial, addTexture,
+	addMaterial,
 } from "../../src/void3d/draw";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightError, addMeshNode, refresh, collectLights,
@@ -31,6 +30,7 @@ import { flatView } from "../harness/views";
 import { green, red } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { texelRow } from "../harness/texels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -74,15 +74,6 @@ function fail(message: string): void {
 	voidCaptureExit(1);
 }
 
-function white(): TextureId {
-	const data: TextureData = {
-		pixels: [0xFFFFFFFF], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	};
-	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
-}
-
 // Alpha here leaves depth unwritten, through the material's own pass, so a later layer can
 // draw over a nearer quad.
 function material(kind: MaterialKind, color: Vec4, layer: int32, image: TextureId): MaterialId {
@@ -115,7 +106,7 @@ function quad(x: float32, z: float32, made: MaterialId): void {
 function init(): void {
 	if (voidCaptureBackend() == 0) { voidCaptureExit(3); }
 	gfxSetup();
-	const image: TextureId = white();
+	const image: TextureId = texelRow(context, [0xFFFFFFFF]);
 	quad(OPAQUE_X, 0.0, material(MaterialKind.Opaque, RED, 0, image));
 	quad(OPAQUE_X, 0.0, material(MaterialKind.Opaque, GREEN, -1, image));
 	quad(ALPHA_X, 0.0, material(MaterialKind.Alpha, HALF_RED, 0, image));

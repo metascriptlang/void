@@ -1,18 +1,15 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec4, vec3 } from "../../src/math/math3d";
-import { FilterMode, Wrap } from "../../src/gpu/state";
 import { Material, MaterialKind, alphaKillFor } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addQuad, addTexturedQuad } from "../../src/void3d/meshData";
-import {
-	TextureData, TextureId, TextureUploadError, NO_TEXTURE,
-} from "../../src/void3d/texture";
+import { TextureId, NO_TEXTURE } from "../../src/void3d/texture";
 import {
 	Program, MATERIAL_UNIFORM_LENGTH, MATERIAL_ALPHA_KILL, MATERIAL_DOUBLE_SIDED, MATERIAL_SOLID,
 	UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial, addTexture,
+	addMaterial,
 } from "../../src/void3d/draw";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError,
@@ -34,6 +31,7 @@ import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { texelRow } from "../harness/texels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -80,25 +78,10 @@ function fail(message: string): void {
 	voidCaptureExit(1);
 }
 
-function texel(rgba: uint32): TextureId {
-	const data: TextureData = {
-		pixels: [rgba], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	};
-	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
-}
+function texel(rgba: uint32): TextureId { return texelRow(context, [rgba]); }
 
 // A quarter-alpha white texel left, a three-quarter one right, sampled nearest.
-function halves(): TextureId {
-	const data: TextureData = {
-		pixels: [0x40FFFFFF, 0xC0FFFFFF], width: 2, height: 1,
-		filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	};
-	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
-}
+function halves(): TextureId { return texelRow(context, [0x40FFFFFF, 0xC0FFFFFF]); }
 
 function material(
 	program: Program,

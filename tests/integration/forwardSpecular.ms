@@ -1,16 +1,15 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3, quatBetween, linearToSrgb } from "../../src/math/math3d";
-import { RenderState, FilterMode, Wrap } from "../../src/gpu/state";
+import { RenderState } from "../../src/gpu/state";
 import { Material, Phase, appendForwardSpecular } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
-import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
 import {
 	Program, ProgramKey, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 	FORWARD_SPECULAR_LENGTH, MATERIAL_COLOR,
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial, addTexture,
+	addMaterial,
 } from "../../src/void3d/draw";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightError, LightInstance, LightKind,
@@ -29,6 +28,7 @@ import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
 import { apart } from "../capture/pixels";
 import { materialBlock } from "../harness/materialBlock";
+import { texelRow } from "../harness/texels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -90,15 +90,6 @@ function expectedByte(at: Vec3): int64 {
 	return toByte(SUN * (diffuse + shine));
 }
 
-function white(): TextureId {
-	const data: TextureData = {
-		pixels: [0xFFFFFFFF], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	};
-	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
-}
-
 function material(): MaterialId {
 	const plainKey: ProgramKey = ProgramKey.of(Program.LitTextured);
 	const key: ProgramKey = control ? plainKey : plainKey.withForwardSpecular();
@@ -108,7 +99,7 @@ function material(): MaterialId {
 	const block = materialBlock(context, values);
 	const made: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.keyed(key, RenderState.defaults(), Phase.Opaque),
-		texture: white(), uniforms: block,
+		texture: texelRow(context, [0xFFFFFFFF]), uniforms: block,
 	});
 	if (made.ok) { return made.value; }
 	console.log(`FAIL forward specular: the material was refused: ${made.error.toString()}`);

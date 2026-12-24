@@ -3,7 +3,7 @@ import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { RenderState, FilterMode, Wrap } from "../../src/gpu/state";
 import { makeCubeImage, makeSampler, makeTextureView } from "../../src/gpu/door";
 import { Material, Phase, pbrBlock } from "../../src/void3d/material";
-import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
+import { TextureId } from "../../src/void3d/texture";
 import {
 	MeshData, MeshError, Rgba, addQuad, addTexturedQuad, withUvs,
 } from "../../src/void3d/meshData";
@@ -12,7 +12,7 @@ import {
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial, addTexture,
+	addMaterial,
 } from "../../src/void3d/draw";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, addMeshNode, setAmbient, refresh, collectLights,
@@ -36,6 +36,7 @@ import { flatView } from "../harness/views";
 import { apart } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { texelRow } from "../harness/texels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -106,14 +107,7 @@ function blockOf(key: ProgramKey): Vec<float32> {
 	unreachable;
 }
 
-function texelTexture(texel: uint32): TextureId {
-	const data: TextureData = {
-		pixels: [texel], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	};
-	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
-}
+function texelTexture(texel: uint32): TextureId { return texelRow(context, [texel]); }
 
 function added(key: ProgramKey, texture: TextureId, cube: uint32, sampler: uint32): MaterialId {
 	const values: Vec<float32> = blockOf(key);

@@ -13,17 +13,14 @@ import { setup2d } from "../../src/void2d/draw";
 import { rgba } from "../../src/void2d/types";
 import { Material, Phase, UniformBlock } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
-import {
-	TextureData, TextureId, TextureUploadError, TextureAlpha,
-} from "../../src/void3d/texture";
+import { TextureId, TextureUploadError, TextureAlpha } from "../../src/void3d/texture";
 import {
 	Program, MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
 	LIGHT_UNIFORM_LENGTH, ProgramKey,
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, HandleError,
-	addMeshData, addMaterial, addTexture, addTargetTexture, releaseMaterial, releaseTexture,
-	releaseUniforms,
+	addMeshData, addMaterial, addTargetTexture, releaseMaterial, releaseTexture, releaseUniforms,
 } from "../../src/void3d/draw";
 import { loseTextureAt } from "../../src/test/drawHelpers";
 import {
@@ -44,6 +41,7 @@ import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { texelRow } from "../harness/texels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -185,12 +183,7 @@ function init(): void {
 	);
 	if (!made.ok) { fail(`addTargetTexture refused: ${made.error.toString()}`); }
 	if (made.ok) { targetTexture = made.value; }
-	const data: TextureData = {
-		pixels: [BACKDROP_TEXEL], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	};
-	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, data);
-	if (!uploaded.ok) { unreachable; }
-	backdrop = uploaded.value;
+	backdrop = texelRow(context, [BACKDROP_TEXEL]);
 
 	refused({ ...targetMaterial(ProgramKey.of(Program.UnlitTextured), false) },
 		MaterialError.PremultipliedTexture, "a straight program over a premultiplied target");

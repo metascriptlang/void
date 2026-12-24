@@ -2,15 +2,15 @@ import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import {
 	Vec4, vec3, scaling, translation, srgbToLinear, linearToSrgb,
 } from "../../src/math/math3d";
-import { RenderState, BlendMode, Compare, FilterMode, Wrap } from "../../src/gpu/state";
+import { RenderState, BlendMode, Compare } from "../../src/gpu/state";
 import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
 import { Phase } from "../../src/void3d/material";
-import { TextureData, TextureId, TextureUploadError } from "../../src/void3d/texture";
+import { TextureId } from "../../src/void3d/texture";
 import {
 	UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, addMeshData, addTexture,
+	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, addMeshData,
 } from "../../src/void3d/draw";
 import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
@@ -28,6 +28,7 @@ import {
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
 import { unlitMaterial } from "../harness/unlitMaterial";
+import { texelRow } from "../harness/texels";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -111,15 +112,6 @@ function unitQuad(): MeshId {
 	unreachable;
 }
 
-function white(): TextureId {
-	let data: TextureData = {
-		pixels: [0xFFFFFFFF], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp,
-	};
-	const uploaded: Result<TextureId, TextureUploadError> = addTexture(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
-}
-
 // A backdrop, a half-transparent layer over its middle, and two additive layers over its left,
 // whose sum is above 1 in linear light.
 function init(): void {
@@ -127,7 +119,7 @@ function init(): void {
 	gfxSetup();
 	if (pixelArt) { makePreset(); } else { makeForward(); }
 	const quad: MeshId = unitQuad();
-	const texture: TextureId = white();
+	const texture: TextureId = texelRow(context, [0xFFFFFFFF]);
 	const opaque: RenderState = RenderState.defaults();
 	const over: RenderState = opaque.withBlendMode(BlendMode.Alpha);
 	const added: RenderState =
