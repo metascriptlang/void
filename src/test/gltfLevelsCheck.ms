@@ -1,6 +1,7 @@
 import { vec3 } from "../math/math3d";
 import { DrawItem } from "../void3d/draw";
 import { GltfData, GltfError, loadGltf, loadGltfDetailed } from "../void3d/gltf";
+import { GltfPose, bind, samplePose } from "../void3d/gltfPose";
 import { addGltfBoundNodes, GltfMeshBinding, GltfNodeBinding } from "../void3d/gltfScene";
 import { levelsFrom } from "../void3d/gltfLevels";
 import { rangeFor, screenRatioFor } from "../void3d/meshLod";
@@ -119,22 +120,76 @@ test "a lower level stands where the file places it, beside the finest" {
 }
 
 test "siblings named by level are levels, and other names are left as they are" {
-	const named: string = '{"name":"rock_LOD0","mesh":0},{"name":"rock_LOD1","mesh":2},' +
+	const named: string = '{"name":"rock_LOD0","mesh":0,"translation":[5,0,0]},' +
+		'{"name":"rock_LOD1","mesh":2},' +
 		'{"name":"rock","mesh":0},{"name":"sign_LOD1","mesh":2}';
 	const data: GltfData = loaded(named, "0,1,2,3");
 	const levels = data.nodes[0].levels;
-	assert levels !== null && same(levels.nodes, [1]) && levels.hiddenBelow == 0.0;
+	assert levels !== null && levels.nodes.length == 1 && levels.hiddenBelow == 0.0;
 	assert levels !== null && levels.thresholds.length == 1 && levels.thresholds[0] == 0.5;
-	assert same(data.sceneRoots, [0, 2, 3]) && data.nodes[3].levels === null;
+	assert data.nodes[2].levels === null && data.nodes[3].levels === null;
+	const scene = sceneOf(data);
+	const _nodes = placed(scene, data);
+	assert same(drawnFrom(scene, 0.5), [0, 0, 3]) && same(drawnFrom(scene, 5.0), [3, 0, 3]);
 	const twice: string = '{"name":"a_LOD0","mesh":0},{"name":"a_LOD1","mesh":2},' +
 		'{"name":"a_LOD1","mesh":0}';
 	assert loaded(twice, "0,1,2").sceneRoots.length == 3;
 }
 
-test "levels without a coverage halve from a half, and the last is never hidden" {
-	const none = levelsFrom([4, 5, 6], []);
-	assert none.thresholds.length == 3 && none.hiddenBelow == 0.0;
-	assert none.thresholds[0] == 0.5 && none.thresholds[1] == 0.25 && none.thresholds[2] == 0.125;
+const BESIDE: string = '{"name":"rock_LOD0","mesh":0,"translation":[5,0,0],"children":[2]},' +
+	'{"name":"rock_LOD1","mesh":2,"translation":[9,0,0]},{"name":"moss","mesh":0}';
+
+test "a level by name is drawn at the finest one's place, and what stands under that one stays" {
+	const data: GltfData = loaded(BESIDE, "0,1");
+	const scene = sceneOf(data);
+	const _nodes = placed(scene, data);
+	assert same(drawnFrom(scene, 0.5), [0, 0]) && same(drawnFrom(scene, 5.0), [3, 0]);
+	let items: Vec<DrawItem> = [];
+	const _synced = refresh(scene, items);
+	for (const item of items) { assert approx(item.world.m41, 5.0); }
+}
+
+const SLIDE: string = '"animations":[{"samplers":[{"input":2,"output":3}],"channels":[' +
+	'{"sampler":0,"target":{"node":1,"path":"translation"}}]}],';
+
+// `documentOf` with a clip that holds node 1 at (1, 0, 0) and then (0, 1, 0).
+function sliding(nodes: string, roots: string): GltfData {
+	const text: string = documentOf(nodes, roots)
+		.replace('"meshes":', SLIDE + '"meshes":')
+		.replace('"type":"VEC3"}],"bufferViews"', '"type":"VEC3"},' +
+			'{"bufferView":0,"byteOffset":8,"componentType":5126,"count":2,"type":"SCALAR",' +
+			'"min":[0],"max":[1]},{"bufferView":0,"byteOffset":12,"componentType":5126,"count":2,' +
+			'"type":"VEC3"}],"bufferViews"');
+	const read = loadGltf(text, bufferOf());
+	if (!read.ok) { unreachable; }
+	return read.value;
+}
+
+test "a lower level with a motion of its own keeps its node for the clip and is not drawn twice moved" {
+	for (const nodes of [LEVELED, BESIDE]) {
+		const data: GltfData = sliding(nodes, "0,1");
+		const scene = sceneOf(data);
+		const binding = placed(scene, data);
+		const pose = GltfPose.bind(scene, binding.nodes, data.animations[0].tracks);
+		assert pose.ok && pose.value.samplePose(0.0).ok;
+		let items: Vec<DrawItem> = [];
+		const _synced = refresh(scene, items);
+		for (const item of items) { assert approx(item.world.m41, 5.0); }
+		assert items.length == (nodes == BESIDE ? 3 : 1);
+	}
+}
+
+test "a lower level sheared against the finest leaves the finest alone" {
+	const squashed: string = '{"name":"tree","mesh":0,"scale":[1,4,1],"extensions":{"MSFT_lod":' +
+		'{"ids":[1]}}},{"name":"far","mesh":2,"rotation":[0,0,0.38268343,0.92387953]}';
+	assert loaded(squashed, "0").nodes[0].levels === null;
+}
+
+test "levels without a coverage begin where Heaps begins them, and the last is never hidden" {
+	const none = levelsFrom([4, 5, 6, 7], []);
+	assert none.thresholds.length == 4 && none.hiddenBelow == 0.0;
+	assert none.thresholds[0] == 0.5 && none.thresholds[1] == 0.2 && none.thresholds[2] == 0.01;
+	assert none.thresholds[3] == 0.0;
 	const short = levelsFrom([4, 5], [0.8]);
 	assert short.thresholds[0] == 0.8 && short.thresholds[1] == 0.4 && short.hiddenBelow == 0.2;
 	const rising = levelsFrom([4], [0.1, 0.3]);
@@ -150,10 +205,14 @@ test "a level that names no other node of the document is refused by its place" 
 	}
 }
 
-test "a model with levels inside a level draws the finest of the outer one" {
-	const nested: string = '{"name":"a_LOD0","mesh":0,"children":[2,3]},{"name":"a_LOD1","mesh":2},' +
-		'{"name":"b_LOD0","mesh":0},{"name":"b_LOD1","mesh":2}';
-	const data: GltfData = loaded(nested, "0,1");
-	assert data.nodes[0].levels === null && data.nodes[2].levels !== null;
-	assert same(data.sceneRoots, [0]);
+test "levels by name under a level by name stay, and under a level of MSFT_lod leave its finest alone" {
+	const inner: string = '{"name":"b_LOD0","mesh":0},{"name":"b_LOD1","mesh":2}';
+	const data: GltfData = loaded('{"name":"a_LOD0","mesh":0,"translation":[5,0,0],"children":[2,3]},' +
+		'{"name":"a_LOD1","mesh":2},' + inner, "0,1");
+	const scene = sceneOf(data);
+	const _nodes = placed(scene, data);
+	assert same(drawnFrom(scene, 0.5), [0, 0]) && same(drawnFrom(scene, 5.0), [3, 3]);
+	const written: GltfData = loaded('{"mesh":0,"children":[2,3],"extensions":{"MSFT_lod":' +
+		'{"ids":[1]}}},{"mesh":2},' + inner, "0");
+	assert written.nodes[0].levels === null && written.nodes[2].levels !== null;
 }

@@ -3,7 +3,8 @@
 
 import { DEFAULT_MATERIAL, GltfData, NO_MESH, addMesh, identityTransform } from "./gltf/data";
 import { levelPlaces } from "./gltfLevelNode";
-import { levelsFrom } from "./gltfLevels";
+import { meshAlone } from "./gltf/levels";
+import { defaultThreshold, levelsFrom } from "./gltfLevels";
 import { MeshData, MeshError, triangleCount } from "./meshData";
 import { SimplifyLimits, simplified } from "./meshSimplify";
 
@@ -55,23 +56,6 @@ function trianglesOf(data: Readonly<GltfData>, meshes: Readonly<Span<int32>>): i
 	return count;
 }
 
-// The node that draws the mesh and nothing else, so that what stands under `index` stays when the
-// level changes.
-function alone(ref data: GltfData, index: int32): int32 {
-	const parts: int32 = data.nodes[index].primitives;
-	if (data.nodes[index].children.length == parts) { return index; }
-	const holder = data.nodes.length as int32;
-	const children: Vec<int32> = data.nodes[index].children;
-	data.nodes.push({
-		name: data.nodes[index].name, mesh: data.nodes[index].mesh, local: identityTransform(),
-		children: [...children[0..parts]], primitives: parts,
-	});
-	data.nodes[index].mesh = NO_MESH;
-	data.nodes[index].primitives = 0;
-	data.nodes[index].children = [holder, ...children[parts..children.length]];
-	return holder;
-}
-
 function levelNode(
 	ref data: GltfData, finest: int32, meshes: Readonly<Span<int32>>, whole: boolean,
 ): int32 {
@@ -91,9 +75,9 @@ function levelNode(
 }
 
 // Gives every model that can change whole a level per step, `steps` from fine to coarse, and returns
-// how many got one. A step that leaves nothing of a model, or takes nothing more off it, is no level
-// of it. They give way at half the screen's height, then a quarter and on, and the last is never
-// hidden, unless `data.nodes[..].levels` is told otherwise.
+// how many got one. A step that leaves nothing of a model is no level of it, and one that takes nothing
+// more off it draws as the step before. Step 1, 2 and 3 begin where a file's levels do (gltfLevels.ms),
+// unless `data.nodes[..].levels` is told otherwise.
 export function generateLevels(
 	ref data: GltfData, steps: Readonly<Span<SimplifyLimits>>,
 ): Result<int32, MeshError> {
@@ -117,6 +101,8 @@ export function generateLevels(
 		}
 		let before: int32 = trianglesOf(data, meshes);
 		let levels: Vec<Vec<int32>> = [];
+		let coverage: Vec<float64> = [];
+		let slot: int32 = 0;
 		for (let step = 0; step < steps.length; step++) {
 			let level: Vec<int32> = [];
 			for (const mesh of meshes) {
@@ -124,17 +110,20 @@ export function generateLevels(
 				if (lower !== null) { level.push(lower[step]); }
 			}
 			const left: int32 = trianglesOf(data, level);
-			if (left == 0 || left >= before) { continue; }
+			if (left == 0) { continue; }
+			slot++;
+			if (left >= before) { continue; }
 			before = left;
 			levels.push(move level);
+			coverage.push(defaultThreshold(slot - 1));
 		}
 		if (levels.length == 0) { continue; }
 		const whole: boolean = data.nodes[index].mesh >= 0;
-		const holder: int32 = alone(data, index);
+		const holder: int32 = meshAlone(data, index);
 		let nodes: Vec<int32> = [];
 		for (const level of levels) { nodes.push(levelNode(data, holder, level, whole)); }
 		for (const node of nodes) { data.nodes[holder].children.push(node); }
-		data.nodes[holder].levels = levelsFrom(move nodes, []);
+		data.nodes[holder].levels = levelsFrom(move nodes, [...coverage, 0.0]);
 		models++;
 	}
 	return Result.ok(models);

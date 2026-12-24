@@ -16,21 +16,25 @@ export struct GltfNamedLevels {
 	lower: Vec<int32>;
 }
 
-const FIRST_THRESHOLD: float64 = 0.5;
 const NO_LEVEL: int32 = -1;
 const LEVEL_WORD: string = "LOD";
 
-// A level without a coverage switches at half the one before, and with none written the last level
-// is never hidden.
+// h3d.prim.ModelDatabase's lodConfig: where level 1, 2 and 3 begin. A level past them is never drawn.
+export function defaultThreshold(level: int32): float64 {
+	return match (level) { 0 => 0.5, 1 => 0.2, 2 => 0.01, _ => 0.0 };
+}
+
+// With no coverage written the last level is never hidden; one left out of a list switches at half
+// the one before.
 export function levelsFrom(
 	sink nodes: Vec<int32>, coverage: Readonly<Span<float64>>,
 ): GltfLevels {
 	const last: int32 = nodes.length as int32;
 	let thresholds: Vec<float64> = [];
 	for (let level = 0; level <= last; level++) {
-		if (level < coverage.length) { thresholds.push(coverage[level]); }
-		else if (level == last && coverage.length == 0) { thresholds.push(0.0); }
-		else { thresholds.push(level == 0 ? FIRST_THRESHOLD : thresholds[level - 1] * 0.5); }
+		if (coverage.length == 0) { thresholds.push(level < last ? defaultThreshold(level) : 0.0); }
+		else if (level < coverage.length) { thresholds.push(coverage[level]); }
+		else { thresholds.push(thresholds[level - 1] * 0.5); }
 	}
 	for (let level = last - 1; level >= 0; level--) {
 		thresholds[level] = Math.max(thresholds[level], thresholds[level + 1]);

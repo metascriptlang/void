@@ -230,7 +230,8 @@ test "a model that names no levels is given them, whole, and what stands under i
 	assert models.ok && models.value == 2 && data.sceneRoots.length == 2;
 	assert drawnFrom(data, 1.0).join(" ") == "512 1 128 512";
 	assert drawnFrom(data, 5.0).join(" ") == "1 256 64 256";
-	assert drawnFrom(data, 100.0).join(" ") == "1 128 32 128";
+	assert drawnFrom(data, 100.0).join(" ") == "1 256 64 256";
+	assert drawnFrom(data, 1000.0).join(" ") == "1 128 32 128";
 }
 
 test "levels a document names, and a model that bends, are left as they are" {
