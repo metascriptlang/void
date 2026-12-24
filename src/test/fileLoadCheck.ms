@@ -1,12 +1,8 @@
 import { Buffer } from "std/core/buffer";
 import { FileEntry, createObjectURL, loadFile, releaseFile, resolveUrls, revokeObjectURL } from "../loader/file";
 import { assetName, digitsAt } from "../loader/assetName";
-import { LoadEntry, LoadState, settleLoads, whenSettled } from "../loader/load";
-
-// A local file is read on the pool, so its entry settles later, as a fetched one does.
-async function settled(entry: LoadEntry): Promise<void> {
-	try { await entry.loaded; } catch (e) {}
-}
+import { LoadState, settleLoads, whenSettled } from "../loader/load";
+import { Stalled, pass, settled } from "./loadHelpers";
 
 const FIXTURE = "tests/fixtures/png/alpha2x2.png";
 
@@ -106,17 +102,6 @@ test "createObjectURL names a copy of bytes the app holds until revokeObjectURL"
 	await settled(gone);
 	assert gone.loadState() == LoadState.Failed && gone.error.includes("revoked");
 	releaseFile(gone);
-}
-
-// Pending for ever: whoever awaits it keeps the loader's own timer armed.
-class Stalled extends LoadEntry {
-	constructor() { super("stalled"); this.holders = 1; }
-	letGo(): void { this.holders = 0; }
-}
-
-function pass(ms: float64): void {
-	const until = performance.now() + ms;
-	while (performance.now() < until) {}
 }
 
 // The wait that arms the loader's timer comes after the files in line: the walk is then at a file when the

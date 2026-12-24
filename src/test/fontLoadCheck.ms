@@ -6,15 +6,12 @@ import {
 } from "../void2d/font";
 import { loadFont, releaseFont } from "../void2d/fontLoad";
 import { textLayout } from "../void2d/render";
-import { LoadEntry, LoadGroup, LoadState } from "../loader/load";
+import { LoadGroup, LoadState } from "../loader/load";
 import { rgba } from "../void2d/types";
 import { isFile, readFileBytes, remove, writeFileBytes } from "std/fs";
+import { settled } from "./loadHelpers";
 
 const OTHER: string = "tests/fonts/cascadiaSubset.ttf";
-
-async function settled(entry: LoadEntry): Promise<void> {
-	try { await entry.loaded; } catch (e) {}
-}
 
 function frame(s: Scene2D): void {
 	s.paint(400.0, 100.0, 1.0);

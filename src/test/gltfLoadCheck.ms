@@ -4,20 +4,16 @@ import { imageCache } from "../assets/imageLoad";
 import { FilterMode } from "../gpu/state";
 import { useBasis } from "../assets/basis";
 import { decodeKtx2With } from "../assets/ktx2";
-import { LoadEntry, LoadState, settleLoads, whenSettled } from "../loader/load";
+import { LoadState, settleLoads, whenSettled } from "../loader/load";
 import { loadFile, releaseFile, resolveUrls } from "../loader/file";
 import { composeTransform, inverseAffine } from "../math/math3d";
 import { GltfData, GltfMaterialImport } from "../void3d/gltf";
 import { GltfEntry, gltfCache, loadGltfFile, prefetchGltfFiles, releaseGltf } from "../void3d/gltfLoad";
+import { Stalled, pass, settled } from "./loadHelpers";
 
 const GLB = "tests/fixtures/gltf/texturedScene.glb";
 const SPLIT = "tests/fixtures/gltf/texturedSplit.gltf";
 const SCRATCH = "out/gltfLoadCheck";
-
-// A local file is read on the pool, so a document settles later, as a fetched one does.
-async function settled(entry: LoadEntry): Promise<void> {
-	try { await entry.loaded; } catch (e) {}
-}
 
 function dataOf(entry: GltfEntry): GltfData {
 	if (entry.loadState() != LoadState.Ready) { console.log(entry.error); }
@@ -249,17 +245,6 @@ test "evicting a .glb evicts the images inside it" {
 	assert image.loadState() == LoadState.Ready;
 	first.releaseGltf();
 	second.releaseGltf();
-}
-
-// Pending for ever: whoever awaits it keeps the loader's own timer armed.
-class Stalled extends LoadEntry {
-	constructor() { super("stalled"); this.holders = 1; }
-	letGo(): void { this.holders = 0; }
-}
-
-function pass(ms: float64): void {
-	const until = performance.now() + ms;
-	while (performance.now() < until) {}
 }
 
 // The wait that arms the loader's timer comes after the files in line: the walk is then at a file when the

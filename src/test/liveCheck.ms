@@ -6,9 +6,10 @@ when (voidLiveAssets) {
 	import { copyFile, mkdir, readFileBytes, remove, writeFile, writeFileBytes } from "std/fs";
 	import { loadFile, releaseFile } from "../loader/file";
 	import { whenReloaded } from "../loader/live";
-	import { LoadEntry, LoadState } from "../loader/load";
+	import { LoadState } from "../loader/load";
 	import { imageCache, loadImage, releaseImage } from "../assets/imageLoad";
 	import { loadGltfFile, releaseGltf } from "../void3d/gltfLoad";
+	import { settled } from "./loadHelpers";
 
 	const SCRATCH = "out/liveCheck";
 	const SMALL = "tests/fixtures/png/alpha2x2.png";
@@ -16,10 +17,6 @@ when (voidLiveAssets) {
 
 	function pause(ms: int32): Promise<void> {
 		return new Promise<void>((resolve, _reject) => { setTimeout((): void => { resolve(); }, ms); });
-	}
-
-	async function settled(entry: LoadEntry): Promise<void> {
-		try { await entry.loaded; } catch (e) {}
 	}
 
 	// A change shows after two checks of 250 ms; a busy machine is given longer.

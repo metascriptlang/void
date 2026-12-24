@@ -3,15 +3,12 @@ import { exrDecoder } from "../assets/exrDecoder";
 import { floatOf } from "../assets/hdrHalf";
 import { ImageEntry, imageCache, loadImage, releaseImage } from "../assets/imageLoad";
 import { ImageTextureError, imageTexture, panoramaTexture, release } from "../assets/imageTexture";
-import { LoadEntry, LoadState, settleLoads } from "../loader/load";
+import { LoadState, settleLoads } from "../loader/load";
+import { settled } from "./loadHelpers";
 
 const SKY: string = "tests/fixtures/hdr/runs.hdr";
 const PLATE: string = "tests/fixtures/exr/zip.exr";
 const PICTURE: string = "tests/fixtures/png/alpha2x2.png";
-
-async function settled(entry: LoadEntry): Promise<void> {
-	try { await entry.loaded; } catch (e) {}
-}
 
 function firstRow(entry: ImageEntry, x: int32): float32 {
 	const floats = entry.floats;

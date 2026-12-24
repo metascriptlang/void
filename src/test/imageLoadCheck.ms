@@ -1,5 +1,5 @@
 import { ImageEntry, imageCache, loadImage, prefetchImages, releaseImage } from "../assets/imageLoad";
-import { LoadEntry, LoadState, settleLoads, whenSettled } from "../loader/load";
+import { LoadState, settleLoads, whenSettled } from "../loader/load";
 import { imageTexture, release, ImageTextureError } from "../assets/imageTexture";
 
 import { Buffer } from "std/core/buffer";
@@ -7,15 +7,11 @@ import { sleepAsync } from "std/core/promise";
 import { copyFile, mkdir, remove } from "std/fs";
 import { createObjectURL, fileCache, loadFile, releaseFile, revokeObjectURL } from "../loader/file";
 import { shrunk, within } from "../assets/shrink";
+import { settled } from "./loadHelpers";
 
 const FIXTURE = "tests/fixtures/png/alpha2x2.png";
 // 16 by 4.
 const WIDE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAECAYAAACHtL/sAAAAE0lEQVR42mM4kWL0nxLMMPQNAADFmJdBRisMdwAAAABJRU5ErkJggg==";
-
-// A local file is read on the pool, so its image settles later, as a fetched one does.
-async function settled(entry: LoadEntry): Promise<void> {
-	try { await entry.loaded; } catch (e) {}
-}
 
 test "loadImage reads a file into a ready entry with its own size and pixels" {
 	const entry = loadImage(FIXTURE);

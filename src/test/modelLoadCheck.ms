@@ -1,21 +1,17 @@
 import { mkdir, readFileBytes, writeFile, writeFileBytes } from "std/fs";
 import { Buffer } from "std/core/buffer";
 import { imageCache } from "../assets/imageLoad";
-import { LoadEntry, LoadState } from "../loader/load";
+import { LoadState } from "../loader/load";
 import { GltfData, GltfMaterialImport } from "../void3d/gltf";
 import { ModelEntry, loadModelFile, modelCache, prefetchModelFiles, releaseModel } from "../void3d/modelLoad";
 import { useFbx } from "../void3d/fbx";
 import { drawnCorners, volumeOf } from "./modelPose";
+import { settled } from "./loadHelpers";
 
 const CRATE = "tests/fixtures/obj/crate.obj";
 const EMBEDDED = "tests/fixtures/fbx/blender_293_embedded_textures_7400_binary.fbx";
 const SCRATCH = "out/modelLoadCheck";
 const TRIANGLE = "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nusemtl a\nf 1/1 2/2 3/3\n";
-
-// Read and decoded on the pool, so it settles later.
-async function settled(entry: LoadEntry): Promise<void> {
-	try { await entry.loaded; } catch (e) {}
-}
 
 async function written(name: string, text: string): Promise<ModelEntry> {
 	const _made = mkdir(SCRATCH);
