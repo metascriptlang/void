@@ -2,10 +2,10 @@
 // measured to bench/web/baseline/. bench/web/README.md says what is measured and how to read it.
 //
 //   node bench/web/run.mjs [--scene sprites] [--only void-js-webgpu,pixi-webgl] [--runs 3] [--count 10000] [--frames 600] [--no-build]
-import { execFileSync, spawn } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { cpus, hostname, loadavg, tmpdir } from 'node:os';
+import { cpus, hostname, loadavg } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -13,7 +13,7 @@ import { createRequire } from 'node:module';
 import { build } from 'esbuild';
 import { COUNT, SIZE } from './cases/sprites/scene.js';
 import { TEXTURES } from './cases/spritesMixed/scene.js';
-import { chromePath } from '../../scripts/chromePath.mjs';
+import { openChrome, sleep } from '../../scripts/devtools.mjs';
 
 const benchDir = dirname(fileURLToPath(import.meta.url));
 const root = resolve(benchDir, '..', '..');
@@ -185,47 +185,29 @@ function serve(impl) {
 	return new Promise((done) => server.listen(0, '127.0.0.1', () => done(server)));
 }
 
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-const chromeBinary = chromePath();
 let chromeVersion = null;
+
+function lineOf(method, params) {
+	if (method === 'Runtime.consoleAPICalled') return params.args.map((a) => a.value ?? a.description ?? '').join(' ');
+	if (method === 'Runtime.exceptionThrown') return `EXCEPTION ${params.exceptionDetails.exception?.description ?? params.exceptionDetails.text}`;
+}
 
 async function runOnce(impl) {
 	const loadBefore = loadavg()[0];
 	const server = await serve(impl);
-	const port = 9400 + Math.floor(Math.random() * 500);
-	const profile = mkdtempSync(join(tmpdir(), 'void-bench-'));
-	const chrome = spawn(chromeBinary, [
-		'--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run',
-		'--password-store=basic', '--force-device-scale-factor=1', `--window-size=${width},${height}`, '--enable-precise-memory-info',
-		...(pair?.paced ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit']), 'about:blank',
-	], { stdio: 'ignore' });
+	let chrome = null;
 	try {
-		let target = null;
-		for (let i = 0; i < 100 && target === null; i++) {
-			try {
-				chromeVersion ??= (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()).Browser;
-				target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page') ?? null;
-			} catch {}
-			if (target === null) await sleep(100);
-		}
-		if (target === null) throw new Error('Chrome did not open its DevTools port');
-		const ws = new WebSocket(target.webSocketDebuggerUrl);
-		let next = 1;
-		const pending = new Map(), logs = [];
-		ws.onmessage = (event) => {
-			const msg = JSON.parse(event.data);
-			if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
-			else if (msg.method === 'Runtime.consoleAPICalled') logs.push(msg.params.args.map((a) => a.value ?? a.description ?? '').join(' '));
-			else if (msg.method === 'Runtime.exceptionThrown') logs.push(`EXCEPTION ${msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text}`);
-		};
-		const send = (method, params = {}) => new Promise((done) => { const id = next++; pending.set(id, done); ws.send(JSON.stringify({ id, method, params })); });
-		await new Promise((done, fail) => { ws.onopen = done; ws.onerror = fail; });
+		chrome = await openChrome('bench', [
+			'--force-device-scale-factor=1', `--window-size=${width},${height}`, '--enable-precise-memory-info',
+			...(pair?.paced ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit']),
+		]);
+		chromeVersion ??= (await (await fetch(`http://127.0.0.1:${chrome.port}/json/version`)).json()).Browser;
+		const { logs, send, evaluate } = await chrome.firstPage(lineOf);
 		await send('Runtime.enable');
 		await send('Performance.enable');
 		const profileMs = Number(process.env.BENCH_PROFILE_MS || 0);
 		if (profileMs > 0) { await send('Profiler.enable'); await send('Profiler.start'); }
 		await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
-		const evaluate = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true })).result?.result?.value;
 		const started = Date.now();
 		if (profileMs > 0) {
 			await sleep(profileMs);
@@ -261,10 +243,8 @@ async function runOnce(impl) {
 		if (!logs.includes(scenes[scene])) return { stopped: `scene row missing or different; want "${scenes[scene]}", console: ${logs.filter((l) => l.startsWith('bench.')).join(' | ')}` };
 		return { ...result, load: Math.max(loadBefore, loadavg()[0]) };
 	} finally {
-		chrome.kill();
+		await chrome?.close();
 		server.close();
-		await sleep(200);
-		try { rmSync(profile, { recursive: true, force: true }); } catch {}
 	}
 }
 
