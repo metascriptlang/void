@@ -16,6 +16,7 @@ import {
 	dot,
 	feature,
 	floor,
+	hook,
 	length,
 	location,
 	max,
@@ -32,7 +33,6 @@ import {
 	vec3f,
 	vec3i,
 	vec4f,
-	hook,
 } from "../shader/std";
 import {
 	BillboardAttributes,
@@ -46,70 +46,73 @@ import {
 	ParticleBindings,
 	ParticleKey,
 	ParticleVisualPixelArtVaryings,
-	VertexWorld,
+	SurfaceIncoming,
 	TexturedAttributes,
 	UnlitBindings,
 	VertexBindings,
+	VertexWorld,
+	ambientLight,
 	backUv,
 	backUvMatrixOf,
 	backUvOffsetOf,
 	billboardPoint,
+	billboardTexelOf,
 	colorAddOf,
 	colorKeyOf,
 	colorKeyed,
 	colorMatrixOf,
 	colorTransformed,
 	cubeMapped,
-	sinusDeformOf,
-	sinusUv,
 	dirShadowAt,
-	ambientLight,
-	recordDiffuse,
-	sunDiffuse,
-	SurfaceIncoming,
-	fillLight,
-	surfaceOf,
 	dissolveEdgeOf,
-	distanceFade,
-	distanceFadeOf,
-	flipbookBlend,
-	flipbookGridOf,
-	flipbookPlayOf,
-	flipbookUvs,
 	dissolveEdgeOver,
 	dissolveOf,
+	distanceFade,
+	distanceFadeOf,
 	emissiveOf,
 	emittedOver,
 	faceOf,
 	facingNormal,
-	writtenAlpha,
-	linearToSrgb,
-	mappedNormal,
-	materialColorOf,
-	materialOf,
-	movedUv,
-	saturated,
-	tintedSurface,
-	skinNormal,
-	skinWorld,
+	fillLight,
+	flipbookBlend,
+	flipbookGridOf,
+	flipbookPlayOf,
+	flipbookUvs,
+	forwardSpecularAt,
 	handednessOf,
 	instanceWorld,
-	morphVertex,
-	placedIn,
+	linearToSrgb,
 	litClusterOf,
 	litLightOf,
 	litTexelOf,
-	billboardTexelOf,
+	mappedNormal,
+	materialColorOf,
+	materialOf,
+	morphVertex,
+	movedUv,
+	placedIn,
+	recordDiffuse,
+	recordSpecularAt,
+	saturated,
+	sinusDeformOf,
+	sinusUv,
+	skinNormal,
+	skinWorld,
 	srgbToLinear,
 	straightTexel,
+	sunDiffuse,
+	surfaceOf,
+	tintedSurface,
 	toneMapped,
 	unlitShade,
 	uvMatrixOf,
 	uvMotionOf,
-	forwardSpecularAt,
-	recordSpecularAt,
+	writtenAlpha,
 } from "./shader3d";
 import { OUTLINE_OFFSETS, PostInput } from "./post3d";
+import { PixelArtOutput } from "./pixelArt3d/output";
+
+export { PixelArtOutput } from "./pixelArt3d/output";
 
 export struct PixelArtLitVaryings {
 	worldPosition: Vec3f;
@@ -183,12 +186,6 @@ export struct PixelArtParticleVaryings {
 export struct PixelArtParticleFragmentInput {
 	particleColor: Vec4f;
 	depth01: float32;
-}
-
-export struct PixelArtOutput {
-	@location(0) color: Vec4f;
-	@location(1) normal: Vec4f;
-	@location(2) coverage: Vec4f;
 }
 
 export struct PostParams {
