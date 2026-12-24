@@ -70,18 +70,17 @@ function loadPrimitive(
 	}
 	const read: MaterialRead =
 		material == DEFAULT_MATERIAL ? defaultRead() : materials.reads[material];
-	const drawn = loadTriangles(primitive, read, table);
-	if (!drawn.ok) { return Result.err(place.failure(drawn.error)); }
+	let cause: string = "";
+	const drawn = loadTriangles(primitive, read, table, cause);
+	if (!drawn.ok) { return Result.err(place.failure(drawn.error, "", cause)); }
 	if (morph.wanted) {
 		const physical: boolean = read.material.physical !== null;
 		const _morphed =
 			try addMorphPrimitive(morph, primitive, drawn.value, physical, table, place);
 	}
-	const skin = loadSkinMesh(primitive, drawn.value, table);
-	if (!skin.ok) {
-		return Result.err(place.failure(skin.error, ".attributes",
-			"skin joints, weights, or palette topology are invalid"));
-	}
+	cause = "skin joints, weights, or palette topology are invalid";
+	const skin = loadSkinMesh(primitive, drawn.value, table, cause);
+	if (!skin.ok) { return Result.err(place.failure(skin.error, ".attributes", cause)); }
 	const _mesh = addMesh(data, drawn.value.mesh, material, skin.value);
 	return Result.ok(null);
 }

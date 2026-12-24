@@ -157,3 +157,54 @@ test "glTF failed named node retains source object identity and reason" {
 	assert result.error.cause.includes("skin");
 	assert result.error.describe().includes("Hero");
 }
+
+function causeOf(json: string, bytes: Vec<uint8>): string {
+	const result = loadGltfDetailed(json, bytes, "refused.gltf");
+	return result.ok ? "accepted" : result.error.cause;
+}
+
+test "a refused triangle primitive names the attribute the exporter has to change" {
+	let corners: Vec<uint8> = new Array(36);
+	for (const at of [12, 28]) {
+		corners[at + 2] = 128;
+		corners[at + 3] = 63;
+	}
+	const cases: [string, string][] = [
+		[`"attributes":{"POSITION":0}`, "accepted"],
+		[`"attributes":{"POSITION":0,"JOINTS_0":0}`,
+			"a skinned primitive has JOINTS_0 and no WEIGHTS_0"],
+		[`"attributes":{"POSITION":0,"WEIGHTS_0":0}`,
+			"a skinned primitive has WEIGHTS_0 and no JOINTS_0"],
+		[`"attributes":{"POSITION":0,"JOINTS_0":0,"WEIGHTS_0":0,"JOINTS_1":0}`,
+			"JOINTS_1 is a second set of joints; export four joints a vertex at most"],
+		[`"attributes":{"POSITION":0,"NORMAL":0}`, "NORMAL of vertex 0 is not a unit vector"],
+		[`"mode":7,"attributes":{"POSITION":0}`, "mode is none of the seven glTF names, 0 to 6"],
+	];
+	for (const [primitive, cause] of cases) {
+		const json: string = `{"asset":{"version":"2.0"},"buffers":[{"byteLength":36}],` +
+			`"bufferViews":[{"buffer":0,"byteLength":36}],"accessors":[` +
+			`{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],` +
+			`"meshes":[{"primitives":[{${primitive}}]}],"scenes":[{"nodes":[]}]}`;
+		assert causeOf(json, corners) == cause;
+	}
+}
+
+test "a refused node or animation names what the exporter has to change" {
+	const sheared: string = `"matrix":[1,0,0,0,1,1,0,0,0,0,1,0,0,0,0,1]`;
+	const still: string = `"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]`;
+	const moved: string = `,"animations":[{"samplers":[{}],"channels":[` +
+		`{"sampler":0,"target":{"node":0,"path":"translation"}}]}]`;
+	const cases: [string, string, string][] = [
+		[still, "", "accepted"],
+		[sheared, "", "matrix holds a shear, which no translation, rotation and scale make"],
+		[`${still},"scale":[1,1,1]`, "",
+			"matrix stands beside translation, rotation or scale; keep one of the two"],
+		[still, moved,
+			"node 0 is animated and has a matrix; give it translation, rotation and scale"],
+	];
+	for (const [node, animations, cause] of cases) {
+		const json: string = `{"asset":{"version":"2.0"},"nodes":[{${node}}],` +
+			`"scenes":[{"nodes":[0]}]${animations}}`;
+		assert causeOf(json, []) == cause;
+	}
+}

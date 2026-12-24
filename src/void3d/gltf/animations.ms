@@ -147,7 +147,7 @@ function loadClip(
 		if (path == "weights") {
 			const _weighed = try addWeightTrack(clip, node, sampler, data, table, cause);
 		} else {
-			const _posed = try addPoseTrack(clip, node, path, sampler, root, table);
+			const _posed = try addPoseTrack(clip, node, path, sampler, root, table, cause);
 		}
 	}
 	return Result.ok(move clip);
@@ -155,14 +155,16 @@ function loadClip(
 
 function addPoseTrack(
 	ref clip: GltfAnimation, node: int32, pathName: string, sampler: JsonValue, root: JsonValue,
-	table: AccessorTable,
+	table: AccessorTable, ref cause: string,
 ): Result<void, GltfError> {
 	const path = try animationPath(pathName);
 	if (hasField(arrayOf(root, "nodes").at(node), "matrix")) {
+		cause = `node ${node} is animated and has a matrix; give it translation, rotation and scale`;
 		return Result.err(GltfError.Unsupported);
 	}
 	for (const previous of clip.tracks) {
 		if (previous.sourceNode == node && previous.curve.path == path) {
+			cause = `two ${pathName} channels of one animation target node ${node}`;
 			return Result.err(GltfError.Unsupported);
 		}
 	}
@@ -171,7 +173,10 @@ function addPoseTrack(
 		sampler, turns ? 4 : 3, turns ? AnimatedKind.Numbers : AnimatedKind.Floats, table,
 	);
 	const curve = GltfCurve.forValues(path, keys.mode, keys.times, keys.values);
-	if (!curve.ok) { return Result.err(GltfError.Unsupported); }
+	if (!curve.ok) {
+		cause = `the ${pathName} keys of node ${node} are refused: ${curve.error.toString()}`;
+		return Result.err(GltfError.Unsupported);
+	}
 	clip.tracks.push({ sourceNode: node, curve: curve.value });
 	return Result.ok(null);
 }
@@ -221,6 +226,7 @@ function addPointerTrack(
 	}
 	const visible: boolean = pointer.kind == GltfPointerKind.NodeVisible;
 	if (visible && (try animationMode(fieldOf(sampler, "interpolation"))) != GltfCurveMode.Step) {
+		cause = `${named} is on or off, so its sampler's interpolation is STEP`;
 		return Result.err(GltfError.Unsupported);
 	}
 	const components: int32 = pointer.componentsOf();

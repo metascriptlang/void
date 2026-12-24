@@ -132,7 +132,7 @@ function matrixAt(values: Readonly<Span<float64>>, at: int32): Mat4 {
 }
 
 export function loadSkinMesh(
-	primitive: JsonValue, drawn: PrimitiveMesh, table: AccessorTable,
+	primitive: JsonValue, drawn: PrimitiveMesh, table: AccessorTable, ref cause: string,
 ): Result<GltfSkinMesh | null, GltfError> {
 	const attributes = fieldOf(primitive, "attributes");
 	if (attributes === null || attributes.kind != JsonKind.Object) {
@@ -141,16 +141,22 @@ export function loadSkinMesh(
 	const hasJoints: boolean = hasField(attributes, "JOINTS_0");
 	const hasWeights: boolean = hasField(attributes, "WEIGHTS_0");
 	if (!hasJoints && !hasWeights) { return Result.ok(null); }
-	if (!hasJoints || !hasWeights) { return Result.err(GltfError.Unsupported); }
+	if (!hasJoints || !hasWeights) {
+		cause = hasJoints
+			? "a skinned primitive has JOINTS_0 and no WEIGHTS_0"
+			: "a skinned primitive has WEIGHTS_0 and no JOINTS_0";
+		return Result.err(GltfError.Unsupported);
+	}
 	for (const name of attributes.keys) {
 		if ((name.startsWith("JOINTS_") && name != "JOINTS_0") ||
 			(name.startsWith("WEIGHTS_") && name != "WEIGHTS_0")) {
+			cause = `${name} is a second set of joints; export four joints a vertex at most`;
 			return Result.err(GltfError.Unsupported);
 		}
 	}
-	const influences: SkinInfluences = try loadInfluences(attributes, drawn, table);
+	const influences: SkinInfluences = try loadInfluences(attributes, drawn, table, cause);
 	const topology: MeshData = try indexed(drawn.mesh);
-	const partition: SkinPartition = try partitionOf(topology, influences);
+	const partition: SkinPartition = try partitionOf(topology, influences, cause);
 	let mesh: MeshData = try inPartOrder(topology, partition);
 	if (!addSkinAttributes(mesh, partition.remappedJoints, influences.weights).ok) {
 		return Result.err(GltfError.Unsupported);
@@ -164,7 +170,7 @@ export function loadSkinMesh(
 
 // The joints and weights of each drawn vertex, from those of the file's vertex behind it.
 function loadInfluences(
-	attributes: JsonValue, drawn: PrimitiveMesh, table: AccessorTable,
+	attributes: JsonValue, drawn: PrimitiveMesh, table: AccessorTable, ref cause: string,
 ): Result<SkinInfluences, GltfError> {
 	const joints = try table.accessorSource(try checkedIntField(attributes, "JOINTS_0", -1));
 	const weights = try table.accessorSource(try checkedIntField(attributes, "WEIGHTS_0", -1));
@@ -174,7 +180,10 @@ function loadInfluences(
 	const read = SkinInfluences.readSkinInfluences(
 		joints, weights, table.buffers, table.accessorViews, 65536,
 	);
-	if (!read.ok) { return Result.err(GltfError.Unsupported); }
+	if (!read.ok) {
+		cause = `JOINTS_0 and WEIGHTS_0 are refused: ${read.error.toString()}`;
+		return Result.err(GltfError.Unsupported);
+	}
 	let influences: SkinInfluences = { joints: [], weights: [] };
 	for (const vertex of drawn.vertexSources) {
 		if (vertex < 0 || vertex >= drawn.sourceCount) { return Result.err(GltfError.OutOfRange); }
@@ -198,7 +207,7 @@ function indexed(source: MeshData): Result<MeshData, GltfError> {
 }
 
 function partitionOf(
-	mesh: MeshData, influences: SkinInfluences,
+	mesh: MeshData, influences: SkinInfluences, ref cause: string,
 ): Result<SkinPartition, GltfError> {
 	let jointCount: int32 = 1;
 	for (const joint of influences.joints) {
@@ -209,7 +218,10 @@ function partitionOf(
 			mesh.indices, jointCount)
 		: SkinPartition.fromTriangles(influences.joints, influences.weights,
 			mesh.indices, jointCount, [], mesh.wideIndices);
-	if (!split.ok) { return Result.err(GltfError.Unsupported); }
+	if (!split.ok) {
+		cause = `the joints cannot be shared out among draws: ${split.error.toString()}`;
+		return Result.err(GltfError.Unsupported);
+	}
 	return Result.ok(move split.value);
 }
 

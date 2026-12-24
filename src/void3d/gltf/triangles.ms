@@ -60,10 +60,13 @@ export struct PrimitiveMesh {
 }
 
 export function loadTriangles(
-	primitive: JsonValue, read: Readonly<MaterialRead>, table: AccessorTable,
+	primitive: JsonValue, read: Readonly<MaterialRead>, table: AccessorTable, ref cause: string,
 ): Result<PrimitiveMesh, GltfError> {
 	const mode = triangleModeOf(try checkedIntField(primitive, "mode", 4));
-	if (mode === null) { return Result.err(GltfError.Unsupported); }
+	if (mode === null) {
+		cause = "mode is none of the seven glTF names, 0 to 6";
+		return Result.err(GltfError.Unsupported);
+	}
 	const attributes: JsonValue = fieldOf(primitive, "attributes");
 	if (isNull(attributes)) { return Result.err(GltfError.Unsupported); }
 	const position = try table.accessorSource(try checkedIntField(attributes, "POSITION", -1));
@@ -73,7 +76,7 @@ export function loadTriangles(
 	if (!mesh.hasRoomFor(count)) { return Result.err(GltfError.MeshTooLarge); }
 	const streams: VertexStreams = try readStreams(attributes, position, read, table);
 	let tangents: Vec<float32> = [];
-	const _vertices = try addVertices(mesh, streams, read, tangents);
+	const _vertices = try addVertices(mesh, streams, read, tangents, cause);
 	const _triangles = try addTriangles(mesh, primitive, mode, count, table);
 	let vertexSources: Vec<int32> = [];
 	if (streams.flat) {
@@ -146,7 +149,7 @@ function readUvs(
 
 function addVertices(
 	ref mesh: MeshData, streams: VertexStreams, read: Readonly<MaterialRead>,
-	ref tangents: Vec<float32>,
+	ref tangents: Vec<float32>, ref cause: string,
 ): Result<void, GltfError> {
 	const textured: boolean = read.takesUvs();
 	// physicalShader.ms keeps the factor in its block, where a clip can move it.
@@ -161,7 +164,10 @@ function addVertices(
 		if (!Number.isFinite(uv.u) || !Number.isFinite(uv.v)) {
 			return Result.err(GltfError.OutOfRange);
 		}
-		if (!streams.flat && !isUnit(normal)) { return Result.err(GltfError.Unsupported); }
+		if (!streams.flat && !isUnit(normal)) {
+			cause = `NORMAL of vertex ${i} is not a unit vector`;
+			return Result.err(GltfError.Unsupported);
+		}
 		const color: Rgba = vertexColour(streams.colours, i, factor, read.material.alphaMode);
 		const added: Result<int32, MeshError> = textured
 			? addTexturedVertex(mesh, position, normal, uv, color)
@@ -169,7 +175,7 @@ function addVertices(
 		if (!added.ok) { return Result.err(GltfError.MeshTooLarge); }
 		if (streams.tangents.length > 0) {
 			const _tangent =
-				try pushTangent(tangents, streams.tangents, i, streams.quantizedTangents);
+				try pushTangent(tangents, streams.tangents, i, streams.quantizedTangents, cause);
 		}
 	}
 	return Result.ok(null);
@@ -201,6 +207,7 @@ function pushTangent(
 	values: Readonly<Span<float64>>,
 	i: int32,
 	quantized: boolean,
+	ref cause: string,
 ): Result<void, GltfError> {
 	const at: int32 = i * 4;
 	const stored: Vec3 = vec3(
@@ -210,6 +217,7 @@ function pushTangent(
 	const sign: float32 = values[at + 3] as float32;
 	if (!finiteVec(direction)) { return Result.err(GltfError.OutOfRange); }
 	if (!isUnit(direction) || (sign != 1.0 && sign != -1.0)) {
+		cause = `TANGENT of vertex ${i} is not a unit vector with a w of 1 or -1`;
 		return Result.err(GltfError.Unsupported);
 	}
 	tangents.push(direction.x);

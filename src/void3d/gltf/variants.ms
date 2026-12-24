@@ -37,11 +37,14 @@ export function loadVariants(
 				lineModeOf(primitive) === null &&
 				!hasField(fieldOf(primitive, "attributes"), "JOINTS_0");
 			if (!whole) { shownAs.push([]); continue; }
-			let shown = primitiveVariants(data, primitive, runs[i].first + p, names, reads, table);
+			let cause: string = "";
+			let shown = primitiveVariants(
+				data, primitive, runs[i].first + p, names, reads, table, cause,
+			);
 			if (!shown.ok) {
 				return Result.err(gltfFailure(shown.error, source,
 					`$.meshes[${i}].primitives[${p}].extensions.${VARIANTS}`,
-					sourceName(meshes.at(i))));
+					sourceName(meshes.at(i)), cause));
 			}
 			shownAs.push(move shown.value);
 		}
@@ -52,7 +55,7 @@ export function loadVariants(
 // A mesh of `base`'s primitive for each other material a variant gives it.
 function primitiveVariants(
 	ref data: GltfData, primitive: JsonValue, base: int32, names: Readonly<Span<string>>,
-	reads: Readonly<Span<MaterialRead>>, table: AccessorTable,
+	reads: Readonly<Span<MaterialRead>>, table: AccessorTable, ref cause: string,
 ): Result<Vec<GltfVariantMesh>, GltfError> {
 	let shown: Vec<GltfVariantMesh> = [];
 	const extension: JsonValue = fieldOf(fieldOf(primitive, "extensions"), VARIANTS);
@@ -64,7 +67,7 @@ function primitiveVariants(
 			return Result.err(GltfError.BadReference);
 		}
 		if (material == data.meshMaterials[base]) { continue; }
-		let drawn: PrimitiveMesh = try loadTriangles(primitive, reads[material], table);
+		let drawn: PrimitiveMesh = try loadTriangles(primitive, reads[material], table, cause);
 		const mesh: int32 = addMesh(data, move drawn.mesh, material);
 		for (let v = 0; v < countOf(variants); v++) {
 			const variant: int32 = intValue(variants.at(v));

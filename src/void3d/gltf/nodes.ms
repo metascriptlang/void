@@ -29,7 +29,7 @@ import { weightsField } from "./morphs";
 
 const MATRIX_ROUNDTRIP_TOLERANCE: float32 = 0.00001;
 
-function matrixTransform(value: JsonValue): Result<GltfTransform, GltfError> {
+function matrixTransform(value: JsonValue, ref cause: string): Result<GltfTransform, GltfError> {
 	if (value === null || value.kind != JsonKind.Array || countOf(value) != 16) {
 		return Result.err(GltfError.Unsupported);
 	}
@@ -42,7 +42,10 @@ function matrixTransform(value: JsonValue): Result<GltfTransform, GltfError> {
 		m41: values[12], m42: values[13], m43: values[14], m44: values[15],
 	};
 	const parts = matrix.decomposed();
-	if (!parts.ok) { return Result.err(GltfError.Unsupported); }
+	if (!parts.ok) {
+		cause = `matrix does not split into translation, rotation and scale: ${parts.error.toString()}`;
+		return Result.err(GltfError.Unsupported);
+	}
 	const local: Transform = parts.value;
 	const scales: Vec3 = local.scale;
 	let rebuilt: Vec<float32> = new Array(16);
@@ -54,6 +57,7 @@ function matrixTransform(value: JsonValue): Result<GltfTransform, GltfError> {
 			const at: int32 = axis * 4 + component;
 			if (!Number.isFinite(rebuilt[at]) ||
 				Math.abs(rebuilt[at] - values[at] / scale) > MATRIX_ROUNDTRIP_TOLERANCE) {
+				cause = "matrix holds a shear, which no translation, rotation and scale make";
 				return Result.err(GltfError.Unsupported);
 			}
 		}
@@ -154,9 +158,10 @@ function localOf(node: JsonValue, ref cause: string): Result<GltfTransform, Gltf
 	if (hasField(node, "matrix")) {
 		if (hasField(node, "translation") || hasField(node, "rotation") ||
 			hasField(node, "scale")) {
+			cause = "matrix stands beside translation, rotation or scale; keep one of the two";
 			return Result.err(GltfError.Unsupported);
 		}
-		local = try matrixTransform(fieldOf(node, "matrix"));
+		local = try matrixTransform(fieldOf(node, "matrix"), cause);
 	}
 	if (!isNull(fieldOf(node, "translation"))) {
 		local.position = try vec3Field(node, "translation", local.position);
