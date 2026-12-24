@@ -83,6 +83,7 @@ async function run(name: string): Promise<void> {
 		"softParticle" => await import("./softParticle"),
 		"sortLayer" => await import("./sortLayer"),
 		"spotCookie" => await import("./spotCookie"),
+		"ssr" => await import("./ssr"),
 		"staticShadow" => await import("./staticShadow"),
 		"storeIdentity" => await import("./storeIdentity"),
 		"targetOwner" => await import("./targetOwner"),
