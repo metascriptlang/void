@@ -131,7 +131,7 @@ def generate():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", default="out/tmp/gltfColourRenderFixture/colourAsymmetric.glb")
+    parser.add_argument("--output", default="tests/fixtures/gltf/colourAsymmetric.glb")
     args = parser.parse_args()
     destination = pathlib.Path(args.output)
     destination.parent.mkdir(parents=True, exist_ok=True)

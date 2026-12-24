@@ -28,8 +28,7 @@ import {
 	MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureSlotsDiffer,
-	voidCaptureWritePng, voidCaptureExit,
+	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureSlotsDiffer, voidCaptureExit,
 } from "../capture/capture.h";
 
 @include("../../src/host/bridge.h");
@@ -45,7 +44,7 @@ const BLACK: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
 const SCREEN: LowResView = {
 	width: WIDTH, height: HEIGHT, scale: 1, offsetX: 0.0, offsetY: 0.0,
 };
-const FIXTURE: string = "out/tmp/gltfColourRenderFixture/colourAsymmetric.glb";
+const FIXTURE: string = "tests/fixtures/gltf/colourAsymmetric.glb";
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + DIR_SHADOW_UNIFORM_LENGTH + COUNT * MATERIAL_UNIFORM_LENGTH,
 );
@@ -244,10 +243,6 @@ function frame(): void {
 		if (frameIndex == 1 || frameIndex == 11) { checkColour(view); }
 		if (frameIndex == 6 || frameIndex == 21) { checkEmpty(); }
 		if (frameIndex == 16) { checkShadow(view); }
-		if (voidCaptureWritePng(0,
-			`out/tmp/gltfColourRenderFixture/frame${frameIndex}.png`) == 0) {
-			fail("existing PNG capture failed");
-		}
 		console.log(`gltf colour: frame ${frameIndex} checked`);
 	}
 	if (frameIndex == 21) {
