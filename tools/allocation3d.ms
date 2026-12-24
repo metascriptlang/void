@@ -69,18 +69,25 @@ const FRAME_FUNCTIONS: [string, string][] = [
 	["doorGpu/openPass", "doorPassState doorPassAttachesView openRenderPass closeRenderPass"],
 	["doorGpu/passes", "startPass startTargetPass openScreenPass doorEndPass"],
 	[
-		"renderer",
-		"beginFrame blockFits texturesFit drawScreen openPrepare closePrepare " +
-			"openScreen drawPhase phaseCount drawShadowPass sceneTextureOf",
+		"renderer/frame",
+		"beginFrame keepDrawn adoptContext viewProjOf collectItems drawsSoft sortOpaque sortOthers",
 	],
+	["renderer/itemChecks", "checkItems castersRefusal castRefusal blockFits texturesFit"],
+	["renderer/lightChecks", "checkLights castsSpotMap castsCubeMap cookieOf"],
+	["renderer/frameBlocks", "writeLightValues writeFrameBlocks writeLateFrameBlock"],
+	["renderer/passes", "drawScreen drawPhase phaseCount sceneTextureOf"],
+	["renderer/prepared", "openPrepare closePrepare openScreen"],
+	["renderer/shadows", "drawShadowPass"],
 	["gpu3d/programs", "vertexLayoutOf declares doorProgram"],
 	["gpu3d", "drawsQuads withPreset bits"],
 	["gpu3d/drawnKeys", "drawnIn castIn"],
 	[
-		"passList",
-		"collectVisible collectVisibleCulled sortBackToFront sortByLayer drawPassList " +
-			"filterFrustumInto depthOf collectCasters reserve",
+		"passList/collect",
+		"collectVisible collectVisibleCulled filterFrustumInto collectCasters",
 	],
+	["passList/sort", "sortBackToFront sortByLayer depthOf"],
+	["passList/draw", "drawPassList"],
+	["passList/list", "reserve"],
 	["pipeline", "pipelineFor pipelineKey"],
 	["pixelArtRenderer/frame", "renderFrame prepareFrame bindScreenTextures viewFor"],
 	["pixelArtRenderer/look", "writePostParams"],
@@ -117,11 +124,11 @@ const FRAME_FUNCTIONS: [string, string][] = [
 	["meshData/rayHit", "rayIntersection interpolateUv cornerOf"],
 	["meshData/mesh", "stride"],
 	["ray", "transformed"],
-	[
-		"dirShadowMap",
-		"drawShadows castsAll lightBasis rangedShadowBounds casterBounds widened " +
-			"mapMatrix sceneTexture",
-	],
+	["dirShadowMap/draw", "drawShadows"],
+	["dirShadowMap/layers", "castsAll sceneTexture"],
+	["dirShadowMap/lightSpace", "lightBasis mapMatrix"],
+	["dirShadowMap/sun", "casterBounds fitClip"],
+	["dirShadowMap/sunBox", "rangedShadowBounds widened"],
 	[
 		"worldLabel",
 		"faceCamera facingRotation refreshLabel setLabelTint setLabelText redraw place " +
