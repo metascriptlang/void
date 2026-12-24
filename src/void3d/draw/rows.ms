@@ -118,11 +118,13 @@ export function writeWorldRow(ref rows: Vec<float32>, at: int32, world: Mat4): v
 }
 
 // A skinned instance's row names its skin's first joint in the x of the first vec4; its joints
-// already include the world.
+// already include the world. A morphed one names its descriptor in the x of its colour.
 export function writeItemRow(ref rows: Vec<float32>, at: int32, item: Readonly<DrawItem>): void {
 	writeWorldRow(rows, at, item.world);
 	const base: int32 = item.jointBase();
 	if (base >= 0) { rows[at * MESH_INSTANCE_STRIDE] = base as float32; }
+	const morph = item.morph;
+	if (morph !== null) { rows[at * MESH_INSTANCE_STRIDE + 12] = morph.descriptor as float32; }
 }
 
 const MIN_ROW_FLOATS: int32 = 1024 * MESH_INSTANCE_STRIDE;

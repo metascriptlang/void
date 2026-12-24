@@ -71,6 +71,7 @@ import {
 	writeUniforms,
 	drawBatchWith,
 	drawItemWith,
+	localBounds,
 	stageListRows,
 	endListRows,
 } from "./draw";
@@ -497,7 +498,7 @@ function casterBounds(
 				addBounds(bounds, geometry.bounds.transformed(toLight));
 			}
 		} else {
-			const local: Bounds3D = context.meshData[item.mesh.index].bounds;
+			const local: Bounds3D = item.localBounds(context.meshData);
 			if (local.isEmpty()) { continue; }
 			addBounds(bounds, local.transformed(item.world * toLight));
 		}
@@ -522,7 +523,7 @@ function rangeOf(shadow: DirShadowMap, items: Readonly<Span<DrawItem>>, eye: Vec
 			if (geometry !== null) {
 				if (!geometry.bounds.isEmpty()) { addBounds(world, geometry.bounds); }
 			} else {
-				const local: Bounds3D = context.meshData[item.mesh.index].bounds;
+				const local: Bounds3D = item.localBounds(context.meshData);
 				if (!local.isEmpty()) { addBounds(world, local.transformed(item.world)); }
 			}
 		}

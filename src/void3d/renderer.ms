@@ -75,6 +75,7 @@ import {
 	destroyBuffer,
 	programRow,
 	forFrameLights,
+	storesMorphs,
 } from "./gpu3d";
 import { familyOf, programFor } from "./appMaterial";
 import {
@@ -151,6 +152,7 @@ import { Frustum3D } from "./frustum";
 import { ItemCulls } from "./itemCull";
 import { ResidentRows, releaseResidentRows, uploadResidentRows } from "./residentRows";
 import { uploadSkinJoints } from "./skinJoints";
+import { uploadMorphs } from "./morphStore";
 import { Feature, hasFeature } from "../gpu/feature";
 import {
 	STEP_CHECK_ITEMS, STEP_FRAME_BLOCKS, STEP_COLLECT, STEP_SORT_OPAQUE, STEP_SORT_OTHERS,
@@ -1024,6 +1026,7 @@ export function beginFrame(
 	if (hasFeature(Feature.VertexStorage)) {
 		const _joints: int64 = uploadSkinJoints(context.joints);
 	}
+	if (storesMorphs()) { const _morphs: int64 = uploadMorphs(context.morphs); }
 	if (!renderer.clusters.uploadFrame(lights, assigned.value).ok) {
 		return Result.err(RendererError.ClusterUpload);
 	}

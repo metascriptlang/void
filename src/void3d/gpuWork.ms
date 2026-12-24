@@ -4,7 +4,7 @@
 // inputs.
 
 import { identity } from "../math/math3d";
-import { DrawItem } from "./draw";
+import { DrawItem, localBounds } from "./draw";
 import { MeshData } from "./meshData";
 import { CullRun, CullWork, InputSlot, MeshInput, meshInputOf } from "./gpuCull";
 
@@ -72,7 +72,7 @@ export function meshInputOfItem(
 	const count: int32 = range === null ? data.indexCount() : range.count;
 	const indices = { firstIndex: first as uint32, indexCount: count as uint32, baseVertex: 0 };
 	const geometry = item.skinGeometry;
-	return geometry === null ? meshInputOf(item.world, data.bounds, indices) :
+	return geometry === null ? meshInputOf(item.world, item.localBounds(meshes), indices) :
 		meshInputOf(identity(), geometry.bounds, indices);
 }
 

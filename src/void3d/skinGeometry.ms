@@ -43,6 +43,10 @@ export interface SkinShape {
 export interface SkinGeometry {
 	readonly pose: SkinPose;
 	shape: Readonly<SkinShape>;
+	// The bind pose's shape, whatever a morph made of `shape`.
+	readonly resting: Readonly<SkinShape>;
+	// How far a morph the GPU adds may move any vertex of `shape`, by axis.
+	reach: Bounds3D;
 	// The shape of a morphed geometry, its own because the morph writes the vertices.
 	morphed: SkinShape | null;
 	// The posed vertices, empty until the first deform.
@@ -54,6 +58,8 @@ export interface SkinGeometry {
 	boundsReady: boolean;
 	boundsRevision: uint64;
 }
+
+const STILL: Bounds3D = { min: { x: 0.0, y: 0.0, z: 0.0 }, max: { x: 0.0, y: 0.0, z: 0.0 } };
 
 export function of(
 	this typeof SkinShape,
@@ -96,7 +102,7 @@ export function bindShape(
 ): Result<SkinGeometry, SkinGeometryError> {
 	if (shape.joints > pose.joints.length) { return Result.err(SkinGeometryError.Influence); }
 	return Result.ok({
-		pose: pose, shape: shape, morphed: null, mesh: MeshData.empty(), pending: MeshData.empty(),
+		pose: pose, shape: shape, resting: shape, reach: STILL, morphed: null, mesh: MeshData.empty(), pending: MeshData.empty(),
 		ready: false, revision: 0, bounds: Bounds3D.empty(), boundsReady: false, boundsRevision: 0,
 	});
 }
@@ -191,9 +197,11 @@ export function syncBounds(this geometry: SkinGeometry): Result<int32, SkinGeome
 	if (!geometry.pose.posed()) { return Result.err(SkinGeometryError.Pose); }
 	let bounds = Bounds3D.empty();
 	let spread: float64 = 0.0;
+	const middle: Vec3 = (geometry.reach.max + geometry.reach.min).scaled(0.5);
+	const around: Vec3 = (geometry.reach.max - geometry.reach.min).scaled(0.5);
 	for (const box of geometry.shape.jointBoxes) {
 		const matrix = geometry.pose.jointMatrices[box.joint];
-		spread += growByJointBox(bounds, matrix, box.centre, box.half);
+		spread += growByJointBox(bounds, matrix, box.centre + middle, box.half + around);
 	}
 	if (!Number.isFinite(spread)) { return Result.err(SkinGeometryError.NonFinite); }
 	geometry.bounds = bounds;
@@ -224,11 +232,21 @@ export function setSourceVertices(
 		try SkinShape.of(geometry.shape.source, geometry.shape.influences);
 	geometry.morphed = own;
 	geometry.shape = own;
+	geometry.reach = STILL;
 	for (let i = 0; i < vertices.length; i++) { own.source.vertices[i] = vertices[i]; }
 	geometry.ready = false;
 	geometry.boundsReady = false;
 	own.fitJointBoxes();
 	return Result.ok(geometry.shape.source.vertexCount());
+}
+
+// The bind pose again, for a mesh the GPU morphs by at most `reach` before it is skinned: weights
+// are at least 0 and sum to 1, so a joint's box grown by it holds the vertices the joint moves.
+export function coverMorph(this geometry: SkinGeometry, reach: Bounds3D): void {
+	geometry.shape = geometry.resting;
+	geometry.reach = reach;
+	geometry.ready = false;
+	geometry.boundsReady = false;
 }
 
 export function syncGeometry(this geometry: SkinGeometry): Result<int32, SkinGeometryError> {

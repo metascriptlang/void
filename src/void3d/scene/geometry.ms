@@ -7,7 +7,8 @@ import {
 	stepClock,
 	endStep,
 } from "../frameSteps";
-import { MorphGeometryError } from "../morphGeometry";
+import { MorphGeometryError, deform } from "../morphGeometry";
+import { syncStoredMorph } from "./morphPath";
 import { setMeshVertices } from "../draw";
 import { Scene3D, requireOpen } from "./state";
 import { syncInstanceBounds } from "./instances";
@@ -56,9 +57,10 @@ export function syncSceneGeometry(scene: Scene3D): Result<int32, SceneSyncError>
 	return Result.ok(skins.value + morphs.value);
 }
 
-// Mirrors each morph node's published primitive into its mesh, once per new revision, so bounds,
-// culling, picking, the shadow pass and the next upload all read the one deformation. A geometry
-// whose last publish failed is an error, not the previous shape.
+// Brings each morph node up to its morph's weights, once per new revision: the weights and the box
+// of one the GPU morphs, and otherwise the deformed primitive mirrored into the node's mesh, so
+// bounds, culling, picking, the shadow pass and the next upload all read the one deformation. A
+// geometry whose last publish failed is an error, not the previous shape.
 export function syncSceneMorphGeometry(scene: Scene3D): Result<int32, MorphGeometryError> {
 	scene.requireOpen("syncSceneMorphGeometry");
 	if (scene.morphNodes < 0) { return Result.err(MorphGeometryError.Shape); }
@@ -69,10 +71,14 @@ export function syncSceneMorphGeometry(scene: Scene3D): Result<int32, MorphGeome
 		if (morph === null) { continue; }
 		if (!morph.geometry.ready) { return Result.err(MorphGeometryError.Unpublished); }
 		if (morph.geometry.revision == scene.meshes[i].morphRevision) { continue; }
-		const primitive: int32 = scene.meshes[i].morphPrimitive;
-		if (primitive >= (morph.geometry.meshes.length as int32)) {
-			return Result.err(MorphGeometryError.Shape);
+		if (scene.meshes[i].morphed !== null) {
+			syncStoredMorph(scene, i, morph);
+			scene.meshes[i].morphRevision = morph.geometry.revision;
+			mirrored += 1;
+			continue;
 		}
+		const _deformed: int32 = try deform(morph.geometry);
+		const primitive: int32 = scene.meshes[i].morphPrimitive;
 		if (!setMeshVertices(
 			scene.context, scene.meshes[i].mesh, morph.geometry.meshes[primitive],
 		).ok) {

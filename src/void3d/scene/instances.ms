@@ -13,6 +13,7 @@ import { NodeKind, NodeId3D } from "./node";
 import { Scene3D, kindRow } from "./state";
 import { stopOnPinTaken } from "./pins";
 import { markItemDirty } from "./changes";
+import { placeMorph } from "./morphPath";
 
 export enum InstanceError {
 	StaleStream,
@@ -69,6 +70,7 @@ export function setMeshInstances(
 	const listed: int32 = scene.instancedNodes.indexOf(node) as int32;
 	if (run === null && listed >= 0) { scene.instancedNodes.splice(listed, 1); }
 	if (run !== null && listed < 0) { scene.instancedNodes.push(node); }
+	placeMorph(scene, row);
 	if (run !== null) { countInstances(scene, row); }
 	scene.markItemDirty(node);
 	return Result.ok(null);

@@ -34,6 +34,8 @@ export interface MorphData {
 	readonly primitives: Vec<MorphPrimitiveData>;
 }
 
+// `meshes` holds the primitives as the weights of `meshRevision` deform them, empty until deform or
+// publishMorphGeometry first makes them.
 export struct MorphGeometry {
 	readonly data: Readonly<MorphData>;
 	weights: Vec<float32>;
@@ -42,6 +44,7 @@ export struct MorphGeometry {
 	pending: Vec<MeshData>;
 	ready: boolean;
 	revision: uint64;
+	meshRevision: uint64;
 }
 
 function allFinite(values: Readonly<Span<float32>>): boolean {
@@ -202,7 +205,7 @@ export function bind(
 	}
 	let geometry: MorphGeometry = {
 		data: data, weights: [], pendingWeights: [], meshes: [], pending: [],
-		ready: false, revision: 0,
+		ready: false, revision: 0, meshRevision: 0,
 	};
 	for (let primitive = 0; primitive < data.primitives.length; primitive++) {
 		if (!data.primitives[primitive].base.meshShape()) {
@@ -223,8 +226,6 @@ export function bind(
 				return Result.err(MorphGeometryError.Semantic);
 			}
 		}
-		geometry.meshes.push(copiedMesh(data.primitives[primitive].base));
-		geometry.pending.push(copiedMesh(data.primitives[primitive].base));
 	}
 	for (let target = 0; target < data.targetCount; target++) {
 		geometry.weights.push(0);
@@ -288,18 +289,23 @@ function stagePrimitive(
 	return Result.ok(null);
 }
 
-export function publishMorphGeometry(
-	ref geometry: MorphGeometry,
-	weights: Readonly<Span<float32>>,
-): Result<int32, MorphGeometryError> {
+function makeMeshes(ref geometry: MorphGeometry): void {
+	if (geometry.meshes.length != 0) { return; }
+	for (let primitive = 0; primitive < geometry.data.primitives.length; primitive++) {
+		geometry.meshes.push(copiedMesh(geometry.data.primitives[primitive].base));
+		geometry.pending.push(copiedMesh(geometry.data.primitives[primitive].base));
+	}
+}
+
+function stageWeights(
+	ref geometry: MorphGeometry, weights: Readonly<Span<float32>>,
+): Result<void, MorphGeometryError> {
 	geometry.ready = false;
 	if (geometry.revision == 0xffffffffffffffff as uint64) {
 		return Result.err(MorphGeometryError.Revision);
 	}
 	if (weights.length != geometry.data.targetCount || geometry.weights.length != weights.length ||
-		geometry.pendingWeights.length != weights.length ||
-		geometry.pending.length != geometry.data.primitives.length ||
-		geometry.meshes.length != geometry.pending.length) {
+		geometry.pendingWeights.length != weights.length) {
 		return Result.err(MorphGeometryError.Shape);
 	}
 	for (const weight of weights) {
@@ -308,20 +314,69 @@ export function publishMorphGeometry(
 	for (let target = 0; target < weights.length; target++) {
 		geometry.pendingWeights[target] = weights[target];
 	}
-	for (let primitive = 0; primitive < geometry.data.primitives.length; primitive++) {
-		const staged = try stagePrimitive(
-			geometry.data.primitives[primitive],
-			geometry.pendingWeights,
-			geometry.pending[primitive],
-		);
-	}
-	const previousMeshes = move geometry.meshes;
-	geometry.meshes = move geometry.pending;
-	geometry.pending = move previousMeshes;
+	return Result.ok(null);
+}
+
+function takeStagedWeights(ref geometry: MorphGeometry): void {
 	const previousWeights = move geometry.weights;
 	geometry.weights = move geometry.pendingWeights;
 	geometry.pendingWeights = move previousWeights;
 	geometry.revision++;
 	geometry.ready = true;
+}
+
+function stagePrimitives(
+	ref geometry: MorphGeometry, weights: Readonly<Span<float32>>,
+): Result<void, MorphGeometryError> {
+	makeMeshes(geometry);
+	if (geometry.pending.length != geometry.data.primitives.length ||
+		geometry.meshes.length != geometry.pending.length) {
+		return Result.err(MorphGeometryError.Shape);
+	}
+	for (let primitive = 0; primitive < geometry.data.primitives.length; primitive++) {
+		const staged = try stagePrimitive(
+			geometry.data.primitives[primitive], weights, geometry.pending[primitive]);
+	}
+	return Result.ok(null);
+}
+
+function takeStagedMeshes(ref geometry: MorphGeometry): void {
+	const previousMeshes = move geometry.meshes;
+	geometry.meshes = move geometry.pending;
+	geometry.pending = move previousMeshes;
+	geometry.meshRevision = geometry.revision;
+}
+
+// A new revision of the weights alone; `meshes` follow at the next deform.
+export function setWeights(
+	ref geometry: MorphGeometry, weights: Readonly<Span<float32>>,
+): Result<int32, MorphGeometryError> {
+	const staged = try stageWeights(geometry, weights);
+	takeStagedWeights(geometry);
+	return Result.ok(geometry.data.primitives.length as int32);
+}
+
+// Brings `meshes` up to the weights set, and answers how many were deformed.
+export function deform(ref geometry: MorphGeometry): Result<int32, MorphGeometryError> {
+	if (!geometry.ready) { return Result.err(MorphGeometryError.Unpublished); }
+	if (geometry.meshRevision == geometry.revision) { return Result.ok(0); }
+	const staged = stagePrimitives(geometry, geometry.weights);
+	if (!staged.ok) {
+		geometry.ready = false;
+		return Result.err(staged.error);
+	}
+	takeStagedMeshes(geometry);
+	return Result.ok(geometry.meshes.length as int32);
+}
+
+// setWeights and deform as one: weights that cannot be deformed by leave the last ones in place.
+export function publishMorphGeometry(
+	ref geometry: MorphGeometry,
+	weights: Readonly<Span<float32>>,
+): Result<int32, MorphGeometryError> {
+	const weighed = try stageWeights(geometry, weights);
+	const staged = try stagePrimitives(geometry, geometry.pendingWeights);
+	takeStagedWeights(geometry);
+	takeStagedMeshes(geometry);
 	return Result.ok(geometry.meshes.length as int32);
 }

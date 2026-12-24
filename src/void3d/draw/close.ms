@@ -1,4 +1,5 @@
 import { releaseSkinJoints } from "../skinJoints";
+import { releaseMorphs } from "../morphStore";
 import { PassState, contextGeneration, passState } from "../../gpu/door";
 import { closeUniformPool, liveRanges } from "../uniformPool";
 import { DrawContext, requireOpen } from "./context";
@@ -23,6 +24,7 @@ export function closeContext(context: DrawContext): void {
 	doom(context, context.rowBuffer, context.rowGeneration);
 	context.rowBuffer = 0;
 	releaseSkinJoints(context.joints);
+	releaseMorphs(context.morphs);
 	const _buried: int32 = buryDoomed(context, contextGeneration());
 	closeStandIns(context);
 	closeSamplers(context);

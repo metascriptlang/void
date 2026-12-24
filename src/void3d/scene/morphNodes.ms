@@ -4,15 +4,16 @@ import {
 	MorphGeometry,
 	MorphGeometryError,
 	bind as bindMorphGeometry,
-	publishMorphGeometry,
 } from "../morphGeometry";
-import { DrawRange, MeshId, MaterialId, VertexStorage } from "../draw";
+import { MeshData } from "../meshData";
+import { DrawRange, MeshId, MaterialId } from "../draw";
 import { SceneError, Scene3D, requireOpen } from "./state";
 import { Transform3D, NodeId3D } from "./node";
 import { SceneMorph } from "./tables";
 import { laidOutAlike, sameIndices } from "./meshMatch";
 import { validateSkinMesh } from "./skinCheck";
 import { addMeshNode, drawWithSkin } from "./meshNodes";
+import { placeMorph, takeWeights } from "./morphPath";
 
 export enum MorphNodeError {
 	StaleMesh,
@@ -32,15 +33,18 @@ export function bindSceneMorph(
 	data: Readonly<MorphData>, weights: Readonly<Span<float32>>,
 ): Result<SceneMorph, MorphGeometryError> {
 	let geometry = try MorphGeometry.bindMorphGeometry(data);
-	const _published: int32 = try publishMorphGeometry(geometry, weights);
-	return Result.ok({ geometry: move geometry });
+	const morph: SceneMorph = {
+		geometry: move geometry, storedNodes: 0, deformedNodes: 0, firstWeight: 0, storedRevision: 0,
+	};
+	const _published: int32 = try takeWeights(morph, weights);
+	return Result.ok(morph);
 }
 
-// Publishes a new revision; the scene mirrors it at its next refresh, collect or pick.
+// Publishes a new revision; the scene takes it at its next refresh, collect or pick.
 export function setMorphWeights(
 	morph: SceneMorph, weights: Readonly<Span<float32>>,
 ): Result<int32, MorphGeometryError> {
-	return publishMorphGeometry(morph.geometry, weights);
+	return takeWeights(morph, weights);
 }
 
 function validateMorphMesh(
@@ -56,26 +60,24 @@ function validateMorphMesh(
 		return Result.err(context.issuedMaterial(material)
 			? MorphNodeError.StaleMaterial : MorphNodeError.ForeignMaterial);
 	}
-	if (primitive < 0 || primitive >= (morph.geometry.meshes.length as int32)) {
+	if (primitive < 0 || primitive >= (morph.geometry.data.primitives.length as int32)) {
 		return Result.err(MorphNodeError.Primitive);
 	}
 	if (!morph.geometry.ready) { return Result.err(MorphNodeError.Unpublished); }
 	const index: int32 = mesh.index;
-	if (context.meshData[index].hasSkin != skinned ||
-		morph.geometry.meshes[primitive].hasSkin != skinned) {
+	const base: Readonly<MeshData> = morph.geometry.data.primitives[primitive].base;
+	if (context.meshData[index].hasSkin != skinned || base.hasSkin != skinned) {
 		return Result.err(MorphNodeError.Skin);
 	}
-	if (context.meshStorage[index] == VertexStorage.Immutable ||
-		context.meshHolders[index] != 1 || context.meshPins[index] != 0 ||
-		!laidOutAlike(context.meshData[index], morph.geometry.meshes[primitive]) ||
-		!sameIndices(context.meshData[index], morph.geometry.meshes[primitive])) {
+	if (!laidOutAlike(context.meshData[index], base) ||
+		!sameIndices(context.meshData[index], base)) {
 		return Result.err(MorphNodeError.Mesh);
 	}
 	return Result.ok(index);
 }
 
-// `mesh` must be a private dynamic mesh (draw.ms addDynamicMeshData) held once by the caller;
-// the node takes that hold and lets go of it, with its pin, when it is removed.
+// `mesh` holds the primitive's base, which every node of the same morph data can share; the node
+// pins it as a mesh node does.
 export function addMorphMeshNode(
 	scene: Scene3D, parent: NodeId3D | null, local: Transform3D,
 	mesh: MeshId, material: MaterialId, morph: SceneMorph, primitive: int32,
@@ -97,13 +99,12 @@ function drawWithMorph(
 	scene.meshes[row].morph = morph;
 	scene.meshes[row].morphPrimitive = primitive;
 	scene.morphNodes += 1;
+	placeMorph(scene, row);
 }
 
-// A morph node whose private dynamic mesh has the skin layout: the CPU deforms the primitive by
-// the weights, the GPU skins that by the palette, and the skin geometry that bounds, culls and
-// picks the node skins the same morphed vertices (glTF 2.0 section 3.7.3.3: morph targets,
-// then skin).
-// Every part of one skin mesh holds a mesh of its own, since a node holds its mesh once.
+// A morph node whose mesh has the skin layout: the weights move the primitive, the palette then
+// poses it, and the skin geometry that bounds, culls and picks the node follows both (glTF 2.0
+// section 3.7.3.3: morph targets, then skin).
 export function addSkinMorphMeshNode(
 	scene: Scene3D, parent: NodeId3D | null, local: Transform3D,
 	mesh: MeshId, material: MaterialId, geometry: SkinGeometry,
@@ -115,7 +116,8 @@ export function addSkinMorphMeshNode(
 	const skin: Result<int32, SceneError> =
 		validateSkinMesh(scene, mesh, material, geometry, palette, range);
 	if (!skin.ok) { return Result.err(MorphNodeError.SkinMesh); }
-	if (morph.geometry.meshes[primitive].vertices.length != geometry.shape.source.vertices.length) {
+	if (morph.geometry.data.primitives[primitive].base.vertices.length !=
+		geometry.resting.source.vertices.length) {
 		return Result.err(MorphNodeError.SkinMesh);
 	}
 	const added: Result<NodeId3D, SceneError> = addMeshNode(scene, parent, local, mesh, material);

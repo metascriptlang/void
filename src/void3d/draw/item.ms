@@ -2,7 +2,9 @@ import { Mat4 } from "../../math/math3d";
 import { SkinPose, jointsLive } from "../skinPose";
 import { SkinGeometry, boundsCurrent } from "../skinGeometry";
 import { MeshLodPick } from "../meshLod";
+import { Bounds3D } from "../bounds";
 import { CullingCollider } from "../frustum";
+import { MeshData } from "../meshData";
 import {
 	VertexLayout,
 	vertexLayoutOf,
@@ -13,6 +15,7 @@ import {
 import { GpuMesh } from "./gpuMesh";
 import { MeshId, MaterialId, hasMesh } from "./handles";
 import { DrawContext } from "./context";
+import { MorphInstance } from "./meshTargets";
 
 export struct DrawRange {
 	base: int32;
@@ -29,6 +32,8 @@ export struct DrawItem {
 	skinPalette: int32;
 	range: DrawRange | null;
 	instances: InstanceRun | null;
+	// Null too for a morph the CPU deforms, whose mesh is already moved.
+	morph: MorphInstance | null;
 	lod: MeshLodPick | null;
 	lodCulled: boolean;
 	lodSource: int32 | null;
@@ -44,12 +49,26 @@ export function programOf(
 	this item: Readonly<DrawItem>,
 	drawn: Readonly<Span<ProgramKey>>,
 ): ProgramKey {
-	return receivedBy(drawn[item.material.index], item.notShadowReceiver);
+	return drawnFor(drawn[item.material.index], item.notShadowReceiver, item.morph !== null);
 }
 
-// The key a material's item draws with: a non-receiver draws it unshadowed.
-export function receivedBy(key: ProgramKey, notReceiver: boolean): ProgramKey {
-	return notReceiver && key.shadowed ? { ...key, shadowed: false, shadowPcf5: false } : key;
+// The key a material's item draws with: a non-receiver draws it unshadowed, a mesh the GPU morphs
+// with the morph.
+export function drawnFor(key: ProgramKey, notReceiver: boolean, morphed: boolean): ProgramKey {
+	const unshadowed: boolean = notReceiver && key.shadowed;
+	if (!unshadowed && !morphed) { return key; }
+	return {
+		...key, shadowed: key.shadowed && !unshadowed, shadowPcf5: key.shadowPcf5 && !unshadowed,
+		morphed: morphed,
+	};
+}
+
+// The box an item's mesh stays in, in the space its world matrix moves.
+export function localBounds(
+	this item: Readonly<DrawItem>, meshes: Readonly<Span<MeshData>>,
+): Bounds3D {
+	const morph = item.morph;
+	return morph !== null ? morph.bounds : meshes[item.mesh.index].bounds;
 }
 
 // The instance rows a mesh item draws its mesh once each for, in place of the one row its world
@@ -109,7 +128,8 @@ export function sameBatch(this first: Readonly<DrawItem>, item: Readonly<DrawIte
 	return item.mesh.index == first.mesh.index && item.mesh.generation == first.mesh.generation &&
 		item.material.index == first.material.index &&
 		item.material.generation == first.material.generation && sameRange &&
-		item.notShadowReceiver == first.notShadowReceiver && alone(first) && alone(item);
+		item.notShadowReceiver == first.notShadowReceiver &&
+		(item.morph === null) == (first.morph === null) && alone(first) && alone(item);
 }
 
 export function alone(item: Readonly<DrawItem>): boolean {

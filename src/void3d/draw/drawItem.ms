@@ -327,12 +327,14 @@ function bindRows(
 		return;
 	}
 	const joints: uint32 = program.jointStorage ? context.joints.rows.buffer : 0;
+	const morph = item.morph;
 	if (rowOffset != NOT_STAGED) {
-		bindItem(context, mesh, context.listBuffer, rowOffset, material, scene, doorId, joints);
+		bindItem(context, mesh, context.listBuffer, rowOffset, material, scene, doorId, joints,
+			morph);
 		return;
 	}
 	const offset: int32 = appendRows(context, staged);
-	bindItem(context, mesh, context.rowBuffer, offset, material, scene, doorId, joints);
+	bindItem(context, mesh, context.rowBuffer, offset, material, scene, doorId, joints, morph);
 }
 
 function applyBlocks(

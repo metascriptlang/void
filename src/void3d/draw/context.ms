@@ -1,4 +1,5 @@
 import { SkinJoints } from "../skinJoints";
+import { MorphStore } from "../morphStore";
 import { Texture } from "../../gpu/texture";
 import { ImageEntry } from "../../assets/imageLoad";
 import { TextureMipData, TextureSampler2D } from "../textureMip";
@@ -12,6 +13,7 @@ import { RenderTarget } from "../../gpu/target";
 import { UniformPool } from "../uniformPool";
 import { Slots, LAST_GENERATION } from "../slots";
 import { GpuMesh } from "./gpuMesh";
+import { MeshTargets } from "./meshTargets";
 
 export struct GpuTexture {
 	texture: Texture | null;
@@ -66,6 +68,7 @@ export interface DrawContext {
 	meshPins: Vec<int32>;
 	meshTally: Vec<int32>;
 	meshStorage: Vec<VertexStorage>;
+	meshTargets: Vec<MeshTargets | null>;
 	// A MeshInstances stream's rows as last written, the CPU copy its buffer is remade from after
 	// a context loss or a growth, and that bounds and picks its instances; streamRevisions counts
 	// its writes, so a node drawing it sees when its rows changed.
@@ -125,6 +128,7 @@ export interface DrawContext {
 	listCursor: int32;
 	storage: Vec<DoorStorageBinding>;
 	joints: SkinJoints;
+	morphs: MorphStore;
 	closed: boolean;
 }
 
@@ -173,6 +177,7 @@ function contextOf(uniforms: UniformPool): DrawContext {
 		meshPins: [],
 		meshTally: [],
 		meshStorage: [],
+		meshTargets: [],
 		streamRows: [],
 		streamRevisions: [],
 		streamOnGpu: [],
@@ -219,15 +224,19 @@ function contextOf(uniforms: UniformPool): DrawContext {
 		listCursor: 0,
 		storage: keptStorage(),
 		joints: SkinJoints.empty(),
+		morphs: MorphStore.empty(),
 		closed: false,
 	};
 }
 
 export const KEPT_ROWS_SLOT: int32 = 14;
+export const MORPH_WEIGHTS_SLOT: int32 = 16;
+export const MORPH_OFFSETS_SLOT: int32 = 17;
+export const MORPH_DESCRIPTORS_SLOT: int32 = 18;
 
 function keptStorage(): Vec<DoorStorageBinding> {
 	let storage: Vec<DoorStorageBinding> = [];
-	for (let i = 0; i <= KEPT_ROWS_SLOT; i++) { storage.push({ buffer: 0, offset: 0, size: 0 }); }
+	for (let i = 0; i <= MORPH_DESCRIPTORS_SLOT; i++) { storage.push({ buffer: 0, offset: 0, size: 0 }); }
 	return storage;
 }
 

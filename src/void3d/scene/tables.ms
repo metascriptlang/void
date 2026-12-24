@@ -2,6 +2,7 @@ import { Vec3 } from "../../math/math3d";
 import { TextureId } from "../texture";
 import { SkinGeometry } from "../skinGeometry";
 import { MorphGeometry } from "../morphGeometry";
+import { MorphInstance } from "../draw/meshTargets";
 import { DrawRange, InstanceRun, MeshId, MaterialId } from "../draw";
 import { MeshLodPick } from "../meshLod";
 import { Bounds3D } from "../bounds";
@@ -82,6 +83,12 @@ export struct MeshInstance {
 	morph: SceneMorph | null;
 	morphPrimitive: int32;
 	morphRevision: uint64;
+	// The mesh the node was given and pins: `mesh` itself, but for a morph node the CPU deforms,
+	// which draws a mesh of its own while `ownMesh`.
+	morphBase: MeshId;
+	ownMesh: boolean;
+	// Set while the GPU morphs the node.
+	morphed: MorphInstance | null;
 	lod: MeshLodPick | null;
 	// h3d.scene.MeshBatch's instanced primitive: rows of a MeshInstances stream the node pins and
 	// draws its mesh at, each row a world matrix, in place of the node's own world.
@@ -109,11 +116,15 @@ export struct FollowLink {
 }
 
 // The morph state of one glTF node instance, shared by the mesh nodes of its primitives: weights
-// are set here and published once, each node mirrors its own primitive's published mesh into its
-// private dynamic mesh (`syncSceneMorphGeometry`). The skin idiom with the roles swapped: skin
-// deforms on the GPU and mirrors on the CPU, a morph deforms on the CPU and the GPU reads it.
+// are set here once, and each node draws its primitive by them from storage, or mirrors the
+// primitive's deformed mesh into its own (morphPath.ms, `syncSceneMorphGeometry`).
 export interface SceneMorph {
 	geometry: MorphGeometry;
+	// The nodes on each path, and where the weights of the stored ones begin, as of which revision.
+	storedNodes: int32;
+	deformedNodes: int32;
+	firstWeight: int32;
+	storedRevision: uint64;
 }
 
 export struct SceneCamera {

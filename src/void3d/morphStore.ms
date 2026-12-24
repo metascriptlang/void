@@ -1,9 +1,13 @@
-// The morphs of one device in three storage buffers: a mesh's target offsets once, a run of weights
-// a morph, and the descriptor an instance names, so instances of one mesh batch whatever their
-// weights. The reference's descriptor also names last frame's weights, for motion vectors.
+// The morphs of one device in storage buffers: a mesh's target offsets once, in slabs no larger than
+// a shader can bind, a run of weights a morph, and the descriptor an instance names, so instances of
+// one mesh batch whatever their weights. The reference's descriptor also names last frame's weights,
+// for motion vectors.
 
+import { hasDevice, largestStorageBinding } from "../gpu/feature";
 import { MorphPrimitiveData } from "./morphGeometry";
-import { StoredRows, storedRows, markWritten, releaseBuffer, takeRun, upload } from "./storedRows";
+import {
+	StoredRows, giveRun, hasRoom, markWritten, releaseBuffer, storedRows, takeRun, upload,
+} from "./storedRows";
 
 // A target's offsets of one vertex: position, normal and tangent, each on a 16-byte boundary.
 export const MORPH_OFFSET_FLOATS: int32 = 12;
@@ -12,12 +16,20 @@ export const MORPH_DESCRIPTOR_WORDS: int32 = 4;
 // An instance names its descriptor in a float32, which holds integers exactly up to 2^24.
 export const MAX_MORPH_DESCRIPTORS: int32 = 1 << 24;
 const MAX_MORPH_OFFSETS: int32 = 0x7fffffff / MORPH_OFFSET_FLOATS;
+const MIN_SLAB_ROWS: int32 = 4096;
 const MAX_MORPH_WEIGHTS: int32 = 1 << 30;
 
 export struct MorphStore {
-	offsets: StoredRows<float32>;
+	slabs: Vec<StoredRows<float32>>;
 	weights: StoredRows<float32>;
 	descriptors: StoredRows<uint32>;
+}
+
+// Where a mesh's offsets sit: a run of rows of one slab.
+export struct StoredOffsets {
+	slab: int32;
+	first: int32;
+	count: int32;
 }
 
 export struct MorphDescriptor {
@@ -29,28 +41,46 @@ export struct MorphDescriptor {
 
 export function empty(this typeof MorphStore): MorphStore {
 	return {
-		offsets: storedRows(
-			"morph offsets", MORPH_OFFSET_FLOATS, 4096, MAX_MORPH_OFFSETS, 0.0 as float32),
+		slabs: [],
 		weights: storedRows("morph weights", 1, 1024, MAX_MORPH_WEIGHTS, 0.0 as float32),
 		descriptors: storedRows(
 			"morph descriptors", MORPH_DESCRIPTOR_WORDS, 256, MAX_MORPH_DESCRIPTORS, 0 as uint32),
 	};
 }
 
-// The first row of the primitive's offsets: target by target, each target's vertices in order.
+// The most rows of one slab a shader binds on the device set up now.
+export function mostSlabRows(): int32 {
+	if (!hasDevice()) { return MAX_MORPH_OFFSETS; }
+	const rowBytes: int64 = (MORPH_OFFSET_FLOATS as int64) * (sizeof(float32) as int64);
+	return Math.min(largestStorageBinding() / rowBytes, MAX_MORPH_OFFSETS as int64) as int32;
+}
+
+// Stores the primitive's offsets target by target, each target's vertices in order. Null for a
+// primitive no slab holds, which only the CPU can deform.
 export function storeOffsets(
-	ref store: MorphStore, primitive: Readonly<MorphPrimitiveData>,
-): int32 {
+	ref store: MorphStore, primitive: Readonly<MorphPrimitiveData>, slabRows: int32 = mostSlabRows(),
+): StoredOffsets | null {
 	const count: int32 = (primitive.targetVertexXyz.length as int32) / 9;
-	const first: int32 = store.offsets.takeRun(count);
+	if (count > slabRows) { return null; }
+	let slab: int32 = 0;
+	while (slab < store.slabs.length && !store.slabs[slab].hasRoom(count)) { slab++; }
+	if (slab == store.slabs.length) {
+		store.slabs.push(storedRows(
+			"morph offsets", MORPH_OFFSET_FLOATS, MIN_SLAB_ROWS, slabRows, 0.0 as float32));
+	}
+	const first: int32 = store.slabs[slab].takeRun(count);
 	for (let vector = 0; vector < count * 3; vector++) {
 		const at: int32 = first * MORPH_OFFSET_FLOATS + vector * 4;
 		for (let axis = 0; axis < 3; axis++) {
-			store.offsets.values[at + axis] = primitive.targetVertexXyz[vector * 3 + axis];
+			store.slabs[slab].values[at + axis] = primitive.targetVertexXyz[vector * 3 + axis];
 		}
 	}
-	store.offsets.markWritten(first, count);
-	return first;
+	store.slabs[slab].markWritten(first, count);
+	return { slab, first, count };
+}
+
+export function freeOffsets(ref store: MorphStore, stored: StoredOffsets): void {
+	store.slabs[stored.slab].giveRun(stored.first, stored.count);
 }
 
 export function writeWeights(
@@ -71,12 +101,22 @@ export function storeDescriptor(ref store: MorphStore, named: MorphDescriptor): 
 	return row;
 }
 
+// Before the frame's first pass, so a slab nobody has rows in can let go of its buffer here.
 export function uploadMorphs(ref store: MorphStore): int64 {
-	return store.offsets.upload() + store.weights.upload() + store.descriptors.upload();
+	let written: int64 = store.weights.upload() + store.descriptors.upload();
+	for (let slab = 0; slab < store.slabs.length; slab++) {
+		if (store.slabs[slab].count == 0) {
+			store.slabs[slab].releaseBuffer();
+			store.slabs[slab].values = [];
+			continue;
+		}
+		written += store.slabs[slab].upload();
+	}
+	return written;
 }
 
 export function releaseMorphs(ref store: MorphStore): void {
-	store.offsets.releaseBuffer();
+	for (let slab = 0; slab < store.slabs.length; slab++) { store.slabs[slab].releaseBuffer(); }
 	store.weights.releaseBuffer();
 	store.descriptors.releaseBuffer();
 }

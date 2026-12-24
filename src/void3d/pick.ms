@@ -6,7 +6,10 @@ import { Vec3, Mat4, vec3 } from "../math/math3d";
 import { Bounds3D } from "./bounds";
 import { Sphere3D } from "./sphere";
 import { MeshData, MeshRayHit, Uv } from "./meshData";
-import { rayIntersection, rayIntersectionElements, deformIfStale } from "./skinGeometry";
+import {
+	rayIntersection, rayIntersectionElements, deformIfStale, setSourceVertices,
+} from "./skinGeometry";
+import { deform } from "./morphGeometry";
 import { DrawContext, DrawRange, MESH_INSTANCE_STRIDE } from "./draw";
 import { Face } from "../gpu/state";
 import { Ray } from "./ray";
@@ -214,6 +217,20 @@ function nodeHit(this scene: Scene3D, index: int32, ray: Ray): Result<MeshHit, P
 			}
 		}
 		return Result.ok(best);
+	}
+	const morph = instance.morph;
+	if (instance.morphed !== null && morph !== null) {
+		if (!deform(morph.geometry).ok) { return Result.err(PickError.MorphGeometry); }
+		const primitive: int32 = instance.morphPrimitive;
+		if (geometry === null) {
+			return Result.ok(morph.geometry.meshes[primitive].meshHit(
+				face, scene.worlds[index], ray, instance.range,
+			));
+		}
+		if (geometry.shape === geometry.resting &&
+			!geometry.setSourceVertices(morph.geometry.meshes[primitive].vertices).ok) {
+			return Result.err(PickError.MorphGeometry);
+		}
 	}
 	if (geometry === null) {
 		return Result.ok(context.meshData[instance.mesh.index].meshHit(

@@ -1,5 +1,5 @@
 import { detachSkin } from "../skinPose";
-import { DrawContext, MaterialId, unpinMesh, unpinMaterial, releaseMesh } from "../draw";
+import { DrawContext, MaterialId, unpinMesh, unpinMaterial } from "../draw";
 import { vacate } from "../slots";
 import { NO_NODE_3D, NodeKind, NodeId3D } from "./node";
 import { MeshInstance } from "./tables";
@@ -8,6 +8,7 @@ import { markStructureChanged } from "./changes";
 import { forgetCamera } from "./cameras";
 import { unlink, collectSubtree } from "./tree";
 import { checkPins } from "./pins";
+import { releaseMorph } from "./morphPath";
 import { forgetFollows } from "./placement";
 
 export function releasePayload(scene: Scene3D, index: int32): void {
@@ -27,6 +28,10 @@ export function releasePayload(scene: Scene3D, index: int32): void {
 // holds no pin: whoever freed it took the node's.
 function releaseMeshHolds(scene: Scene3D, index: int32, row: int32): void {
 	const context: DrawContext = scene.context;
+	if (scene.meshes[row].morph !== null) {
+		scene.morphNodes -= 1;
+		releaseMorph(scene, row);
+	}
 	const instance: MeshInstance = scene.meshes[row];
 	const skin = instance.skinGeometry;
 	if (skin !== null) {
@@ -38,12 +43,6 @@ function releaseMeshHolds(scene: Scene3D, index: int32, row: int32): void {
 	if (run !== null) {
 		if (context.hasMesh(run.stream) && !unpinMesh(context, run.stream).ok) { unreachable; }
 		scene.instancedNodes.splice(scene.instancedNodes.indexOf(index) as int32, 1);
-	}
-	if (instance.morph !== null) {
-		scene.morphNodes -= 1;
-		if (context.hasMesh(instance.mesh) && !releaseMesh(context, instance.mesh).ok) {
-			unreachable;
-		}
 	}
 	const material: MaterialId = instance.material;
 	if (context.hasMaterial(material) && !unpinMaterial(context, material).ok) { unreachable; }

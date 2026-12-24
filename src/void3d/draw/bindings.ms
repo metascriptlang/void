@@ -33,6 +33,7 @@ import {
 } from "../../gpu/door";
 import { Texture } from "../../gpu/texture";
 import { TextureId } from "../texture";
+import { MorphStore } from "../morphStore";
 import {
 	BINDING_VERTEX_BUFFER as GPU3D_BINDING_VERTEX_BUFFER,
 	BINDING_VERTEX_OFFSET as GPU3D_BINDING_VERTEX_OFFSET,
@@ -50,11 +51,15 @@ import {
 } from "../material";
 import { RenderTarget } from "../../gpu/target";
 import { GpuMesh } from "./gpuMesh";
+import { MorphInstance } from "./meshTargets";
 import {
 	TextureStandIns,
 	NO_STAND_INS,
 	DrawContext,
 	KEPT_ROWS_SLOT,
+	MORPH_WEIGHTS_SLOT,
+	MORPH_OFFSETS_SLOT,
+	MORPH_DESCRIPTORS_SLOT,
 	requireOpen,
 } from "./context";
 import { slotBit } from "./materialFits";
@@ -138,6 +143,7 @@ export function bindItem(
 	scene: SceneTexture,
 	program: int32,
 	kept: uint32 = 0,
+	morph: Readonly<MorphInstance> | null = null,
 ): void {
 	context.bindings[GPU3D_BINDING_VERTEX_BUFFER] =
 		drawsQuads(mesh.layout) ? mesh.instanceBuffer : mesh.vertexBuffer;
@@ -181,11 +187,15 @@ export function bindItem(
 	context.bindings[GPU3D_BINDING_VIEW + SCENE_DEPTH_VIEW_SLOT] = scene.depthView;
 	context.bindings[GPU3D_BINDING_SAMPLER + SCENE_DEPTH_SAMPLER_SLOT] = scene.depthSampler;
 	if (material.appFamily != 0) { bindAppTextures(context, material, program); }
-	if (kept == 0) {
+	if (kept == 0 && morph === null) {
 		applyBindings(context.bindings);
 		return;
 	}
 	context.storage[KEPT_ROWS_SLOT] = { buffer: kept, offset: 0, size: 0 };
+	const morphs: MorphStore = context.morphs;
+	context.storage[MORPH_WEIGHTS_SLOT].buffer = morph === null ? 0 : morphs.weights.buffer;
+	context.storage[MORPH_OFFSETS_SLOT].buffer = morph === null ? 0 : morphs.slabs[morph.slab].buffer;
+	context.storage[MORPH_DESCRIPTORS_SLOT].buffer = morph === null ? 0 : morphs.descriptors.buffer;
 	applyStorageBindings(context.bindings, context.storage);
 }
 

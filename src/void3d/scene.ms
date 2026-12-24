@@ -88,7 +88,8 @@ export {
 	layersOf,
 	setPickable,
 } from "./scene/visibility";
-export { addMeshNode, addSkinMeshNode, addOutlineNode } from "./scene/meshNodes";
+export { addMeshNode, addSkinMeshNode } from "./scene/meshNodes";
+export { addOutlineNode } from "./scene/outlineNodes";
 export {
 	setMeshOf,
 	setMaterialOf,

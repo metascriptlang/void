@@ -159,7 +159,9 @@ export function subtreeBounds(this scene: Scene3D, id: NodeId3D): Result<Bounds3
 			} else if (instance.instances !== null) {
 				addBounds(bounds, instance.instanceBounds);
 			} else {
-				const local: Bounds3D = scene.context.meshData[instance.mesh.index].bounds;
+				const morphed = instance.morphed;
+				const local: Bounds3D = morphed !== null ? morphed.bounds :
+					scene.context.meshData[instance.mesh.index].bounds;
 				addBounds(bounds, local.transformed(scene.worlds[index]));
 			}
 		}

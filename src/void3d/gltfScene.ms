@@ -16,7 +16,6 @@ import {
 	HandleError,
 	addMaterial,
 	addMeshData,
-	addDynamicMeshData,
 	addImageTexture,
 	addTexture,
 	releaseMaterial,
@@ -143,6 +142,9 @@ export struct GltfMeshBinding {
 	skinMaterial: MaterialId | null;
 	// The skin mesh's bind shape, shared by every instance; without it each builds its own.
 	skinShape: SkinShape | null;
+	// The morph whose first primitive this is, over the skin meshes of its primitives: one for every
+	// instance, so that they draw the targets of one mesh.
+	skinMorph: Readonly<MorphData> | null;
 	mesh: MeshId;
 	material: MaterialId;
 }
@@ -677,7 +679,19 @@ export function addGltfAssets(
 		assets.bindings.push({
 			mesh: added.value, material: primaryMaterial,
 			skinMesh: skinMesh, skinMaterial: skinMaterial, skinShape: skinShape,
+			skinMorph: null,
 		});
+	}
+	for (const node of data.nodes) {
+		if (node.skin === null || node.morph === null) { continue; }
+		const first: int32 = data.morphs[node.morph].firstPrimitive;
+		if (first < 0 || first >= assets.bindings.length) {
+			return undone(context, assets, GltfSceneError.InvalidData);
+		}
+		if (assets.bindings[first].skinMorph !== null) { continue; }
+		const skinned = skinnedMorph(data, node.morph);
+		if (!skinned.ok) { return undone(context, assets, skinned.error); }
+		assets.bindings[first].skinMorph = skinned.value;
 	}
 	return Result.ok(assets);
 }
@@ -810,16 +824,11 @@ function attachGltfSkins(
 					if (!added.ok) { return Result.err(GltfSceneError.SceneRefused); }
 					if (unlitMesh(data, mesh)) { setReceiveShadows(scene, added.value, false); }
 				} else {
-					const dynamic = addDynamicMeshData(scene.context, source.mesh);
-					if (!dynamic.ok) { return Result.err(GltfSceneError.MeshRefused); }
 					const morphed = data.nodes[node].morph;
 					const added = addSkinMorphMeshNode(scene, mapped.nodes[node], local,
-						dynamic.value, skinMaterial, geometry.value, palette, range, morph,
+						skinMesh, skinMaterial, geometry.value, palette, range, morph,
 						mesh - (morphed === null ? 0 : data.morphs[morphed].firstPrimitive));
-					if (!added.ok) {
-						if (!releaseMesh(scene.context, dynamic.value).ok) { unreachable; }
-						return Result.err(GltfSceneError.SceneRefused);
-					}
+					if (!added.ok) { return Result.err(GltfSceneError.SceneRefused); }
 					if (unlitMesh(data, mesh)) { setReceiveShadows(scene, added.value, false); }
 				}
 				addedCount++;
@@ -829,6 +838,20 @@ function attachGltfSkins(
 		}
 	}
 	return Result.ok(addedCount);
+}
+
+// The document's morph over the skinned layout of its primitives.
+function skinnedMorph(data: GltfData, morph: int32): Result<MorphData, GltfSceneError> {
+	const first: int32 = data.morphs[morph].firstPrimitive;
+	const count: int32 = data.morphs[morph].data.primitives.length as int32;
+	let bases: Vec<MeshData> = [];
+	for (let mesh = first; mesh < first + count; mesh++) {
+		const source = data.skinMeshes[mesh];
+		if (source === null) { return Result.err(GltfSceneError.InvalidData); }
+		bases.push(source.mesh);
+	}
+	const skinned = data.morphs[morph].data.rebased(bases);
+	return skinned.ok ? Result.ok(skinned.value) : Result.err(GltfSceneError.MorphRefused);
 }
 
 export function addGltfBoundNodes(
@@ -885,18 +908,12 @@ export function addGltfBoundNodes(
 			if ((skinMeshes.length as int32) != count) {
 				return Result.err(GltfSceneError.InvalidData);
 			}
-			let bases: Vec<MeshData> = [];
 			for (let primitive = 0; primitive < count; primitive++) {
 				if (skinMeshes[primitive] != first + primitive) {
 					return Result.err(GltfSceneError.InvalidData);
 				}
-				const source = data.skinMeshes[skinMeshes[primitive]];
-				if (source === null) { return Result.err(GltfSceneError.InvalidData); }
-				bases.push(source.mesh);
 			}
-			const skinned = morphData.rebased(bases);
-			if (!skinned.ok) { return Result.err(GltfSceneError.MorphRefused); }
-			morphData = skinned.value;
+			morphData = bindings[first].skinMorph ?? try skinnedMorph(data, morph);
 		}
 		const bound = bindSceneMorph(morphData, data.nodes[index].weights);
 		if (!bound.ok) { return Result.err(GltfSceneError.MorphRefused); }
@@ -940,16 +957,14 @@ export function addGltfBoundNodes(
 			id = addGroup(scene, under, transformOf(data, index));
 		} else if (owners[index] >= 0) {
 			const owner = morphs[owners[index]];
-			const dynamic = addDynamicMeshData(context, data.meshes[mesh]);
-			if (owner === null || !dynamic.ok) {
+			if (owner === null) {
 				return failedGltfNodes(scene, data, mapped, GltfSceneError.MeshRefused);
 			}
 			const added: Result<NodeId3D, MorphNodeError> = addMorphMeshNode(
 				scene, under, transformOf(data, index),
-				dynamic.value, bindings[mesh].material, owner, primitives[index],
+				bindings[mesh].mesh, bindings[mesh].material, owner, primitives[index],
 			);
 			if (!added.ok) {
-				if (!releaseMesh(context, dynamic.value).ok) { unreachable; }
 				return failedGltfNodes(scene, data, mapped, GltfSceneError.SceneRefused);
 			}
 			id = added.value;

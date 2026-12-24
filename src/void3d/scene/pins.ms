@@ -19,6 +19,7 @@ export function checkPins(scene: Scene3D, count: int32, call: string): void {
 		if (scene.nodes[node].kind != NodeKind.Mesh) { continue; }
 		const instance: MeshInstance = scene.meshes[scene.nodes[node].payload];
 		if (!tallyMeshPin(context, instance.mesh)) { covered = false; }
+		if (instance.ownMesh && !tallyMeshPin(context, instance.morphBase)) { covered = false; }
 		if (!tallyMaterialPin(context, instance.material)) { covered = false; }
 		const run = instance.instances;
 		if (run !== null && !tallyMeshPin(context, run.stream)) { covered = false; }
@@ -28,6 +29,7 @@ export function checkPins(scene: Scene3D, count: int32, call: string): void {
 		if (scene.nodes[node].kind != NodeKind.Mesh) { continue; }
 		const instance: MeshInstance = scene.meshes[scene.nodes[node].payload];
 		clearMeshTally(context, instance.mesh);
+		if (instance.ownMesh) { clearMeshTally(context, instance.morphBase); }
 		clearMaterialTally(context, instance.material);
 		const run = instance.instances;
 		if (run !== null) { clearMeshTally(context, run.stream); }

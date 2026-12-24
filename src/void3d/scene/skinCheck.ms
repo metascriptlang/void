@@ -35,10 +35,10 @@ export function validateSkinMesh(
 		return Result.err(SceneError.SkinPalette);
 	}
 	const key = context.materials[material.index].program;
-	if (!geometry.shape.source.validIndexStorage() ||
+	if (!geometry.resting.source.validIndexStorage() ||
 		!context.meshData[mesh.index].validIndexStorage() || !key.skinned || !declares(key) ||
 		!sameLayout(
-			geometry.shape.source, geometry.shape.influences,
+			geometry.resting.source, geometry.resting.influences,
 			context.meshes[mesh.index], context.meshData[mesh.index], vertexLayoutOf(key),
 		)) {
 		return Result.err(SceneError.SkinMesh);
@@ -48,9 +48,9 @@ export function validateSkinMesh(
 	const elements: int32 = range === null ? total : range.count;
 	if (base < 0 || elements < 0 || base % 3 != 0 || elements % 3 != 0 ||
 		base > total || elements > total - base) { return Result.err(SceneError.DrawRange); }
-	if (!sameContent(geometry.shape.source, context.meshData[mesh.index]) ||
+	if (!sameContent(geometry.resting.source, context.meshData[mesh.index]) ||
 		!drawsPalette(
-			geometry.shape.source, geometry.shape.influences, geometry.pose.palettes[palette],
+			geometry.resting.source, geometry.resting.influences, geometry.pose.palettes[palette],
 			base, elements,
 		)) {
 		return Result.err(SceneError.SkinMesh);

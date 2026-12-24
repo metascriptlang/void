@@ -67,6 +67,11 @@ export function adapterInfo(): GPUAdapterInfo {
 	};
 }
 
+let vertexStorage: int32 = MAX_STAGE_STORAGE_BUFFERS;
+
+// The storage buffers a vertex stage reads from now on: 0 as on GLES 3.0 and WebGL2.
+export function limitVertexStorage(count: int32): void { vertexStorage = count; }
+
 export function limits(): GPUSupportedLimits {
 	return {
 		maxTextureDimension1D: MAX_TEXTURE_DIMENSION_2D,
@@ -77,7 +82,7 @@ export function limits(): GPUSupportedLimits {
 		maxSampledTexturesPerShaderStage: MAX_STAGE_TEXTURES,
 		maxSamplersPerShaderStage: MAX_STAGE_SAMPLERS,
 		maxStorageBuffersPerShaderStage: MAX_STAGE_STORAGE_BUFFERS,
-		maxStorageBuffersInVertexStage: MAX_STAGE_STORAGE_BUFFERS,
+		maxStorageBuffersInVertexStage: vertexStorage,
 		maxStorageTexturesPerShaderStage: MAX_STAGE_STORAGE_TEXTURES,
 		maxUniformBuffersPerShaderStage: GPU_MAX_UNIFORM_BLOCKS,
 		maxUniformBufferBindingSize: MAX_UNIFORM_BUFFER_BINDING_SIZE,

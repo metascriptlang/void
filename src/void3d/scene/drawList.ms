@@ -118,6 +118,7 @@ function fillDrawList(
 				skinPalette: scene.meshes[payload].skinPalette, range: scene.meshes[payload].range,
 				lod: scene.meshes[payload].lod, lodSource: lodSourceOf(scene, payload, source),
 				instances: scene.meshes[payload].instances,
+				morph: scene.meshes[payload].morphed,
 				notShadowCaster: scene.meshes[payload].notShadowCaster,
 				notShadowReceiver: scene.meshes[payload].notShadowReceiver,
 				collider: scene.itemColliderFor(index),
@@ -213,6 +214,9 @@ function rewriteItem(this scene: Scene3D, ref items: Vec<DrawItem>, at: int32): 
 	items[at].skinPalette = scene.meshes[payload].skinPalette;
 	items[at].range = scene.meshes[payload].range;
 	items[at].instances = scene.meshes[payload].instances;
+	if (items[at].morph !== scene.meshes[payload].morphed) {
+		items[at].morph = scene.meshes[payload].morphed;
+	}
 	items[at].notShadowCaster = scene.meshes[payload].notShadowCaster;
 	items[at].notShadowReceiver = scene.meshes[payload].notShadowReceiver;
 	items[at].collider = scene.itemColliderFor(index);

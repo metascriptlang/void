@@ -26,14 +26,19 @@ export struct StoredRows<T> {
 	changedTo: int32;
 }
 
-// `width` values a row; the buffer starts at `firstRows` and doubles, never past `mostRows` in use.
+// `width` values a row; the buffer starts at `firstRows` and doubles, never past `mostRows`.
 export function storedRows<T>(
 	name: string, width: int32, firstRows: int32, mostRows: int32, zero: T,
 ): StoredRows<T> {
 	return {
-		name, width, mostRows, zero, values: [], count: 0, free: [], buffer: 0, capacity: firstRows,
-		generation: 0, changedFrom: 0, changedTo: 0,
+		name, width, mostRows, zero, values: [], count: 0, free: [], buffer: 0,
+		capacity: Math.min(firstRows, mostRows) as int32, generation: 0, changedFrom: 0, changedTo: 0,
 	};
+}
+
+// Whether takeRun would find `count` rows.
+export function hasRoom<T>(this rows: Readonly<StoredRows<T>>, count: int32): boolean {
+	return rows.count <= rows.mostRows - count || rows.free.some((run) => run.count >= count);
 }
 
 export function releaseBuffer<T>(this ref rows: StoredRows<T>): void {
@@ -107,7 +112,9 @@ export function upload<T>(this ref rows: StoredRows<T>): int64 {
 	const rowBytes: int64 = (rows.width as int64) * (sizeof(T) as int64);
 	if (rows.buffer == 0 || rows.generation != contextGeneration() || rows.capacity < rows.count) {
 		rows.releaseBuffer();
-		while (rows.capacity < rows.count) { rows.capacity *= 2; }
+		while (rows.capacity < rows.count) {
+			rows.capacity = rows.capacity > rows.mostRows / 2 ? rows.mostRows : rows.capacity * 2;
+		}
 		rows.buffer = doorMakeBuffer(DOOR_BUFFER_STORAGE, [], (rows.capacity as int64) * rowBytes);
 		if (rows.buffer == 0) { stopOnRows(rows.name, `no buffer of ${rows.capacity} rows was made`); }
 		rows.generation = contextGeneration();

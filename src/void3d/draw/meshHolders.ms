@@ -4,6 +4,7 @@ import { GpuMesh, VACANT_MESH } from "./gpuMesh";
 import { MeshId, HandleError, issuedMesh, hasMesh, meshRefusal } from "./handles";
 import { DrawContext, VertexStorage, requireOpen } from "./context";
 import { doomBuffersOf } from "./doomed";
+import { dropTargets } from "./meshTargets";
 
 // The caller holds the new mesh once.
 export function newMesh(context: DrawContext, mesh: GpuMesh, data: MeshData): MeshId {
@@ -15,6 +16,7 @@ export function newMesh(context: DrawContext, mesh: GpuMesh, data: MeshData): Me
 		context.meshPins.push(0);
 		context.meshTally.push(0);
 		context.meshStorage.push(VertexStorage.Immutable);
+		context.meshTargets.push(null);
 		context.streamRows.push([]);
 		context.streamRevisions.push(0);
 		context.streamOnGpu.push(false);
@@ -37,6 +39,7 @@ export function newMesh(context: DrawContext, mesh: GpuMesh, data: MeshData): Me
 }
 
 export function freeMesh(context: DrawContext, index: int32): void {
+	dropTargets(context, index);
 	doomBuffersOf(context, context.meshes[index]);
 	context.meshes[index] = VACANT_MESH;
 	context.meshData[index] = MeshData.empty();

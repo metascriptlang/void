@@ -41,6 +41,7 @@ export struct ItemBin {
 	count: int32;
 	order: int32;
 	notReceiver: boolean;
+	morphed: boolean;
 	alone: boolean;
 	next: int32;
 }
@@ -91,7 +92,7 @@ export function sameBatchBins(this culls: ItemCulls, first: int32, bin: int32): 
 	return a.alone && b.alone && a.mesh == b.mesh && a.meshGeneration == b.meshGeneration &&
 		a.material == b.material && a.materialGeneration == b.materialGeneration &&
 		a.ranged == b.ranged && a.base == b.base && a.count == b.count &&
-		a.notReceiver == b.notReceiver;
+		a.notReceiver == b.notReceiver && a.morphed == b.morphed;
 }
 
 export function clearItemCulls(this culls: ItemCulls): void {
@@ -105,7 +106,7 @@ export function clearItemCulls(this culls: ItemCulls): void {
 
 function plain(item: Readonly<DrawItem>): boolean {
 	return item.lod === null && item.skin === null && item.skinGeometry === null &&
-		item.instances === null && item.range === null;
+		item.instances === null && item.range === null && item.morph === null;
 }
 
 function sameIds(pair: Readonly<ItemPair>, item: Readonly<DrawItem>): boolean {
@@ -143,7 +144,8 @@ function binKey(item: Readonly<DrawItem>): ItemBin {
 		material: item.material.index, materialGeneration: item.material.generation,
 		ranged: range !== null, base: range === null ? 0 : range.base,
 		count: range === null ? 0 : range.count, order: item.order,
-		notReceiver: item.notShadowReceiver, alone: alone(item), next: -1,
+		notReceiver: item.notShadowReceiver, morphed: item.morph !== null, alone: alone(item),
+		next: -1,
 	};
 }
 
@@ -151,7 +153,7 @@ function sameBin(a: Readonly<ItemBin>, b: Readonly<ItemBin>): boolean {
 	return a.mesh == b.mesh && a.meshGeneration == b.meshGeneration && a.material == b.material &&
 		a.materialGeneration == b.materialGeneration && a.ranged == b.ranged && a.base == b.base &&
 		a.count == b.count && a.order == b.order && a.notReceiver == b.notReceiver &&
-		a.alone == b.alone;
+		a.morphed == b.morphed && a.alone == b.alone;
 }
 
 function binFor(culls: ItemCulls, item: Readonly<DrawItem>): int32 {
@@ -201,7 +203,7 @@ function sphereOf(
 ): Vec4 {
 	const m: int32 = item.mesh.index;
 	if (item.lod !== null || item.skin !== null || item.skinGeometry !== null ||
-		item.instances !== null || item.collider !== null || m < 0 ||
+		item.instances !== null || item.morph !== null || item.collider !== null || m < 0 ||
 		m >= (meshes.length as int32)) {
 		return NO_SPHERE;
 	}

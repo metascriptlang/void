@@ -10,7 +10,7 @@
 // allocates nothing.
 
 import {
-	DrawContext, DrawItem, SceneTexture, programOf, receivedBy, drawBatchWith, drawItemWith,
+	DrawContext, DrawItem, SceneTexture, programOf, drawnFor, localBounds, drawBatchWith, drawItemWith,
 	stageListRows, endListRows, stageRows, appendListRows, requireNoList, MESH_INSTANCE_STRIDE,
 	appendSlots, drawKeptBatch, alone,
 } from "./draw";
@@ -240,7 +240,7 @@ function visibleIn(
 	if (collider !== null) { return !item.lodCulled && collider.inFrustum(frustum); }
 	if (item.instances !== null) { return !item.lodCulled; }
 	return !item.lodCulled && (geometry === null ?
-		frustum.intersectsBounds(meshes[item.mesh.index].bounds, item.world) :
+		frustum.intersectsBounds(item.localBounds(meshes), item.world) :
 		frustum.intersectsBounds(geometry.bounds, identity()));
 }
 
@@ -555,7 +555,8 @@ export function sortByBins(
 		const m: int32 = culls.bins[bin].material;
 		const state: RenderState = { ...materials[m].pass };
 		const image: TextureId = materials[m].texture;
-		const program: ProgramKey = receivedBy(drawn[m], culls.bins[bin].notReceiver);
+		const program: ProgramKey = drawnFor(
+			drawn[m], culls.bins[bin].notReceiver, culls.bins[bin].morphed);
 		const pipeline: uint64 =
 			(((program.bits() as uint32) as uint64) << 32) | (state.bits() as uint64);
 		const texture: uint64 = image.isTexture() ? ((image.index as uint32) as uint64) + 1 : 0;

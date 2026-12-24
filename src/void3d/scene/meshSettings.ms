@@ -15,6 +15,7 @@ import { validateSkinNode, validateSkinMesh } from "./skinCheck";
 import { stopOnPinTaken } from "./pins";
 import { takesInstances } from "./instances";
 import { markItemDirty } from "./changes";
+import { placeMorph } from "./morphPath";
 
 // The node pins `mesh` and unpins the one it showed, unless that one was freed already; pinning
 // first keeps a mesh swapped for itself alive.
@@ -26,7 +27,7 @@ export function setMeshOf(scene: Scene3D, id: NodeId3D, mesh: MeshId): Result<in
 	const shown: MeshId = scene.meshes[row].mesh;
 	if (scene.meshes[row].morph !== null) {
 		console.log(
-			"void3d: setMeshOf on a morph node, whose mesh is the instance's own dynamic one",
+			"void3d: setMeshOf on a morph node, whose targets move the mesh it was added with",
 		);
 		unreachable;
 	}
@@ -50,6 +51,7 @@ export function setMeshOf(scene: Scene3D, id: NodeId3D, mesh: MeshId): Result<in
 	if (!pinMesh(context, mesh).ok) { return Result.err(meshError(context, mesh)); }
 	if (holds && !unpinMesh(context, shown).ok) { unreachable; }
 	scene.meshes[row].mesh = mesh;
+	scene.meshes[row].morphBase = mesh;
 	if (lod !== null && !lod.sphereShared) {
 		lod.boundsCenter = context.meshData[mesh.index].bounds.center();
 		lod.boundsRadius = context.meshData[mesh.index].bounds.boundingSphereRadius() as float64;
@@ -72,7 +74,7 @@ export function setMaterialOf(
 	}
 	const geometry = scene.meshes[row].skinGeometry;
 	if (geometry !== null) {
-		const _valid: int32 = try validateSkinNode(scene, scene.meshes[row].mesh, material,
+		const _valid: int32 = try validateSkinNode(scene, scene.meshes[row].morphBase, material,
 			geometry, scene.meshes[row].skinPalette, scene.meshes[row].range,
 			scene.meshes[row].lod);
 	}
@@ -81,6 +83,7 @@ export function setMaterialOf(
 	if (!pinMaterial(context, material).ok) { unreachable; }
 	if (holds && !unpinMaterial(context, shown).ok) { unreachable; }
 	scene.meshes[row].material = material;
+	placeMorph(scene, row);
 	scene.markItemDirty(node);
 	return Result.ok(node);
 }
@@ -116,7 +119,7 @@ export function setMeshRange(
 	context.requireOpen("setMeshRange");
 	const row: int32 = scene.nodes[node].payload;
 	if (scene.meshes[row].lod !== null) { return Result.err(SceneError.MeshLod); }
-	const mesh: MeshId = scene.meshes[row].mesh;
+	const mesh: MeshId = scene.meshes[row].morphBase;
 	if (!context.hasMesh(mesh)) { return Result.err(meshError(context, mesh)); }
 	const geometry = scene.meshes[row].skinGeometry;
 	if (geometry !== null) {
@@ -126,6 +129,7 @@ export function setMeshRange(
 		return Result.err(SceneError.DrawRange);
 	}
 	scene.meshes[row].range = range;
+	placeMorph(scene, row);
 	scene.markItemDirty(node);
 	return Result.ok(null);
 }
