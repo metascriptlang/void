@@ -88,7 +88,7 @@ import {
 	identity,
 	colorSaturated,
 } from "../math/math3d";
-import { MeshData, MeshError, Rgba, Box, addBox, addPlane } from "../void3d/meshData";
+import { MeshData, Rgba, Box, addBox, addPlane } from "../void3d/meshData";
 import {
 	AtlasTile,
 	AtlasTileError,
@@ -169,7 +169,9 @@ const SPROUT_TINT: float32 = 2.3;
 const FLICKER_FRAMES: int32 = 4;
 const FLAME_FRAMES: int32 = 4;
 const SPIN_KEYS: int32 = 32;
-const BAKED_STONE: int32 = 1;
+const BAKED_STONE: int32 = 0;
+const PLAIN_STONE: int32 = 1;
+const LOGS: int32 = 3;
 const ATLAS_CELLS: int32 = 4;
 const TUFT_CELL: int32 = 16;
 const FLAME_CELL_WIDTH: int32 = 16;
@@ -192,12 +194,7 @@ const GRASS: Rgba = { red: 0.2, green: 0.26, blue: 0.5, alpha: 1.0 };
 const UNTINTED: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 const LOG_WOOD: Rgba = { red: 0.3, green: 0.18, blue: 0.14, alpha: 1.0 };
 
-// Each piece is its own geometry in its own local space, with `placements[i]` saying where
-// that piece goes. The tree is what turns the two into draws.
-let pieces: Vec<MeshData> = [];
-let placements: Vec<Transform3D> = [];
 let grassInstances: Vec<float32> = [];
-let stones: Vec<Box> = [];
 let flameBuffers: Vec<uint32> = [];
 let flameInstances: Vec<float32> = [];
 let texturePixels: Vec<uint32> = new Array(MAX_TEXTURE_PIXELS);
@@ -242,6 +239,15 @@ export enum CampfireError {
 	PixelArtFrameRefused,
 }
 
+function reported(error: CampfireError, why: string): CampfireError {
+	console.log(`campfire: ${why}`);
+	return error;
+}
+
+function bailedAt(step: string): CampfireError {
+	return reported(CampfireError.SetupRefused, `setupDraws bailed at ${step}`);
+}
+
 export enum PixelOfError {
 	StaleNode,
 	NotAMeshNode,
@@ -274,7 +280,6 @@ let firstLogNode: NodeId3D = NO_NODE_ID;
 let bakedStoneNode: NodeId3D = NO_NODE_ID;
 let plainStoneNode: NodeId3D = NO_NODE_ID;
 let fireLight: NodeId3D = NO_NODE_ID;
-let firstLogPiece: int32 = 0;
 let logSpinPerFrame: float32 = 0.0;
 let flameFrames: MeshFrameAnimation = {
 	context: context,
@@ -471,40 +476,40 @@ function stone(
 	};
 }
 
-function layoutStones(): void {
-	stones.push(stone(-2.2, 0.5, 1.1, 1.1, 4.6, 0.0));
-	stones.push(stone(-1.3, 1.9, 1.2, 1.2, 1.5, 0.0));
-	stones.push(stone(-2.6, -2.9, 1.0, 1.0, 3.0, 0.0));
-	stones.push(stone(0.2, -3.6, 1.0, 1.0, 1.9, 0.0));
-	stones.push(stone(2.0, -1.9, 1.3, 1.3, 1.7, 0.0));
-	stones.push(stone(2.6, -3.1, 1.2, 1.2, 3.3, 0.0));
-	stones.push(stone(2.3, 2.0, 1.6, 0.9, 0.35, 0.1));
-	stones.push(stone(3.3, 2.8, 1.6, 0.9, 0.35, 0.05));
-	stones.push(stone(4.3, 3.6, 1.6, 0.9, 0.35, 0.12));
-	stones.push(stone(5.3, 4.4, 1.6, 0.9, 0.35, 0.02));
-	stones.push(stone(-6.6, 3.6, 3.2, 2.6, 0.7, 0.0));
-	stones.push(stone(-8.2, -1.8, 1.4, 1.4, 1.2, 0.0));
-	stones.push(stone(-7.1, -3.1, 1.4, 1.4, 1.9, 0.0));
-	stones.push(stone(-9.3, -0.6, 1.4, 1.4, 0.7, 0.0));
-	stones.push(stone(-6.0, -4.3, 1.2, 1.2, 2.6, 0.0));
-	stones.push(stone(4.2, -7.2, 1.3, 1.3, 2.4, 0.0));
-	stones.push(stone(5.4, -6.2, 1.2, 1.2, 1.4, 0.0));
-	stones.push(stone(6.2, -5.0, 1.2, 1.2, 0.8, 0.0));
-	stones.push(stone(3.2, -8.4, 1.2, 1.2, 3.6, 0.0));
-	stones.push(stone(7.2, 0.4, 1.3, 1.3, 0.9, 0.0));
-	stones.push(stone(-3.8, 7.2, 1.4, 1.4, 1.1, 0.0));
-	stones.push(stone(0.4, -10.5, 1.3, 1.3, 2.2, 0.0));
-	stones.push(stone(9.0, 6.2, 1.2, 1.2, 0.6, 0.0));
-	stones.push(stone(-11.0, -7.0, 1.5, 1.5, 3.0, 0.0));
-	stones.push(stone(10.5, -3.5, 1.4, 1.4, 1.8, 0.0));
-	stones.push(stone(-1.0, 11.0, 1.6, 1.2, 0.8, 0.0));
-}
+const STONES: Vec<Box> = [
+	stone(-2.2, 0.5, 1.1, 1.1, 4.6, 0.0),
+	stone(-1.3, 1.9, 1.2, 1.2, 1.5, 0.0),
+	stone(-2.6, -2.9, 1.0, 1.0, 3.0, 0.0),
+	stone(0.2, -3.6, 1.0, 1.0, 1.9, 0.0),
+	stone(2.0, -1.9, 1.3, 1.3, 1.7, 0.0),
+	stone(2.6, -3.1, 1.2, 1.2, 3.3, 0.0),
+	stone(2.3, 2.0, 1.6, 0.9, 0.35, 0.1),
+	stone(3.3, 2.8, 1.6, 0.9, 0.35, 0.05),
+	stone(4.3, 3.6, 1.6, 0.9, 0.35, 0.12),
+	stone(5.3, 4.4, 1.6, 0.9, 0.35, 0.02),
+	stone(-6.6, 3.6, 3.2, 2.6, 0.7, 0.0),
+	stone(-8.2, -1.8, 1.4, 1.4, 1.2, 0.0),
+	stone(-7.1, -3.1, 1.4, 1.4, 1.9, 0.0),
+	stone(-9.3, -0.6, 1.4, 1.4, 0.7, 0.0),
+	stone(-6.0, -4.3, 1.2, 1.2, 2.6, 0.0),
+	stone(4.2, -7.2, 1.3, 1.3, 2.4, 0.0),
+	stone(5.4, -6.2, 1.2, 1.2, 1.4, 0.0),
+	stone(6.2, -5.0, 1.2, 1.2, 0.8, 0.0),
+	stone(3.2, -8.4, 1.2, 1.2, 3.6, 0.0),
+	stone(7.2, 0.4, 1.3, 1.3, 0.9, 0.0),
+	stone(-3.8, 7.2, 1.4, 1.4, 1.1, 0.0),
+	stone(0.4, -10.5, 1.3, 1.3, 2.2, 0.0),
+	stone(9.0, 6.2, 1.2, 1.2, 0.6, 0.0),
+	stone(-11.0, -7.0, 1.5, 1.5, 3.0, 0.0),
+	stone(10.5, -3.5, 1.4, 1.4, 1.8, 0.0),
+	stone(-1.0, 11.0, 1.6, 1.2, 0.8, 0.0),
+];
 
 // A box's placement as a node transform. `toWorld` tilts about X first and then yaws about Y,
 // so the node's rotation is `eulerQuat(tilt, yaw, 0)` — measured against the builder's own
 // matrix in out/tmp/quatProbe, where the three other orderings are wrong by 0.78 to 1.5 and
 // this one agrees to 1.19e-7, one float32 ulp at this magnitude.
-function placementOf(block: Box): Transform3D {
+function placement(this block: Box): Transform3D {
 	return {
 		...Transform3D.identity(),
 		position: block.base,
@@ -515,63 +520,84 @@ function placementOf(block: Box): Transform3D {
 // The same box modelled at the origin, unturned: everything that used to be baked into the
 // vertices now lives in the node instead. Size and colour stay, because they are the shape
 // rather than the placement.
-function unplaced(block: Box): Box {
+function unplaced(this block: Box): Box {
 	const origin: Vec3 = vec3(0.0, 0.0, 0.0);
 	const flat: float32 = 0.0;
 	return { ...block, base: origin, yaw: flat, tilt: flat };
 }
 
-function addPiece(geometry: MeshData, where: Transform3D): void {
-	pieces.push(geometry);
-	placements.push(where);
+function geometry(this block: Box): Result<MeshData, CampfireError> {
+	let data: MeshData = MeshData.empty();
+	const added = addBox(data, block.unplaced());
+	if (!added.ok) { return Result.err(bailedAt(`a box, ${added.error.toString()}`)); }
+	return Result.ok(data);
+}
+
+function leaningLog(i: int32): Box {
+	const yaw: float32 = (i as float32) * 2.094 + 0.4;
+	const logX: float32 = sinf(yaw) * LOG_RING_RADIUS;
+	const logZ: float32 = cosf(yaw) * LOG_RING_RADIUS;
+	return {
+		base: { x: logX, y: 0.0, z: logZ },
+		size: { x: 0.16, y: 0.95, z: 0.16 },
+		yaw: yaw,
+		tilt: -0.85,
+		color: LOG_WOOD,
+	};
+}
+
+function placeMesh(
+	data: MeshData,
+	where: Transform3D,
+	under: NodeId3D,
+	material: MaterialId,
+): Result<NodeId3D, CampfireError> {
+	const uploaded = addMeshData(context, data);
+	if (!uploaded.ok) { return Result.err(bailedAt("addMeshData")); }
+	const placed = addMeshNode(tree, under, where, uploaded.value, material);
+	if (!placed.ok) { return Result.err(bailedAt("placing a piece")); }
+	return Result.ok(placed.value);
+}
+
+function placeBox(
+	block: Box,
+	under: NodeId3D,
+	material: MaterialId,
+): Result<NodeId3D, CampfireError> {
+	const data = try block.geometry();
+	return placeMesh(data, block.placement(), under, material);
+}
+
+function placeGround(root: NodeId3D, material: MaterialId): Result<NodeId3D, CampfireError> {
+	let ground: MeshData = MeshData.empty();
+	const plane = addPlane(ground, GROUND_HALF_SIZE, groundColor());
+	if (!plane.ok) { return Result.err(bailedAt(`the ground, ${plane.error.toString()}`)); }
+	return placeMesh(ground, Transform3D.identity(), root, material);
 }
 
 // The ground, the stones and three leaning logs, each its own piece of local-space geometry
-// with its own place in the tree. Nothing here touches the GPU: the buffers are made when
-// setupDraws hands each piece to the DrawContext, and remade from that same data after a
-// context loss (draw.ms rebuildMeshes).
-function buildScene(): void {
-	layoutStones();
-	let ground: MeshData = MeshData.empty();
-	const plane: Result<int32, MeshError> = addPlane(ground, GROUND_HALF_SIZE, groundColor());
-	if (!plane.ok) {
-		console.log(`campfire: buildScene bailed at the ground, ${plane.error.toString()}`);
-		return;
+// with its own place in the tree. The ground and the stones hang off the root; the logs hang off
+// the group, so their world matrix is the two-level product the flat pieces never exercise.
+function placePieces(
+	root: NodeId3D,
+	lit: MaterialId,
+	ground: MaterialId,
+): Result<void, CampfireError> {
+	const _ground = try placeGround(root, ground);
+	bakedStoneNode = try placeBakedStone(STONES[BAKED_STONE], root, lit);
+	plainStoneNode = try placeBox(STONES[PLAIN_STONE], root, lit);
+	for (let i = PLAIN_STONE + 1; i < (STONES.length as int32); i++) {
+		const _stone = try placeBox(STONES[i], root, lit);
 	}
-	addPiece(ground, Transform3D.identity());
-	for (const block of stones) {
-		let geometry: MeshData = MeshData.empty();
-		const added: Result<int32, MeshError> = addBox(geometry, unplaced(block));
-		if (!added.ok) {
-			console.log(`campfire: buildScene bailed at a stone, ${added.error.toString()}`);
-			return;
-		}
-		addPiece(geometry, placementOf(block));
+	firstLogNode = try placeBox(leaningLog(0), logGroup, lit);
+	for (let i = 1; i < LOGS; i++) {
+		const _log = try placeBox(leaningLog(i), logGroup, lit);
 	}
-	firstLogPiece = pieces.length as int32;
-	for (let i = 0; i < 3; i++) {
-		const yaw: float32 = (i as float32) * 2.094 + 0.4;
-		const logX: float32 = sinf(yaw) * LOG_RING_RADIUS;
-		const logZ: float32 = cosf(yaw) * LOG_RING_RADIUS;
-		const log: Box = {
-			base: { x: logX, y: 0.0, z: logZ },
-			size: { x: 0.16, y: 0.95, z: 0.16 },
-			yaw: yaw,
-			tilt: -0.85,
-			color: LOG_WOOD,
-		};
-		let geometry: MeshData = MeshData.empty();
-		const added: Result<int32, MeshError> = addBox(geometry, unplaced(log));
-		if (!added.ok) {
-			console.log(`campfire: buildScene bailed at a log, ${added.error.toString()}`);
-			return;
-		}
-		addPiece(geometry, placementOf(log));
-	}
+	return Result.ok(null);
 }
 
 function insideStone(x: float32, z: float32): boolean {
-	for (const block of stones) {
+	for (const block of STONES) {
 		const halfX: float32 = block.size.x * 0.5 + 0.15;
 		const halfZ: float32 = block.size.z * 0.5 + 0.15;
 		if (absolute(x - block.base.x) < halfX && absolute(z - block.base.z) < halfZ) {
@@ -856,34 +882,7 @@ function setupDraws(): Result<int32, CampfireError> {
 	fireLight = fire;
 	logGroup = group;
 	setPickable(tree, logGroup, true);
-	for (let i = 0; i < (pieces.length as int32); i++) {
-		if (i == BAKED_STONE) {
-			const placed: Result<int32, CampfireError> =
-				placeBakedStone(pieces[i], placements[i], root, litMaterial);
-			if (!placed.ok) {
-				console.log("campfire: setupDraws bailed at the baked stone");
-				return Result.err(CampfireError.SetupRefused);
-			}
-			continue;
-		}
-		const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, pieces[i]);
-		if (!uploaded.ok) {
-			console.log("campfire: setupDraws bailed at addMeshData");
-			return Result.err(CampfireError.SetupRefused);
-		}
-		// The ground and the stones hang off the root; the logs hang off the group, so their
-		// world matrix is the two-level product the flat pieces never exercise.
-		const under: NodeId3D = i >= firstLogPiece ? logGroup : root;
-		const material: MaterialId = i == 0 ? groundMaterial.value : litMaterial;
-		const placed: Result<NodeId3D, SceneError> =
-			addMeshNode(tree, under, placements[i], uploaded.value, material);
-		if (!placed.ok) {
-			console.log("campfire: setupDraws bailed at placing a piece");
-			return Result.err(CampfireError.SetupRefused);
-		}
-		if (i == firstLogPiece) { firstLogNode = placed.value; }
-		if (i == BAKED_STONE + 1) { plainStoneNode = placed.value; }
-	}
+	try placePieces(root, litMaterial, groundMaterial.value);
 	const grassMeshAdded: Result<MeshId, MeshUploadError> =
 		addMesh(context, GpuMesh.billboards(grassBuffer, grassCount));
 	if (!grassMeshAdded.ok) {
@@ -959,22 +958,20 @@ function groundColor(): Rgba {
 // One stone goes through the vertex-baked path with two identical frames: the image cannot
 // change, and upload, frame swap and the mid-run rebuild all run on it every capture.
 function placeBakedStone(
-	stone: MeshData,
-	where: Transform3D,
+	block: Box,
 	root: NodeId3D,
 	material: MaterialId,
-): Result<int32, CampfireError> {
-	const frames: Vec<MeshData> = [stone, stone];
-	const baked: Result<Vec<MeshId>, AnimationError> = addBakedFrames(context, frames);
-	if (!baked.ok) { return Result.err(CampfireError.SetupRefused); }
+): Result<NodeId3D, CampfireError> {
+	const data = try block.geometry();
+	const frames: Vec<MeshData> = [data, data];
+	const baked = addBakedFrames(context, frames);
+	if (!baked.ok) { return Result.err(bailedAt("the baked stone")); }
 	stoneFrameMeshes = baked.value;
-	const placed: Result<NodeId3D, SceneError> =
-		addMeshNode(tree, root, where, stoneFrameMeshes[0], material);
-	if (!placed.ok) { return Result.err(CampfireError.SetupRefused); }
+	const placed = addMeshNode(tree, root, block.placement(), stoneFrameMeshes[0], material);
+	if (!placed.ok) { return Result.err(bailedAt("placing the baked stone")); }
 	setName(tree, placed.value, "bakedStone");
 	setPickable(tree, placed.value, true);
-	bakedStoneNode = placed.value;
-	return Result.ok(placed.value.index);
+	return Result.ok(placed.value);
 }
 
 enum ParticleSetupError {
@@ -1295,7 +1292,6 @@ export function campfireTap(hostX: float32, hostY: float32): Result<PickHit, Pic
 
 export function initCampfire(): void {
 	gfxSetup();
-	buildScene();
 	buildGrass();
 	buildFlameBuffers();
 	grassImage = buildTuftTexture();
