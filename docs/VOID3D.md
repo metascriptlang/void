@@ -185,7 +185,7 @@ cutoff with the billboard row's explicit cutout idiom; no sampled-depth or pass-
 - **Screen passes** (`screenFx.ms`, from `pass/ScreenFx`, `Copy`, `Outline`). A screen effect is an ordinary `Material` on the `Fullscreen` layout drawn as one item over one triangle, so it goes through the pipeline cache like the scene. Materials now carry four textures and two samplers.
 - **Post pass**, one program (`postFs`): outline from depth + normal edges, depth fog, then palette quantization, which reads only the outlined pixel, so one pass is enough. `features` switches outline, palette and the depth source per frame through uniforms; no switch makes a new pipeline.
 - **Palette LUT** (`palette.ms`). `levels`³ cells (16 by default, up to 32) stored `levels²` × `levels`, cell (r, g, b) at x = r + b·levels, y = g; the post shader rounds each channel to a level and fetches. `fill` maps every cell to the nearest palette color (0xRRGGBB, weighted squared RGB 2:4:3, first wins a tie) into CPU pixels; `upload` sends them to one dynamic image, so a palette swap rewrites pixels and never touches a pipeline. An unfilled LUT is the identity at its level count. `setPalette` fills; the `palette` setting turns it on.
-- **Blit** (`blit.ms`). `lowResView(framebuffer, shortSide, divisor, margin)`: scale = max(1, short side / 360) × divisor, the target covers the framebuffer rounded up to whole texels plus `margin` on every side, the overhang is split between both sides. `withRemainder(x, y, originTopLeft)` adds the camera's snap remainder (true minus snapped position, low-res texels along the camera's right and up, each in [0, 1)) as `remainder × scale` framebuffer pixels; up is −y on D3D11/Metal and +y on GL (`gpu3d originTopLeft`). M4 supplies the remainder and sets `margin: 1`, and adds `texelAt` / `framebufferAt` so the shader's `texel = floor((fragment + offset) / scale)` is written once and the camera reads it back the other way. The blit writes alpha 1.
+- **Blit** (`blit.ms`). `lowResView(framebuffer, shortSide, divisor, margin)`: scale = max(1, short side / 360) × divisor, the target covers the framebuffer rounded up to whole texels plus `margin` on every side, the overhang is split between both sides. `withRemainder(x, y)` adds the camera's snap remainder (true minus snapped position, low-res texels along the camera's right and up, each in [0, 1)) as `remainder × scale` framebuffer pixels; up is −y, as rows run down on every backend since 2026-12-24 (its last parameter, for rows that run up, stays until the callers outside void drop it). M4 supplies the remainder and sets `margin: 1`, and adds `texelAt` / `framebufferAt` so the shader's `texel = floor((fragment + offset) / scale)` is written once and the camera reads it back the other way. The blit writes alpha 1.
 - **Preview** (`PixelArtSettings.preview()`, RENDERER-BRIEF §4.1): half resolution (180×400 at 6× on 1080×2400) and no outline, same palette and pipelines. `postPass: false` goes further: the blit reads the scene color directly, with no outline, fog or palette. Frame rate stays the host's.
 - **Nothing changed** (V6). The core's `needsFrame()` is true after `markChanged` (which the scene calls until M6 tracks its own dirty state) or on a new GPU context; the preset's `needsFrame(view)` adds any setting, look or palette change and a new view (size or sub-pixel offset). `endFrame` clears it.
 - **Acceptance.** With the palette off, a D3D11 readback of the campfire (1280×720, frames 1, 6, 11, 16) is byte-identical to M2 and to the pre-M2 images. With the sample night palette (`CAMPFIRE_PALETTE`, 21 colors) the frames are quantized as expected and stable across runs. Preview, `postPass: false` and `DepthSource.DepthTexture` were each captured and render correctly. The arm64 Android `.so` builds. `campfirePasses.ms` is deleted; the campfire's materials and meshes moved into `campfireScene.ms`, which calls the renderer (`configureCampfire(settings, palette)` selects a configuration for the checks).
@@ -2358,8 +2358,7 @@ Godot's `shadow_opacity` (URG uses 0.8); 1 removes the light. Point lights and b
 not receive. The bias is Heaps' 0.01 in map depth, scaled into the depth the backend stores.
 
 **Per backend.** The world-to-map matrix folds in the NDC-to-texel mapping and the stored depth:
-rows top-down on D3D11, Metal and WebGPU (`originTopLeft`), bottom-up on GL, and `(z + 1) / 2`
-where depth is not zero-to-one. The map is read with `texelFetch` through an `unfilterable_float`
+rows top-down and depth zero-to-one, as every backend has them since 2026-12-24. The map is read with `texelFetch` through an `unfilterable_float`
 image and a `nonfiltering` sampler, the depth-texture path M3 measured for GLES3; the GLSL ES
 output keeps `highp` on the shadow sampler and block. Only the D3D11 path ran.
 
@@ -3352,9 +3351,8 @@ list (`LANGS`, read from `SHDC_LANGUAGES` in `src/shader/program.ms`), so `shade
 program for every declared key; sokol-shdc's `--ifdef` output keeps each backend's text behind its
 own define, so other backends compile nothing more. Every array the headers held before is
 byte-identical (an array-by-array diff); only glsl430 arrays were added. The backend differences the
-renderer must respect were already queried rather than assumed: depth range (one on every backend
-since 2026-12-24, [SHADER-IR.md](SHADER-IR.md)) and row order (`originTopLeft()`, the label's UV, the
-shadow map's rows). No `src/gpu` change.
+renderer must respect were already queried rather than assumed: depth range and row order, each one on every backend
+since 2026-12-24 ([SHADER-IR.md](SHADER-IR.md)). No `src/gpu` change.
 
 **Evidence.** The D3D11 capture bytes are not GL's, so GL is judged as void2d's GL core row is,
 by checks that read their own thresholds: the gate's `gl-core` stage builds `alphaKill`,
@@ -3632,8 +3630,7 @@ Reference checked: Bevy `157e1ce6` `bloom.wesl` `sample_input_13_tap` and
 `bevy_core_pipeline/src/fullscreen_vertex_shader.wesl` `fullscreen_vertex_shader`.
 Bevy's interpolated UV is pixel-centred and top-left; Void's `fullscreenVs` has no UV
 varying, and bloom uses `gl_FragCoord / targetSize`. Framebuffer and texture rows share
-the same backend origin (`src/gpu/door.ms` `originTopLeft`), so GL's bottom-left origin
-needs no extra flip between these passes. Offsets, weights and odd mip rounding agree.
+one origin, so no pass flips. Offsets, weights and odd mip rounding agree.
 No shader or symmetry tolerance changed: the integration probes now reflect indices.
 
 CPU pin `src/test/bloomKernelCheck.ms` runs both odd chains; substituting the old reflected
