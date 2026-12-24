@@ -17,6 +17,7 @@ import {
 	commandField,
 	effectField,
 	vertexField,
+	pointCount,
 	uiInstanceField,
 	uiInstanceWord,
 	spriteInstanceField,
@@ -62,7 +63,7 @@ export struct Recording {
 export function capture(): Recording {
 	const counts: Vec<int32> = [
 		commandCount(), effectCount(), vertexCount(), uiInstanceCount(), spriteInstanceCount(),
-		targetCommandCount(),
+		targetCommandCount(), pointCount(),
 	];
 	let floats: Vec<float64> = [];
 	for (let i: int32 = 0; i < commandCount(); i++) {

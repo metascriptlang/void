@@ -16,6 +16,8 @@ export class JoinPlan {
 export struct ReplaySources {
 	vertex: uint32;
 	vertexBase: int32;
+	index: uint32;
+	indexBase: int32;
 	sprite: uint32;
 	spriteBase: int32;
 	ui: uint32;
@@ -25,7 +27,7 @@ export struct ReplaySources {
 }
 
 export const NO_SOURCES: ReplaySources = {
-	vertex: 0, vertexBase: 0, sprite: 0, spriteBase: 0, ui: 0, uiBase: 0, slot: 0, slotBase: 0,
+	vertex: 0, vertexBase: 0, index: 0, indexBase: 0, sprite: 0, spriteBase: 0, ui: 0, uiBase: 0, slot: 0, slotBase: 0,
 };
 
 class ReplayInput {
@@ -45,7 +47,8 @@ export struct RecordedFrame {
 	blocks: Readonly<Span<float32>>;
 	scopes: Readonly<Span<float32>>;
 	scopeCount: int32;
-	vertices: Readonly<Span<float32>>;
+	points: Readonly<Span<float32>>;
+	indices: Readonly<Span<uint32>>;
 	sprites: Readonly<Span<float32>>;
 	ui: Readonly<Span<uint32>>;
 }

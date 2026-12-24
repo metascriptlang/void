@@ -47,7 +47,7 @@ import {
 	CMD_HOMOGRAPHY, CMD_SHADER, CMD_SHADER_BLOCK, COMMAND_FLOATS, SCOPE_FLOATS,
 } from "../../src/void2d/commandFields";
 import {
-	commandCount, targetCommandCount, effectCount, vertexCount, drawCommandCount,
+	commandCount, targetCommandCount, effectCount, pointCount, vertexCount, drawCommandCount,
 	commandField, targetCommandField, effectField, vertexField, commandView,
 	CMD_KIND, CMD_BREAK, CMD_VERTEX_OFFSET, CMD_VERTEX_COUNT, CMD_BLEND,
 	CMD_SAMPLER, CMD_EFFECT, CMD_CLIP_X, CMD_CLIP_Y, CMD_CLIP_W, CMD_CLIP_H, CMD_RT_MODE,
@@ -72,6 +72,7 @@ import {
 import { InstanceMode } from "../../src/void2d/instance";
 import {
 	Color, Tile, Vec2, rgba, tile, identity2d, emptyBounds, Smooth, vec2, trs2d,
+	whiteTile,
 } from "../../src/void2d/types";
 import { BlendMode } from "../../src/gpu/state";
 import { RenderTarget } from "../../src/gpu/target";
@@ -1310,6 +1311,16 @@ function gradientBars(last: Color): NodeRef {
 			k == 2 ? last : rgba(0.0, 0.0, 1.0, 1.0), 0.35, 0.0, GradientSpace.Srgb));
 	}
 	return bars;
+}
+
+test "a filled rectangle and a tinted picture store each corner once" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	s.add(s.graphics().setAntialias(false).fillRect(4.0, 4.0, 20.0, 10.0, rgba(1.0, 0.0, 0.0, 1.0)));
+	record(s.refOf(s.root), 64.0, 32.0, 1.0);
+	assert vertexCount() == 6 && pointCount() == 4;
+	s.add(s.sprite(whiteTile(8.0, 8.0)).at(30.0, 4.0)).setColorAdd(rgba(0.1, 0.0, 0.0, 0.0));
+	record(s.refOf(s.root), 64.0, 32.0, 1.0);
+	assert vertexCount() == 12 && pointCount() == 8;
 }
 
 test "shapes under one gradient draw as one command, and another gradient starts its own" {

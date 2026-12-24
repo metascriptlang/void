@@ -41,7 +41,7 @@ import {
 	spriteInstanceCount,
 	effectField, effectMatrix,
 	uiInstanceCount, pushUiInstance, pushUiInstancePart, recordUiDraw,
-	resetContext, commandCount, targetCommandCount, effectCount, vertexCount, drawCommandCount,
+	resetContext, commandCount, targetCommandCount, effectCount, vertexCount, pointCount, drawCommandCount,
 	targetDepth, renderTargetScaleNow, beginTargetList, endTargetList,
 	pushVertex as pushVertexRaw, repeatVertex, pushEffect, pushGradientEffect, recordProjectiveDraw, recordClip,
 	recordBlur, commandHomography,
@@ -75,7 +75,9 @@ import {
 when (voidProfiler) {
 	import { profilerSetup, profilerCollect, profilerFrameOpened } from "./frameMarks";
 }
-import { PipelineCache, PipelineStanding, pipelineAhead, pipelineFor } from "../gpu/pipeline";
+import {
+	IndexType, PipelineCache, PipelineStanding, pipelineAhead, pipelineFor,
+} from "../gpu/pipeline";
 import { RenderState, Face, Compare, Blend, BlendMode } from "../gpu/state";
 import { RenderTarget, TargetLayout, SWAPCHAIN_LAYOUT } from "../gpu/target";
 import { fbWidth, fbHeight } from "../host/gpu";
@@ -109,16 +111,27 @@ export function premultipliedBlend(mode: BlendMode): RenderState {
 	};
 }
 
-// The batcher draws these programs' instances over its indexed four-corner unit quad.
-function readsUnitQuad(program: int32): boolean {
-	return program == (Program2D.Sprite as int32) || program == (Program2D.Ui as int32) ||
-		program == (Program2D.SpritePlain as int32) || program == (Program2D.UiPlain as int32);
+// The batcher draws the instanced programs over its four-corner unit quad and a mesh by the frame's
+// own indices; the blur and a joined sprite run take their six vertices in order.
+function indexTypeOf(program: Program2D): IndexType {
+	return match (program) {
+		Program2D.Sprite => IndexType.Uint16,
+		Program2D.Ui => IndexType.Uint16,
+		Program2D.SpritePlain => IndexType.Uint16,
+		Program2D.UiPlain => IndexType.Uint16,
+		Program2D.Vertex => IndexType.Uint32,
+		Program2D.VertexPlain => IndexType.Uint32,
+		Program2D.VertexProjective => IndexType.Uint32,
+		Program2D.Blur => IndexType.None,
+		Program2D.SpriteMulti => IndexType.None,
+		Program2D.SpriteMultiPlain => IndexType.None,
+	};
 }
 
 struct SlotPipeline {
 	program: int32;
 	layout: int32;
-	indexed: boolean;
+	indices: IndexType;
 	state: RenderState;
 	targets: TargetLayout;
 }
@@ -128,7 +141,7 @@ function slotPipeline(slot: int32): SlotPipeline {
 	return {
 		program: shaderProgramBase(slot / PIPELINE_SLOTS) + program,
 		layout: layoutBase + program,
-		indexed: readsUnitQuad(program),
+		indices: indexTypeOf(program as Program2D),
 		state: premultipliedBlend((slot % BLEND_MODES) as BlendMode),
 		targets: (slot / BLEND_MODES) % 2 == 1 ? OFFSCREEN_LAYOUT : SWAPCHAIN_LAYOUT,
 	};
@@ -146,7 +159,9 @@ function resolvePipelines(): void {
 	for (let slot: int32 = 0; slot < slots; slot++) {
 		if (resolvedPipelines[slot] || !pipelineWanted(slot)) { continue; }
 		const p = slotPipeline(slot);
-		void2dSetPipeline(slot, pipelineFor(pipelines, p.program, p.layout, p.indexed, p.state, p.targets));
+		void2dSetPipeline(slot, pipelineFor(
+			pipelines, p.program, p.layout, p.indices != IndexType.None, p.state, p.targets, p.indices,
+		));
 		resolvedPipelines[slot] = true;
 	}
 }
@@ -154,7 +169,10 @@ function resolvePipelines(): void {
 // Whether the slot's pipeline is left to be made here, by resolvePipelines.
 function prepareSlot(slot: int32): boolean {
 	const p = slotPipeline(slot);
-	if (pipelineAhead(pipelines, p.program, p.layout, p.indexed, p.state, p.targets) == PipelineStanding.Waits) { return false; }
+	const standing: PipelineStanding = pipelineAhead(
+		pipelines, p.program, p.layout, p.indices != IndexType.None, p.state, p.targets, p.indices,
+	);
+	if (standing == PipelineStanding.Waits) { return false; }
 	wantPipelineSlot(slot);
 	return true;
 }
@@ -313,6 +331,7 @@ export function paintIndex(): PaintIndex {
 		commands: l.commandTotal,
 		effects: l.effectTotal,
 		blocks: l.blockTotal,
+		points: l.pointTotal,
 		vertices: l.vertexTotal,
 		uiInstances: l.uiInstanceTotal,
 		spriteInstances: l.spriteInstanceTotal,
@@ -346,6 +365,7 @@ export function resumePaint(p: PaintIndex): void {
 	l.commandTotal = p.commands;
 	l.effectTotal = p.effects;
 	l.blockTotal = p.blocks;
+	l.pointTotal = p.points;
 	l.vertexTotal = p.vertices;
 	l.uiInstanceTotal = p.uiInstances;
 	l.spriteInstanceTotal = p.spriteInstances;
@@ -420,6 +440,7 @@ export function carried(pi: PaintIndex, first: PaintIndex, at: PaintIndex): Pain
 		commands: pi.commands - first.commands + at.commands,
 		effects: pi.effects - first.effects + at.effects,
 		blocks: pi.blocks - first.blocks + at.blocks,
+		points: pi.points - first.points + at.points,
 		vertices: pi.vertices - first.vertices + at.vertices,
 		uiInstances: pi.uiInstances - first.uiInstances + at.uiInstances,
 		spriteInstances: pi.spriteInstances - first.spriteInstances + at.spriteInstances,
@@ -630,7 +651,7 @@ export function flushTargets(): void {
 			l.commands, commandCount(), l.targetCommands, targets,
 			l.effects, effectCount(), l.blocks,
 			l.scopeValues, l.scopeTotal,
-			l.vertices, vertexCount(),
+			l.points, pointCount(), l.indices, vertexCount(),
 			l.spriteInstances, spriteInstanceCount(),
 			l.uiInstances, uiInstanceCount(),
 		);
@@ -639,7 +660,7 @@ export function flushTargets(): void {
 			l.id, l.commands, commandCount(), l.targetCommands, targets,
 			l.effects, effectCount(), l.blocks,
 			l.scopeValues, l.scopeTotal,
-			l.vertices, vertexCount(), l.uploadAll || l.dirtyVertices,
+			l.points, pointCount(), l.indices, vertexCount(), l.uploadAll || l.dirtyVertices,
 			l.spriteInstances, spriteInstanceCount(), l.uploadAll || l.dirtySprites,
 			l.uiInstances, uiInstanceCount(),
 			l.dirtyUi, l.uploadAll ? -1 : l.dirtyUiTotal,
@@ -798,7 +819,7 @@ function replayScreen(l: DrawContext2D, from: int32, to: int32): void {
 		l.commands[from * COMMAND_FLOATS..to * COMMAND_FLOATS], to - from, from,
 		l.effects, effectCount(), l.blocks,
 		l.scopeValues, l.scopeTotal,
-		l.vertices, l.spriteInstances, l.uiInstances,
+		l.points, l.indices, l.spriteInstances, l.uiInstances,
 		l.fbW, l.fbH, covered ? l.openingInstances : 0,
 	);
 }
@@ -1328,11 +1349,11 @@ function quad(
 	useRun(Pipeline.Vertex, view, premultiplied, blend);
 	const x1: float32 = x + w;
 	const y1: float32 = y + h;
-	pushVertex(x, y, u0, v0, c.r, c.g, c.b, c.a);
+	const near: int32 = pushVertex(x, y, u0, v0, c.r, c.g, c.b, c.a);
 	pushVertex(x1, y, u1, v0, c.r, c.g, c.b, c.a);
-	pushVertex(x1, y1, u1, v1, c.r, c.g, c.b, c.a);
-	pushVertex(x, y, u0, v0, c.r, c.g, c.b, c.a);
-	pushVertex(x1, y1, u1, v1, c.r, c.g, c.b, c.a);
+	const far: int32 = pushVertex(x1, y1, u1, v1, c.r, c.g, c.b, c.a);
+	repeatVertex(near);
+	repeatVertex(far);
 	pushVertex(x, y1, u0, v1, c.r, c.g, c.b, c.a);
 }
 
@@ -1646,11 +1667,11 @@ function quad4(
 	u0: float32, v0: float32, u1: float32, v1: float32, color: Color,
 ): void {
 	useRun(Pipeline.Vertex, view, premultiplied, blend);
-	pushVertex(a.x, a.y, u0, v0, color.r, color.g, color.b, color.a);
+	const near: int32 = pushVertex(a.x, a.y, u0, v0, color.r, color.g, color.b, color.a);
 	pushVertex(b.x, b.y, u1, v0, color.r, color.g, color.b, color.a);
-	pushVertex(c.x, c.y, u1, v1, color.r, color.g, color.b, color.a);
-	pushVertex(a.x, a.y, u0, v0, color.r, color.g, color.b, color.a);
-	pushVertex(c.x, c.y, u1, v1, color.r, color.g, color.b, color.a);
+	const far: int32 = pushVertex(c.x, c.y, u1, v1, color.r, color.g, color.b, color.a);
+	repeatVertex(near);
+	repeatVertex(far);
 	pushVertex(d.x, d.y, u0, v1, color.r, color.g, color.b, color.a);
 }
 

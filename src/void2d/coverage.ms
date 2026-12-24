@@ -7,6 +7,8 @@ import {
 } from "./commandFields";
 
 export const INITIAL_BUFFER_BYTES: int32 = 1 << 20;
+// A vertex is drawn by 4 bytes of index and stored in 32.
+export const INITIAL_INDEX_BYTES: int32 = INITIAL_BUFFER_BYTES / 8;
 export const MAX_BUFFER_BYTES: int32 = 192 << 20;
 const COVER_MAX_VERTS: int32 = 12;
 const INT32_LOW: int32 = -2147483648;
@@ -36,10 +38,12 @@ export function scissorMax(edge: float32, scale: float32): int32 {
 }
 
 // max(2x, next power of two), no shrink, 0 past the cap.
-export function growthTarget(have: int32, need: int32): int32 {
+export function growthTarget(
+	have: int32, need: int32, initial: int32 = INITIAL_BUFFER_BYTES,
+): int32 {
 	if (need > MAX_BUFFER_BYTES) { return 0; }
 	if (need <= have) { return have; }
-	let want: int32 = have > 0 ? have * 2 : INITIAL_BUFFER_BYTES;
+	let want: int32 = have > 0 ? have * 2 : initial;
 	while (want < need) { want *= 2; }
 	if (want > MAX_BUFFER_BYTES) { want = MAX_BUFFER_BYTES; }
 	return want;

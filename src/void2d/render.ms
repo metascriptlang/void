@@ -2063,7 +2063,7 @@ function remapLaneRows(s: Scene2D, parent: int32, c0: int32, c1: int32): void {
 		const past: PaintIndex = match (pipeline) {
 			Pipeline.Sprite => ({ ...placed, spriteInstances: moved + count }),
 			Pipeline.Ui => ({ ...placed, uiInstances: moved + count }),
-			Pipeline.Vertex => ({ ...placed, vertices: moved + count }),
+			Pipeline.Vertex => ({ ...placed, points: end.points, vertices: moved + count }),
 		};
 		recordPaint(r, placed, past);
 	}

@@ -3,6 +3,7 @@ class BatchFrame {
 	serial: int32 = 0;
 	dpiScale: float32 = 1.0;
 	vertexBytes: int32 = 0;
+	indexBytes: int32 = 0;
 	draws: int32 = 0;
 	uploads: int32 = 0;
 	uploadBytes: int32 = 0;

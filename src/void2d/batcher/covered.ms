@@ -153,10 +153,10 @@ export function coverSpriteRun(
 export function coverVertexRun(
 	cmd: Readonly<Span<float32>>, count: int32, view: uint32, pass: ReplayPass, data: RecordedFrame,
 ): void {
-	const vertices: Readonly<Span<float32>> = data.vertices;
-	if (vertices.length == 0) { return; }
+	const points: Readonly<Span<float32>> = data.points;
+	if (points.length == 0) { return; }
 	const run: CoveredRun = coveredRun(cmd, pass, data);
-	const first: int32 = field(cmd, CMD_VERTEX_OFFSET) * VERTEX_FLOATS;
+	const first: int32 = field(cmd, CMD_VERTEX_OFFSET);
 	const plain: boolean = view == device.whiteView && field(cmd, CMD_EFFECT) < 0 &&
 		run.opaqueBlend;
 	const m: Homography2D = commandHomography(cmd, 0);
@@ -165,16 +165,16 @@ export function coverVertexRun(
 		let opaque: boolean = plain;
 		let seen: boolean = true;
 		for (let k: int32 = 0; k < 3; k++) {
-			const p: int32 = first + (i + k) * VERTEX_FLOATS;
-			const x: float32 = vertices[p];
-			const y: float32 = vertices[p + 1];
+			const p: int32 = (data.indices[first + i + k] as int32) * VERTEX_FLOATS;
+			const x: float32 = points[p];
+			const y: float32 = points[p + 1];
 			const w: float32 = m.g * x + m.h * y + m.i;
 			if (!(w > 0.0)) { seen = false; }
 			const px: float64 = ((m.a * x + m.c * y + m.tx) / w) as float64;
 			const py: float64 = ((m.b * x + m.d * y + m.ty) / w) as float64;
 			triangle[k * 2] = (px + run.shiftX) * run.scale;
 			triangle[k * 2 + 1] = (py + run.shiftY) * run.scale;
-			if (vertices[p + 7] < 1.0) { opaque = false; }
+			if (points[p + 7] < 1.0) { opaque = false; }
 		}
 		if (seen) { addCoverage(clippedArea(triangle[0..6], 3, run.rect), opaque); }
 	}

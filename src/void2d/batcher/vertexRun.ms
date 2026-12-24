@@ -58,7 +58,7 @@ export function drawVertexRun(
 	const program: int32 = commandProgram(PROGRAM_VERTEX, cmd, 0);
 	pipelineChanged(commandPipeline(cmd, program, pass));
 	const from: ReplaySources = replay.sources;
-	startBindings(from.vertex, from.vertexBase, 0, 0, 0);
+	startBindings(from.vertex, from.vertexBase, 0, 0, from.index);
 	applyRunBindings(cmd, program, view, data.blocks);
 	ensureScissor(cmd, pass, data);
 	if (!drawsLikeLast(cmd, view, data.effects)) {
@@ -70,7 +70,7 @@ export function drawVertexRun(
 		keepDrawn(cmd, view);
 	}
 	applyShaderBlock(cmd, program, data.blocks);
-	doorDraw(field(cmd, CMD_VERTEX_OFFSET), count, 1);
+	doorDraw(from.indexBase / 4 + field(cmd, CMD_VERTEX_OFFSET), count, 1);
 	frame.draws++;
 	when (voidProfiler) { coverVertexRun(cmd, count, view, pass, data); }
 }

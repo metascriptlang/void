@@ -8,8 +8,9 @@
 // GPU at all (docs/TESTING.md "T1").
 //
 // The streams:
-//   - `vertices`, 8 floats per vertex (x y u v r g b a) in WORLD space, shared by every
-//     command in the frame, so the whole frame is one upload and a command is a range.
+//   - `points`, 8 floats per vertex (x y u v r g b a) in WORLD space, each stored once, and
+//     `indices`, the points a triangle list draws, as h2d.Graphics keeps them (Graphics.hx:33).
+//     A command, a lane and a node's range count the indices, "vertices" in their names.
 //   - `uiInstances` and `spriteInstances`, P2's two instance streams, in LOCAL space with the
 //     affine carried per instance — which is what lets the SDF be re-derived in local space
 //     and survive rotation. Separate rather than one wide record, because guardrail 8 says a
@@ -329,6 +330,7 @@ export struct PaintIndex {
 	commands: int32;
 	effects: int32;
 	blocks: int32;
+	points: int32;
 	vertices: int32;
 	uiInstances: int32;
 	spriteInstances: int32;
@@ -359,7 +361,7 @@ export struct ScopeRecord {
 }
 
 export const NO_PAINT: PaintIndex = {
-	commands: 0, effects: 0, blocks: 0, vertices: 0, uiInstances: 0, spriteInstances: 0,
+	commands: 0, effects: 0, blocks: 0, points: 0, vertices: 0, uiInstances: 0, spriteInstances: 0,
 	runOpen: false, runStart: 0, pipeline: Pipeline.Vertex, reason: BreakReason.First, view: 0,
 	blend: BlendMode.Alpha, sampler: 0, effect: NO_EFFECT, shader: NO_SHADER, block: 0,
 	mask: NO_MASK,
@@ -374,7 +376,8 @@ export interface DrawContext2D {
 	commands: Vec<float32>;
 	effects: Vec<float32>;
 	blocks: Vec<float32>;
-	vertices: Vec<float32>;
+	points: Vec<float32>;
+	indices: Vec<uint32>;
 	uiInstances: Vec<uint32>;
 	spriteInstances: Vec<float32>;
 	targetCommands: Vec<float32>;
@@ -382,6 +385,7 @@ export interface DrawContext2D {
 	targetCommandTotal: int32;
 	effectTotal: int32;
 	blockTotal: int32;
+	pointTotal: int32;
 	vertexTotal: int32;
 	uiInstanceTotal: int32;
 	spriteInstanceTotal: int32;
@@ -512,7 +516,8 @@ export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 		commands: new Array(COMMAND_FLOATS),
 		effects: new Array(EFFECT_FLOATS),
 		blocks: new Array(SHADER_BLOCK_FLOATS),
-		vertices: new Array(VERTEX_FLOATS),
+		points: new Array(VERTEX_FLOATS),
+		indices: [],
 		uiInstances: new Array(UI_WORDS),
 		spriteInstances: new Array(REC_SPRITE_FLOATS),
 		targetCommands: new Array(COMMAND_FLOATS),
@@ -520,6 +525,7 @@ export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 		targetCommandTotal: 0,
 		effectTotal: 0,
 		blockTotal: 0,
+		pointTotal: 0,
 		vertexTotal: 0,
 		uiInstanceTotal: 0,
 		spriteInstanceTotal: 0,
@@ -641,6 +647,7 @@ export function resetContext(): void {
 	activeContext.targetCommandTotal = 0;
 	activeContext.effectTotal = 0;
 	activeContext.blockTotal = 0;
+	activeContext.pointTotal = 0;
 	activeContext.vertexTotal = 0;
 	activeContext.uiInstanceTotal = 0;
 	activeContext.spriteInstanceTotal = 0;
@@ -786,9 +793,10 @@ export function uploaded(): void {
 export function saveRange(a: PaintIndex, b: PaintIndex): void {
 	const ui: int32 = (b.uiInstances - a.uiInstances) * UI_WORDS;
 	const sprites: int32 = (b.spriteInstances - a.spriteInstances) * REC_SPRITE_FLOATS;
-	const vertices: int32 = (b.vertices - a.vertices) * VERTEX_FLOATS;
-	growWords(activeContext.savedUi, ui);
-	growTo(activeContext.saved, sprites + vertices);
+	const points: int32 = (b.points - a.points) * VERTEX_FLOATS;
+	const indices: int32 = b.vertices - a.vertices;
+	growWords(activeContext.savedUi, ui + indices);
+	growTo(activeContext.saved, sprites + points);
 	if (ui > 0) {
 		copyWords(activeContext.savedUi, 0, activeContext.uiInstances, a.uiInstances * UI_WORDS,
 			ui);
@@ -797,9 +805,12 @@ export function saveRange(a: PaintIndex, b: PaintIndex): void {
 		copyFloats(activeContext.saved, 0, activeContext.spriteInstances,
 			a.spriteInstances * REC_SPRITE_FLOATS, sprites);
 	}
-	if (vertices > 0) {
-		copyFloats(activeContext.saved, sprites, activeContext.vertices, a.vertices * VERTEX_FLOATS,
-			vertices);
+	if (points > 0) {
+		copyFloats(activeContext.saved, sprites, activeContext.points, a.points * VERTEX_FLOATS,
+			points);
+	}
+	if (indices > 0) {
+		copyWords(activeContext.savedUi, ui, activeContext.indices, a.vertices, indices);
 	}
 }
 
@@ -892,9 +903,14 @@ export function noteRange(a: PaintIndex, b: PaintIndex): void {
 		a.spriteInstances * REC_SPRITE_FLOATS, sprites, 1) !== null) {
 		activeContext.dirtySprites = true;
 	}
-	const vertices: int32 = (b.vertices - a.vertices) * VERTEX_FLOATS;
-	if (vertices > 0 && firstDiff(activeContext.saved, sprites, activeContext.vertices,
-		a.vertices * VERTEX_FLOATS, vertices, 1) !== null) {
+	const points: int32 = (b.points - a.points) * VERTEX_FLOATS;
+	if (points > 0 && firstDiff(activeContext.saved, sprites, activeContext.points,
+		a.points * VERTEX_FLOATS, points, 1) !== null) {
+		activeContext.dirtyVertices = true;
+	}
+	const indices: int32 = b.vertices - a.vertices;
+	if (indices > 0 && firstDiff(activeContext.savedUi, ui * UI_WORDS, activeContext.indices,
+		a.vertices, indices, 1) !== null) {
 		activeContext.dirtyVertices = true;
 	}
 }
@@ -920,7 +936,9 @@ export function shaderBlockCount(): int32 { return activeContext.blockTotal; }
 export function shaderBlockField(row: int32, field: int32): float32 {
 	return activeContext.blocks[row * SHADER_BLOCK_FLOATS + field];
 }
+// Vertices drawn, three a triangle; pointCount is how many different ones are stored for them.
 export function vertexCount(): int32 { return activeContext.vertexTotal; }
+export function pointCount(): int32 { return activeContext.pointTotal; }
 
 export function commandField(index: int32, field: int32): float32 {
 	return activeContext.commands[index * COMMAND_FLOATS + field];
@@ -952,7 +970,7 @@ export function effectMatrix(index: int32): Mat4 {
 }
 
 export function vertexField(index: int32, field: int32): float32 {
-	return activeContext.vertices[index * VERTEX_FLOATS + field];
+	return activeContext.points[(activeContext.indices[index] as int32) * VERTEX_FLOATS + field];
 }
 
 // Grown in place and never shrunk, so a frame that peaked once does not reallocate again.
@@ -984,11 +1002,19 @@ export function copyPainted(old: DrawContext2D, a: PaintIndex, b: PaintIndex): v
 	}
 	const vertices: int32 = b.vertices - a.vertices;
 	if (vertices > 0) {
-		const to: int32 = activeContext.vertexTotal * VERTEX_FLOATS;
-		const from: int32 = a.vertices * VERTEX_FLOATS;
-		growTo(activeContext.vertices, to + vertices * VERTEX_FLOATS);
-		copyFloats(activeContext.vertices, to, old.vertices, from, vertices * VERTEX_FLOATS);
-		activeContext.vertexTotal = activeContext.vertexTotal + vertices;
+		const shift: int32 = activeContext.pointTotal - a.points;
+		const points: int32 = b.points - a.points;
+		const to: int32 = activeContext.pointTotal * VERTEX_FLOATS;
+		growTo(activeContext.points, to + points * VERTEX_FLOATS);
+		copyFloats(activeContext.points, to, old.points, a.points * VERTEX_FLOATS,
+			points * VERTEX_FLOATS);
+		activeContext.pointTotal = activeContext.pointTotal + points;
+		const at: int32 = activeContext.vertexTotal;
+		growWords(activeContext.indices, at + vertices);
+		for (let k: int32 = 0; k < vertices; k++) {
+			activeContext.indices[at + k] = ((old.indices[a.vertices + k] as int32) + shift) as uint32;
+		}
+		activeContext.vertexTotal = at + vertices;
 	}
 }
 
@@ -1043,6 +1069,15 @@ function vertexSlot(): int32 {
 	}
 	const at: int32 = activeContext.spill.vertices;
 	activeContext.spill = { ...activeContext.spill, vertices: at + 1 };
+	return at;
+}
+
+function pointSlot(): int32 {
+	if (!activeContext.limited || activeContext.pointTotal < activeContext.limit.points) {
+		return activeContext.pointTotal;
+	}
+	const at: int32 = activeContext.spill.points;
+	activeContext.spill = { ...activeContext.spill, points: at + 1 };
 	return at;
 }
 
@@ -1127,7 +1162,7 @@ function packColor(c: Color): uint32 {
 		((packChannel(c.a) as uint32) << 24);
 }
 
-// Append one vertex to the frame's stream and answer where it was written, for repeatVertex.
+// Draw one more vertex: its record goes to `points`, and the answer names it for repeatVertex.
 export function pushVertex(
 	x: float32,
 	y: float32,
@@ -1138,21 +1173,20 @@ export function pushVertex(
 	b: float32,
 	a: float32,
 ): int32 {
-	const slot: int32 = vertexSlot();
-	const base: int32 = slot * VERTEX_FLOATS;
-	growTo(activeContext.vertices, base + VERTEX_FLOATS);
+	const point: int32 = pointSlot();
+	const base: int32 = point * VERTEX_FLOATS;
+	growTo(activeContext.points, base + VERTEX_FLOATS);
 	const record: float32[8] = [x, y, u, v, r, g, b, a];
-	copyFloats(activeContext.vertices, base, record, 0, VERTEX_FLOATS);
-	activeContext.vertexTotal = activeContext.vertexTotal + 1;
-	return slot;
+	copyFloats(activeContext.points, base, record, 0, VERTEX_FLOATS);
+	activeContext.pointTotal = activeContext.pointTotal + 1;
+	repeatVertex(point);
+	return point;
 }
 
-export function repeatVertex(slot: int32): void {
-	const base: int32 = vertexSlot() * VERTEX_FLOATS;
-	growTo(activeContext.vertices, base + VERTEX_FLOATS);
-	copyFloats(
-		activeContext.vertices, base, activeContext.vertices, slot * VERTEX_FLOATS, VERTEX_FLOATS,
-	);
+export function repeatVertex(point: int32): void {
+	const at: int32 = vertexSlot();
+	growWords(activeContext.indices, at + 1);
+	activeContext.indices[at] = point as uint32;
 	activeContext.vertexTotal = activeContext.vertexTotal + 1;
 }
 
@@ -1861,7 +1895,7 @@ function recordWidth(pipeline: Pipeline): int32 {
 	return match (pipeline) {
 		Pipeline.Sprite => REC_SPRITE_FLOATS,
 		Pipeline.Ui => UI_WORDS,
-		Pipeline.Vertex => VERTEX_FLOATS,
+		Pipeline.Vertex => 1,
 	};
 }
 
@@ -1919,10 +1953,10 @@ function permuteStream(pipeline: Pipeline, lo: int32, c0: int32): void {
 	const total: int32 = streamTotal(pipeline);
 	if (total <= lo) { return; }
 	const span: int32 = (total - lo) * width;
-	if (pipeline == Pipeline.Ui) {
-		growWords(activeContext.laneScratchUi, span);
-	} else {
+	if (pipeline == Pipeline.Sprite) {
 		growTo(activeContext.laneScratch, span);
+	} else {
+		growWords(activeContext.laneScratchUi, span);
 	}
 	let covered: int32 = 0;
 	for (const src of activeContext.laneOrder) {
@@ -1945,7 +1979,7 @@ function permuteStream(pipeline: Pipeline, lo: int32, c0: int32): void {
 			copyWords(activeContext.laneScratchUi, 0, activeContext.uiInstances, lo * width, span);
 		},
 		Pipeline.Vertex => {
-			copyFloats(activeContext.laneScratch, 0, activeContext.vertices, lo * width, span);
+			copyWords(activeContext.laneScratchUi, 0, activeContext.indices, lo * width, span);
 		},
 	}
 	for (const src of activeContext.laneOrder) {
@@ -1962,7 +1996,7 @@ function permuteStream(pipeline: Pipeline, lo: int32, c0: int32): void {
 				copyWords(activeContext.uiInstances, to, activeContext.laneScratchUi, from, n);
 			},
 			Pipeline.Vertex => {
-				copyFloats(activeContext.vertices, to, activeContext.laneScratch, from, n);
+				copyWords(activeContext.indices, to, activeContext.laneScratchUi, from, n);
 			},
 		}
 	}
@@ -2332,6 +2366,15 @@ test "vertices land where the offset says" {
 	assert vertexField(0, 3) == 0.5;
 	assert vertexField(0, 4) == 0.125;
 	assert vertexField(0, 7) == 0.875;
+}
+
+test "a vertex drawn twice is stored once" {
+	resetContext();
+	pushVertex(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+	const point: int32 = pushVertex(3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+	repeatVertex(point);
+	assert vertexCount() == 3 && pointCount() == 2;
+	assert vertexField(1, 0) == 3.0 && vertexField(2, 0) == 3.0;
 }
 
 test "drawCommandCount counts draws and not scissors" {

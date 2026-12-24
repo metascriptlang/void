@@ -1,7 +1,7 @@
 import {
-	DOOR_BUFFER_VERTEX, doorUpdateBufferOf, doorUpdateBufferRangeOf,
+	DOOR_BUFFER_INDEX, DOOR_BUFFER_VERTEX, doorUpdateBufferOf, doorUpdateBufferRangeOf,
 } from "../../gpu/doorGpu.ms";
-import { growthTarget } from "../coverage";
+import { INITIAL_BUFFER_BYTES, INITIAL_INDEX_BYTES, growthTarget } from "../coverage";
 import { UI_STRIDE, UI_WORDS } from "../instanceLayout";
 import { frame } from "./frame";
 import { fail } from "./command";
@@ -13,11 +13,12 @@ export const LIST_VERTEX: int32 = 0;
 export const LIST_SPRITE: int32 = 1;
 export const LIST_UI: int32 = 2;
 const LIST_SLOT: int32 = 3;
-const LIST_BUFFERS: int32 = 4;
+export const LIST_INDEX: int32 = 4;
+const LIST_BUFFERS: int32 = 5;
 
 export class DisplayList {
-	buf: uint32[] = [0, 0, 0, 0];
-	cap: int32[] = [0, 0, 0, 0];
+	buf: uint32[] = [0, 0, 0, 0, 0];
+	cap: int32[] = [0, 0, 0, 0, 0];
 	slots: Vec<float32> = [];
 	updatedFrame: int32 = -1;
 	stale: boolean = false;
@@ -57,10 +58,15 @@ export function forgetLists(): void {
 
 export function ensureListBuffer(l: DisplayList, which: int32, bytes: int32): boolean {
 	if (l.buf[which] != 0 && bytes <= l.cap[which]) { return true; }
-	const want: int32 = growthTarget(l.cap[which], bytes);
+	const indices: boolean = which == LIST_INDEX;
+	const want: int32 = growthTarget(
+		l.cap[which], bytes, indices ? INITIAL_INDEX_BYTES : INITIAL_BUFFER_BYTES,
+	);
 	if (want == 0) { return false; }
 	if (l.buf[which] != 0 && !retireBuffer(l.buf[which])) { return false; }
-	l.buf[which] = makeBuffer(DOOR_BUFFER_VERTEX, want, "display list");
+	l.buf[which] = makeBuffer(
+		indices ? DOOR_BUFFER_INDEX : DOOR_BUFFER_VERTEX, want, "display list",
+	);
 	l.cap[which] = want;
 	return true;
 }

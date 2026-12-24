@@ -75,6 +75,7 @@ export function void2dFrameBegin(): void {
 	frame.uploads = 0;
 	frame.uploadBytes = 0;
 	frame.vertexBytes = 0;
+	frame.indexBytes = 0;
 	startPageUploads();
 }
 
