@@ -12,7 +12,7 @@ import {
 	labelOf,
 	labelText,
 	refuse,
-	stopOnUnportedShaderBindings,
+	stopOnUnportedMultisampledBindings,
 	stopOnUnportedShaderBytecode,
 } from "../types.ms";
 import { entryPoint } from "../validate/shader.ms";
@@ -79,7 +79,7 @@ function createModule(code: string, label: string | null): Ptr<WgModuleImpl> {
 }
 
 export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescriptor): void {
-	stopOnUnportedShaderBindings("wgpu", descriptor);
+	stopOnUnportedMultisampledBindings("wgpu", descriptor);
 	stopOnUnportedShaderBytecode("wgpu", descriptor);
 	const compute = descriptor.computeCode != "";
 	let slot: ShaderSlot = {};

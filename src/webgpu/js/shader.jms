@@ -6,7 +6,7 @@ import {
 	GPU_MAX_SHADER_BINDINGS,
 	bindingKind,
 	refuse,
-	stopOnUnportedShaderBindings,
+	stopOnUnportedMultisampledBindings,
 	stopOnUnportedShaderBytecode,
 } from "../types.ms";
 import { entryPoint } from "../validate/shader.ms";
@@ -144,7 +144,7 @@ export function createShaderModule(
 	id: uint32,
 	descriptor: GPUShaderModuleDescriptor,
 ): void {
-	stopOnUnportedShaderBindings("js", descriptor);
+	stopOnUnportedMultisampledBindings("js", descriptor);
 	stopOnUnportedShaderBytecode("js", descriptor);
 	let slot: ShaderSlot = {
 		vertex: NONE,

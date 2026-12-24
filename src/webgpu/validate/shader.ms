@@ -215,8 +215,7 @@ export function shaderBindingsRefusal(
 	stopOnUnportedMultisampledBindings(backend, descriptor);
 }
 
-// A backend that samples depth bindings and comparison samplers, as GL does through its
-// sampler objects' compare mode, refuses only a multisampled binding.
+// A backend that samples depth bindings and comparison samplers refuses only a multisampled binding.
 @noinline export function stopOnUnportedMultisampledBindings(
 	backend: string,
 	descriptor: GPUShaderModuleDescriptor,

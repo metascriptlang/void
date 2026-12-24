@@ -290,6 +290,7 @@ export function sampleType(sample: string): WGPUTextureSampleType {
 	return match (sample) {
 		"" | "float" => WGPUTextureSampleType.Float,
 		"unfilterable-float" => WGPUTextureSampleType.UnfilterableFloat,
+		"depth" => WGPUTextureSampleType.Depth,
 		"sint" => WGPUTextureSampleType.Sint,
 		"uint" => WGPUTextureSampleType.Uint,
 		_ => stopOnMember("GPUShaderBinding.sampleType", sample),
@@ -311,6 +312,7 @@ export function samplerType(sampler: string): WGPUSamplerBindingType {
 	return match (sampler) {
 		"filtering" => WGPUSamplerBindingType.Filtering,
 		"non-filtering" => WGPUSamplerBindingType.NonFiltering,
+		"comparison" => WGPUSamplerBindingType.Comparison,
 		_ => stopOnMember("GPUShaderBinding.samplerType", sampler),
 	};
 }

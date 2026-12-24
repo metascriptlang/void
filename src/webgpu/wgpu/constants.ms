@@ -98,6 +98,7 @@ export enum WGPUStorageTextureAccess {
 export enum WGPUTextureSampleType {
 	Float = 2,
 	UnfilterableFloat = 3,
+	Depth = 4,
 	Sint = 5,
 	Uint = 6,
 }
@@ -105,6 +106,7 @@ export enum WGPUTextureSampleType {
 export enum WGPUSamplerBindingType {
 	Filtering = 2,
 	NonFiltering = 3,
+	Comparison = 4,
 }
 
 export enum WGPUTextureAspect {
@@ -375,10 +377,12 @@ const MIRRORED_CONSTANTS: int32[] = [
 	WGPUStorageTextureAccess.ReadWrite as int32,
 	WGPUTextureSampleType.Float as int32,
 	WGPUTextureSampleType.UnfilterableFloat as int32,
+	WGPUTextureSampleType.Depth as int32,
 	WGPUTextureSampleType.Sint as int32,
 	WGPUTextureSampleType.Uint as int32,
 	WGPUSamplerBindingType.Filtering as int32,
 	WGPUSamplerBindingType.NonFiltering as int32,
+	WGPUSamplerBindingType.Comparison as int32,
 	WGPUTextureAspect.All as int32,
 	WGPUTextureAspect.DepthOnly as int32,
 	WGPULoadOp.Load as int32,

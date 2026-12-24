@@ -192,7 +192,7 @@ export function storeOp(op: string | null, index: int32, field: string): string 
 export function sampleType(sample: string): string {
 	return match (sample) {
 		"" | "float" => "float",
-		"unfilterable-float" | "sint" | "uint" => sample,
+		"unfilterable-float" | "depth" | "sint" | "uint" => sample,
 		_ => stopOnMember("GPUShaderBinding.sampleType", sample),
 	};
 }
@@ -207,7 +207,7 @@ export function bindingViewDimension(dimension: string): string {
 
 export function samplerType(sampler: string): string {
 	return match (sampler) {
-		"filtering" | "non-filtering" => sampler,
+		"filtering" | "non-filtering" | "comparison" => sampler,
 		_ => stopOnMember("GPUShaderBinding.samplerType", sampler),
 	};
 }
