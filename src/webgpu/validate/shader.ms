@@ -191,31 +191,6 @@ export function shaderBindingsRefusal(
 
 // A backend that has not ported a descriptor member calls the helper for its descriptor: a member
 // at WebGPU's default passes, any other value stops naming the member, the value and the backend.
-// PENDING3D: pcf5-comparison-sampler
-@noinline export function stopOnUnportedShaderBindings(
-	backend: string,
-	descriptor: GPUShaderModuleDescriptor,
-): void {
-	for (const b of descriptor.bindings) {
-		const sampleType: string = b.sampleType ?? "";
-		if (
-			sampleType != "" &&
-			sampleType != "float" &&
-			sampleType != "unfilterable-float" &&
-			sampleType != "uint" &&
-			sampleType != "sint"
-		) {
-			stopOnUnported(backend, `GPUShaderBinding.sampleType '${sampleType}'`);
-		}
-		const samplerType = b.samplerType;
-		if (samplerType == "comparison") {
-			stopOnUnported(backend, `GPUShaderBinding.samplerType 'comparison'`);
-		}
-	}
-	stopOnUnportedMultisampledBindings(backend, descriptor);
-}
-
-// A backend that samples depth bindings and comparison samplers refuses only a multisampled binding.
 @noinline export function stopOnUnportedMultisampledBindings(
 	backend: string,
 	descriptor: GPUShaderModuleDescriptor,

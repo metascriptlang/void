@@ -199,7 +199,6 @@ export {
 	shaderStageRefusal,
 	stageStorageRefusal,
 	stopOnUnportedMultisampledBindings,
-	stopOnUnportedShaderBindings,
 	stopOnUnportedShaderBytecode,
 } from "./validate/shader.ms";
 export {

@@ -6,7 +6,7 @@ import {
 	GPUShaderModuleDescriptor,
 	GPU_MAX_VERTEX_ATTRIBUTES,
 	labelOf,
-	stopOnUnportedShaderBindings,
+	stopOnUnportedMultisampledBindings,
 } from "../../types.ms";
 import { put, vacate } from "../../pool.ms";
 
@@ -71,7 +71,7 @@ export function createShaderModule(
 	id: uint32,
 	descriptor: GPUShaderModuleDescriptor,
 ): void {
-	stopOnUnportedShaderBindings("d3d12", descriptor);
+	stopOnUnportedMultisampledBindings("d3d12", descriptor);
 	const compute = descriptor.computeCode != "" || descriptor.computeBytecode.length > 0;
 	const label = descriptor.label;
 	put(shaders, id, {
