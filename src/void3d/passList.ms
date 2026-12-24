@@ -9,6 +9,7 @@
 // equal keys keep their order. The storage grows only when the item count does (a structural change), so a frame
 // allocates nothing.
 
+export { stageBinnedRows, cutBinnedRows, cutBinnedIndices, drawPassList } from "./passList/draw";
 export { PassList, forPhase } from "./passList/list";
 export {
 	CasterSet,
@@ -25,4 +26,3 @@ export {
 	sortByMaterial,
 	sortByBins,
 } from "./passList/sort";
-export { stageBinnedRows, cutBinnedRows, cutBinnedIndices, drawPassList } from "./passList/draw";

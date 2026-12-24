@@ -14,6 +14,7 @@
 // rules); the items' meshes and materials live in the DrawContext it was made on. It draws each
 // material's program key in its preset: the core's, or the one a preset makes it with.
 
+export { beginFrame } from "./renderer/frame";
 export { RendererError, castError } from "./renderer/errors";
 export { ToneMode, Renderer, sceneDepthFormat, isClosed } from "./renderer/state";
 export {
@@ -54,4 +55,3 @@ export { fadesWithDistance, readsFrameTime } from "./renderer/itemChecks";
 export { cookieMapOf } from "./renderer/lightChecks";
 export { frameTime, exposureMultiplier } from "./renderer/frameBlocks";
 export { RENDERER_UNIFORM_LENGTH, create, createDrawing, closeRenderer } from "./renderer/lifetime";
-export { beginFrame } from "./renderer/frame";
