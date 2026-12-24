@@ -5,9 +5,10 @@
 
 import { Mat4, Vec3, Vec4, vec4 } from "../math/math3d";
 import { Bounds3D, isEmpty, center } from "./bounds";
-import {
-	DrawItem, MeshId, MaterialId, MESH_INSTANCE_STRIDE, alone, writeItemRow,
-} from "./draw";
+import { MESH_INSTANCE_STRIDE } from "./draw/gpuMesh";
+import { MeshId, MaterialId } from "./draw/handles";
+import { DrawItem, alone } from "./draw/item";
+import { writeItemRow } from "./draw/rows";
 import { MeshData } from "./meshData";
 
 export struct ItemCull {

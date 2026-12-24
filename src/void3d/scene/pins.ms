@@ -1,10 +1,6 @@
-import {
-	DrawContext,
-	tallyMeshPin,
-	clearMeshTally,
-	tallyMaterialPin,
-	clearMaterialTally,
-} from "../draw";
+import { DrawContext } from "../draw/context";
+import { tallyMaterialPin, clearMaterialTally } from "../draw/materials";
+import { tallyMeshPin, clearMeshTally } from "../draw/meshHolders";
 import { NodeKind } from "./node";
 import { MeshInstance } from "./tables";
 import { Scene3D } from "./state";

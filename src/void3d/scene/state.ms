@@ -1,5 +1,6 @@
 import { Vec3, Mat4 } from "../../math/math3d";
-import { DrawContext, MeshId, MaterialId } from "../draw";
+import { DrawContext } from "../draw/context";
+import { MeshId, MaterialId } from "../draw/handles";
 import { Slots } from "../slots";
 import { CullingCollider } from "../frustum";
 import { ItemCulls } from "../itemCull";

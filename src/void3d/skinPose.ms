@@ -1,5 +1,8 @@
 import { Mat4, identity, multiplyAffine } from "../math/math3d";
-import { Scene3D, NodeFlag, NodeId3D, isConnected, isLive, syncWorld } from "./scene";
+import { isConnected } from "./scene/find";
+import { NodeFlag, NodeId3D } from "./scene/node";
+import { Scene3D, isLive } from "./scene/state";
+import { syncWorld } from "./scene/world";
 import { SkinPalette, checkPalette, create } from "./skinPalette";
 import { allocateJoints, freeJoints, writeJoints } from "./skinJoints";
 

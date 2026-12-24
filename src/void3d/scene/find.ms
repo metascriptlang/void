@@ -1,4 +1,4 @@
-import { MaterialId } from "../draw";
+import { MaterialId } from "../draw/handles";
 import { NO_NODE_3D, NodeKind, NodeId3D } from "./node";
 import { SceneError, Scene3D, isLive, nodeIdAt, liveRow } from "./state";
 import { connectedRow } from "./tree";

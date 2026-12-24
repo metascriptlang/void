@@ -9,7 +9,7 @@ import {
 } from "../frameSteps";
 import { MorphGeometryError, deform } from "../morphGeometry";
 import { syncStoredMorph } from "./morphPath";
-import { setMeshVertices } from "../draw";
+import { setMeshVertices } from "../draw/meshes";
 import { Scene3D, requireOpen } from "./state";
 import { syncInstanceBounds } from "./instances";
 import { syncWorld } from "./world";

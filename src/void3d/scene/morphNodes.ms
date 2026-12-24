@@ -6,7 +6,9 @@ import {
 	bind as bindMorphGeometry,
 } from "../morphGeometry";
 import { MeshData } from "../meshData";
-import { DrawRange, MeshId, MaterialId } from "../draw";
+import { DrawContext } from "../draw/context";
+import { MeshId, MaterialId } from "../draw/handles";
+import { DrawRange } from "../draw/item";
 import { SceneError, Scene3D, requireOpen } from "./state";
 import { Transform3D, NodeId3D } from "./node";
 import { SceneMorph } from "./tables";
@@ -51,7 +53,7 @@ function validateMorphMesh(
 	scene: Scene3D, mesh: MeshId, material: MaterialId, morph: SceneMorph, primitive: int32,
 	skinned: boolean,
 ): Result<int32, MorphNodeError> {
-	const context = scene.context;
+	const context: DrawContext = scene.context;
 	if (!context.hasMesh(mesh)) {
 		return Result.err(context.issuedMesh(mesh)
 			? MorphNodeError.StaleMesh : MorphNodeError.ForeignMesh);

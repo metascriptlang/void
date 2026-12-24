@@ -1,6 +1,6 @@
 import { Vec3, vec3, identity } from "../../math/math3d";
 import { PassState, passState } from "../../gpu/door";
-import { DrawContext } from "../draw";
+import { DrawContext } from "../draw/context";
 import { Slots, LAST_GENERATION, vacate } from "../slots";
 import { CullingCollider } from "../frustum";
 import { ItemCulls } from "../itemCull";

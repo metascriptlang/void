@@ -1,13 +1,10 @@
 import { Mat4 } from "../../math/math3d";
 import { vertexLayoutOf, readsInstanceRows, VertexLayout } from "../gpu3d";
-import {
-	DrawContext,
-	InstanceRun,
-	MaterialId,
-	pinMesh,
-	unpinMesh,
-	MESH_INSTANCE_STRIDE,
-} from "../draw";
+import { DrawContext } from "../draw/context";
+import { MESH_INSTANCE_STRIDE } from "../draw/gpuMesh";
+import { MaterialId } from "../draw/handles";
+import { InstanceRun } from "../draw/item";
+import { pinMesh, unpinMesh } from "../draw/meshHolders";
 import { Bounds3D, addBounds, transformed } from "../bounds";
 import { NodeKind, NodeId3D } from "./node";
 import { Scene3D, kindRow } from "./state";

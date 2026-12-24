@@ -1,4 +1,5 @@
-import { DrawContext, MaterialId, hasMaterial } from "../draw";
+import { DrawContext } from "../draw/context";
+import { MaterialId, hasMaterial } from "../draw/handles";
 import { NodeKind, Transform3D, NodeId3D } from "./node";
 import { MeshInstance } from "./tables";
 import { SceneError, Scene3D, kindRow, materialError, requireOpen } from "./state";

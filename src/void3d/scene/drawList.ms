@@ -1,5 +1,5 @@
 import { isEmpty } from "../bounds";
-import { DrawItem } from "../draw";
+import { DrawItem } from "../draw/item";
 import { ColliderShape, CullingCollider } from "../frustum";
 import { clearItemCulls, writeItemCull, moveItemCull } from "../itemCull";
 import { layersTest } from "../layers";

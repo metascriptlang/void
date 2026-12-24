@@ -1,14 +1,10 @@
 import { SkinGeometry } from "../skinGeometry";
 import { attachSkin } from "../skinPose";
-import {
-	DrawContext,
-	DrawRange,
-	MeshId,
-	MaterialId,
-	HandleError,
-	pinMesh,
-	pinMaterial,
-} from "../draw";
+import { DrawContext } from "../draw/context";
+import { MeshId, MaterialId, HandleError } from "../draw/handles";
+import { DrawRange } from "../draw/item";
+import { pinMaterial } from "../draw/materials";
+import { pinMesh } from "../draw/meshHolders";
 import { Bounds3D } from "../bounds";
 import { NodeKind, Transform3D, NodeId3D } from "./node";
 import { ItemWrite, MeshInstance } from "./tables";

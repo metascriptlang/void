@@ -1,5 +1,8 @@
 import { detachSkin } from "../skinPose";
-import { DrawContext, MaterialId, unpinMesh, unpinMaterial } from "../draw";
+import { DrawContext } from "../draw/context";
+import { MaterialId } from "../draw/handles";
+import { unpinMaterial } from "../draw/materials";
+import { unpinMesh } from "../draw/meshHolders";
 import { vacate } from "../slots";
 import { NO_NODE_3D, NodeKind, NodeId3D } from "./node";
 import { MeshInstance } from "./tables";

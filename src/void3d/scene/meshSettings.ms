@@ -1,13 +1,10 @@
-import {
-	DrawContext,
-	DrawRange,
-	MeshId,
-	MaterialId,
-	pinMesh,
-	unpinMesh,
-	pinMaterial,
-	unpinMaterial,
-} from "../draw";
+import { DrawContext } from "../draw/context";
+import { elementCount } from "../draw/gpuMesh";
+import { MeshId, MaterialId } from "../draw/handles";
+import { DrawRange } from "../draw/item";
+import { pinMaterial, unpinMaterial } from "../draw/materials";
+import { pinMesh, unpinMesh } from "../draw/meshHolders";
+import { logicalElementCount } from "../draw/meshes";
 import { boundingSphereRadius, center } from "../bounds";
 import { NodeKind, NodeId3D } from "./node";
 import { SceneError, Scene3D, meshError, materialError, kindRow } from "./state";

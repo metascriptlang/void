@@ -4,7 +4,10 @@
 
 import { MorphInstance, MeshTargets } from "../draw/meshTargets";
 import { targetsOf } from "../draw/meshHolders";
-import { DrawContext, MeshId, addDynamicMeshData, hasMesh, pinMesh, releaseMesh, unpinMesh } from "../draw";
+import { DrawContext } from "../draw/context";
+import { MeshId, hasMesh } from "../draw/handles";
+import { pinMesh, releaseMesh, unpinMesh } from "../draw/meshHolders";
+import { addDynamicMeshData } from "../draw/meshes";
 import { storesMorphs } from "../gpu3d";
 import { vec3 } from "../../math/math3d";
 import { Bounds3D } from "../bounds";

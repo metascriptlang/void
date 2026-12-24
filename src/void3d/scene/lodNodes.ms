@@ -1,6 +1,9 @@
 import { Vec3 } from "../../math/math3d";
 import { SkinGeometry } from "../skinGeometry";
-import { DrawContext, DrawRange, MeshId, MaterialId } from "../draw";
+import { DrawContext } from "../draw/context";
+import { elementCount } from "../draw/gpuMesh";
+import { MeshId, MaterialId } from "../draw/handles";
+import { DrawRange } from "../draw/item";
 import { MeshLod, MeshLodRanges, MeshLodPick } from "../meshLod";
 import { boundingSphereRadius, center } from "../bounds";
 import { NodeKind, Transform3D, NodeId3D } from "./node";
