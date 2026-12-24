@@ -37,7 +37,7 @@ export function divergences(this state: EmitterState): BitSet<HeapsDivergence> {
 	const spread: boolean = match (state.shape.kind) {
 		ShapeKind.Sphere | ShapeKind.Disc => !state.emitFromShell,
 		ShapeKind.Box => state.emitFromShell,
-		_ => false,
+		ShapeKind.Line | ShapeKind.Cone | ShapeKind.Point | ShapeKind.Ring => false,
 	};
 	if (spread) { found = found.incl(HeapsDivergence.ShapeDistribution); }
 	const apex: boolean = match (state.shape.kind) {

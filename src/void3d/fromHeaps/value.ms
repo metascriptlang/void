@@ -54,7 +54,7 @@ export function timeIndependent(this v: ParticleValue): boolean {
 export function sampledKind(this v: ParticleValue): boolean {
 	return match (v.kind) {
 		ValueKind.Pow | ValueKind.Sin | ValueKind.Cos | ValueKind.Poly => true,
-		_ => false,
+		ValueKind.Const | ValueKind.Linear | ValueKind.Random => false,
 	};
 }
 
