@@ -211,7 +211,18 @@ capture() {
 		echo "FAIL the runner listed no scenes — out/golden/table.tsv is empty" >&2
 		return 1
 	fi
-	rm -rf "out/golden/$BACKEND_DIR"
+	rm -rf "out/golden/$BACKEND_DIR" out/golden/said
+	mkdir -p out/golden/said
+	# A scene is a process of its own, so several draw at once; the loop below judges what each said.
+	index=0
+	while IFS="$(printf '\t')" read -r name _; do
+		if matches "$name"; then
+			mkdir -p "out/golden/$BACKEND_DIR/$(dirname "$name")"
+			echo "$index"
+		fi
+		index=$((index + 1))
+	done < out/golden/table.tsv | xargs -P "${GOLDEN_JOBS:-4}" -I '{}' sh -c \
+		'VOID_SCENE={} "$0" > out/golden/said/{}.log 2> out/golden/said/{}.err || true' "$RUNNER"
 	index=0
 	failures=0
 	captured=0
@@ -219,19 +230,18 @@ capture() {
 	renderer=""
 	while IFS="$(printf '\t')" read -r name phase width height dpi steps; do
 		if matches "$name"; then
-			mkdir -p "out/golden/$BACKEND_DIR/$(dirname "$name")"
 			# The runner's exit status, not grep's: grep matching the word FAIL is not the
 			# same as the scene having been captured, and taking the pipeline's status would
 			# make a run where every scene printed `SKIP this build has no readback path`
 			# report success and then let --update overwrite the goldens with nothing.
-			VOID_SCENE="$index" "$RUNNER" > out/golden/scene.log 2> out/golden/scene.err || true
-			verdict="$(grep -E '^(CAPTURED|FAIL|SKIP|EXCLUDED)' out/golden/scene.log || true)"
-			[ -n "$renderer" ] || renderer="$(grep -m1 '^RENDERER' out/golden/scene.log | tr -d '\r' || true)"
+			said="out/golden/said/$index"
+			verdict="$(grep -E '^(CAPTURED|FAIL|SKIP|EXCLUDED)' "$said.log" || true)"
+			[ -n "$renderer" ] || renderer="$(grep -m1 '^RENDERER' "$said.log" | tr -d '\r' || true)"
 			if [ -n "$verdict" ]; then
 				echo "$verdict"
 			else
 				echo "FAIL $name produced no verdict"
-				tail -3 out/golden/scene.err | sed 's/^/      stderr: /'
+				tail -3 "$said.err" | sed 's/^/      stderr: /'
 			fi
 			if verdictOk "$verdict"; then
 				# A printed word is not a file. The runner could say CAPTURED and then die, or
@@ -251,7 +261,7 @@ capture() {
 		fi
 		index=$((index + 1))
 	done < out/golden/table.tsv
-	rm -f out/golden/scene.log out/golden/scene.err
+	rm -rf out/golden/said
 	[ -z "$renderer" ] || echo "$renderer"
 	# A filter naming no scene is a typo, not an empty job. Reporting success for it is the
 	# same defect as reporting success for an empty table, one layer up: measured before this

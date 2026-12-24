@@ -392,10 +392,11 @@ What the parts of `gate2d` hold:
 - `budgets`: the bench counters against `tests/bench/baseline.json`, the functions a frame runs copy no
   array and build none (`scripts/allocation.awk`), a module left out leaves no symbol, and the wasm and
   JavaScript sizes. Milliseconds are printed and never judged.
-- `goldens`: `scripts/golden.sh` renders every scene twice, then `scripts/goldenJudge.sh` holds the verdict
-  to the lists the repository keeps: byte-identical on D3D12, where the row of "Guardrail 9" must also
-  say so, and within the cross-backend bound elsewhere, where a failing scene must be a listed PENDING
-  row and a listed one that passes is a failure. A second run has every module off.
+- `goldens`: `scripts/golden.sh` renders every scene twice, `GOLDEN_JOBS` of them at once (4), then
+  `scripts/goldenJudge.sh` holds the verdict to the lists the repository keeps: byte-identical on D3D12,
+  where the row of "Guardrail 9" must also say so, and within the cross-backend bound elsewhere, where a
+  failing scene must be a listed PENDING row and a listed one that passes is a failure. A second run has
+  every module off.
 
 What the parts of `gate3d` hold:
 
