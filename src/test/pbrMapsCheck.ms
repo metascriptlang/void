@@ -9,11 +9,11 @@ import {
 	LitBindings, LitKey, LitShaded, LitTexturedFragmentInput, emissive, linearToSrgb,
 	litTexturedFs, parallaxUv, parallaxLayers, parallaxStepsOf, srgbToLinear,
 } from "../void3d/shader3d";
-import { splitSumAnalytic } from "../void3d/pbrEnvironment";
 import { PbrDirectInput, PbrSurface, pbrDefaultDielectricF0 } from "../void3d/pbrResponse";
 import { SceneLights, sceneLights } from "./lightHelpers";
 import { plainLitBindings } from "./litBindings";
 import { near as nearColor, none } from "./shaderValues";
+import { CAMERA, POSITION, ambientChannel } from "./pbrOracle";
 
 function toVec3f(v: Vec3): Vec3f {
 	return vec3f(v.x, v.y, v.z);
@@ -24,8 +24,6 @@ function texel(r: float32, g: float32, b: float32): Texture2d {
 }
 
 const UP: Vec3 = vec3(0.0, 0.0, 1.0);
-const POSITION: Vec3 = vec3(0.5, 0.5, 0.5);
-const CAMERA: Vec3 = vec3(0.5, 0.0, 2.0);
 const SUN: Vec3 = vec3(0.6, 0.0, 0.8);
 const SKY: Vec3 = vec3(0.25, 0.3, 0.4);
 const BASE: Vec4f = vec4f(0.9, 0.5, 0.25, 1.0);
@@ -67,26 +65,6 @@ function colorOf(factors: Factors, packed: Texture2d, occlusion: Texture2d): Vec
 		baseColor: BASE,
 		frontFacing: true,
 	}, bindingsOf(factors, packed, occlusion), MAPS).color.rgb;
-}
-
-// Lighting.hx:78-99 for one channel on float64, as pbrLitCheck.ms writes it.
-function ambientChannel(
-	albedo: float32, sky: float32, metalness: float32, roughness: float32, occlusion: float32,
-): float32 {
-	const toCamera: Vec3 = vec3(
-		CAMERA.x - POSITION.x,
-		CAMERA.y - POSITION.y,
-		CAMERA.z - POSITION.z,
-	);
-	const nv: float64 = toCamera.z / Math.sqrt(toCamera.dot(toCamera));
-	const weight: float64 = Math.pow(2.0, (-5.55473 * nv - 6.98316) * nv);
-	const f0: float64 = (0.04 * (1.0 - metalness) + albedo * metalness) as float64;
-	const gloss: float64 = (1.0 - roughness) as float64;
-	const fresnel: float64 = f0 + (Math.max(gloss, f0) - f0) * weight;
-	const response = splitSumAnalytic(roughness, nv as float32);
-	if (!response.ok) { unreachable; }
-	const reflected: float64 = fresnel * response.value.scale + response.value.bias;
-	return (sky * (albedo * (1.0 - metalness) * (1.0 - fresnel) + reflected) * occlusion) as float32;
 }
 
 function expectedColor(metalness: float32, roughness: float32, occlusion: float32): Vec3f {

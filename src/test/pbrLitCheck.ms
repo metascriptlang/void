@@ -52,6 +52,7 @@ import { oneCascade, oneLayer } from "./shadowHelpers";
 import { SceneLights, sceneLights } from "./lightHelpers";
 import { plainLitBindings } from "./litBindings";
 import { identity, near as nearColor, none } from "./shaderValues";
+import { CAMERA, POSITION, ambientChannel } from "./pbrOracle";
 
 function near(a: float32, b: float32): boolean {
 	return Math.abs(a - b) <= 2e-5 * Math.max(1.0, Math.abs(b));
@@ -160,8 +161,6 @@ function texture(depth: float32): Texture2d {
 	return { width: 1, height: 1, texels: [depth, depth, depth, 1.0] };
 }
 
-const POSITION: Vec3 = vec3(0.5, 0.5, 0.5);
-const CAMERA: Vec3 = vec3(0.5, 0.0, 2.0);
 const SUN: Vec3 = vec3(0.6, 0.0, 0.8);
 const SKY: Vec3 = vec3(0.25, 0.3, 0.4);
 const BASE: Vec4f = vec4f(0.9, 0.5, 0.25, 1.0);
@@ -189,27 +188,6 @@ function bindingsAt(
 		spotShadowMap: oneLayer(texture(depth)),
 		cubeShadowMap: oneLayer(texture(depth)),
 	};
-}
-
-// Lighting.hx:78-99 for one channel on float64, written apart from shader3d.ms.
-function ambientChannel(
-	albedo: float32, sky: float32, metalness: float32, roughness: float32, occlusion: float32,
-	dielectric: float32 = 0.04,
-): float32 {
-	const toCamera: Vec3 = vec3(
-		CAMERA.x - POSITION.x,
-		CAMERA.y - POSITION.y,
-		CAMERA.z - POSITION.z,
-	);
-	const nv: float64 = toCamera.z / Math.sqrt(toCamera.dot(toCamera));
-	const weight: float64 = Math.pow(2.0, (-5.55473 * nv - 6.98316) * nv);
-	const f0: float64 = (dielectric * (1.0 - metalness) + albedo * metalness) as float64;
-	const gloss: float64 = (1.0 - roughness) as float64;
-	const fresnel: float64 = f0 + (Math.max(gloss, f0) - f0) * weight;
-	const response = splitSumAnalytic(roughness, nv as float32);
-	if (!response.ok) { unreachable; }
-	const reflected: float64 = fresnel * response.value.scale + response.value.bias;
-	return (sky * (albedo * (1.0 - metalness) * (1.0 - fresnel) + reflected) * occlusion) as float32;
 }
 
 function litColor(
