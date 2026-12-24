@@ -12,6 +12,13 @@
 // `break: view` rather than leaving a count to be explained.
 
 export { premultipliedBlend, preparePipelines } from "./draw/pipelines";
+export { finishRecording, splitRun, closeLaneRun, restoreLaneRun } from "./draw/run";
+export { setEffect, setGradientEffect } from "./draw/effects";
+export {
+	setShader, clearShader, setSceneSmooth, sceneSmoothDefault, setSampler, setHomography,
+	projecting, clearHomography,
+} from "./draw/state";
+export { currentRenderScale, beginTarget, endTarget, blurPass } from "./draw/targets";
 import {
 	void2dSetup, void2dWhiteView, void2dSetDpiScale, void2dFrameBegin, void2dGlyphPageView,
 	void2dGlyphUploadCount, void2dGlyphUploadBytes, void2dSetTextGamma, void2dReplay,
@@ -30,35 +37,26 @@ import { UiInstance } from "./instance";
 import {
 	CommandKind, BreakReason, COMMAND_FLOATS, VERTEX_FLOATS, NO_EFFECT, CMD_KIND, CMD_BREAK,
 	CMD_BLEND, CMD_SAMPLER, CMD_EFFECT, CMD_PIPELINE, CMD_SHADER, CMD_SHADER_BLOCK, NO_SHADER,
-	EFFECT_GRADIENT_META, EFFECT_GRADIENT_PARAMS, EFFECT_GRADIENT_COLOR0, EFFECT_GRADIENT_COLOR1,
-	EFFECT_GRADIENT_COLOR2, EFFECT_GRADIENT_STOPS, GRADIENT_RAMP_FLOATS, SOURCE_PREMULTIPLIED,
 	samplerIndex, DrawContext2D, currentContext, useContext, useDefaultContext, isDefaultContext,
-	uploaded, spriteInstanceCount, effectField, effectMatrix, uiInstanceCount, pushUiInstance,
-	pushUiInstancePart, recordUiDraw, resetContext, commandCount, targetCommandCount, effectCount,
-	vertexCount, pointCount, drawCommandCount, targetDepth, renderTargetScaleNow, beginTargetList,
-	endTargetList, pushVertex as pushVertexRaw, repeatVertex, pushEffect, pushGradientEffect,
-	recordProjectiveDraw, recordClip, recordBlur, commandHomography, Pipeline, NO_CLIP, Clip,
-	MaskClip, NO_MASK_CLIP, NO_MASK, PaintIndex, pushMaskClip, maskClipAt, RoundClip, NO_ROUND_CLIP,
-	EMPTY_CLIP, instanceClipped, restateClip, scissorFormsDiffer, ScopeRecord, NO_SCOPE, pushScope,
-	scopeRow, resolveScopes, pushSpriteInstance, putSpriteInstance, recordSpriteDraw, pipelineAt,
-	runOffset, commandView, wantPipelineSlot, wantJoinedSprites, commandPipelineSlot,
-	pushShaderBlock, shaderBlockField, AppTexture, shaderRowView, shaderRowSampler,
-	SAVED_RUN_FLOATS, shareBlockRow, shareEffectRow,
+	uploaded, spriteInstanceCount, uiInstanceCount, pushUiInstance, pushUiInstancePart,
+	resetContext, commandCount, targetCommandCount, effectCount, vertexCount, pointCount,
+	drawCommandCount, pushVertex as pushVertexRaw, repeatVertex, recordClip, commandHomography,
+	Pipeline, NO_CLIP, Clip, MaskClip, NO_MASK_CLIP, NO_MASK, PaintIndex, pushMaskClip, maskClipAt,
+	RoundClip, NO_ROUND_CLIP, EMPTY_CLIP, instanceClipped, ScopeRecord, NO_SCOPE, pushScope,
+	scopeRow, resolveScopes, pushSpriteInstance, putSpriteInstance, pipelineAt, runOffset,
+	commandView, wantPipelineSlot, wantJoinedSprites, commandPipelineSlot,
 } from "./displayList";
-import { Bounds2D, Vec2, Color, Tile, Transform2D, Smooth, rgba } from "./types";
-import { Homography2D, identityHomography } from "./homography";
+import { Bounds2D, Vec2, Color, Tile, Transform2D } from "./types";
+import { identityHomography } from "./homography";
 import { CornerRadii } from "./boxStyle";
 import { roundedRectDistance } from "./sdf";
-import { Mat4 } from "../math/math3d";
 import { sqrtf } from "../math/mat4";
-import { NO_COLOR_MATRIX } from "./effect";
 import {
 	PassState, PixelFormat, passState, frameIndex, endPass, imageAlive, viewAlive,
 	beginScreenPassWith,
 } from "../gpu/door";
 import { doorBeginColorPass, doorBlankScreenPass } from "../gpu/doorGpu.ms";
 import { OpeningFill, openingFill } from "./openingFill";
-import { shaderBlockFloats, shaderName, shaderTextureCount } from "./programs.ms";
 when (voidProfiler) {
 	import { profilerSetup, profilerCollect, profilerFrameOpened } from "./frameMarks";
 }
@@ -66,6 +64,9 @@ import { BlendMode } from "../gpu/state";
 import { RenderTarget } from "../gpu/target";
 import { fbWidth, fbHeight } from "../host/gpu";
 import { resolvePipelines } from "./draw/pipelines";
+import { closeRun, finishRecording, openRun, useRun } from "./draw/run";
+import { clearEffect, restoreEffect } from "./draw/effects";
+import { currentRenderScale } from "./draw/targets";
 
 function pushVertex(
 	x: float32, y: float32, u: float32, v: float32,
@@ -81,11 +82,6 @@ export function uploadBytes(): int32 { return void2dUploadBytes(); }
 export function buffersAlive(): int32 { return void2dBuffersAlive(); }
 export function vertexBufferBytes(): int32 { return void2dVertexBufferBytes(); }
 export function droppedFrames(): int32 { return void2dDroppedFrames(); }
-export function currentRenderScale(): float32 {
-	const ctx: DrawContext2D = currentContext();
-	const targetScale: float32 = renderTargetScaleNow();
-	return targetScale != 0.0 ? targetScale : ctx.frameDpi;
-}
 
 export function scissorMinDevice(edge: float32, scale: float32): int32 {
 	return scissorMin(edge, scale);
@@ -119,78 +115,6 @@ export function growthTarget(have: int32, need: int32): int32 {
 export function recordedDrawCount(): int32 { return drawCommandCount(); }
 export function recordedCommandCount(): int32 { return commandCount(); }
 export function recordedVertexCount(): int32 { return vertexCount(); }
-
-function clearEffect(): void {
-	const ctx: DrawContext2D = currentContext();
-	ctx.curEffect = NO_EFFECT;
-	ctx.curMat = NO_COLOR_MATRIX;
-	ctx.curAdd = rgba(0.0, 0.0, 0.0, 0.0);
-	ctx.curKey = rgba(0.0, 0.0, 0.0, 0.0);
-}
-
-function restoreEffect(effect: int32): void {
-	if (effect == NO_EFFECT) {
-		clearEffect();
-		return;
-	}
-	const ctx: DrawContext2D = currentContext();
-	ctx.curEffect = effect;
-	ctx.curMat = effectMatrix(effect);
-	ctx.curAdd = rgba(
-		effectField(effect, 16), effectField(effect, 17),
-		effectField(effect, 18), effectField(effect, 19),
-	);
-	ctx.curKey = rgba(
-		effectField(effect, 20), effectField(effect, 21),
-		effectField(effect, 22), effectField(effect, 23),
-	);
-}
-
-// Close the open run as one Draw command. Called when the state changes, when a clip moves,
-// and at the end of the bracket — never in the middle of a primitive.
-function closeRun(): void {
-	const ctx: DrawContext2D = currentContext();
-	if (!ctx.runOpen) { return; }
-	match (ctx.curPipeline) {
-		Pipeline.Sprite => {
-			const instances: int32 = spriteInstanceCount() - ctx.runStart;
-			if (instances > 0 && projecting(ctx)) { stopOnProjectedInstances("sprite"); }
-			if (instances > 0) {
-				recordSpriteDraw(
-					ctx.runReason, ctx.runStart, instances, ctx.curView, ctx.curBlend, ctx.curSampler,
-				);
-			}
-		},
-		Pipeline.Ui => {
-			const instances: int32 = uiInstanceCount() - ctx.runStart;
-			if (instances > 0 && projecting(ctx)) { stopOnProjectedInstances("UI"); }
-			if (instances > 0) {
-				recordUiDraw(
-					ctx.runReason, ctx.runStart, instances, ctx.curView, ctx.curBlend, ctx.curSampler,
-					ctx.curEffect,
-				);
-			}
-		},
-		Pipeline.Vertex => {
-			const count: int32 = vertexCount() - ctx.runStart;
-			if (count > 0) {
-				recordProjectiveDraw(
-					ctx.runReason, ctx.runStart, count, ctx.curView, ctx.curBlend, ctx.curSampler,
-					ctx.curEffect, ctx.curHomography,
-				);
-			}
-		},
-	}
-	ctx.runOpen = false;
-}
-
-// Close the open run so the streams are final. Naming the step separates *recording is
-// finished* from *the GPU is told about it*: `flushTargets` and `end2d` both start with it,
-// and T1 uses it on its own, because a display list is assertable with no GPU at all and the
-// replay is the one part that is not.
-export function finishRecording(): void {
-	closeRun();
-}
 
 export function paintIndex(): PaintIndex {
 	const ctx: DrawContext2D = currentContext();
@@ -344,37 +268,6 @@ export function continueAfter(start: PaintIndex, end: PaintIndex, at: PaintIndex
 	}
 }
 
-function runCursor(): int32 {
-	const ctx: DrawContext2D = currentContext();
-	return match (ctx.curPipeline) {
-		Pipeline.Sprite => spriteInstanceCount(),
-		Pipeline.Ui => uiInstanceCount(),
-		Pipeline.Vertex => vertexCount(),
-	};
-}
-
-export function splitRun(): boolean {
-	const ctx: DrawContext2D = currentContext();
-	if (!ctx.runOpen || runCursor() == ctx.runStart) { return false; }
-	const reason: BreakReason = ctx.runReason;
-	closeRun();
-	openRun(reason);
-	return true;
-}
-
-export function closeLaneRun(): boolean {
-	const ctx: DrawContext2D = currentContext();
-	ctx.laneRunWasOpen = ctx.runOpen;
-	const before: int32 = commandCount();
-	closeRun();
-	return commandCount() > before;
-}
-
-export function restoreLaneRun(): void {
-	const ctx: DrawContext2D = currentContext();
-	ctx.runOpen = ctx.laneRunWasOpen;
-}
-
 export function reopenLast(): void {
 	const ctx: DrawContext2D = currentContext();
 	const l: DrawContext2D = currentContext();
@@ -398,42 +291,6 @@ export function endPatch(end: PaintIndex): void {
 	const ctx: DrawContext2D = currentContext();
 	resumePaint(end);
 	ctx.runOpen = false;
-}
-
-function openRun(reason: BreakReason): void {
-	const ctx: DrawContext2D = currentContext();
-	ctx.runStart = match (ctx.curPipeline) {
-		Pipeline.Sprite => spriteInstanceCount(),
-		Pipeline.Ui => uiInstanceCount(),
-		Pipeline.Vertex => vertexCount(),
-	};
-	ctx.runReason = reason;
-	ctx.runOpen = true;
-}
-
-function useRun(pipeline: Pipeline, view: uint32, premultiplied: boolean, blend: BlendMode): void {
-	const ctx: DrawContext2D = currentContext();
-	const sampler: int32 = (ctx.curSampler % SOURCE_PREMULTIPLIED) +
-		(premultiplied ? SOURCE_PREMULTIPLIED : 0);
-	if (ctx.runOpen && view == ctx.curView && sampler == ctx.curSampler && blend == ctx.curBlend
-		&& ctx.curPipeline == pipeline) { return; }
-	const reason: BreakReason = !ctx.runOpen ? BreakReason.First
-		: (ctx.curPipeline != pipeline ? BreakReason.Pipeline
-		: (view != ctx.curView ? BreakReason.View
-		: (blend != ctx.curBlend ? BreakReason.Blend : BreakReason.Sampler)));
-	const before: int32 = commandCount();
-	const from: Pipeline = ctx.curPipeline;
-	closeRun();
-	ctx.curView = view;
-	ctx.curSampler = sampler;
-	ctx.curBlend = blend;
-	ctx.curPipeline = pipeline;
-	// With no draw recorded for the run just closed, the replay keeps the scissor that run's
-	// pipeline wanted, and a draw of the same pipeline id as the last one does not re-apply.
-	if (from != pipeline && commandCount() == before && scissorFormsDiffer(from, pipeline)) {
-		restateClip();
-	}
-	openRun(reason);
 }
 
 export function setup2d(): void {
@@ -1035,177 +892,6 @@ export function popClip(): void {
 	}
 }
 
-function currentGradientKind(): int32 {
-	const ctx: DrawContext2D = currentContext();
-	if (ctx.curEffect == NO_EFFECT) { return 0; }
-	return effectField(ctx.curEffect, EFFECT_GRADIENT_META) as int32;
-}
-export function setEffect(mat: Mat4, add: Color, key: Color): void {
-	const ctx: DrawContext2D = currentContext();
-	const hasMat: boolean = mat != NO_COLOR_MATRIX;
-	const wantsEffect: boolean = hasMat || add.r != 0.0 || add.g != 0.0 || add.b != 0.0 ||
-		add.a != 0.0 || key.a > 0.0;
-	if (!wantsEffect && ctx.curEffect == NO_EFFECT) { return; }
-	if (wantsEffect && ctx.curEffect != NO_EFFECT && currentGradientKind() == 0
-		&& add == ctx.curAdd && key == ctx.curKey
-		&& mat == ctx.curMat) {
-		shareEffectRow(ctx.curEffect);
-		return;
-	}
-	closeRun();
-	ctx.curMat = mat;
-	ctx.curAdd = add;
-	ctx.curKey = key;
-	ctx.curEffect = wantsEffect ? pushEffect(mat, add, key) : NO_EFFECT;
-	openRun(BreakReason.Effect);
-}
-function sameRamp(effect: int32, ramp: Readonly<Span<float32>>): boolean {
-	for (let i: int32 = 0; i < GRADIENT_RAMP_FLOATS; i++) {
-		const want: float32 = i < (ramp.length as int32) ? ramp[i] : 0.0;
-		if (effectField(effect, EFFECT_GRADIENT_STOPS + i) != want) { return false; }
-	}
-	return true;
-}
-
-export function setGradientEffect(
-	mat: Mat4,
-	add: Color,
-	key: Color,
-	kind: int32,
-	space: int32,
-	dither: boolean,
-	middle: float32,
-	p0: float32,
-	p1: float32,
-	p2: float32,
-	p3: float32,
-	c0: Color,
-	c1: Color,
-	c2: Color,
-	ramp: Readonly<Span<float32>>,
-): void {
-	const ctx: DrawContext2D = currentContext();
-	if (ctx.curEffect != NO_EFFECT
-		&& (effectField(ctx.curEffect, EFFECT_GRADIENT_META) as int32) == kind
-		&& (effectField(ctx.curEffect, EFFECT_GRADIENT_META + 1) as int32) == space
-		&& effectField(ctx.curEffect, EFFECT_GRADIENT_META + 2) == (dither ? 1.0 : 0.0)
-		&& effectField(ctx.curEffect, EFFECT_GRADIENT_META + 3) == middle
-		&& effectField(ctx.curEffect, EFFECT_GRADIENT_PARAMS) == p0
-		&& effectField(ctx.curEffect, EFFECT_GRADIENT_PARAMS + 1) == p1
-		&& effectField(ctx.curEffect, EFFECT_GRADIENT_PARAMS + 2) == p2
-		&& effectField(ctx.curEffect, EFFECT_GRADIENT_PARAMS + 3) == p3
-		&& effectField(ctx.curEffect, EFFECT_GRADIENT_COLOR0) == c0.r
-		&& effectField(ctx.curEffect, EFFECT_GRADIENT_COLOR0 + 1) == c0.g
-		&& effectField(ctx.curEffect, EFFECT_GRADIENT_COLOR0 + 2) == c0.b
-		&& effectField(ctx.curEffect, EFFECT_GRADIENT_COLOR0 + 3) == c0.a
-		&& effectField(ctx.curEffect, EFFECT_GRADIENT_COLOR1) == c1.r
-		&& effectField(ctx.curEffect, EFFECT_GRADIENT_COLOR1 + 1) == c1.g
-		&& effectField(ctx.curEffect, EFFECT_GRADIENT_COLOR1 + 2) == c1.b
-		&& effectField(ctx.curEffect, EFFECT_GRADIENT_COLOR1 + 3) == c1.a
-		&& effectField(ctx.curEffect, EFFECT_GRADIENT_COLOR2) == c2.r
-		&& effectField(ctx.curEffect, EFFECT_GRADIENT_COLOR2 + 1) == c2.g
-		&& effectField(ctx.curEffect, EFFECT_GRADIENT_COLOR2 + 2) == c2.b
-		&& effectField(ctx.curEffect, EFFECT_GRADIENT_COLOR2 + 3) == c2.a
-		&& add == ctx.curAdd && key == ctx.curKey
-		&& mat == ctx.curMat && sameRamp(ctx.curEffect, ramp)) {
-		shareEffectRow(ctx.curEffect);
-		return;
-	}
-	closeRun();
-	ctx.curMat = mat;
-	ctx.curAdd = add;
-	ctx.curKey = key;
-	ctx.curEffect = pushGradientEffect(mat, add, key, kind, space, dither, middle,
-		p0, p1, p2, p3, c0, c1, c2, ramp);
-	openRun(BreakReason.Effect);
-}
-
-function sameBlock(
-	ctx: DrawContext2D, block: Readonly<Span<float32>>, textures: Readonly<Span<AppTexture>>,
-): boolean {
-	for (let i: int32 = 0; i < (block.length as int32); i++) {
-		if (shaderBlockField(ctx.curBlock, i) != block[i]) { return false; }
-	}
-	const count: int32 = textures.length as int32;
-	for (let t: int32 = 0; t < count; t++) {
-		if (shaderRowView(ctx.curBlock, count, t) != textures[t].view ||
-			shaderRowSampler(ctx.curBlock, count, t) != textures[t].sampler) { return false; }
-	}
-	return true;
-}
-
-// h2d breaks a batch on a new shader list and on a new parameter set (`RenderContext.hx:774-813`);
-// the block is copied into the context's table as it is recorded, as setEffect copies its matrix.
-export function setShader(
-	shader: int32, block: Readonly<Span<float32>>, textures: Readonly<Span<AppTexture>> = [],
-): void {
-	const ctx: DrawContext2D = currentContext();
-	const floats: int32 = shaderBlockFloats(shader);
-	const count: int32 = shaderTextureCount(shader);
-	if ((textures.length as int32) != count) {
-		console.log(`void2d: shader '${shaderName(shader)}' takes ${count} textures, ` +
-			`given ${textures.length}`);
-		unreachable;
-	}
-	for (const t of textures) {
-		if (t.sampler < 0 || t.sampler > 3) {
-			console.log(`void2d: shader '${shaderName(shader)}' given sampler ${t.sampler}; ` +
-				"a sampler index is 0 to 3");
-			unreachable;
-		}
-	}
-	const rowed: boolean = floats > 0 || count > 0;
-	if ((block.length as int32) != floats) {
-		console.log(`void2d: shader '${shaderName(shader)}' takes a block of ${floats} floats, ` +
-			`given ${block.length}`);
-		unreachable;
-	}
-	if (shader == ctx.curShader && (!rowed || sameBlock(ctx, block, textures))) {
-		if (rowed) { shareBlockRow(ctx.curBlock); }
-		return;
-	}
-	closeRun();
-	ctx.curShader = shader;
-	ctx.curBlock = rowed ? pushShaderBlock(block, textures) : 0;
-	openRun(BreakReason.Shader);
-}
-
-export function clearShader(): void {
-	const ctx: DrawContext2D = currentContext();
-	if (ctx.curShader == NO_SHADER) { return; }
-	closeRun();
-	ctx.curShader = NO_SHADER;
-	ctx.curBlock = 0;
-	openRun(BreakReason.Shader);
-}
-
-// The scene's default for nodes whose `smooth` is `Smooth.Inherit`. Set once per bracket by
-// `Scene.present`, before the walk; changing it mid-walk would make two nodes with identical
-// state sample differently, which is exactly the bug a tri-state invites.
-export function setSceneSmooth(s: boolean): void {
-	const ctx: DrawContext2D = currentContext();
-	ctx.sceneSmooth = s;
-}
-
-export function sceneSmoothDefault(): boolean {
-	const ctx: DrawContext2D = currentContext();
-	return ctx.sceneSmooth;
-}
-
-// h2d.Drawable.smooth and h2d.Drawable.tileWrap, resolved: linear vs nearest sampling, and
-// repeat vs clamp at the tile's edge. Batch state — a change closes the run, because a
-// sampler is bound per draw.
-export function setSampler(smooth: Smooth, tileWrap: boolean): void {
-	const ctx: DrawContext2D = currentContext();
-	const on: boolean = smooth == Smooth.Inherit ? ctx.sceneSmooth : smooth == Smooth.On;
-	const want: int32 = samplerIndex(on, tileWrap) +
-		(ctx.curSampler >= SOURCE_PREMULTIPLIED ? SOURCE_PREMULTIPLIED : 0);
-	if (want == ctx.curSampler) { return; }
-	closeRun();
-	ctx.curSampler = want;
-	openRun(BreakReason.Sampler);
-}
-
 function quad(
 	view: uint32, premultiplied: boolean, blend: BlendMode,
 	x: float32, y: float32, w: float32, h: float32, c: Color,
@@ -1229,155 +915,6 @@ export function drawRect(pos: Vec2, size: Vec2, color: Color, blend: BlendMode):
 export function drawImage(t: Tile, pos: Vec2, size: Vec2, tint: Color, blend: BlendMode): void {
 	quad(t.source.view(), t.alphaPremultiplied, blend, pos.x, pos.y, size.x, size.y, tint,
 		t.u0, t.v0, t.u1, t.v1);
-}
-
-// Which pipeline set the following draws need: the offscreen one (single sample, no depth)
-// or the swapchain one. Recorded per command rather than flipped here, because the replay
-// runs after the recording has finished — the demo caught this the moment the display list
-// landed, with every render-target draw replaying under the swapchain set.
-// Open a render-target bracket. Nothing touches the GPU here: the commands that follow are
-// moved into the hoisted target list when `endTarget` closes them, and the pass itself is
-// opened by the replay, outside the swapchain pass. The emitter's run state is saved because
-// the target has its own viewport and its own idea of what is already bound.
-function stopOnTarget(target: RenderTarget, scale: float32): void {
-	console.log(`void2d: beginTarget needs an allocated Rgba8 target and a positive scale, got ` +
-		`${target.format.toString()} ${target.width}x${target.height} view ${target.attachment}` +
-		` at scale ${scale}`);
-	unreachable;
-}
-
-function stopOnEndWithoutTarget(): void {
-	console.log("void2d: endTarget with no target open; every endTarget closes one beginTarget");
-	unreachable;
-}
-
-function stopOnBlurOutsideTarget(): void {
-	console.log("void2d: blurPass outside beginTarget; the blur draws only into a target");
-	unreachable;
-}
-
-export function beginTarget(
-	target: RenderTarget,
-	w: float32,
-	h: float32,
-	scale: float32,
-	ox: float32,
-	oy: float32,
-	clear: Color,
-): void {
-	target.requireCurrent("beginTarget");
-	if (target.format != PixelFormat.Rgba8 || target.attachment == 0 || scale <= 0.0) {
-		stopOnTarget(target, scale);
-	}
-	const rt: uint32 = target.attachment;
-	const ctx: DrawContext2D = currentContext();
-	if (projecting(ctx)) {
-		console.log("void2d: beginTarget inside setHomography; clearHomography first");
-		unreachable;
-	}
-	ctx.targetsFlushed = false;
-	closeRun();
-	if (targetDepth() == (ctx.savedView.length as int32)) {
-		ctx.savedView.push(0 as uint32);
-		for (let k: int32 = 0; k < SAVED_RUN_FLOATS; k++) { ctx.savedRun.push(0.0 as float32); }
-		for (let k: int32 = 0; k < 4; k++) { ctx.savedSize.push(0.0 as float32); }
-	}
-	const slot: int32 = targetDepth() * SAVED_RUN_FLOATS;
-	ctx.savedView[targetDepth()] = ctx.curView;
-	ctx.savedRun[slot] = (ctx.curBlend as int32) as float32;
-	ctx.savedRun[slot + 1] = ctx.curSampler as float32;
-	ctx.savedRun[slot + 2] = ctx.curEffect as float32;
-	ctx.savedRun[slot + 3] = ctx.curShader as float32;
-	ctx.savedRun[slot + 4] = ctx.curBlock as float32;
-	ctx.savedSize[targetDepth() * 4] = ctx.fbW;
-	ctx.savedSize[targetDepth() * 4 + 1] = ctx.fbH;
-	ctx.savedSize[targetDepth() * 4 + 2] = ctx.originX;
-	ctx.savedSize[targetDepth() * 4 + 3] = ctx.originY;
-	beginTargetList(rt, w, h, scale, clear.r, clear.g, clear.b, clear.a);
-	ctx.fbW = w;
-	ctx.fbH = h;
-	ctx.originX = ox;
-	ctx.originY = oy;
-	// A fresh pass has nothing bound, so the first draw in it must not be told it can skip a
-	// bind it never made.
-	ctx.curView = void2dWhiteView();
-	ctx.curBlend = BlendMode.Alpha;
-	ctx.curSampler = samplerIndex(ctx.sceneSmooth, false);
-	clearEffect();
-	ctx.curShader = NO_SHADER;
-	ctx.curBlock = 0;
-	openRun(BreakReason.Barrier);
-}
-
-export function endTarget(): void {
-	const ctx: DrawContext2D = currentContext();
-	closeRun();
-	const depth: int32 = targetDepth();
-	if (!endTargetList()) { stopOnEndWithoutTarget(); }
-	const slot: int32 = (depth - 1) * SAVED_RUN_FLOATS;
-	ctx.curView = ctx.savedView[depth - 1];
-	ctx.curBlend = (ctx.savedRun[slot] as int32) as BlendMode;
-	ctx.curSampler = ctx.savedRun[slot + 1] as int32;
-	restoreEffect(ctx.savedRun[slot + 2] as int32);
-	ctx.curShader = ctx.savedRun[slot + 3] as int32;
-	ctx.curBlock = ctx.savedRun[slot + 4] as int32;
-	ctx.fbW = ctx.savedSize[(depth - 1) * 4];
-	ctx.fbH = ctx.savedSize[(depth - 1) * 4 + 1];
-	ctx.originX = ctx.savedSize[(depth - 1) * 4 + 2];
-	ctx.originY = ctx.savedSize[(depth - 1) * 4 + 3];
-	openRun(BreakReason.Barrier);
-}
-
-function projecting(ctx: DrawContext2D): boolean {
-	return ctx.curHomography.g != 0.0 || ctx.curHomography.h != 0.0;
-}
-
-function stopOnProjectedInstances(what: string): void {
-	console.log(`void2d: a ${what} instance drawn inside setHomography; only vertex quads ` +
-		"(imageQuad, drawImage, drawRect) draw through a homography");
-	unreachable;
-}
-
-// The vertex quads that follow are points of a plane `m` maps into the pass, in the pass's own
-// coordinates, as every other draw takes them; the target origin is folded into `m` here because
-// pushVertex subtracts it before the shader applies `m`. `m` must be projective: an affine map
-// is applied to the corners instead.
-export function setHomography(m: Homography2D): void {
-	if (m.g == 0.0 && m.h == 0.0) {
-		console.log("void2d: setHomography takes a projective map; apply an affine one to the corners");
-		unreachable;
-	}
-	const ctx: DrawContext2D = currentContext();
-	closeRun();
-	const into: Homography2D = {
-		a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: -ctx.originX, ty: -ctx.originY, g: 0.0, h: 0.0, i: 1.0,
-	};
-	const from: Homography2D = {
-		a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: ctx.originX, ty: ctx.originY, g: 0.0, h: 0.0, i: 1.0,
-	};
-	ctx.curHomography = into * m * from;
-	openRun(BreakReason.Projection);
-}
-
-export function projecting(): boolean {
-	const h: Homography2D = currentContext().curHomography;
-	return h.g != 0.0 || h.h != 0.0;
-}
-
-export function clearHomography(): void {
-	const ctx: DrawContext2D = currentContext();
-	closeRun();
-	ctx.curHomography = identityHomography();
-	openRun(BreakReason.Projection);
-}
-
-// One separable-blur tap pass (h2d.filter.Blur) recorded into the stream. `step` is the
-// per-tap UV offset; run horizontal (step,0) then vertical (0,step) ping-ponging two RTs.
-export function blurPass(srcView: uint32, stepX: float32, stepY: float32): void {
-	if (targetDepth() == 0) { stopOnBlurOutsideTarget(); }
-	closeRun();
-	recordBlur(srcView, stepX, stepY);
-	openRun(BreakReason.Barrier);
 }
 
 // ===== world-space geometry from a retained local-space mesh =====
