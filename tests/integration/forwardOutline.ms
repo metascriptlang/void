@@ -304,6 +304,12 @@ function byteUpper(value: float32): int32 {
 	return Math.min(255,Math.floor(value+1.0)) as int32;
 }
 
+// A coverage of one half is 127.5: which byte it rounds to is the device's choice.
+function sameByte(made: int32, reference: int32): boolean {
+	const exact: float32 = reference as float32;
+	return made >= byteLower(exact) && made <= byteUpper(exact);
+}
+
 function widthProfile(view: CameraView, width: int32, height: int32, variant: int32): void {
 	const screen: LowResView = { width:width,height:height,scale:1,offsetX:0.0,offsetY:0.0 };
 	const center: Vec3 = view.project(variant == 0 ? vec3(-1.0,0.0,0.0) :
@@ -366,7 +372,7 @@ function widthProfile(view: CameraView, width: int32, height: int32, variant: in
 			if (channel(pixel,16)!=value || channel(pixel,8)!=value || channel(pixel,0)!=value) {
 				fail("independent reference RGBA not scalar");
 			}
-			if (widthBytes[y*WIDTH+x] != value) {
+			if (!sameByte(widthBytes[y*WIDTH+x] as int32,value)) {
 				if (referenceErrors < 8) {
 					console.log(`outline independentGPU mismatch ${x},${y}: production${widthBytes[y*WIDTH+x]} ref${value}`);
 				}
@@ -382,7 +388,7 @@ function widthProfile(view: CameraView, width: int32, height: int32, variant: in
 		let negative: int32 = 0;
 		for (let y=0;y<HEIGHT;y++) {
 			for (let x=0;x<WIDTH;x++) {
-				if (channel(voidCapturePixel(1,x,y),24) != referenceBytes[y*WIDTH+x]) { negative++; }
+				if (!sameByte(channel(voidCapturePixel(1,x,y),24),referenceBytes[y*WIDTH+x] as int32)) { negative++; }
 			}
 		}
 		if (negative == 0) { fail("production-only radius fault escaped independent reference"); }
