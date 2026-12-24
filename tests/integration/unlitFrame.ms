@@ -318,11 +318,10 @@ export function frameUnlit(frameIndex: int32): void {
 		checkPixels(view, lit);
 		checkUntextured(view);
 		holdRegions(view, frameIndex);
-		const drawnIn: Preset = pixelArt ? Preset.PixelArt : Preset.Core;
-		const program: ProgramKey = ProgramKey.of(Program.UnlitTextured).withPreset(drawnIn);
-		const cache: PipelineCache =
-			pixelArt ? preset.core.context.pipelines : forward.core.context.pipelines;
-		if (cache.declaresBlock(doorProgram(program), LIGHT_UNIFORM_SLOT)) {
+		// The forward program reads the lights for the glow they give the fog (shader3d.ms fogged).
+		const program: ProgramKey = ProgramKey.of(Program.UnlitTextured).withPreset(Preset.PixelArt);
+		const cache: PipelineCache = preset.core.context.pipelines;
+		if (pixelArt && cache.declaresBlock(doorProgram(program), LIGHT_UNIFORM_SLOT)) {
 			fail("the unlit pipeline declares a light slot");
 		}
 		console.log(`unlit frame: frame ${frameIndex} checked`);
