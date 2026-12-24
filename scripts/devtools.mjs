@@ -63,6 +63,21 @@ async function attach(url, lineOf, closeTab) {
 	};
 }
 
+// A browser outlives the process that started it, so a driver that throws or is stopped ends its own
+// first, as Playwright's packages/utils/processLauncher.ts:114-210 does @5c5b535.
+const running = new Set();
+let watching = false;
+
+function endWithDriver(end) {
+	running.add(end);
+	if (watching) return;
+	watching = true;
+	process.on('exit', () => { for (const each of running) each(); });
+	for (const [signal, code] of [['SIGHUP', 129], ['SIGINT', 130], ['SIGTERM', 143]]) {
+		process.on(signal, () => process.exit(code));
+	}
+}
+
 export async function openChrome(name, flags = []) {
 	const profile = mkdtempSync(join(tmpdir(), `void-${name}-`));
 	const browser = spawn(chromePath(), [
@@ -70,10 +85,17 @@ export async function openChrome(name, flags = []) {
 		'--password-store=basic', '--no-first-run', ...flags, 'about:blank',
 	], { stdio: 'ignore' });
 	const gone = new Promise((exited) => browser.once('exit', exited));
+	const removeProfile = () => rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+	const end = () => {
+		browser.kill('SIGKILL');
+		try { removeProfile(); } catch {}
+	};
+	endWithDriver(end);
 	const close = async () => {
 		browser.kill();
 		await gone;
-		rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+		running.delete(end);
+		removeProfile();
 	};
 	const ask = (path, init) => fetch(`http://127.0.0.1:${port}/json/${path}`, init);
 	let port = null;
