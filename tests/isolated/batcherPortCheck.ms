@@ -17,12 +17,14 @@ import { runPin, PinRun } from "./batcherPortScript";
 // frames makes two uniform applies (512 ring bytes) fewer than batcher.c did, and draws the same pixels.
 // They were re-recorded again when the UI stride grew from 108 to 124 bytes; only upload and buffer
 // bytes moved, 16 per UI instance.
+// They were recorded again when a mesh began to be drawn by index: an index buffer beside each vertex
+// buffer in use, one more upload in a frame that sends meshes, fewer bytes, every draw as before.
 // The pixels of frames 0-5, 18 and 19 were recorded again when a gradient's colour dither went from
 // 2/255 to GPUI's scale of 0.5/255: only the gradient rect moved, by at most 2 levels.
 const STATS_PINS: uint32[] = [
-	1930533624, 1148235609, 1849488930, 3947344359, 2766285336, 1794969610, 4181079166,
-	4181079166, 3632568104, 5038073, 3822887957, 1361348649, 2611562144, 1361348649,
-	1189267816, 1375829059, 2338719668, 1988235202, 4232232591, 1305275726, 4181079166,
+	1933730522, 2999642164, 49254096, 106465153, 4059657158, 964156032, 1072263871,
+	1072263871, 2903366350, 3713316303, 3778149179, 526725375, 314100470, 526725375,
+	443577990, 634694152, 1109518001, 2509452984, 3151629285, 1310903239, 1072263871,
 ];
 const PIXEL_PINS: uint32[] = [
 	749588820, 749588820, 2202444420, 1953903628, 2113504563, 2202444420, 1077462645, 414271032,
