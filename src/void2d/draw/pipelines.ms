@@ -33,7 +33,9 @@ export function premultipliedBlend(mode: BlendMode): RenderState {
 		.withCulling(Face.None)
 		.withDepth(false, Compare.Always)
 		.withBlendMode(mode);
-	if (mode == BlendMode.Erase) { return straight.withBlend(Blend.Zero, Blend.OneMinusSourceAlpha); }
+	if (mode == BlendMode.Erase) {
+		return straight.withBlend(Blend.Zero, Blend.OneMinusSourceAlpha);
+	}
 	return {
 		...straight,
 		blendSource: premultipliedSource(straight.blendSource),
@@ -79,7 +81,9 @@ function slotPipeline(slot: int32): SlotPipeline {
 
 function forgetLostPipelines(): void {
 	if (contextGeneration() == pipelines.generation) { return; }
-	for (let slot: int32 = 0; slot < (resolvedPipelines.length as int32); slot++) { resolvedPipelines[slot] = false; }
+	for (let slot: int32 = 0; slot < (resolvedPipelines.length as int32); slot++) {
+		resolvedPipelines[slot] = false;
+	}
 }
 
 export function resolvePipelines(): void {
@@ -90,7 +94,8 @@ export function resolvePipelines(): void {
 		if (resolvedPipelines[slot] || !pipelineWanted(slot)) { continue; }
 		const p = slotPipeline(slot);
 		void2dSetPipeline(slot, pipelineFor(
-			pipelines, p.program, p.layout, p.indices != IndexType.None, p.state, p.targets, p.indices,
+			pipelines, p.program, p.layout, p.indices != IndexType.None, p.state, p.targets,
+			p.indices,
 		));
 		resolvedPipelines[slot] = true;
 	}
@@ -118,11 +123,15 @@ export function preparePipelines(modes: Readonly<Span<BlendMode>>): void {
 	for (let target: int32 = 0; target < 2; target++) {
 		for (const program of PREPARED_PROGRAMS) {
 			for (const mode of modes) {
-				if (prepareSlot(pipelineSlot(program as int32, target, mode as int32))) { left = true; }
+				if (prepareSlot(pipelineSlot(program as int32, target, mode as int32))) {
+					left = true;
+				}
 			}
 		}
 	}
-	if (prepareSlot(pipelineSlot(Program2D.Blur as int32, 1, BlendMode.None as int32))) { left = true; }
+	if (prepareSlot(pipelineSlot(Program2D.Blur as int32, 1, BlendMode.None as int32))) {
+		left = true;
+	}
 	startAskedPipelines();
 	if (left) { resolvePipelines(); }
 }

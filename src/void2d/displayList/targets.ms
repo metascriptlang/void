@@ -47,7 +47,8 @@ export function beginTargetList(
 	activeContext.targetScaleSaves[activeContext.targetDepthNow] = activeContext.renderTargetScale;
 	activeContext.targetScopeSaves[activeContext.targetDepthNow] = activeContext.scopeNow;
 	activeContext.targetClipSaves[activeContext.targetDepthNow] = activeContext.clip;
-	activeContext.targetClipRecordedSaves[activeContext.targetDepthNow] = activeContext.clipRecorded;
+	activeContext.targetClipRecordedSaves[activeContext.targetDepthNow] =
+		activeContext.clipRecorded;
 	activeContext.targetDepthNow = activeContext.targetDepthNow + 1;
 	const base: int32 = startCommand(CommandKind.TargetBegin, BreakReason.Barrier);
 	writeView(base, rt);
@@ -83,7 +84,8 @@ export function endTargetList(): boolean {
 		(activeContext.commandTotal - mark);
 	activeContext.commandTotal = mark;
 	activeContext.clip = activeContext.targetClipSaves[activeContext.targetDepthNow];
-	activeContext.clipRecorded = activeContext.targetClipRecordedSaves[activeContext.targetDepthNow];
+	activeContext.clipRecorded =
+		activeContext.targetClipRecordedSaves[activeContext.targetDepthNow];
 	activeContext.renderTargetScale = activeContext.targetScaleSaves[activeContext.targetDepthNow];
 	activeContext.scopeNow = activeContext.targetScopeSaves[activeContext.targetDepthNow];
 	return true;
@@ -103,7 +105,9 @@ test "a view id past 2^24 reaches the replay whole, in the stream and in a targe
 	assert commandViewOf(activeContext.commands[COMMAND_FLOATS..COMMAND_FLOATS * 2]) == view;
 	resetContext();
 	beginTargetList(view, 64.0, 32.0, 1.0, 0.0, 0.0, 0.0, 0.0);
-	recordDraw(BreakReason.First, 0, 6, view, BlendMode.Alpha, samplerIndex(true, false), NO_EFFECT);
+	recordDraw(
+		BreakReason.First, 0, 6, view, BlendMode.Alpha, samplerIndex(true, false), NO_EFFECT,
+	);
 	endTargetList();
 	assert targetCommandView(0) == view;
 	assert targetCommandView(1) == view;

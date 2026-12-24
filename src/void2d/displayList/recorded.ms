@@ -99,7 +99,9 @@ export function uiModeCount(mode: int32): int32 {
 export function drawCommandCount(): int32 {
 	let count: int32 = 0;
 	for (let i: int32 = 0; i < activeContext.commandTotal; i++) {
-		if ((commandField(i, CMD_KIND) as int32) == (CommandKind.Draw as int32)) { count = count + 1; }
+		if ((commandField(i, CMD_KIND) as int32) == (CommandKind.Draw as int32)) {
+			count = count + 1;
+		}
 	}
 	return count;
 }

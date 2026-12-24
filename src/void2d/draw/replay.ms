@@ -105,7 +105,8 @@ export function prepare(this ctx: DrawContext2D): void {
 export function beginScreen(this ctx: DrawContext2D, clear: Color, folds: boolean): void {
 	requirePrepared(ctx, "beginScreen");
 	const fill: OpeningFill = openingFill(
-		ctx.commands, folds ? ctx.commandTotal : 0, ctx.scopeValues, ctx.scopeTotal, ctx.uiInstances,
+		ctx.commands, folds ? ctx.commandTotal : 0, ctx.scopeValues, ctx.scopeTotal,
+		ctx.uiInstances,
 		{ width: fbWidth(), height: fbHeight(), dpi: ctx.frameDpi }, clear,
 	);
 	beginScreenPassWith(fill.color.r, fill.color.g, fill.color.b, fill.color.a);

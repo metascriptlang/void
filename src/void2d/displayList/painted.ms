@@ -82,7 +82,8 @@ export function copyPainted(old: DrawContext2D, a: PaintIndex, b: PaintIndex): v
 		const at: int32 = activeContext.vertexTotal;
 		growWords(activeContext.indices, at + vertices);
 		for (let k: int32 = 0; k < vertices; k++) {
-			activeContext.indices[at + k] = ((old.indices[a.vertices + k] as int32) + shift) as uint32;
+			activeContext.indices[at + k] =
+				((old.indices[a.vertices + k] as int32) + shift) as uint32;
 		}
 		activeContext.vertexTotal = at + vertices;
 	}

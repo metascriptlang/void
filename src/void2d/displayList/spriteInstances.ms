@@ -40,5 +40,7 @@ export function putSpriteInstance(
 	const record: float32[REC_SPRITE_FLOATS] = [
 		a, b, c, d, tx, ty, w, h, u0, v0, u1, v1, color.r, color.g, color.b, color.a,
 	];
-	copyFloats(activeContext.spriteInstances, index * REC_SPRITE_FLOATS, record, 0, REC_SPRITE_FLOATS);
+	copyFloats(
+		activeContext.spriteInstances, index * REC_SPRITE_FLOATS, record, 0, REC_SPRITE_FLOATS,
+	);
 }

@@ -16,7 +16,8 @@ export function closeRun(): void {
 			if (instances > 0 && projecting(ctx)) { stopOnProjectedInstances("sprite"); }
 			if (instances > 0) {
 				recordSpriteDraw(
-					ctx.runReason, ctx.runStart, instances, ctx.curView, ctx.curBlend, ctx.curSampler,
+					ctx.runReason, ctx.runStart, instances, ctx.curView, ctx.curBlend,
+					ctx.curSampler,
 				);
 			}
 		},
@@ -25,8 +26,8 @@ export function closeRun(): void {
 			if (instances > 0 && projecting(ctx)) { stopOnProjectedInstances("UI"); }
 			if (instances > 0) {
 				recordUiDraw(
-					ctx.runReason, ctx.runStart, instances, ctx.curView, ctx.curBlend, ctx.curSampler,
-					ctx.curEffect,
+					ctx.runReason, ctx.runStart, instances, ctx.curView, ctx.curBlend,
+					ctx.curSampler, ctx.curEffect,
 				);
 			}
 		},
@@ -62,7 +63,9 @@ export function openRun(reason: BreakReason): void {
 	ctx.runOpen = true;
 }
 
-export function useRun(pipeline: Pipeline, view: uint32, premultiplied: boolean, blend: BlendMode): void {
+export function useRun(
+	pipeline: Pipeline, view: uint32, premultiplied: boolean, blend: BlendMode,
+): void {
 	const ctx: DrawContext2D = currentContext();
 	const sampler: int32 = (ctx.curSampler % SOURCE_PREMULTIPLIED) +
 		(premultiplied ? SOURCE_PREMULTIPLIED : 0);

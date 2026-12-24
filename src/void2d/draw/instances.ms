@@ -115,9 +115,14 @@ export function uiInstancingAvailable(): boolean {
 // subtraction applies there - and it has to be the same two numbers, or a filtered sprite
 // lands somewhere else than a filtered anything else.
 export function originXOffset(): float32 {
-	const ctx: DrawContext2D = currentContext(); return ctx.originX; }
+	const ctx: DrawContext2D = currentContext();
+	return ctx.originX;
+}
+
 export function originYOffset(): float32 {
-	const ctx: DrawContext2D = currentContext(); return ctx.originY; }
+	const ctx: DrawContext2D = currentContext();
+	return ctx.originY;
+}
 
 // True when the instanced path is legal for the state the emitter is in. The only thing that
 // disqualifies it is a colour pipeline, which the sprite program does not have.

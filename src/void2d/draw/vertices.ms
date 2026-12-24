@@ -166,7 +166,8 @@ function edgeMove(
 	return { x: x, y: y, coverage: coverage };
 }
 
-// Where each vertex of the range being drawn was written, by its distance from the range's first one.
+// Where each vertex of the range being drawn was written, by its distance from the range's first
+// one.
 const written: int32[] = [];
 
 export function drawMeshRange(

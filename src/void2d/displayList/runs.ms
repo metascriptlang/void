@@ -81,7 +81,8 @@ export function breakBetween(
 		return (BreakReason.Sampler as int32) as float32;
 	}
 	if (!fieldsMatch(prev, pb, next, nb, CMD_SHADER, CMD_SHADER_BLOCK) ||
-			!sameBlockRow(prev[pb + CMD_SHADER_BLOCK] as int32, next[nb + CMD_SHADER_BLOCK] as int32)) {
+			!sameBlockRow(
+				prev[pb + CMD_SHADER_BLOCK] as int32, next[nb + CMD_SHADER_BLOCK] as int32)) {
 		return (BreakReason.Shader as int32) as float32;
 	}
 	if (!fieldsMatch(prev, pb, next, nb, CMD_HOMOGRAPHY, COMMAND_FLOATS)) {
@@ -100,7 +101,8 @@ export function spriteRunsJoin(cmds: Readonly<Span<float32>>, a: int32, b: int32
 	}
 	const shader: int32 = cmds[a + CMD_SHADER] as int32;
 	if (shader < (noJoinShaders.length as int32) && noJoinShaders[shader]) { return false; }
-	if (cmds[a + CMD_INSTANCE_OFFSET] + cmds[a + CMD_INSTANCE_COUNT] != cmds[b + CMD_INSTANCE_OFFSET]) {
+	if (cmds[a + CMD_INSTANCE_OFFSET] + cmds[a + CMD_INSTANCE_COUNT] !=
+			cmds[b + CMD_INSTANCE_OFFSET]) {
 		return false;
 	}
 	return fieldsMatch(cmds, a, cmds, b, CMD_KIND, CMD_BREAK) &&
@@ -112,7 +114,9 @@ export function spriteRunsJoin(cmds: Readonly<Span<float32>>, a: int32, b: int32
 
 // Wants the spriteMulti pipeline of every joined pair, on its recorded target or on `target`
 // when it is 0 or 1.
-export function wantJoinedSprites(cmds: Readonly<Span<float32>>, count: int32, target: int32): void {
+export function wantJoinedSprites(
+	cmds: Readonly<Span<float32>>, count: int32, target: int32,
+): void {
 	for (let i: int32 = 1; i < count; i++) {
 		const base: int32 = i * COMMAND_FLOATS;
 		if (!isDraw(cmds, base) || pipelineAt(cmds, base) != Pipeline.Sprite) { continue; }

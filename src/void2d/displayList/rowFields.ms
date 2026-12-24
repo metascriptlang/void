@@ -1,6 +1,5 @@
 export const EFFECT_FLOATS: int32 = 124;
 export const SHADER_BLOCK_FLOATS: int32 = 64;
-
 export const VERTEX_FLOATS: int32 = 8;
 export const NO_EFFECT: int32 = -1;
 

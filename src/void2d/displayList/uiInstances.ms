@@ -35,7 +35,8 @@ function clipLane(): Bounds2D {
 		: activeContext.frameDpi;
 	return {
 		xMin: (scissorMin(c.x, s) as float32) / s, yMin: (scissorMin(c.y, s) as float32) / s,
-		xMax: (scissorMax(c.x + c.w, s) as float32) / s, yMax: (scissorMax(c.y + c.h, s) as float32) / s,
+		xMax: (scissorMax(c.x + c.w, s) as float32) / s,
+		yMax: (scissorMax(c.y + c.h, s) as float32) / s,
 	};
 }
 
@@ -72,7 +73,8 @@ function pushClippedUi(
 	const a: Transform2D = inst.affine;
 	pushUiWords([
 		floatBits(a.a), floatBits(a.b), floatBits(a.c), floatBits(a.d),
-		floatBits(inst.x - originX), floatBits(inst.y - originY), floatBits(inst.w), floatBits(inst.h),
+		floatBits(inst.x - originX), floatBits(inst.y - originY),
+		floatBits(inst.w), floatBits(inst.h),
 		floatBits(u0), floatBits(u1), floatBits(u2), floatBits(u3),
 		floatBits(bl), floatBits(bt), floatBits(br), floatBits(bb),
 		floatBits((inst.mode as int32) as float32), floatBits(p1), floatBits(p2), floatBits(p3),
@@ -122,7 +124,8 @@ function pushUiWords(record: uint32[31]): void {
 
 export function recolourUiInstance(index: int32, fill: Color): void {
 	if (index < 0 || index >= activeContext.uiInstanceTotal) {
-		console.log(`void2d: recolour of UI record ${index} outside the ${activeContext.uiInstanceTotal} written`);
+		console.log(`void2d: recolour of UI record ${index} outside the ` +
+			`${activeContext.uiInstanceTotal} written`);
 		unreachable;
 	}
 	const at: int32 = index * UI_WORDS + WORD_UI_COLOR_FILL;

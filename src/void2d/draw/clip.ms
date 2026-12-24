@@ -15,7 +15,9 @@ import { rounded, roundInside, quadInside } from "./roundClip";
 	return scopes > 0 ? ctx.scopeDepths[scopes - 1] : 0;
 }
 
-@inline export function clipping(ctx: DrawContext2D): boolean { return ctx.clipDepth > clipFloor(ctx); }
+@inline export function clipping(ctx: DrawContext2D): boolean {
+	return ctx.clipDepth > clipFloor(ctx);
+}
 
 export function clipOf(c: MaskClip): Clip {
 	if (c.x1 <= c.x0 || c.y1 <= c.y0) { return EMPTY_CLIP; }

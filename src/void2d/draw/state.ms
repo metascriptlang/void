@@ -99,7 +99,8 @@ export function setSampler(smooth: Smooth, tileWrap: boolean): void {
 // is applied to the corners instead.
 export function setHomography(m: Homography2D): void {
 	if (m.g == 0.0 && m.h == 0.0) {
-		console.log("void2d: setHomography takes a projective map; apply an affine one to the corners");
+		console.log("void2d: setHomography takes a projective map; " +
+			"apply an affine one to the corners");
 		unreachable;
 	}
 	const ctx: DrawContext2D = currentContext();

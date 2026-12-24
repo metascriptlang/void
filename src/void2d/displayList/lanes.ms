@@ -51,7 +51,8 @@ export function lanesReorderable(c0: int32, c1: int32): boolean {
 		if (!isDraw(activeContext.commands, base)) { return false; }
 		if ((activeContext.commands[base + CMD_EFFECT] as int32) != NO_EFFECT) { return false; }
 		for (const f of PLACE_FIELDS) {
-			if (activeContext.commands[base + f] != activeContext.commands[c0 * COMMAND_FLOATS + f]) {
+			if (activeContext.commands[base + f] !=
+					activeContext.commands[c0 * COMMAND_FLOATS + f]) {
 				return false;
 			}
 		}
@@ -106,7 +107,9 @@ function permuteStream(pipeline: Pipeline, lo: int32, c0: int32): void {
 	}
 	match (pipeline) {
 		Pipeline.Sprite => {
-			copyFloats(activeContext.laneScratch, 0, activeContext.spriteInstances, lo * width, span);
+			copyFloats(
+				activeContext.laneScratch, 0, activeContext.spriteInstances, lo * width, span,
+			);
 		},
 		Pipeline.Ui => {
 			copyWords(activeContext.laneScratchUi, 0, activeContext.uiInstances, lo * width, span);
@@ -157,7 +160,8 @@ export function layLanes(
 	for (let c: int32 = c0; c < c1; c++) {
 		const base: int32 = c * COMMAND_FLOATS;
 		const drawn: boolean = isDraw(activeContext.commands, base);
-		activeContext.laneSourceOffsets[c - c0] = drawn ? runOffset(activeContext.commands, base) : 0;
+		activeContext.laneSourceOffsets[c - c0] =
+			drawn ? runOffset(activeContext.commands, base) : 0;
 		activeContext.laneSourceCounts[c - c0] = drawn ? runCount(activeContext.commands, base) : 0;
 		if (drawn) {
 			match (pipelineAt(activeContext.commands, base)) {
@@ -193,7 +197,8 @@ export function layLanes(
 		activeContext.laneOffsets[src - c0] = at;
 		const last: int32 = (outputs - 1) * COMMAND_FLOATS;
 		if (outputs > 0 && sameRun(activeContext.laneOut, last, activeContext.commands, sb)
-			&& runOffset(activeContext.laneOut, last) + runCount(activeContext.laneOut, last) == at) {
+			&& runOffset(activeContext.laneOut, last) +
+				runCount(activeContext.laneOut, last) == at) {
 			activeContext.laneOut[last + countField(activeContext.laneOut, last)] =
 				(runCount(activeContext.laneOut, last) + count) as float32;
 			activeContext.laneOutputs[src - c0] = c0 + outputs - 1;
@@ -227,7 +232,8 @@ export function layLanes(
 			&& runOffset(activeContext.commands, pb) +
 				runCount(activeContext.commands, pb) == runOffset(activeContext.laneOut, 0)) {
 			activeContext.commands[pb + countField(activeContext.commands, pb)] =
-				(runCount(activeContext.commands, pb) + runCount(activeContext.laneOut, 0)) as float32;
+				(runCount(activeContext.commands, pb) +
+					runCount(activeContext.laneOut, 0)) as float32;
 			skip = 1;
 			for (let k: int32 = 0; k < sources; k++) {
 				activeContext.laneOutputs[k] =
