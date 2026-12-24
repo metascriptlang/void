@@ -22,6 +22,7 @@ import {
 	textShapingOn,
 } from "../void2d/textLayout";
 import {
+	DEFAULT_FONT_FAMILY,
 	FontId,
 	DEFAULT_FONT,
 	FontStyle,
@@ -381,7 +382,7 @@ test "indices count UTF-16 units, so an astral codepoint spans two" {
 
 test "a run draws in its own font" {
 	const bold = resolveFont({
-		family: "Inter", weight: 700, style: FontStyle.Normal, features: [], fallbacks: [],
+		family: DEFAULT_FONT_FAMILY, weight: 700, style: FontStyle.Normal, features: [], fallbacks: [],
 		sizeAdjust: SizeAdjust.None,
 	});
 	assert bold.ok;

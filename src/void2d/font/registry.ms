@@ -11,7 +11,7 @@ import { addRegisteredFace } from "./registered";
 import { forgetResolutions } from "./resolutions";
 import { Font, FontError, FontFeature, FontStyle, SizeAdjust } from "./types";
 
-const DEFAULT_FAMILY: string = "Inter";
+export const DEFAULT_FONT_FAMILY: string = "Inter";
 const REGULAR_WEIGHT: int32 = 400;
 export const NOT_LOADED: int32 = -1;
 export const LOAD_FAILED: int32 = -2;
@@ -76,7 +76,7 @@ export function ensureDefaultFont(): void {
 	if ((fonts.length as int32) > 0) { return; }
 	addRegisteredFace({
 		path: DEFAULT_PATH,
-		family: DEFAULT_FAMILY,
+		family: DEFAULT_FONT_FAMILY,
 		weight: REGULAR_WEIGHT,
 		style: FontStyle.Normal,
 	});

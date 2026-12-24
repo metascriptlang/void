@@ -13,6 +13,7 @@ export {
 } from "./font/types";
 export { fontResolutionEpoch } from "./font/resolutions";
 export {
+	DEFAULT_FONT_FAMILY,
 	registerFace,
 	registerFaceBytes,
 	defaultFontBytes,
