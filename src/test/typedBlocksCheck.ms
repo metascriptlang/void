@@ -1,8 +1,7 @@
 // The typed decal and line blocks Neon writes through writeBlock: each lands the same floats as
 // its float-array form, and a typed write between two draws unbinds the block applied before it.
 
-import { vec3 } from "../math/math3d";
-import { Camera3D, CameraView, CameraError, ProjectionKind } from "../void3d/camera";
+import { Camera3D, CameraView, CameraError } from "../void3d/camera";
 import { DecalParams, LineParams } from "../void3d/shader3d";
 import { DecalOverlay, DecalError, DecalPass, decalParams, decalBlock } from "../void3d/decal";
 import { Graphics3D, lineStyle, lineParams, writeLineBlock } from "../void3d/graphics3d";
@@ -13,6 +12,7 @@ import { SlotApply, stillBound } from "../void3d/draw";
 import {
 	UniformPool, UniformError, reserveBlock, writeBlock, uniformWrites,
 } from "../void3d/uniformPool";
+import { tiltedCamera } from "./cameraHelpers";
 
 function decalOf(overlay: DecalOverlay): DecalParams {
 	const params: Result<DecalParams, DecalError> = decalParams(overlay, DecalPass.BeforeToneMap);
@@ -28,15 +28,7 @@ function decalBlockIn(pool: UniformPool): TypedBlock<DecalParams> {
 }
 
 function camera(): Camera3D {
-	return {
-		position: vec3(1.0, 2.0, 3.0),
-		yaw: 0.5,
-		pitch: -0.25,
-		orientation: null,
-		nearPlane: 1.0,
-		farPlane: 11.0,
-		projection: { kind: ProjectionKind.Perspective, fovY: 1.0471976 },
-	};
+	return tiltedCamera(1.0471976);
 }
 
 test "a typed block write between two draws leaves the earlier apply no longer bound" {

@@ -10,6 +10,7 @@ import {
 	setVisible,
 } from "../void3d/scene";
 import { contextOf, materialAt, meshAt } from "./drawHelpers";
+import { resolvedView } from "./cameraHelpers";
 
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 const BLIT: LowResView = { width: 200, height: 100, scale: 1, offsetX: 0.0, offsetY: 0.0 };
@@ -37,9 +38,7 @@ function flatView(): CameraView {
 		position: vec3(0.0, 0.0, 10.0), yaw: 0.0, pitch: 0.0, nearPlane: 1.0, farPlane: 21.0,
 		projection: { kind: ProjectionKind.Orthographic, worldPerTexel: 0.1, snap: false },
 	};
-	const view = camera.resolve(200, 100);
-	if (!view.ok) { unreachable; }
-	return view.value;
+	return resolvedView(camera, 200, 100);
 }
 
 function placed(scene: Scene3D, node: NodeId3D, follow: Follow): FollowedPlace {

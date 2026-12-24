@@ -16,8 +16,9 @@ import {
 } from "../void3d/dirShadowMap";
 import { PassList, CasterSet, collectCasters } from "../void3d/passList";
 import { Bounds3D } from "../void3d/bounds";
-import { CameraBasis, Camera3D, CameraView, CameraError, ProjectionKind } from "../void3d/camera";
+import { CameraBasis, Camera3D, CameraView, ProjectionKind } from "../void3d/camera";
 import { added, litShape } from "./drawHelpers";
+import { resolvedView } from "./cameraHelpers";
 when (voidDummy) {
 	import { commit } from "../gpu/door";
 	import { DOOR_STAT_PASSES, doorFrameStat, doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
@@ -197,9 +198,7 @@ function viewOf(eye: Vec3): CameraView {
 		nearPlane: 1.0, farPlane: 20.0,
 		projection: { kind: ProjectionKind.Perspective, fovY: (2.0 * Math.atan(0.5)) as float32 },
 	};
-	const view: Result<CameraView, CameraError> = camera.resolve(200, 100);
-	if (!view.ok) { unreachable; }
-	return view.value;
+	return resolvedView(camera, 200, 100);
 }
 
 function near(a: float32, b: float32): boolean {

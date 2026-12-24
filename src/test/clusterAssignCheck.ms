@@ -21,6 +21,7 @@ import {
 	zSliceToDepth,
 } from "../void3d/clusters";
 import { approx } from "./helpers";
+import { resolvedView } from "./cameraHelpers";
 
 const WIDTH: int32 = 1920;
 const HEIGHT: int32 = 1080;
@@ -46,9 +47,7 @@ function cameraFrom(orthographic: boolean, nearPlane: float32): CameraView {
 		nearPlane: nearPlane,
 		farPlane: 500.0,
 	};
-	const view = made.resolve(WIDTH, HEIGHT);
-	if (!view.ok) { unreachable; }
-	return view.value;
+	return resolvedView(made, WIDTH, HEIGHT);
 }
 
 function pointLight(depth: float32, range: float32): ClusterLight {

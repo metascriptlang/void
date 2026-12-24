@@ -70,9 +70,8 @@ import {
 } from "../void3d/dirShadowMap";
 import { Bounds3D } from "../void3d/bounds";
 import { keyFor } from "../void3d/depthDraw";
-import {
-	CameraBasis, Camera3D, CameraView, CameraError, CameraProjection, ProjectionKind,
-} from "../void3d/camera";
+import { CameraBasis, Camera3D, CameraProjection, ProjectionKind } from "../void3d/camera";
+import { resolvedView } from "./cameraHelpers";
 
 const LIT_PROGRAMS: Vec<Program> = [Program.Lit, Program.LitTextured];
 
@@ -448,9 +447,7 @@ function inverseFrom(projection: CameraProjection): Mat4 {
 		position: vec3(0.0, 4.0, 4.0), yaw: 0.0, pitch: 0.785398,
 		nearPlane: 0.1, farPlane: 20.0, projection: projection,
 	};
-	const view: Result<CameraView, CameraError> = camera.resolve(320, 240);
-	if (!view.ok) { unreachable; }
-	return view.value.inverseViewProj;
+	return resolvedView(camera, 320, 240).inverseViewProj;
 }
 
 // World boxes across DOWN's axes: light x is world x, light y is -z, light z is -y.

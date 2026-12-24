@@ -18,6 +18,7 @@ import {
 import {
 	DataTexture, clusterParamsOf, clusterTexture,
 } from "../void3d/clusterTextures";
+import { resolvedView } from "./cameraHelpers";
 
 const WIDTH: int32 = 1920;
 const HEIGHT: int32 = 1080;
@@ -62,9 +63,7 @@ function camera(orthographic: boolean): CameraView {
 		nearPlane: 0.1,
 		farPlane: 500.0,
 	};
-	const view = made.resolve(WIDTH, HEIGHT);
-	if (!view.ok) { unreachable; }
-	return view.value;
+	return resolvedView(made, WIDTH, HEIGHT);
 }
 
 function pointAt(x: float32, depth: float32): ClusterLight {

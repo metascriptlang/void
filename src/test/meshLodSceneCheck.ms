@@ -1,6 +1,8 @@
 import { Mat4, vec3, identity, scaling, translation } from "../math/math3d";
-import { Camera3D, CameraView, CameraError, ProjectionKind, CAMERA_BLOCK_LENGTH,
-	CAMERA_PROJECTION_X, CAMERA_PROJECTION_Y, CAMERA_EYE, CAMERA_NEAR } from "../void3d/camera";
+import {
+	Camera3D, CameraView, ProjectionKind, CAMERA_BLOCK_LENGTH, CAMERA_PROJECTION_X,
+	CAMERA_PROJECTION_Y, CAMERA_EYE, CAMERA_NEAR,
+} from "../void3d/camera";
 import {
 	MeshLod, MeshLodRange, MeshLodRanges, MeshLodPick, MeshLodError, pickFor,
 } from "../void3d/meshLod";
@@ -26,6 +28,7 @@ import {
 } from "../void3d/passList";
 import { added, collect, litShape } from "./drawHelpers";
 import { approx } from "./helpers";
+import { resolvedView } from "./cameraHelpers";
 
 function twoLevels(): MeshLod {
 	const made = MeshLod.create(2, [0.5], 0.1);
@@ -100,9 +103,7 @@ function perspective(): Camera3D {
 }
 
 function viewOf(camera: Camera3D): CameraView {
-	const view: Result<CameraView, CameraError> = camera.resolve(800, 400);
-	if (!view.ok) { unreachable; }
-	return view.value;
+	return resolvedView(camera, 800, 400);
 }
 
 test "the camera block carries the projection diagonal, the eye and the near plane" {

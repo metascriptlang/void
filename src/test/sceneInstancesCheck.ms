@@ -1,5 +1,5 @@
 import { Vec3, vec3 } from "../math/math3d";
-import { Camera3D, CameraView, CameraError, ProjectionKind } from "../void3d/camera";
+import { Camera3D, CameraView, ProjectionKind } from "../void3d/camera";
 import { Bounds3D } from "../void3d/bounds";
 import { Frustum3D } from "../void3d/frustum";
 import {
@@ -18,6 +18,7 @@ import { PickError, PickHit, pickNearest, pickedInstance } from "../void3d/pick"
 import { Ray } from "../void3d/ray";
 import { PassList, collectVisible } from "../void3d/passList";
 import { added, contextOf, meshAt, materialAt, lastMaterial } from "./drawHelpers";
+import { resolvedView } from "./cameraHelpers";
 
 function forestContext(): DrawContext {
 	const context: DrawContext = contextOf(1, 1);
@@ -105,9 +106,7 @@ test "an instance run is refused off a MeshInstances stream, past its capacity o
 }
 
 function viewOf(camera: Camera3D): CameraView {
-	const view: Result<CameraView, CameraError> = camera.resolve(64, 64);
-	if (!view.ok) { unreachable; }
-	return view.value;
+	return resolvedView(camera, 64, 64);
 }
 
 test "an instanced node is kept whole by the frustum, whose rows its own world does not bound" {

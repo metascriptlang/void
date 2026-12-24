@@ -3,7 +3,7 @@
 
 import { Vec3, Mat4, vec3, identity, scaling, translation } from "../math/math3d";
 import { Mat4x4f, Vec3f, Vec4f, mat4x4f, vec2f, vec3f, vec4f } from "../shader/std";
-import { Camera3D, CameraError, CameraView, ProjectionKind } from "../void3d/camera";
+import { Camera3D, CameraView, ProjectionKind } from "../void3d/camera";
 import {
 	decalFade, decalLocalAt, decalNormalFade, decalOverlayColor, decalSurfaceNormal,
 	outsideDecal,
@@ -20,6 +20,7 @@ function asMat4x4f(m: Mat4): Mat4x4f {
 		vec4f(m.m31, m.m32, m.m33, m.m34), vec4f(m.m41, m.m42, m.m43, m.m44),
 	);
 }
+import { resolvedView } from "./cameraHelpers";
 
 function nearVec3(actual: Vec3f, x: float32, y: float32, z: float32): boolean {
 	return approx(actual.x, x) && approx(actual.y, y) && approx(actual.z, z);
@@ -35,9 +36,7 @@ function cameraView(): CameraView {
 		nearPlane: 0.1, farPlane: 20.0,
 		projection: { kind: ProjectionKind.Perspective, fovY: 0.8 },
 	};
-	const view: Result<CameraView, CameraError> = camera.resolve(320, 240);
-	if (!view.ok) { unreachable; }
-	return view.value;
+	return resolvedView(camera, 320, 240);
 }
 
 // The decal's box: 2 x 1 x 2 world units centred on (0.5, 0, -0.25).

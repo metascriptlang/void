@@ -18,6 +18,7 @@ import { Ray } from "../void3d/ray";
 import { Vec3, Mat4, vec3, identity, rotationZ, scaling, toMatrix, transformDirection, translation } from "../math/math3d";
 import { approx } from "./helpers";
 import { nearVec } from "./near";
+import { resolvedView } from "./cameraHelpers";
 
 // The campfire's camera, and its rule for the texel size: 20 world units across the low-res
 // image's short side (src/examples/campfireScene.ms).
@@ -291,12 +292,6 @@ function perspective(): Camera3D {
 		farPlane: 11.0,
 		projection: { kind: ProjectionKind.Perspective, fovY: 1.5707963267948966 },
 	};
-}
-
-function resolvedView(camera: Camera3D, width: int32, height: int32): CameraView {
-	const result: Result<CameraView, CameraError> = camera.resolve(width, height);
-	if (result.ok) { return result.value; }
-	unreachable;
 }
 
 test "perspective maps finite near and far planes to zero and one" {

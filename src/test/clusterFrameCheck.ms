@@ -33,6 +33,7 @@ import {
 import { vec2f, vec4f } from "../shader/std";
 import { approx } from "./helpers";
 import { nearVec as near } from "./near";
+import { resolvedView } from "./cameraHelpers";
 when (voidDummy) {
 	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
 	import { DIR_SHADOW_UNIFORM_LENGTH, DirShadowMap } from "../void3d/dirShadowMap";
@@ -94,9 +95,7 @@ function viewOf(orthographic: boolean, x: float32): CameraView {
 		nearPlane: 0.1,
 		farPlane: 50.0,
 	};
-	const view = made.resolve(WIDTH, HEIGHT);
-	if (!view.ok) { unreachable; }
-	return view.value;
+	return resolvedView(made, WIDTH, HEIGHT);
 }
 
 const POINT: LightInstance = {

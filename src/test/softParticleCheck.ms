@@ -22,6 +22,7 @@ import {
 } from "../void3d/renderer";
 import { ParticleSystemAsset } from "../particles/asset";
 import { added, litShape } from "./drawHelpers";
+import { resolvedView } from "./cameraHelpers";
 when (voidDummy) {
 	import { Vec4 } from "../math/math3d";
 	import { DOOR_STAT_PASSES, doorCommit, doorFrameStat, doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
@@ -39,9 +40,7 @@ function viewThrough(projection: CameraProjection): CameraView {
 	const camera: Camera3D = {
 		position: EYE, yaw: 0.3, pitch: 0.4, nearPlane: 0.1, farPlane: 40.0, projection: projection,
 	};
-	const view = camera.resolve(320, 240);
-	if (!view.ok) { unreachable; }
-	return view.value;
+	return resolvedView(camera, 320, 240);
 }
 
 function bothViews(): Vec<CameraView> {

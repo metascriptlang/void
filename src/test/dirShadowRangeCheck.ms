@@ -9,9 +9,8 @@ import {
 } from "../void3d/dirShadowMap";
 import { DrawContext } from "../void3d/draw";
 import { Bounds3D } from "../void3d/bounds";
-import {
-	CameraBasis, Camera3D, CameraView, CameraError, ProjectionKind,
-} from "../void3d/camera";
+import { CameraBasis, Camera3D, CameraView, ProjectionKind } from "../void3d/camera";
+import { resolvedView } from "./cameraHelpers";
 
 // Light space under DOWN: x is world x, y is world -z, z is world -y.
 const DOWN: CameraBasis = {
@@ -37,9 +36,7 @@ function viewOf(eye: Vec3, basis: CameraBasis): CameraView {
 			fovY: (2.0 * Math.atan(0.5)) as float32,
 		},
 	};
-	const view: Result<CameraView, CameraError> = camera.resolve(200, 100);
-	if (!view.ok) { unreachable; }
-	return view.value;
+	return resolvedView(camera, 200, 100);
 }
 
 function rangeAt(

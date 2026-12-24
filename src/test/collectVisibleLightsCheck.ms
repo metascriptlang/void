@@ -10,6 +10,7 @@ import {
 import {
 	LightError, LightInstance, LightKind, Scene3D, Transform3D, addLightNode, collectLights,
 } from "../void3d/scene";
+import { resolvedView } from "./cameraHelpers";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -24,9 +25,7 @@ function viewAt(): CameraView {
 		nearPlane: 0.1,
 		farPlane: 50.0,
 	};
-	const view = made.resolve(WIDTH, HEIGHT);
-	if (!view.ok) { unreachable; }
-	return view.value;
+	return resolvedView(made, WIDTH, HEIGHT);
 }
 
 const POINT: LightInstance = {

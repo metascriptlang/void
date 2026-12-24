@@ -15,6 +15,7 @@ import {
 	sliceCorners,
 } from "../void3d/cascades";
 import { approx } from "./helpers";
+import { resolvedView } from "./cameraHelpers";
 
 const MAP_SIZE: int32 = 2048;
 const TO_LIGHT: Vec3 = vec3(0.3, 1.0, 0.2);
@@ -29,9 +30,7 @@ function camera(yaw: float32, position: Vec3): CameraView {
 		nearPlane: 0.1,
 		farPlane: 500.0,
 	};
-	const view = made.resolve(1920, 1080);
-	if (!view.ok) { unreachable; }
-	return view.value;
+	return resolvedView(made, 1920, 1080);
 }
 
 function bevyConfig(): CascadeConfig {

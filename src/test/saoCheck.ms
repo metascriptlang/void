@@ -22,23 +22,14 @@ import {
 	saoNoisePixels,
 	writeSaoBlock,
 } from "../void3d/sao";
+import { resolvedView as viewAt, tiltedCamera } from "./cameraHelpers";
 
 function perspective(): Camera3D {
-	return {
-		position: vec3(1.0, 2.0, 3.0),
-		yaw: 0.5,
-		pitch: -0.25,
-		orientation: null,
-		nearPlane: 1.0,
-		farPlane: 11.0,
-		projection: { kind: ProjectionKind.Perspective, fovY: 1.5707963267948966 },
-	};
+	return tiltedCamera(1.5707963267948966);
 }
 
 function resolvedView(camera: Camera3D): CameraView {
-	const result: Result<CameraView, CameraError> = camera.resolve(320, 180);
-	if (!result.ok) { unreachable; }
-	return result.value;
+	return viewAt(camera, 320, 180);
 }
 
 function blockOf(settings: ScalableAoSettings, camera: Camera3D): Vec<float32> {

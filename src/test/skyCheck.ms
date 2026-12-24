@@ -4,9 +4,7 @@ import {
 	Mat4x4f, Sampler, TextureCube, Vec3f, Vec4f, mat4x4f, vec3f, vec4f,
 } from "../shader/std";
 import { linearToSrgb } from "../void3d/shader3d";
-import {
-	Camera3D, CameraError, CameraView, ProjectionKind,
-} from "../void3d/camera";
+import { Camera3D, CameraView, ProjectionKind } from "../void3d/camera";
 import { LIGHT_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH } from "../void3d/gpu3d";
 import {
 	SkyBindings, SkyInput, SkyMode, skyDirection, skyFs, writeSkyCamera,
@@ -20,6 +18,7 @@ import {
 	setSky,
 } from "../void3d/forwardRenderer";
 import { DrawContext, DrawItem, closeContext } from "../void3d/draw";
+import { resolvedView } from "./cameraHelpers";
 
 const CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
 const NEAREST: Sampler = { nearest: true, wrap: Wrap.Clamp };
@@ -48,9 +47,7 @@ function viewOf(yaw: float32, pitch: float32): CameraView {
 		viewX: 0.0,
 		viewY: 0.0,
 	};
-	const resolved: Result<CameraView, CameraError> = camera.resolve(WIDTH, HEIGHT);
-	if (!resolved.ok) { unreachable; }
-	return resolved.value;
+	return resolvedView(camera, WIDTH, HEIGHT);
 }
 
 function cameraBlock(yaw: float32, pitch: float32): Vec<float32> {

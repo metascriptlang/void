@@ -4,33 +4,20 @@
 import { approx } from "./helpers";
 import { Vec2f, Vec4f, vec2f, vec3f, vec4f } from "../shader/std";
 import { vec3, vec4, Vec3, Vec4 } from "../math/math3d";
-import { Camera3D, CameraView, CameraError, ProjectionKind } from "../void3d/camera";
+import { Camera3D, CameraView } from "../void3d/camera";
 import { lineClipOffset, lineScreenDirection, lineViewDepth } from "../void3d/shader3d";
 import { Graphics3D, lineStyle, writeLineBlock } from "../void3d/graphics3d";
 import {
 	LINE_COLOR, LINE_FAR, LINE_LENGTH_SCALE, LINE_NEAR, LINE_PIXEL_SIZE, LINE_UNIFORM_LENGTH,
 	LINE_WIDTH,
 } from "../void3d/gpu3d";
+import { resolvedView as resolved, tiltedCamera } from "./cameraHelpers";
 
 const NEAR: float32 = 1.0;
 const FAR: float32 = 11.0;
 
 function perspective(): Camera3D {
-	return {
-		position: vec3(1.0, 2.0, 3.0),
-		yaw: 0.5,
-		pitch: -0.25,
-		orientation: null,
-		nearPlane: NEAR,
-		farPlane: FAR,
-		projection: { kind: ProjectionKind.Perspective, fovY: 1.0471976 },
-	};
-}
-
-function resolved(camera: Camera3D, width: int32, height: int32): CameraView {
-	const result: Result<CameraView, CameraError> = camera.resolve(width, height);
-	if (result.ok) { return result.value; }
-	unreachable;
+	return tiltedCamera(1.0471976);
 }
 
 function ahead(view: CameraView, distance: float32): Vec3 {
