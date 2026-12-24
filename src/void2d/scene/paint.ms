@@ -21,8 +21,7 @@ export function isDirty(this s: Scene2D): boolean {
 	const v: View2D = s.view;
 	const l: DrawContext2D = v.context;
 	if (!l.painted || s.frameOwed) { return true; }
-	if (s.defaultSmooth != l.paintedSmooth || l.paintedGeneration != contextGeneration() ||
-		l.paintedTextures != textureRevision() || l.paintedFonts != fontResolutionEpoch()) {
+	if (!l.inputsHold(s)) {
 		when (voidProfiler) { profilerPolledDirty(); }
 		return true;
 	}
@@ -68,6 +67,18 @@ export function paint(this s: Scene2D, wf: float32, hf: float32, dpi: float32): 
 	useContext(s.view.context);
 }
 
+function openView(s: Scene2D, v: View2D, wf: float32, hf: float32, dpi: float32): Transform2D {
+	useContext(v.context);
+	setSceneSmooth(s.defaultSmooth);
+	openBracket(wf, hf, dpi);
+	const vp: Bounds2D = viewportOf(v, wf, hf, dpi);
+	const nv: Transform2D = cameraMatrix(s, v, vp);
+	v.viewShift = shiftOf(nv, dpi);
+	v.viewFold = foldOf(s, v, vp);
+	v.viewport = vp;
+	return linearPart(nv);
+}
+
 function enterView(s: Scene2D, v: View2D, wf: float32, hf: float32): void {
 	enterCamera(s.root, v.viewShift.x, v.viewShift.y);
 	const r: Bounds2D = v.viewport;
@@ -84,27 +95,17 @@ function paintPrimary(s: Scene2D, wf: float32, hf: float32, dpi: float32): void 
 	}
 	s.retiled = 0;
 	s.propagationVisits = 0;
-	useContext(v.context);
-	setSceneSmooth(s.defaultSmooth);
-	openBracket(wf, hf, dpi);
-	const vp: Bounds2D = viewportOf(v, wf, hf, dpi);
-	const nv: Transform2D = cameraMatrix(s, v, vp);
-	const linear: Transform2D = linearPart(nv);
+	const linear: Transform2D = openView(s, v, wf, hf, dpi);
 	const viewChanged: boolean = !v.viewInit || linear != v.viewMat;
 	if (viewChanged) {
 		v.viewMat = linear;
 		v.viewInit = true;
 	}
-	v.viewShift = shiftOf(nv, dpi);
-	v.viewFold = foldOf(s, v, vp);
-	v.viewport = vp;
 	s.refreshOrder();
 	s.parkOutside();
 	const l: DrawContext2D = v.context;
 	const kept: boolean = l.painted && !viewChanged && !mostlyDirty(s) &&
-		l.paintedW == wf && l.paintedH == hf && l.paintedDpi == dpi &&
-		l.paintedSmooth == s.defaultSmooth && l.paintedGeneration == contextGeneration() &&
-		l.paintedTextures == textureRevision() && l.paintedFonts == fontResolutionEpoch();
+		l.paintedW == wf && l.paintedH == hf && l.paintedDpi == dpi && l.inputsHold(s);
 	if (kept && s.patchOrder(wf, hf)) {
 		endPatch(l.paintEnd);
 		s.patches = s.patches + 1;
@@ -113,23 +114,7 @@ function paintPrimary(s: Scene2D, wf: float32, hf: float32, dpi: float32): void 
 		return;
 	}
 	if (kept) {
-		const next: DrawContext2D = v.spareContext;
-		useContext(next);
-		next.frameDpi = dpi;
-		next.fbW = wf;
-		next.fbH = hf;
-		next.targetsFlushed = false;
-		next.frameLive = true;
-		next.originX = 0.0;
-		next.originY = 0.0;
-		setSceneSmooth(s.defaultSmooth);
-		startContext();
-		enterView(s, v, wf, hf);
-		s.spliceOrder(l, wf, hf);
-		v.spareContext = l;
-		v.context = next;
-		s.splices = s.splices + 1;
-		s.repainted = s.repaint.length as int32;
+		splicePrimary(s, wf, hf, dpi);
 	} else {
 		startContext();
 		enterView(s, v, wf, hf);
@@ -141,7 +126,36 @@ function paintPrimary(s: Scene2D, wf: float32, hf: float32, dpi: float32): void 
 	finishPaint(s, v.context, wf, hf, dpi);
 }
 
-function finishPaint(s: Scene2D, done: DrawContext2D, wf: float32, hf: float32, dpi: float32): void {
+function splicePrimary(s: Scene2D, wf: float32, hf: float32, dpi: float32): void {
+	const v: View2D = s.view;
+	const last: DrawContext2D = v.context;
+	const next: DrawContext2D = v.spareContext;
+	useContext(next);
+	next.frameDpi = dpi;
+	next.fbW = wf;
+	next.fbH = hf;
+	next.targetsFlushed = false;
+	next.frameLive = true;
+	next.originX = 0.0;
+	next.originY = 0.0;
+	setSceneSmooth(s.defaultSmooth);
+	startContext();
+	enterView(s, v, wf, hf);
+	s.spliceOrder(last, wf, hf);
+	v.spareContext = last;
+	v.context = next;
+	s.splices = s.splices + 1;
+	s.repainted = s.repaint.length as int32;
+}
+
+function inputsHold(this l: DrawContext2D, s: Scene2D): boolean {
+	return l.paintedSmooth == s.defaultSmooth && l.paintedGeneration == contextGeneration() &&
+		l.paintedTextures == textureRevision() && l.paintedFonts == fontResolutionEpoch();
+}
+
+function finishPaint(
+	s: Scene2D, done: DrawContext2D, wf: float32, hf: float32, dpi: float32,
+): void {
 	finishRecording();
 	done.paintEnd = paintIndex();
 	done.painted = true;
@@ -160,12 +174,7 @@ function finishPaint(s: Scene2D, done: DrawContext2D, wf: float32, hf: float32, 
 // match, else its own, synced over its layers only.
 function recordView(s: Scene2D, v: View2D, wf: float32, hf: float32, dpi: float32): void {
 	const primary: View2D = s.view;
-	useContext(v.context);
-	setSceneSmooth(s.defaultSmooth);
-	openBracket(wf, hf, dpi);
-	const vp: Bounds2D = viewportOf(v, wf, hf, dpi);
-	const nv: Transform2D = cameraMatrix(s, v, vp);
-	const linear: Transform2D = linearPart(nv);
+	const linear: Transform2D = openView(s, v, wf, hf, dpi);
 	const own: boolean = linear != primary.viewMat;
 	const rows: int32 = s.kinds.length as int32;
 	const grown: boolean = own && (v.worlds.length as int32) < rows;
@@ -173,9 +182,6 @@ function recordView(s: Scene2D, v: View2D, wf: float32, hf: float32, dpi: float3
 		grown;
 	v.viewMat = linear;
 	v.viewInit = true;
-	v.viewShift = shiftOf(nv, dpi);
-	v.viewFold = foldOf(s, v, vp);
-	v.viewport = vp;
 	v.ownWorlds = own;
 	while ((v.culls.length as int32) < rows) { v.culls.push(emptyBounds()); }
 	while (own && (v.worlds.length as int32) < rows) {
