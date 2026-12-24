@@ -31,7 +31,6 @@ import {
 	LIGHT_UNIFORM_LENGTH,
 	LIGHT_RECORD_LENGTH,
 	LIGHT_RECORD_SHAPE,
-	LIGHT_CLUSTER_GRID,
 	LIGHT_COOKIE,
 	LIGHT_COOKIE_MATRIX,
 	LIGHT_KIND_SPOT,
@@ -979,10 +978,7 @@ export function beginFrame(
 	const cameraWritten: Result<int32, UniformError> =
 		writeUniforms(context, renderer.cameraBlock, camera);
 	if (!cameraWritten.ok) { return Result.err(RendererError.CameraBlockLength); }
-	for (let i = 0; i < LIGHT_CLUSTER_GRID; i++) { renderer.lightValues[i] = lights[i]; }
-	for (let i = LIGHT_COOKIE; i < LIGHT_COOKIE_MATRIX; i++) {
-		renderer.lightValues[i] = lights[i];
-	}
+	for (let i = 0; i < LIGHT_UNIFORM_LENGTH; i++) { renderer.lightValues[i] = lights[i]; }
 	const matrixPart: Span<float32> =
 		renderer.lightValues[LIGHT_COOKIE_MATRIX..LIGHT_COOKIE_MATRIX + 16];
 	if (cookieMatrix !== null) {

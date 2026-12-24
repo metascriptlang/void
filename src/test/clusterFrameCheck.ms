@@ -16,6 +16,9 @@ import {
 	LIGHT_CLUSTER_VIEW,
 	LIGHT_COOKIE,
 	LIGHT_CUBE_CASTERS,
+	LIGHT_DIR_COUNT,
+	LIGHT_FILL_COLORS,
+	LIGHT_FILL_LIGHTS,
 	LIGHT_RECORD_LENGTH,
 	LIGHT_SPOT_CASTERS,
 	LIGHT_UNIFORM_LENGTH,
@@ -29,6 +32,52 @@ import {
 } from "../void3d/scene";
 import { vec2f, vec4f } from "../shader/std";
 import { approx } from "./helpers";
+when (voidDummy) {
+	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
+	import { DIR_SHADOW_UNIFORM_LENGTH, DirShadowMap } from "../void3d/dirShadowMap";
+	import { RENDERER_UNIFORM_LENGTH, attachCubeShadow, attachSpotShadow } from "../void3d/renderer";
+
+	test "the frame's light block names every directional light and shadow caster of the scene" {
+		doorSetup(null, null, 2, 0, 1);
+		defer doorShutdown();
+		const context: DrawContext = DrawContext.withUniformCapacity(
+			RENDERER_UNIFORM_LENGTH + 2 * DIR_SHADOW_UNIFORM_LENGTH,
+		);
+		const created: Result<Renderer, RendererError> = Renderer.create(context);
+		const spots = DirShadowMap.createSpot(context, 64);
+		const cubes = DirShadowMap.createCube(context, 64);
+		if (!created.ok || !spots.ok || !cubes.ok) { unreachable; }
+		const core: Renderer = created.value;
+		attachSpotShadow(core, spots.value);
+		attachCubeShadow(core, cubes.value);
+		const view: CameraView = viewOf(false, 0.0);
+		setCameraView(core, view);
+		const scene: Scene3D = Scene3D.create(context);
+		const spot: LightInstance = {
+			...POINT, kind: LightKind.Spot, shape: { ...POINT.shape, angle: 0.8, falloff: 0.1 },
+		};
+		const near = Transform3D.fromTranslation(vec3(0.0, 1.0, 0.0));
+		for (const light of [spot, POINT, spot, POINT]) {
+			const _caster = addLightNode(scene, scene.rootId(), near, { ...light, shadows: true });
+		}
+		for (const power of [0.4, 0.3, 0.2] as float32[]) {
+			const _sun = addLightNode(scene, scene.rootId(), Transform3D.identity(),
+				{ ...POINT, kind: LightKind.Directional, power: power });
+		}
+		let lights: Vec<float32> = [];
+		assert collectLights(scene, lights).ok;
+		const items: Vec<DrawItem> = [];
+		let camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
+		view.writeCameraBlock(camera);
+		assert beginFrame(core, items, camera, lights).ok;
+		const block: Vec<float32> = core.lightValues;
+		assert block[LIGHT_DIR_COUNT] == 2.0;
+		assert block[LIGHT_FILL_LIGHTS + 3] == lights[LIGHT_FILL_LIGHTS + 3] && block[LIGHT_FILL_LIGHTS + 3] > 0.0;
+		assert block[LIGHT_FILL_COLORS + 4] == 1.0;
+		assert block[LIGHT_SPOT_CASTERS] == 1.0 && block[LIGHT_SPOT_CASTERS + 1] == 3.0;
+		assert block[LIGHT_CUBE_CASTERS] == 2.0 && block[LIGHT_CUBE_CASTERS + 1] == 4.0;
+	}
+}
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
