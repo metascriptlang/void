@@ -100,8 +100,7 @@ function whiteMaterial(): MaterialId {
 }
 
 function median(ref samples: Vec<float64>): float64 {
-	// Parked at ~/metascript/.inbox/compiler/2026-10-31-vec-sort-increfs-a-stack-address-on-return.md.
-	samples.sortBy((a: float64, b: float64): number => a - b);
+	samples.sort();
 	return samples[(samples.length as int32) / 2];
 }
 
