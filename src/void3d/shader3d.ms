@@ -99,6 +99,18 @@ import {
 	UnlitBindings,
 	VertexBindings,
 } from "./shader3d/bindings";
+import {
+	AmbientIncoming,
+	LightIncoming,
+	LitFaded,
+	LitShaded,
+	SampleUv,
+	SurfaceIncoming,
+	SurfaceTexel,
+	SurfaceUv,
+	VertexUv,
+	VertexWorld,
+} from "./shader3d/phases";
 
 export { VertexParams, LightParams, FrameParams, ShadowParams } from "./shader3d/sceneBlocks";
 export {
@@ -131,6 +143,18 @@ export {
 	DecalParams,
 	DecalBindings,
 } from "./shader3d/bindings";
+export {
+	SurfaceUv,
+	VertexUv,
+	SampleUv,
+	SurfaceTexel,
+	LitShaded,
+	LitFaded,
+	VertexWorld,
+	SurfaceIncoming,
+	LightIncoming,
+	AmbientIncoming,
+} from "./shader3d/phases";
 
 export struct CopyInput {
 	@builtin(position) position: Vec4f;
@@ -280,41 +304,10 @@ export struct UnlitTexturedFragmentInput {
 	@builtin(frontFacing) frontFacing: boolean;
 }
 
-export struct SurfaceUv {
-	uv: Vec2f;
-}
-
-export struct VertexUv {
-	uv: Vec2f;
-}
-
 export struct FlipbookFrames {
 	animatedUv: Vec2f;
 	animatedUv2: Vec2f;
 	blend: float32;
-}
-
-export struct SampleUv {
-	baseUv: Vec2f;
-	nextUv: Vec2f;
-	blend: float32;
-}
-
-export struct SurfaceTexel {
-	texel: Vec4f;
-	surfaceUv: Vec2f;
-	noise: float32;
-}
-
-export struct LitShaded {
-	color: Vec4f;
-	uv: Vec2f;
-	noise: float32;
-}
-
-export struct LitFaded {
-	color: Vec4f;
-	worldPosition: Vec3f;
 }
 
 export struct EmissiveBindings {
@@ -816,15 +809,6 @@ export function softParticleFs(
 		pixel = vec4f(pixel.rgb * pixel.a, pixel.a);
 	}
 	return pixel;
-}
-
-// The hook site an app segment moves a vertex at (appMaterial.ms): Godot's vertex(), in world
-// space after skinning or instancing and before projection. `local` is the model-space position,
-// read only.
-export struct VertexWorld {
-	local: Vec3f;
-	position: Vec3f;
-	normal: Vec3f;
 }
 
 export function placedIn(matrix: Mat4x4f, shape: MorphedVertex): VertexWorld {
@@ -2657,25 +2641,6 @@ export function pbrMapped(b: LitBindings, key: LitKey, uv: Vec2f, occlusionUv: V
 	);
 }
 
-// The lit surface under the PBR path: the material's albedo (linear, saturated as the material
-// says) under the same ambient, directional and point lights litShade reads, from the camera
-// frame.cameraPosition names. The sun is shadowed, as Heaps' `shadow` scales every light of a
-// pass; a positioned light's own is recordShadowAt's. `specular` is the
-// material's specular tint and reflectance, its tint times the texel under Heaps' SpecularTexture
-// (h3d/shader/SpecularTexture.hx:11), as Bevy carries one specular_tint (pbr_fragment.wgsl:300-325).
-// The hook site an app segment shapes a surface at (appMaterial.ms), Godot's fragment(), once
-// per fragment before any light: `albedo` is the linear surface colour every light is multiplied
-// by, `alpha` its coverage, and `emission` is linear light added after the lights, not times the
-// albedo (scene_forward_clustered.glsl:3183 @cafc17a). Each field the segment returns is the one
-// the lights read, `normal` also the one written to the normal target.
-export struct SurfaceIncoming {
-	normal: Vec3f;
-	position: Vec3f;
-	albedo: Vec3f;
-	alpha: float32;
-	emission: Vec3f;
-}
-
 export function surfaceOf(
 	n: Vec3f,
 	position: Vec3f,
@@ -2761,26 +2726,6 @@ export function pbrShade(
 	return vec4f(linearToSrgb(light + surface.emission), surface.alpha);
 }
 
-// The lit surface: its colour (the vertex colour, times the texel when textured) under the
-// ambient, directional and point lights, saturated as the material says.
-// The hook site an app segment lights a surface at (appMaterial.ms), Godot's light(), once for the
-// sun and once per light record: `direction` points toward the light, `color` is linear and
-// carries the light's power, `attenuation` is the shadow factor, `albedo` is the linear surface
-// colour the sum is multiplied by, and `diffuse` is Void's term, which a segment replaces. A
-// record gives its raw `lightPosition` and `range` (0 for the sun), so a segment applies its own
-// falloff; a spot's cone and a cookie are in Void's `diffuse` only.
-export struct LightIncoming {
-	normal: Vec3f;
-	position: Vec3f;
-	albedo: Vec3f;
-	direction: Vec3f;
-	color: Vec3f;
-	attenuation: float32;
-	lightPosition: Vec3f;
-	range: float32;
-	diffuse: Vec3f;
-}
-
 function lightDiffuse(incoming: LightIncoming): Vec3f {
 	return hook(incoming).diffuse;
 }
@@ -2801,15 +2746,6 @@ export function recordDiffuse(
 		range: abs(tint.a), diffuse: diffuse,
 	};
 	return lightDiffuse(incoming);
-}
-
-// The ambient term before any light is added, linear, per surface point: a segment replaces
-// `light` (a hemisphere from the normal, as Godot's fragment() adds to EMISSION).
-export struct AmbientIncoming {
-	normal: Vec3f;
-	position: Vec3f;
-	albedo: Vec3f;
-	light: Vec3f;
 }
 
 // The directional lights after the sun, each through the light hook as the sun is, unshadowed.
