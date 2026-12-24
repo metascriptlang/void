@@ -16,7 +16,7 @@ import {
 } from "../../webgpu/types.ms";
 import { stop } from "../stop";
 import { device } from "./device";
-import { current, pass, screenDropped, stopInComputePass } from "./openPass";
+import { currentPipeline, pass, screenDropped, stopInComputePass } from "./openPass";
 import { pipelines } from "./pipelines";
 import { DOOR_UNIFORM_SLOTS, readsSlot } from "./slots";
 import { DOOR_STAT_UNIFORM_APPLIES, DOOR_STAT_UNIFORM_RING_BYTES, countStat } from "./stats";
@@ -132,28 +132,28 @@ export function doorRetireUniformGroup(group: GPUBindGroup): void {
 }
 
 function currentUniformGroup(): GPUBindGroup {
-	const mask = pipelines[current].uniformMask;
+	const mask = pipelines[currentPipeline].uniformMask;
 	const mixed = doorUniformRingsMixed(mask, uniformSlotRings);
-	if (!mixed && pipelines[current].groupRing == uniformRing.id) {
-		return pipelines[current].uniformGroup;
+	if (!mixed && pipelines[currentPipeline].groupRing == uniformRing.id) {
+		return pipelines[currentPipeline].uniformGroup;
 	}
-	const layout = pipelines[current].pipeline.getBindGroupLayout(GPU_UNIFORM_GROUP);
+	const layout = pipelines[currentPipeline].pipeline.getBindGroupLayout(GPU_UNIFORM_GROUP);
 	if (mixed) {
 		return doorUniformGroupThisFrame(
-			layout, mask, pipelines[current].uniformBytes, uniformSlotRings,
+			layout, mask, pipelines[currentPipeline].uniformBytes, uniformSlotRings,
 		);
 	}
-	doorRetireUniformGroup(pipelines[current].uniformGroup);
-	pipelines[current].uniformGroup =
-		doorUniformGroup(layout, mask, pipelines[current].uniformBytes);
-	pipelines[current].groupRing = uniformRing.id;
-	return pipelines[current].uniformGroup;
+	doorRetireUniformGroup(pipelines[currentPipeline].uniformGroup);
+	pipelines[currentPipeline].uniformGroup =
+		doorUniformGroup(layout, mask, pipelines[currentPipeline].uniformBytes);
+	pipelines[currentPipeline].groupRing = uniformRing.id;
+	return pipelines[currentPipeline].uniformGroup;
 }
 
 export function doorApplyUniformsOf<T>(slot: int32, data: Readonly<Span<T>>): void {
 	stopInComputePass("applyUniforms");
 	if (screenDropped) { return; }
-	if (current < 0) { stop("applyUniforms before applyPipeline"); }
+	if (currentPipeline < 0) { stop("applyUniforms before applyPipeline"); }
 	if (slot < 0 || slot >= DOOR_UNIFORM_SLOTS) { stop(`applyUniforms to slot ${slot}`); }
 	uniformOffsets[slot] = doorStageUniformsOf(data);
 	uniformSlotRings[slot] = uniformRing.id;
@@ -161,7 +161,7 @@ export function doorApplyUniformsOf<T>(slot: int32, data: Readonly<Span<T>>): vo
 	uniformStamps[slot] = uniformStampCounter;
 	let n = 0;
 	for (let s = 0; s < DOOR_UNIFORM_SLOTS; s++) {
-		if (!readsSlot(pipelines[current].uniformMask, s)) { continue; }
+		if (!readsSlot(pipelines[currentPipeline].uniformMask, s)) { continue; }
 		dynamicOffsets[n] = uniformOffsets[s];
 		n++;
 	}

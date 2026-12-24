@@ -17,7 +17,7 @@ import { BindKey, cachedGroup, makeGroup } from "./bindGroups";
 import {
 	DoorStorageBinding,
 	applied,
-	current,
+	currentPipeline,
 	pass,
 	screenDropped,
 	stopInComputePass,
@@ -44,8 +44,8 @@ function bindVertexBuffers(
 
 function bindIndexBuffer(buffer: uint32): void {
 	const held = applied.valid && buffer == applied.words[DOOR_BINDING_INDEX_BUFFER];
-	if (pipelines[current].indexed && !held) {
-		pass.setIndexBuffer({ id: buffer }, pipelines[current].indexFormat, 0);
+	if (pipelines[currentPipeline].indexed && !held) {
+		pass.setIndexBuffer({ id: buffer }, pipelines[currentPipeline].indexFormat, 0);
 		countBind();
 	}
 	applied.words[DOOR_BINDING_INDEX_BUFFER] = buffer;
@@ -83,7 +83,7 @@ function bindResources(
 	samplerMask: uint32,
 	storageMask: uint32,
 ): void {
-	let key: BindKey = { pipeline: pipelines[current].pipeline.id, storage: storageMask };
+	let key: BindKey = { pipeline: pipelines[currentPipeline].pipeline.id, storage: storageMask };
 	for (let i = 0; i < DOOR_VIEW_SLOTS; i++) {
 		if (readsSlot(textureMask, i)) { key.views[i] = bindings[DOOR_BINDING_VIEW + i]; }
 	}
@@ -94,7 +94,7 @@ function bindResources(
 		if (!readsSlot(storageMask, i)) { continue; }
 		if (i >= (storage.length as int32) || storage[i].buffer == 0) {
 			stop(`applyBindings holds no buffer for the storage slot ${i} pipeline ` +
-				`${pipelines[current].pipeline.id} reads`);
+				`${pipelines[currentPipeline].pipeline.id} reads`);
 		}
 		key.views[i] = storage[i].buffer;
 		key.offsets[i] = storage[i].offset;
@@ -103,7 +103,7 @@ function bindResources(
 	}
 	let group = cachedGroup(key);
 	if (group.id == 0) {
-		const layout = pipelines[current].pipeline.getBindGroupLayout(GPU_RESOURCE_GROUP);
+		const layout = pipelines[currentPipeline].pipeline.getBindGroupLayout(GPU_RESOURCE_GROUP);
 		group = makeGroup(key, "applyBindings", layout, textureMask, samplerMask);
 	}
 	pass.setBindGroup(GPU_RESOURCE_GROUP, group, []);
@@ -129,12 +129,12 @@ export function doorApplyStorageBindings(
 	if (bindings.length < DOOR_BINDING_LENGTH) {
 		stop(`applyBindings descriptor holds ${bindings.length} of ${DOOR_BINDING_LENGTH} words`);
 	}
-	if (current < 0) { stop("applyBindings before applyPipeline"); }
+	if (currentPipeline < 0) { stop("applyBindings before applyPipeline"); }
 	bindVertexBuffers(bindings, vertexOffsets);
 	bindIndexBuffer(bindings[DOOR_BINDING_INDEX_BUFFER]);
-	const textureMask = pipelines[current].textureMask;
-	const samplerMask = pipelines[current].samplerMask;
-	const storageMask = pipelines[current].storageMask;
+	const textureMask = pipelines[currentPipeline].textureMask;
+	const samplerMask = pipelines[currentPipeline].samplerMask;
+	const storageMask = pipelines[currentPipeline].storageMask;
 	if ((textureMask | samplerMask | storageMask) == 0) {
 		applied.valid = true;
 		return;

@@ -2,7 +2,7 @@ import { destroy } from "../../webgpu/device.ms";
 import { slotOf } from "../../webgpu/pool.ms";
 import { GPUBindGroup, GPUIndexFormat, GPURenderPipeline } from "../../webgpu/types.ms";
 import { stop } from "../stop";
-import { current, forgetPipeline } from "./openPass";
+import { currentPipeline, forgetPipeline } from "./openPass";
 import { DOOR_UNIFORM_SLOTS } from "./slots";
 
 export struct PipelineRecord {
@@ -40,7 +40,9 @@ function setPipelineSlot(pipeline: uint32, index: int32): void {
 }
 
 export function pipelineIndex(pipeline: uint32): int32 {
-	if (current >= 0 && pipelines[current].pipeline.id == pipeline) { return current; }
+	if (currentPipeline >= 0 && pipelines[currentPipeline].pipeline.id == pipeline) {
+		return currentPipeline;
+	}
 	const slot = slotOf(pipeline);
 	if (slot < pipelineSlots.length && pipelineSlots[slot] != 0) {
 		const index = pipelineSlots[slot] - 1;

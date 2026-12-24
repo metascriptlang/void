@@ -29,7 +29,7 @@ import {
 	PASS_VIEW_SLOTS,
 	PassState,
 	closeRenderPass,
-	current,
+	currentPipeline,
 	drawInto,
 	openPass,
 	openRenderPass,
@@ -239,7 +239,8 @@ export function doorEndPass(): void {
 
 // The open screen pass's number in this frame while no pipeline has been applied in it, else 0.
 export function doorBlankScreenPass(): int64 {
-	return openPass == PassState.Screen && current < 0 ? countedThisFrame(DOOR_STAT_PASSES) : 0;
+	const blank = openPass == PassState.Screen && currentPipeline < 0;
+	return blank ? countedThisFrame(DOOR_STAT_PASSES) : 0;
 }
 
 test "the pass tables hold one entry per member of the enum that indexes them" {

@@ -9,7 +9,7 @@ import {
 } from "../../webgpu/device.ms";
 import { stop } from "../stop";
 import {
-	current,
+	currentPipeline,
 	forgetApplied,
 	holdStencilReference,
 	pass,
@@ -35,11 +35,11 @@ export function doorApplyPipeline(pipeline: uint32): void {
 	if (screenDropped) { return; }
 	countStat(DOOR_STAT_PIPELINES, 1);
 	const index = pipelineIndex(pipeline);
-	if (index != current) {
+	if (index != currentPipeline) {
 		countStat(DOOR_STAT_PIPELINE_CHANGES, 1);
 		usePipeline(index);
 		forgetApplied();
-		pass.setPipeline(pipelines[current].pipeline);
+		pass.setPipeline(pipelines[currentPipeline].pipeline);
 		clearUniformSlots();
 	}
 }
@@ -50,9 +50,9 @@ export function doorApplyPipeline(pipeline: uint32): void {
 export function doorApplyStencilReference(reference: uint8): void {
 	stopInComputePass("applyStencilReference");
 	if (screenDropped) { return; }
-	if (current < 0) { stop("applyStencilReference before applyPipeline"); }
-	if (!pipelines[current].stenciled) {
-		stop(`applyStencilReference on pipeline ${pipelines[current].pipeline.id}, ` +
+	if (currentPipeline < 0) { stop("applyStencilReference before applyPipeline"); }
+	if (!pipelines[currentPipeline].stenciled) {
+		stop(`applyStencilReference on pipeline ${pipelines[currentPipeline].pipeline.id}, ` +
 			"which has no stencil");
 	}
 	if (reference == stencilReference) { return; }
@@ -65,7 +65,7 @@ export function doorApplyStencilReference(reference: uint8): void {
 export function doorStencilReference(): uint8 { return stencilReference; }
 
 function requireAppliedBlocks(): void {
-	const mask = pipelines[current].uniformMask;
+	const mask = pipelines[currentPipeline].uniformMask;
 	for (let s = 0; s < DOOR_UNIFORM_SLOTS; s++) {
 		if (readsSlot(mask, s) && uniformStamps[s] == 0) {
 			stop(`draw with a pipeline that declares a uniform block at slot ${s} ` +
@@ -80,8 +80,8 @@ export function doorDraw(
 	stopInComputePass("draw");
 	if (screenDropped) { return; }
 	countStat(DOOR_STAT_DRAWS, 1);
-	if (current >= 0) { requireAppliedBlocks(); }
-	if (current >= 0 && pipelines[current].indexed) {
+	if (currentPipeline >= 0) { requireAppliedBlocks(); }
+	if (currentPipeline >= 0 && pipelines[currentPipeline].indexed) {
 		pass.drawIndexed(count, instances, base, 0, firstInstance);
 	} else {
 		pass.draw(count, instances, base, firstInstance);
@@ -107,7 +107,7 @@ export function doorDrawCounted(buffer: uint32): void {
 function beforeIndirect(call: string): void {
 	stopInComputePass(call);
 	countStat(DOOR_STAT_DRAWS, 1);
-	if (current < 0 || !pipelines[current].indexed) {
+	if (currentPipeline < 0 || !pipelines[currentPipeline].indexed) {
 		stop(`${call} needs an applied pipeline with an index buffer`);
 	}
 	requireAppliedBlocks();

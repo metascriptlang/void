@@ -29,7 +29,7 @@ struct AppliedBindings {
 export let applied: AppliedBindings = { valid: false };
 
 export let pass: GPURenderPassEncoder = { id: 0 };
-export let current: int32 = -1;
+export let currentPipeline: int32 = -1;
 // The stencil reference the open pass has set: 0 at a pass's begin, as on every backend.
 export let stencilReference: uint8 = 0;
 export let openPass: PassState = PassState.None;
@@ -42,9 +42,9 @@ export let passHeight: int32 = 0;
 
 @inline export function forgetApplied(): void { applied.valid = false; }
 
-export function forgetPipeline(): void { current = -1; }
+export function forgetPipeline(): void { currentPipeline = -1; }
 
-@inline export function usePipeline(index: int32): void { current = index; }
+@inline export function usePipeline(index: int32): void { currentPipeline = index; }
 
 @inline export function holdStencilReference(reference: uint8): void {
 	stencilReference = reference;
@@ -87,7 +87,7 @@ export function computeCallRefusal(call: string, open: PassState): string {
 export function doorOpenComputePass(): void {
 	stopOnOpenPass("beginComputePass");
 	openPass = PassState.Compute;
-	current = -1;
+	currentPipeline = -1;
 }
 
 export function doorRequireComputePass(call: string): void {
@@ -98,7 +98,7 @@ export function doorRequireComputePass(call: string): void {
 export function doorCloseComputePass(): void {
 	doorRequireComputePass("endComputePass");
 	openPass = PassState.None;
-	current = -1;
+	currentPipeline = -1;
 }
 
 export function openRenderPass(
@@ -110,7 +110,7 @@ export function openRenderPass(
 	passWidth = width;
 	passHeight = height;
 	screenDropped = state == PassState.Screen && width == 0;
-	current = -1;
+	currentPipeline = -1;
 }
 
 export function drawInto(encoder: GPURenderPassEncoder): void { pass = encoder; }
@@ -119,7 +119,7 @@ export function closeRenderPass(): void {
 	screenDropped = false;
 	openPass = PassState.None;
 	passViews = [0, 0, 0, 0, 0];
-	current = -1;
+	currentPipeline = -1;
 }
 
 export function forgetPass(): void {
