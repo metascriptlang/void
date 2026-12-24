@@ -10,11 +10,10 @@ import {
 } from "./stats";
 import { uniformRing } from "./uniforms";
 
-struct ResidentBuffer { id: uint32; bytes: int64; }
-struct ResidentTexture { id: uint32; bytes: int64; stat: int32; }
+struct Resident { id: uint32; bytes: int64; stat: int32; }
 
-let residentBuffers: Vec<ResidentBuffer> = [];
-let residentTextures: Vec<ResidentTexture> = [];
+let residentBuffers: Vec<Resident> = [];
+let residentTextures: Vec<Resident> = [];
 
 // A device is gone with everything it made, so the ids and bytes of the old one go with it.
 export function forgetResidents(): void {
@@ -22,44 +21,36 @@ export function forgetResidents(): void {
 	residentTextures.length = 0;
 }
 
-export function trackBuffer(id: uint32, bytes: int64): void {
-	for (let i = 0; i < residentBuffers.length; i++) {
-		if (residentBuffers[i].id == id) { stop("buffer " + String(id) + " is made twice"); }
+function track(ref list: Vec<Resident>, kind: string, made: Resident): void {
+	for (let i = 0; i < list.length; i++) {
+		if (list[i].id == made.id) { stop(`${kind} ${made.id} is made twice`); }
 	}
-	residentBuffers.push({ id, bytes });
-	countStat(DOOR_STAT_RESIDENT_BUFFER_BYTES, bytes);
+	list.push(made);
+	countStat(made.stat, made.bytes);
 }
 
-export function untrackBuffer(id: uint32): void {
-	for (let i = 0; i < residentBuffers.length; i++) {
-		if (residentBuffers[i].id == id) {
-			countStat(DOOR_STAT_RESIDENT_BUFFER_BYTES, -residentBuffers[i].bytes);
-			residentBuffers.splice(i, 1);
-			return;
-		}
+function untrack(ref list: Vec<Resident>, kind: string, id: uint32): void {
+	for (let i = 0; i < list.length; i++) {
+		if (list[i].id != id) { continue; }
+		countStat(list[i].stat, -list[i].bytes);
+		list.splice(i, 1);
+		return;
 	}
-	stop("destroy of buffer " + String(id) + ", which the door did not make or already destroyed");
+	stop(`destroy of ${kind} ${id}, which the door did not make or already destroyed`);
 }
+
+export function trackBuffer(id: uint32, bytes: int64): void {
+	track(residentBuffers, "buffer", { id, bytes, stat: DOOR_STAT_RESIDENT_BUFFER_BYTES });
+}
+
+export function untrackBuffer(id: uint32): void { untrack(residentBuffers, "buffer", id); }
 
 export function trackTexture(id: uint32, bytes: int64, target: boolean): void {
-	for (let i = 0; i < residentTextures.length; i++) {
-		if (residentTextures[i].id == id) { stop("image " + String(id) + " is made twice"); }
-	}
 	const stat = target ? DOOR_STAT_RESIDENT_TARGET_BYTES : DOOR_STAT_RESIDENT_IMAGE_BYTES;
-	residentTextures.push({ id, bytes, stat });
-	countStat(stat, bytes);
+	track(residentTextures, "image", { id, bytes, stat });
 }
 
-export function untrackTexture(id: uint32): void {
-	for (let i = 0; i < residentTextures.length; i++) {
-		if (residentTextures[i].id == id) {
-			countStat(residentTextures[i].stat, -residentTextures[i].bytes);
-			residentTextures.splice(i, 1);
-			return;
-		}
-	}
-	stop("destroy of image " + String(id) + ", which the door did not make or already destroyed");
-}
+export function untrackTexture(id: uint32): void { untrack(residentTextures, "image", id); }
 
 function doorOwnedBuffers(): int32 { return (uniformRing.isAlive() ? 1 : 0) + timerBufferCount(); }
 
