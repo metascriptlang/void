@@ -18,9 +18,9 @@ import { added, litShape } from "./drawHelpers";
 
 when (voidDummy) {
 	import {
-		doorEnableGpuTimer, doorGpuTimerPassCount, doorGpuTimerPassLabel, doorSetup, doorShutdown, doorSubmitFrame,
+		doorEnableGpuTimer, doorGpuTimerPassCount, doorGpuTimerPassLabel, doorGpuTimerState, doorSetup, doorShutdown, doorSubmitFrame,
 	} from "../gpu/doorGpu.ms";
-	import { GPU_TIMER_ON, GPU_TIMER_RING } from "../gpu/gpuTimer.ms";
+	import { GPU_TIMER_OFF, GPU_TIMER_ON, GPU_TIMER_RING } from "../gpu/gpuTimer.ms";
 
 	const BLACK: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
 	const SIZE: int32 = 64;
@@ -28,7 +28,8 @@ when (voidDummy) {
 	// The names of one frame's passes in order, a run of one name given once.
 	function passesOf(effects: Vec<ScreenEffect>): string {
 		doorSetup(null, null, 2, 0, 1);
-		if (doorEnableGpuTimer(64) != GPU_TIMER_ON) { unreachable; }
+		if (doorGpuTimerState() == GPU_TIMER_OFF) { doorEnableGpuTimer(64); }
+		if (doorGpuTimerState() != GPU_TIMER_ON) { unreachable; }
 		const context: DrawContext = DrawContext.withGrowingUniforms(4096);
 		const mesh: MeshId = added(context, litShape());
 		const scene = Scene3D.create(context);
