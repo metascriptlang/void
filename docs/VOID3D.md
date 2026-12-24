@@ -6323,17 +6323,17 @@ Measured with planes at 0.05 and 4000, a scene Godot's defaults are made for:
 detail keep a depth that grows. The renderer turns the projection it uploads (`renderer/frame.ms`
 `writeCamera`), and a target that says it is `reversed` clears its far plane to 0 and marks the layouts of
 the passes into it, from which `pipelineFor` turns each test and bias. Shadow maps, the soft particles'
-own arithmetic and the decals' inverse need nothing. The sky, SAO, SSR's pyramid, `drawDepthToScreen` and a
-particle system's depth collisions each take the direction as a value.
+own arithmetic and the decals' inverse need nothing. The sky, SAO, SSR's pyramid, the outline's mask,
+`drawDepthToScreen` and a particle system's depth collisions each take the direction as a value, and the
+line and mesh outline programs read it from the camera block (`VertexParams.cameraPosition.w`).
 
 **What an app must know.** An effect of its own that reads the scene depth, or a vertex hook that moves the
 clip depth, then takes 0 for the far plane. On GL and WebGL2 the clip space starts at -1, and adding 1 to it
-drops most of the bits a small depth keeps, so they gain least. A frame with it on
-stops by name on an outline and on `Line` and `Outline` materials (PENDING3D
-`reversed-depth-lines-and-outlines`).
+drops most of the bits a small depth keeps, so they gain least.
 
 `reverseDepthCheck.ms` pins the parts; the programs that read the depth (`sao`, `ssr`, `decal`,
-`softParticle`, `screenDepth`, `particleScene`, `skyScreen`) run again with `VOID_REVERSE_DEPTH=1`.
+`softParticle`, `screenDepth`, `particleScene`, `skyScreen`, `graphicsLine` and the outlines') run again with
+`VOID_REVERSE_DEPTH=1`.
 
 ### Screen-space reflections, as built (2026-12-24)
 
