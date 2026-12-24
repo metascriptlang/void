@@ -1,10 +1,11 @@
-import { createTexture, destroy, isAlive, readThisFrame } from "../../webgpu/device.ms";
+import { createTexture, destroy, isAlive, readThisFrame, writeTexture } from "../../webgpu/device.ms";
 import { GPUExtent3D, GPUTexture, GPUTextureDescriptor } from "../../webgpu/types.ms";
 import { device } from "./device";
+import { writeQueue } from "./frame";
 import { forgetApplied } from "./openPass";
 import { PixelFormat } from "./pixelFormat";
 import { trackTexture, untrackTexture } from "./resident";
-import { textureBytes } from "./textureBytes";
+import { texelBytes, textureBytes } from "./textureBytes";
 
 export const CUBE_FACES: int32 = 6;
 
@@ -39,6 +40,22 @@ export function makeTexture(descriptor: GPUTextureDescriptor, target: boolean): 
 		trackTexture(texture.id, textureBytes(descriptor.format, descriptor.size, levels), target);
 	}
 	return texture;
+}
+
+// `data` is every row of every layer, tightly packed, and fills the first level.
+export function makeImageOf<T>(
+	descriptor: GPUTextureDescriptor, data: Readonly<Span<T>>,
+): uint32 {
+	const texture = makeTexture(descriptor, false);
+	if (texture.id == 0) { return 0; }
+	const bytesPerRow = descriptor.size.width * (texelBytes(descriptor.format) as int32);
+	writeQueue().writeTexture(
+		{ texture },
+		data,
+		{ offset: 0, bytesPerRow, rowsPerImage: descriptor.size.height },
+		descriptor.size,
+	);
+	return texture.id;
 }
 
 export function texture2dSize(width: int32, height: int32): GPUExtent3D {

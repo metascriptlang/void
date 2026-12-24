@@ -1,9 +1,20 @@
 import { writeTexture } from "../../webgpu/device.ms";
-import { GPUTextureUsage, alignedToBlock, textureFormatFacts } from "../../webgpu/types.ms";
+import {
+	GPUTextureFormat,
+	GPUTextureUsage,
+	alignedToBlock,
+	textureFormatFacts,
+} from "../../webgpu/types.ms";
 import { writeQueue } from "./frame";
-import { makeTexture, texture2dSize } from "./images";
+import { makeImageOf, makeTexture, texture2dSize } from "./images";
 import { PixelFormat, textureFormatOf } from "./pixelFormat";
-import { blockImageBytes, blockLevelBytes, fullMipChain, mipSide } from "./textureBytes";
+import {
+	blockImageBytes,
+	blockLevelBytes,
+	fullMipChain,
+	mipSide,
+	textureBytes,
+} from "./textureBytes";
 
 // The usage of an image whose levels past the first are drawn after its upload.
 function imageUsage(levels: int32): int32 {
@@ -19,48 +30,31 @@ export function doorMakeImage(
 	if (width <= 0 || height <= 0 || rgba.length != (width as int64) * (height as int64)) {
 		return 0;
 	}
-	const texture = makeTexture({
+	return makeImageOf({
 		label: "makeImage",
 		size: texture2dSize(width, height),
 		format: "rgba8unorm",
 		usage: imageUsage(levels),
 		sampleCount: 1,
 		mipLevelCount: levels,
-	}, false);
-	if (texture.id == 0) { return 0; }
-	writeQueue().writeTexture(
-		{ texture },
-		rgba,
-		{ offset: 0, bytesPerRow: width * 4, rowsPerImage: height },
-		texture2dSize(width, height),
-	);
-	return texture.id;
+	}, rgba);
 }
 
-const HALF_TEXEL_BYTES: int32 = 8;
-
-// Four half floats a texel. Every backend samples and filters them; levels past the first are drawn, so
-// ask doorFormatRenderable before more than one.
+// Four half floats a texel. Every backend samples and filters them; levels past the first are
+// drawn, so ask doorFormatRenderable before more than one.
 export function doorMakeHalfImage(
 	halves: Readonly<Span<uint16>>, width: int32, height: int32, levels: int32 = 1,
 ): uint32 {
-	if (width <= 0 || height <= 0 || halves.length != (width as int64) * (height as int64) * 4) { return 0; }
-	const texture = makeTexture({
+	if (width <= 0 || height <= 0) { return 0; }
+	if (halves.length != (width as int64) * (height as int64) * 4) { return 0; }
+	return makeImageOf({
 		label: "makeHalfImage",
 		size: texture2dSize(width, height),
 		format: "rgba16float",
 		usage: imageUsage(levels),
 		sampleCount: 1,
 		mipLevelCount: levels,
-	}, false);
-	if (texture.id == 0) { return 0; }
-	writeQueue().writeTexture(
-		{ texture },
-		halves,
-		{ offset: 0, bytesPerRow: width * HALF_TEXEL_BYTES, rowsPerImage: height },
-		texture2dSize(width, height),
-	);
-	return texture.id;
+	}, halves);
 }
 
 when (emcc && !voidDummy) {
@@ -89,65 +83,35 @@ when (emcc && !voidDummy) {
 	}
 }
 
-export function doorMakeImageMips(
-	rgba: Readonly<Span<uint32>>, width: int32, height: int32, levels: int32,
+// `data` holds the levels back to back, level 0 first, each a whole number of the format's blocks.
+function makeChainOf<T>(
+	label: string,
+	format: GPUTextureFormat,
+	width: int32,
+	height: int32,
+	levels: int32,
+	data: Readonly<Span<T>>,
 ): uint32 {
-	if (width <= 0 || height <= 0 || levels < 1) { return 0; }
-	if (levels != 1 && levels != fullMipChain(width > height ? width : height)) { return 0; }
-	let words: int64 = 0;
-	for (let level = 0; level < levels; level++) {
-		words += (mipSide(width, level) as int64) * (mipSide(height, level) as int64);
-	}
-	if (rgba.length != words) { return 0; }
 	const texture = makeTexture({
-		label: "makeImageMips",
+		label,
 		size: texture2dSize(width, height),
-		format: "rgba8unorm",
+		format,
 		usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
 		sampleCount: 1,
 		mipLevelCount: levels,
 	}, false);
 	if (texture.id == 0) { return 0; }
-	let offset: int64 = 0;
-	for (let level = 0; level < levels; level++) {
-		const w = mipSide(width, level);
-		const h = mipSide(height, level);
-		writeQueue().writeTexture(
-			{ texture, mipLevel: level },
-			rgba,
-			{ offset: offset * 4, bytesPerRow: w * 4, rowsPerImage: h },
-			texture2dSize(w, h),
-		);
-		offset += (w as int64) * (h as int64);
-	}
-	return texture.id;
-}
-
-export function doorMakeBlockImage(
-	blocks: Readonly<Span<uint8>>, width: int32, height: int32, levels: int32, format: PixelFormat,
-): uint32 {
-	const bytes: int64 = blockImageBytes(format, width, height, levels);
-	if (bytes < 0 || (blocks.length as int64) != bytes) { return 0; }
-	const name = textureFormatOf(format);
-	const facts = textureFormatFacts(name, "texture format", "door");
-	const texture = makeTexture({
-		label: "makeBlockImage",
-		size: texture2dSize(width, height),
-		format: name,
-		usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-		sampleCount: 1,
-		mipLevelCount: levels,
-	}, false);
-	if (texture.id == 0) { return 0; }
+	const facts = textureFormatFacts(format, "texture format", "door");
 	let offset: int64 = 0;
 	for (let level = 0; level < levels; level++) {
 		const w: int32 = alignedToBlock(mipSide(width, level), facts.blockSide);
 		const h: int32 = alignedToBlock(mipSide(height, level), facts.blockSide);
 		writeQueue().writeTexture(
 			{ texture, mipLevel: level },
-			blocks,
+			data,
 			{
-				offset: offset, bytesPerRow: w / facts.blockSide * facts.blockBytes,
+				offset,
+				bytesPerRow: w / facts.blockSide * facts.blockBytes,
 				rowsPerImage: h / facts.blockSide,
 			},
 			texture2dSize(w, h),
@@ -155,4 +119,22 @@ export function doorMakeBlockImage(
 		offset += blockLevelBytes(facts, w, h);
 	}
 	return texture.id;
+}
+
+export function doorMakeImageMips(
+	rgba: Readonly<Span<uint32>>, width: int32, height: int32, levels: int32,
+): uint32 {
+	if (width <= 0 || height <= 0 || levels < 1) { return 0; }
+	if (levels != 1 && levels != fullMipChain(Math.max(width, height))) { return 0; }
+	const bytes: int64 = textureBytes("rgba8unorm", texture2dSize(width, height), levels);
+	if ((rgba.length as int64) * 4 != bytes) { return 0; }
+	return makeChainOf("makeImageMips", "rgba8unorm", width, height, levels, rgba);
+}
+
+export function doorMakeBlockImage(
+	blocks: Readonly<Span<uint8>>, width: int32, height: int32, levels: int32, format: PixelFormat,
+): uint32 {
+	const bytes: int64 = blockImageBytes(format, width, height, levels);
+	if (bytes < 0 || (blocks.length as int64) != bytes) { return 0; }
+	return makeChainOf("makeBlockImage", textureFormatOf(format), width, height, levels, blocks);
 }
