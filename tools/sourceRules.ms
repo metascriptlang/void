@@ -20,6 +20,7 @@ const COLUMN_PATHS = [
 	"src/test/textureCheck.ms",
 	"src/test/drawHelpers.ms",
 	"src/examples/campfireScene.ms",
+	"src/examples/campfireScene",
 	"src/examples/churnScene.ms",
 	"src/assets/image.ms",
 	"src/test/imageBytes.ms",
