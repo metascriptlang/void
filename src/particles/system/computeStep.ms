@@ -70,7 +70,9 @@ function meetSurroundings(sys: Borrow<ParticleSystem>, at: int32): void {
 	);
 	const lost: boolean = targets[at].madeIn != contextGeneration();
 	if (lost || targets[at].interaction.patchesAt != sys.patchesAt) {
-		placePatches(targets[at].interaction, sys.patches, sys.patchesAt, !lost);
+		let met = move targets[at].interaction;
+		placePatches(met, sys.patches, sys.patchesAt, !lost);
+		targets[at].interaction = met;
 	}
 	if (sys.asset.vectorField.enabled && (lost || targets[at].interaction.vectorField.view == 0)) {
 		targets[at].interaction.vectorField = waitingVolume(sys.vectorField.texture);
@@ -85,7 +87,11 @@ export function runGpuStep(sink s: GpuStep): void {
 	const { sim: at, step } = s;
 	renewTarget(at, step.events);
 	let update: GpuUpdate | null = null;
-	if (targets[at].interaction.needed) { update = updateOf(targets[at].interaction); }
+	if (targets[at].interaction.needed) {
+		let met = move targets[at].interaction;
+		update = updateOf(met);
+		targets[at].interaction = met;
+	}
 	let state: GpuSimState = targets[at].sim;
 	const plan: GpuStepPlan = planStep(state, step);
 	targets[at].sim = state;
