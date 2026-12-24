@@ -110,8 +110,8 @@ export function doorProgramLayout(program: int32): int32 {
 export function doorUniformSlotMask(program: int32): uint32 {
 	return programs[programPlace(program)].uniformMask;
 }
-// Bit n set when `program` samples a texture at view slot n, or declares sampler slot n, read off its
-// shader desc.
+// Bit n set when `program` samples a texture at view slot n, or declares sampler slot n, read off
+// its shader desc.
 export function doorTextureSlotMask(program: int32): uint32 {
 	return programs[programPlace(program)].textureMask;
 }
