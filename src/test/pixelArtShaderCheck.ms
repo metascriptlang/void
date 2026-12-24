@@ -133,7 +133,7 @@ test "zero toon levels keep the point light unstepped" {
 
 test "pixel-art lit stages carry the clip depth into the normal target" {
 	let bindings: VertexBindings = {
-		keptRows: [], jointRows: [],
+		keptRows: [], jointRows: [], morphWeights: [], morphOffsets: [], morphDescriptors: [],
 		vertexParams: {
 			viewProj: mat4x4f(vec4f(1, 0, 0, 0), vec4f(0, 1, 0, 0),
 				vec4f(0, 0, 0.5, 0), vec4f(0, 0, 0, 1)),

@@ -95,11 +95,11 @@ test "the joint-storage vertex stage poses a vertex as the palette block does, b
 	}
 	const none = vec4f(0.0);
 	const stored: VertexBindings = {
-		keptRows: [], jointRows: rows,
+		keptRows: [], jointRows: rows, morphWeights: [], morphOffsets: [], morphDescriptors: [],
 		vertexParams: { viewProj: identity4(), cameraRight: none, cameraUp: none, cameraPosition: none },
 	};
 	const palette: VertexBindings = {
-		keptRows: [], jointRows: [],
+		keptRows: [], jointRows: [], morphWeights: [], morphOffsets: [], morphDescriptors: [],
 		vertexParams: { viewProj: identity4(), cameraRight: none, cameraUp: none, cameraPosition: none },
 		skinParams: { skinRows: skinRows },
 	};

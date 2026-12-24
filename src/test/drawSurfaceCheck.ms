@@ -16,7 +16,7 @@ test "the draw surface binds two vertex buffers, the index buffer, sixteen views
 	assert BINDING_VERTEX_BUFFER == 0;
 	assert BINDING_INDEX_BUFFER == 2;
 	assert BINDING_VIEW == 3;
-	assert BINDING_SAMPLER == BINDING_VIEW + 16;
+	assert BINDING_SAMPLER == BINDING_VIEW + 20;
 	assert BINDING_VERTEX_OFFSET == BINDING_SAMPLER + 16;
 	assert BINDING_LENGTH == BINDING_VERTEX_OFFSET + 1;
 }

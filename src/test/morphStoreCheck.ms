@@ -1,13 +1,18 @@
-import { Vec3, vec3, scaled } from "../math/math3d";
+import { vec3 } from "../math/math3d";
 import { MeshData, addVertex, addTriangle } from "../void3d/meshData";
 import {
 	MorphData, MorphGeometry, MorphPrimitiveInput, publishMorphGeometry,
 } from "../void3d/morphGeometry";
 import {
-	MORPH_DESCRIPTOR_WORDS, MORPH_OFFSET_FLOATS, MorphStore, storeDescriptor, storeOffsets,
-	writeWeights,
+	MORPH_DESCRIPTOR_WORDS, MORPH_OFFSET_FLOATS, MorphStore, StoredOffsets, freeOffsets,
+	storeDescriptor, storeOffsets, writeWeights,
 } from "../void3d/morphStore";
 import { takeRun } from "../void3d/storedRows";
+import {
+	MorphDescriptor as ShaderDescriptor, MorphOffset, MorphWeight, MorphedVertex, VertexBindings,
+	morphVertex,
+} from "../void3d/shader3d";
+import { Mat4x4f, Vec3f, Vec4f, mat4x4f, vec3f, vec4f } from "../shader/std";
 
 function wave(seed: int32): float32 { return Math.sin((seed as float64) * 1.7) as float32; }
 
@@ -39,41 +44,67 @@ function morphedStrip(vertices: int32, targets: int32, seed: int32): MorphData {
 	return made.value;
 }
 
-// What the vertex stage adds to a vertex's position (0) or normal (1) for an instance's descriptor.
-function movedBy(store: MorphStore, row: int32, vertex: int32, vector: int32): Vec3 {
-	const at: int32 = row * MORPH_DESCRIPTOR_WORDS;
-	const named: Readonly<Span<uint32>> = store.descriptors.values;
-	let sum: Vec3 = vec3(0.0, 0.0, 0.0);
-	for (let target = 0; target < (named[at + 3] as int32); target++) {
-		const offset: int32 = (named[at + 1] as int32) + target * (named[at + 2] as int32) + vertex;
-		const from: int32 = offset * MORPH_OFFSET_FLOATS + vector * 4;
-		const values: Readonly<Span<float32>> = store.offsets.values;
-		sum = sum + vec3(values[from], values[from + 1], values[from + 2])
-			.scaled(store.weights.values[(named[at] as int32) + target]);
-	}
-	return sum;
+function quad(values: Readonly<Span<float32>>, at: int32): Vec4f {
+	return vec4f(values[at], values[at + 1], values[at + 2], values[at + 3]);
 }
 
-function near(a: float32, b: float32): boolean { return Math.abs(a - b) < 1e-4; }
+// The store's buffers as the vertex stage reads them, the offsets from one slab.
+function boundTo(store: MorphStore, slab: int32): VertexBindings {
+	let weights: MorphWeight[] = [];
+	for (let i = 0; i < store.weights.count; i++) {
+		weights.push({ weight: store.weights.values[i] });
+	}
+	let offsets: MorphOffset[] = [];
+	for (let row = 0; row < store.slabs[slab].count; row++) {
+		const at: int32 = row * MORPH_OFFSET_FLOATS;
+		offsets.push({
+			position: quad(store.slabs[slab].values, at),
+			normal: quad(store.slabs[slab].values, at + 4),
+			tangent: quad(store.slabs[slab].values, at + 8),
+		});
+	}
+	let named: ShaderDescriptor[] = [];
+	for (let row = 0; row < store.descriptors.count; row++) {
+		const at: int32 = row * MORPH_DESCRIPTOR_WORDS;
+		named.push({
+			firstWeight: store.descriptors.values[at], firstOffset: store.descriptors.values[at + 1],
+			vertexCount: store.descriptors.values[at + 2],
+			targetCount: store.descriptors.values[at + 3],
+		});
+	}
+	const none: Vec4f = vec4f(0.0);
+	const identity: Mat4x4f = mat4x4f(none, none, none, none);
+	return {
+		keptRows: [], jointRows: [], morphWeights: weights, morphOffsets: offsets,
+		morphDescriptors: named,
+		vertexParams: { viewProj: identity, cameraRight: none, cameraUp: none, cameraPosition: none },
+	};
+}
 
-function drawsAs(store: MorphStore, at: int32, data: MorphData, weights: Vec<float32>): boolean {
+function near(moved: Vec3f, drawn: Readonly<Span<float32>>, at: int32): boolean {
+	return Math.abs(moved.x - drawn[at]) < 1e-4 && Math.abs(moved.y - drawn[at + 1]) < 1e-4 &&
+		Math.abs(moved.z - drawn[at + 2]) < 1e-4;
+}
+
+function drawsAs(
+	store: MorphStore, at: int32, data: MorphData, weights: Vec<float32>, slab: int32 = 0,
+): boolean {
 	const bound = MorphGeometry.bind(data);
 	if (!bound.ok) { return false; }
 	let geometry: MorphGeometry = bound.value;
 	if (!publishMorphGeometry(geometry, weights).ok) { return false; }
+	const b: VertexBindings = boundTo(store, slab);
 	const stride: int32 = data.primitives[0].base.stride();
+	const base: Readonly<Span<float32>> = data.primitives[0].base.vertices;
+	const drawn: Readonly<Span<float32>> = geometry.meshes[0].vertices;
 	for (let vertex = 0; vertex < data.primitives[0].base.vertexCount(); vertex++) {
 		const field: int32 = vertex * stride;
-		const base: Readonly<Span<float32>> = data.primitives[0].base.vertices;
-		const drawn: Readonly<Span<float32>> = geometry.meshes[0].vertices;
-		const position: Vec3 = movedBy(store, at, vertex, 0);
-		const normal: Vec3 = movedBy(store, at, vertex, 1);
-		if (!near(base[field] + position.x, drawn[field]) ||
-			!near(base[field + 1] + position.y, drawn[field + 1]) ||
-			!near(base[field + 2] + position.z, drawn[field + 2]) ||
-			!near(base[field + 3] + normal.x, drawn[field + 3]) ||
-			!near(base[field + 4] + normal.y, drawn[field + 4]) ||
-			!near(base[field + 5] + normal.z, drawn[field + 5])) {
+		const moved: MorphedVertex = morphVertex(b, at as float32, vertex as uint32, {
+			position: vec3f(base[field], base[field + 1], base[field + 2]),
+			normal: vec3f(base[field + 3], base[field + 4], base[field + 5]),
+			tangent: vec3f(0.0, 0.0, 0.0),
+		});
+		if (!near(moved.position, drawn, field) || !near(moved.normal, drawn, field + 3)) {
 			return false;
 		}
 	}
@@ -91,13 +122,21 @@ function described(
 	});
 }
 
+function stored(
+	ref store: MorphStore, data: MorphData, slabRows: int32 = 1 << 20,
+): StoredOffsets {
+	const run = storeOffsets(store, data.primitives[0], slabRows);
+	if (run === null) { unreachable; }
+	return run;
+}
+
 test "a stored morph moves a vertex as the CPU morph does, each of one mesh by its own weights" {
 	let store: MorphStore = MorphStore.empty();
 	const small: MorphData = morphedStrip(6, 2, 3);
 	const large: MorphData = morphedStrip(30, 5, 900);
-	const smallFirst: int32 = storeOffsets(store, small.primitives[0]);
-	const largeFirst: int32 = storeOffsets(store, large.primitives[0]);
-	assert smallFirst == 0 && largeFirst == 12 && store.offsets.count == 12 + 150;
+	const smallFirst: int32 = stored(store, small).first;
+	const largeFirst: int32 = stored(store, large).first;
+	assert smallFirst == 0 && largeFirst == 12 && store.slabs[0].count == 12 + 150;
 	const a = described(store, large, largeFirst, [0.25, 0.0, -1.0, 0.5, 2.0]);
 	const b = described(store, small, smallFirst, [1.0, -0.5]);
 	const c = described(store, large, largeFirst, [0.0, 0.75, 0.0, 0.0, 0.1]);
@@ -105,6 +144,22 @@ test "a stored morph moves a vertex as the CPU morph does, each of one mesh by i
 	assert drawsAs(store, b, small, [1.0, -0.5]);
 	assert drawsAs(store, c, large, [0.0, 0.75, 0.0, 0.0, 0.1]);
 	assert !drawsAs(store, c, large, [0.25, 0.0, -1.0, 0.5, 2.0]);
+}
+
+test "offsets past what one slab holds open another, and a primitive no slab holds stays on the CPU" {
+	let store: MorphStore = MorphStore.empty();
+	const small: MorphData = morphedStrip(6, 2, 3);
+	const large: MorphData = morphedStrip(30, 5, 900);
+	const first: StoredOffsets = stored(store, large, 160);
+	const second: StoredOffsets = stored(store, small, 160);
+	const third: StoredOffsets = stored(store, small, 160);
+	assert first.slab == 0 && second.slab == 1 && third.slab == 1 && third.first == 12;
+	const weights: Vec<float32> = [1.0, -0.5];
+	assert drawsAs(store, described(store, small, third.first, weights), small, weights, 1);
+	assert storeOffsets(store, morphedStrip(33, 5, 1).primitives[0], 160) === null;
+	assert store.slabs.length == 2;
+	freeOffsets(store, first);
+	assert stored(store, small, 160).slab == 0;
 }
 
 when (voidDummy) {
@@ -117,7 +172,7 @@ when (voidDummy) {
 		defer closeTestDevice();
 		let store: MorphStore = MorphStore.empty();
 		const data: MorphData = morphedStrip(30, 5, 900);
-		const first: int32 = storeOffsets(store, data.primitives[0]);
+		const first: int32 = stored(store, data).first;
 		const a = described(store, data, first, [0.25, 0.0, -1.0, 0.5, 2.0]);
 		const b = described(store, data, first, [0.0, 0.75, 0.0, 0.0, 0.1]);
 		assert uploadMorphs(store) == 150 * 48 + 10 * 4 + 2 * 16;
@@ -126,5 +181,19 @@ when (voidDummy) {
 		writeWeights(store, 5, [1.0, 1.0, 1.0, 1.0, 1.0]);
 		assert uploadMorphs(store) == 5 * 4;
 		assert a == 0 && b == 1;
+	}
+
+	test "a slab whose meshes are gone lets go of its buffer, and is filled again by the next one" {
+		openTestDevice();
+		defer closeTestDevice();
+		let store: MorphStore = MorphStore.empty();
+		const data: MorphData = morphedStrip(30, 5, 900);
+		const run: StoredOffsets = stored(store, data);
+		assert uploadMorphs(store) == 150 * 48 && store.slabs[0].buffer != 0;
+		freeOffsets(store, run);
+		commit();
+		assert uploadMorphs(store) == 0 && store.slabs[0].buffer == 0;
+		assert store.slabs[0].values.length == 0;
+		assert stored(store, data).slab == 0 && uploadMorphs(store) == 150 * 48;
 	}
 }

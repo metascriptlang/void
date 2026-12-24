@@ -11,7 +11,7 @@ import {
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
-	addMeshData, addDynamicMeshData, addMaterial, reserveUniforms, writeUniforms,
+	addMeshData, addMaterial, reserveUniforms, writeUniforms,
 } from "../../src/void3d/draw";
 import { MorphData, MorphTarget, create as createMorph, rebased } from "../../src/void3d/morphGeometry";
 import { UniformBlock } from "../../src/void3d/material";
@@ -165,9 +165,8 @@ function addMorphedCube(at: int32, material: MaterialId, slots: Vec<int32>, weig
 	const onSkin = data.value.rebased([packed]);
 	if (!onSkin.ok) { unreachable; }
 	const morph = bindSceneMorph(onSkin.value, [0.5]);
-	const mesh: Result<MeshId, MeshUploadError> = addDynamicMeshData(context, packed);
-	if (!morph.ok || !mesh.ok) { unreachable; }
-	const added = addSkinMorphMeshNode(scene, scene.rootId(), Transform3D.identity(), mesh.value, material,
+	if (!morph.ok) { unreachable; }
+	const added = addSkinMorphMeshNode(scene, scene.rootId(), Transform3D.identity(), uploaded(packed), material,
 		geometryAt(at, packed, slots, weights), 0, null, morph.value, 0);
 	if (!added.ok) { console.log(`FAIL skin joints: a morph was refused: ${added.error.toString()}`); unreachable; }
 	morphed.push(added.value);

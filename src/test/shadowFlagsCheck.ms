@@ -1,5 +1,5 @@
 import { vec3, identity } from "../math/math3d";
-import { DrawContext, DrawItem, MeshId, addMaterial, receivedBy, reserveUniforms } from "../void3d/draw";
+import { DrawContext, DrawItem, MeshId, addMaterial, drawnFor, reserveUniforms } from "../void3d/draw";
 import { Material, Phase, ShadowCasting, UniformBlock } from "../void3d/material";
 import { UniformError } from "../void3d/uniformPool";
 import { RenderState } from "../gpu/state";
@@ -201,7 +201,7 @@ test "a frame whose sun samples with Pcf5 draws its receivers with the Pcf5 twin
 	const plain: Result<ProgramKey, ProgramError> =
 		drawnIn(ProgramKey.of(Program.LitTextured), Preset.Core, true, false, true);
 	assert plain.ok && !plain.value.shadowPcf5;
-	const refused: ProgramKey = receivedBy(pcf5.value, true);
+	const refused: ProgramKey = drawnFor(pcf5.value, true, false);
 	assert !refused.shadowed && !refused.shadowPcf5 && declares(refused);
 }
 

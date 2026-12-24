@@ -1,4 +1,4 @@
-import { StoredRows, storedRows, giveRun, takeRun } from "../void3d/storedRows";
+import { StoredRows, storedRows, giveRun, hasRoom, takeRun } from "../void3d/storedRows";
 
 test "freed rows are reused first-fit and merge with their neighbours" {
 	let rows: StoredRows<float32> = storedRows("test rows", 1, 4, 1024, 0.0 as float32);
@@ -68,5 +68,16 @@ when (voidDummy) {
 		writeRun(rows, b, 6, 300);
 		rows.giveRun(b, 6);
 		assert rows.upload() == 0 && uploadedMatches(rows);
+	}
+
+	test "a buffer grows to the most rows it may hold and no further" {
+		openTestDevice();
+		defer closeTestDevice();
+		let rows: StoredRows<float32> = storedRows("test rows", 3, 4, 7, 0.0 as float32);
+		writeRun(rows, rows.takeRun(5), 5, 1);
+		assert rows.upload() == 5 * 12 && rows.capacity == 7 && uploadedMatches(rows);
+		assert rows.hasRoom(2) && !rows.hasRoom(3);
+		rows.giveRun(0, 3);
+		assert rows.hasRoom(3) && !rows.hasRoom(4);
 	}
 }
