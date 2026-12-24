@@ -87,7 +87,6 @@ export function litTexturedVs(
 	let color = input.color * input.instanceColor;
 	if (key.skinned) {
 		matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
-		color = input.color;
 	}
 	let tangent = vec3f(0.0);
 	if (key.normalMap) { tangent = input.tangent.xyz; }

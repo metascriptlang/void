@@ -95,6 +95,7 @@ export {
 	setMaterialOf,
 	setCastShadows,
 	setReceiveShadows,
+	setMeshColor,
 	setMeshRange,
 } from "./scene/meshSettings";
 export {

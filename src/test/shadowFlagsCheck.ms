@@ -1,5 +1,7 @@
-import { vec3, identity } from "../math/math3d";
-import { DrawContext, DrawItem, MeshId, addMaterial, drawnFor, reserveUniforms } from "../void3d/draw";
+import { vec3, vec4, identity } from "../math/math3d";
+import {
+	DrawContext, DrawItem, MESH_INSTANCE_STRIDE, MeshId, addMaterial, drawnFor, reserveUniforms, sameBatch,
+} from "../void3d/draw";
 import { Material, Phase, ShadowCasting, UniformBlock } from "../void3d/material";
 import { UniformError } from "../void3d/uniformPool";
 import { RenderState } from "../gpu/state";
@@ -15,7 +17,7 @@ import {
 } from "../void3d/dirShadowMap";
 import { PassList, collectCasters, sortByMaterial } from "../void3d/passList";
 import {
-	Scene3D, NodeId3D, Transform3D, addMeshNode, refresh, setCastShadows, setReceiveShadows,
+	Scene3D, NodeId3D, Transform3D, addMeshNode, refresh, setCastShadows, setMeshColor, setReceiveShadows,
 } from "../void3d/scene";
 import { added, litShape } from "./drawHelpers";
 import { sameElements as same } from "./helpers";
@@ -116,6 +118,25 @@ test "a scene node's cast and receive reach its item, on the first walk and on a
 	const _again = refresh(scene, items);
 	assert items[0].notShadowReceiver && !items[0].notShadowCaster;
 	assert !items[1].notShadowCaster && !items[1].notShadowReceiver;
+}
+
+test "a scene node's colour reaches its row and leaves the nodes that share its mesh one batch" {
+	const scene = Scene3D.create(sharedContext());
+	const plain: NodeId3D = nodeOf(scene);
+	const red: NodeId3D = nodeOf(scene);
+	setMeshColor(scene, red, vec4(1.0, 0.25, 0.5, 0.75));
+	let items: Vec<DrawItem> = [];
+	const _count = refresh(scene, items);
+	const rows: Vec<float32> = scene.itemCulls.worldRows;
+	const second: int32 = MESH_INSTANCE_STRIDE + 12;
+	assert same(rows[12..16], [1.0, 1.0, 1.0, 1.0]);
+	assert same(rows[second..second + 4], [1.0, 0.25, 0.5, 0.75]);
+	assert items[0].sameBatch(items[1]) && scene.itemCulls.rows[0].bin == scene.itemCulls.rows[1].bin;
+	setMeshColor(scene, red, null);
+	setMeshColor(scene, plain, vec4(0.0, 0.5, 0.0, 1.0));
+	const _again = refresh(scene, items);
+	assert same(scene.itemCulls.worldRows[12..16], [0.0, 0.5, 0.0, 1.0]);
+	assert same(scene.itemCulls.worldRows[second..second + 4], [1.0, 1.0, 1.0, 1.0]);
 }
 
 function drawnUnder(material: Material, preset: Preset, shadowMap: boolean): Vec<ProgramKey> {

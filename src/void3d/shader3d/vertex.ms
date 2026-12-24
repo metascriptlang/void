@@ -97,7 +97,7 @@ export function skinWorld(
 
 // The vectors of a vertex a morph moves, each target's offset times its weight added before the
 // skin (Bevy's mesh.wesl morph_vertex). A morphed instance names its descriptor in the x of its
-// row's colour, which is white for every other instance of a node.
+// row's colour, so it has no colour of its own.
 export struct MorphedVertex {
 	position: Vec3f;
 	normal: Vec3f;

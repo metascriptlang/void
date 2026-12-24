@@ -1,4 +1,4 @@
-import { Mat4 } from "../../math/math3d";
+import { Mat4, Vec4 } from "../../math/math3d";
 import { SkinPose, jointsLive } from "../skinPose";
 import { SkinGeometry, boundsCurrent } from "../skinGeometry";
 import { MeshLodPick } from "../meshLod";
@@ -40,6 +40,9 @@ export struct DrawItem {
 	lodRatio: float64;
 	notShadowCaster: boolean;
 	notShadowReceiver: boolean;
+	// Multiplies the item's vertex colours and leaves its batch whole; null for white. A mesh the
+	// GPU morphs has no room for one in its row.
+	color: Vec4 | null;
 	// The shape the item is culled by in place of its mesh bounds (scene.ms setCullingCollider);
 	// null culls by the bounds.
 	collider: CullingCollider | null;

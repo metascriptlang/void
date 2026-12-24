@@ -121,6 +121,7 @@ function fillDrawList(
 				morph: scene.meshes[payload].morphed,
 				notShadowCaster: scene.meshes[payload].notShadowCaster,
 				notShadowReceiver: scene.meshes[payload].notShadowReceiver,
+				color: scene.meshes[payload].color,
 				collider: scene.itemColliderFor(index),
 			});
 			if (keep) {
@@ -219,6 +220,7 @@ function rewriteItem(this scene: Scene3D, ref items: Vec<DrawItem>, at: int32): 
 	}
 	items[at].notShadowCaster = scene.meshes[payload].notShadowCaster;
 	items[at].notShadowReceiver = scene.meshes[payload].notShadowReceiver;
+	items[at].color = scene.meshes[payload].color;
 	items[at].collider = scene.itemColliderFor(index);
 	items[at].lodCulled = false;
 	if (items[at].lod !== scene.meshes[payload].lod) {

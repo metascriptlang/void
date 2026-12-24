@@ -1,4 +1,4 @@
-import { Vec3 } from "../../math/math3d";
+import { Vec3, Vec4 } from "../../math/math3d";
 import { TextureId } from "../texture";
 import { SkinGeometry } from "../skinGeometry";
 import { MorphGeometry } from "../morphGeometry";
@@ -101,6 +101,7 @@ export struct MeshInstance {
 	instanceRevision: int32;
 	notShadowCaster: boolean;
 	notShadowReceiver: boolean;
+	color: Vec4 | null;
 	// The item this mesh fills in the kept list, -1 when it has none, and what the next refresh
 	// writes of it: any but None waits in `dirtySlots`.
 	drawSlot: int32;

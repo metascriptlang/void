@@ -76,7 +76,7 @@ export function unlitTexturedVs(
 			worldNormal: skinNormal(matrix, input.normal),
 			worldPosition: world.xyz,
 			surfaceUv: input.uv,
-			baseColor: input.color,
+			baseColor: input.color * input.instanceColor,
 		};
 	} else {
 		const matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);

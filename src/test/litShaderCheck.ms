@@ -531,7 +531,7 @@ test "a vertex takes its world from the instance row and its colour times the ro
 	assert near(out.baseColor.rgb, vec3f(0.5, 0.5, 0.25)) && within(out.baseColor.a, 0.5);
 }
 
-test "generated skin vertices share weighted rows, cofactor normals and no instance row" {
+test "generated skin vertices share weighted rows and cofactor normals, and take the row's colour" {
 	const b = skinBindings();
 	const key: LitKey = { ...plainKey(), skinned: true, normalMap: true };
 	const input: TexturedAttributes = {
@@ -539,9 +539,12 @@ test "generated skin vertices share weighted rows, cofactor normals and no insta
 		color: vec4f(0.2, 0.4, 0.6, 0.8), uv: vec2f(0.25, 0.75),
 		tangent: vec4f(1.0, 0.0, 0.0, -1.0),
 		skinJoints: vec4f(0.0, 1.0, 0.0, 0.0), skinWeights: vec4f(0.25, 0.75, 0.0, 0.0),
+		instanceColor: vec4f(0.5, 1.0, 0.25, 0.5),
 	};
+	const tinted = vec3f(0.1, 0.4, 0.15);
 	const lit = litVs({
 		position: input.position, normal: input.normal, color: input.color,
+		instanceColor: input.instanceColor,
 		skinJoints: input.skinJoints, skinWeights: input.skinWeights,
 	}, b, key);
 	const textured = litTexturedVs(input, b, key);
@@ -549,7 +552,7 @@ test "generated skin vertices share weighted rows, cofactor normals and no insta
 		const unlit = unlitTexturedVs(input, b, { ...key, normalMrt: normalMrt });
 		assert near(unlit.clip.xyz, vec3f(3.0, -0.25, 1.125)) && within(unlit.clip.w, 1.0);
 		assert near(unlit.worldNormal, vec3f(5.6875, 10.5625, 10.3125));
-		assert nearUv(unlit.surfaceUv, input.uv) && near(unlit.baseColor.rgb, input.color.rgb);
+		assert nearUv(unlit.surfaceUv, input.uv) && near(unlit.baseColor.rgb, tinted);
 	}
 	assert near(lit.worldPosition, vec3f(3.0, -0.25, 1.125));
 	assert near(textured.worldPosition, lit.worldPosition) && near(textured.clip.xyz, lit.clip.xyz);
@@ -557,7 +560,8 @@ test "generated skin vertices share weighted rows, cofactor normals and no insta
 	assert near(textured.worldNormal, lit.worldNormal);
 	assert near(textured.worldTangent.xyz, vec3f(1.5, 0.25, 0.0));
 	assert within(textured.worldTangent.w, -1.0) && nearUv(textured.surfaceUv, input.uv);
-	assert near(lit.baseColor.rgb, input.color.rgb) && within(lit.baseColor.a, input.color.a);
+	assert near(lit.baseColor.rgb, tinted) && within(lit.baseColor.a, 0.4);
+	assert near(textured.baseColor.rgb, tinted) && within(textured.baseColor.a, 0.4);
 }
 
 test "generated skin normals keep the determinant sign for a mirrored palette" {

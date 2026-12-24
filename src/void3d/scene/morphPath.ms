@@ -22,13 +22,15 @@ import { Scene3D } from "./state";
 import { SceneMorph } from "./tables";
 
 // The targets node row `row` draws from storage with, null when the CPU has to deform its mesh: an
-// app family has no program that reads them, an instanced node's rows hold the app's colours where
-// the descriptor goes, and a range without indices starts at a vertex the stage cannot count from.
+// app family has no program that reads them, an instanced or coloured node's rows hold a colour
+// where the descriptor goes, and a range without indices starts at a vertex the stage cannot count
+// from.
 function storedTargets(scene: Scene3D, row: int32): MeshTargets | null {
 	const instance = scene.meshes[row];
 	const morph = instance.morph;
 	const context: DrawContext = scene.context;
 	if (morph === null || !storesMorphs() || instance.instances !== null ||
+		instance.color !== null ||
 		context.materials[instance.material.index].appFamily != 0 ||
 		(instance.range !== null && !context.meshData[instance.morphBase.index].isIndexed())) {
 		return null;
@@ -37,7 +39,7 @@ function storedTargets(scene: Scene3D, row: int32): MeshTargets | null {
 		context, instance.morphBase.index, morph.geometry.data, instance.morphPrimitive);
 }
 
-// Puts a morph node on the path its material, range and instances allow, once one of them changed.
+// Puts a morph node on the path its material, range, instances and colour allow, once one changed.
 export function placeMorph(scene: Scene3D, row: int32): void {
 	const morph = scene.meshes[row].morph;
 	if (morph === null) { return; }

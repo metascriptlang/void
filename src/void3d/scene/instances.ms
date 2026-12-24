@@ -8,6 +8,7 @@ import { pinMesh, unpinMesh } from "../draw/meshHolders";
 import { Bounds3D, addBounds, transformed } from "../bounds";
 import { NodeKind, NodeId3D } from "./node";
 import { Scene3D, kindRow } from "./state";
+import { stop } from "../stop";
 import { stopOnPinTaken } from "./pins";
 import { markItemDirty } from "./changes";
 import { placeMorph } from "./morphPath";
@@ -39,6 +40,10 @@ export function setMeshInstances(
 	context.requireOpen("setMeshInstances");
 	const row: int32 = scene.nodes[node].payload;
 	if (run !== null) {
+		if (scene.meshes[row].color !== null) {
+			stop(`setMeshInstances on node ${node}, which setMeshColor gave a colour; ` +
+				"the rows hold their own");
+		}
 		if (!context.hasMesh(run.stream)) {
 			return Result.err(context.issuedMesh(run.stream) ?
 				InstanceError.StaleStream : InstanceError.ForeignStream);

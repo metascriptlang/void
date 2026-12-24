@@ -7,6 +7,7 @@ import { pinMaterial, unpinMaterial } from "../draw/materials";
 import { pinMesh, unpinMesh } from "../draw/meshHolders";
 import { logicalElementCount } from "../draw/meshes";
 import { boundingSphereRadius, center } from "../bounds";
+import { Vec4 } from "../../math/math3d";
 import { NodeKind, NodeId3D } from "./node";
 import { SceneError, Scene3D, meshError, materialError, kindRow } from "./state";
 import { validateSkinNode, validateSkinMesh } from "./skinCheck";
@@ -95,6 +96,20 @@ export function setCastShadows(scene: Scene3D, id: NodeId3D, cast: boolean): voi
 export function setReceiveShadows(scene: Scene3D, id: NodeId3D, receive: boolean): void {
 	const node: int32 = scene.kindRow(id, NodeKind.Mesh, "setReceiveShadows");
 	scene.meshes[scene.nodes[node].payload].notShadowReceiver = !receive;
+	scene.markItemDirty(node);
+}
+
+// Multiplies one mesh node's vertex colours, as h3d.shader.ColorMult does one instance's of a
+// MeshBatch: the nodes that share a mesh and a material still draw at once. Null is white. Its
+// alpha counts at a cutout's threshold, in the shadow too.
+export function setMeshColor(scene: Scene3D, id: NodeId3D, color: Vec4 | null): void {
+	const node: int32 = scene.kindRow(id, NodeKind.Mesh, "setMeshColor");
+	const row: int32 = scene.nodes[node].payload;
+	if (scene.meshes[row].instances !== null) {
+		stop(`setMeshColor on instanced node ${node}, whose rows hold their colours`);
+	}
+	scene.meshes[row].color = color;
+	placeMorph(scene, row);
 	scene.markItemDirty(node);
 }
 

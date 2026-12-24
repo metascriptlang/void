@@ -53,6 +53,7 @@ export function addMeshNode(
 		instanceRevision: -1,
 		notShadowCaster: false,
 		notShadowReceiver: false,
+		color: null,
 		drawSlot: -1,
 		itemWrite: ItemWrite.None,
 	});

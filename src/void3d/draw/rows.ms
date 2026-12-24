@@ -122,6 +122,13 @@ export function writeItemRow(ref rows: Vec<float32>, at: int32, item: Readonly<D
 	writeWorldRow(rows, at, item.world);
 	const base: int32 = item.jointBase();
 	if (base >= 0) { rows[at * MESH_INSTANCE_STRIDE] = base as float32; }
+	const color = item.color;
+	if (color !== null) {
+		rows[at * MESH_INSTANCE_STRIDE + 12] = color.x;
+		rows[at * MESH_INSTANCE_STRIDE + 13] = color.y;
+		rows[at * MESH_INSTANCE_STRIDE + 14] = color.z;
+		rows[at * MESH_INSTANCE_STRIDE + 15] = color.w;
+	}
 	const morph = item.morph;
 	if (morph !== null) { rows[at * MESH_INSTANCE_STRIDE + 12] = morph.descriptor as float32; }
 }

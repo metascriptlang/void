@@ -46,7 +46,6 @@ export function litVs(input: LitAttributes, b: VertexBindings, key: LitKey): Lit
 	let color = input.color * input.instanceColor;
 	if (key.skinned) {
 		matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
-		color = input.color;
 	}
 	let placed: VertexWorld = {
 		local: input.position,
