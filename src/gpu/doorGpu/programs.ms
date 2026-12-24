@@ -110,21 +110,26 @@ export function doorProgramLayout(program: int32): int32 {
 export function doorUniformSlotMask(program: int32): uint32 {
 	return programs[programPlace(program)].uniformMask;
 }
+// Bit n set when `program` samples a texture at view slot n, or declares sampler slot n, read off its
+// shader desc.
 export function doorTextureSlotMask(program: int32): uint32 {
 	return programs[programPlace(program)].textureMask;
 }
 export function doorSamplerSlotMask(program: int32): uint32 {
 	return programs[programPlace(program)].samplerMask;
 }
+// Bit n set when `program` reads a storage buffer at view slot n.
 export function doorStorageSlotMask(program: int32): uint32 {
 	return programs[programPlace(program)].storageMask;
 }
 
+// Bytes of the block `program` declares at `slot`, 0 for none, read off its shader desc.
 export function doorUniformBlockBytes(program: int32, slot: int32): int32 {
 	if (slot < 0 || slot >= DOOR_UNIFORM_SLOTS) { return 0; }
 	return programs[programPlace(program)].uniformBytes[slot];
 }
 
+// `program` is what a PipelineKey holds and materials name through their layer's own enum.
 @noinline export function doorMakeShader(program: int32): uint32 {
 	const record = programs[programPlace(program)];
 	const module = device.createShaderModule(record.source(record.index));

@@ -77,6 +77,8 @@ function formatFloats(format: GPUVertexFormat): int32 {
 	};
 }
 
+// Floats per element of vertex buffer `buffer` of the registered layout `layout`, -1 when an attribute
+// is no float.
 export function doorLayoutFloats(layout: int32, buffer: int32): int32 {
 	const state = layoutAt(layout).buffers[buffer];
 	let floats = 0;

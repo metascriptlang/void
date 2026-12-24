@@ -14,6 +14,7 @@ export function doorMakeTextureView(image: uint32): uint32 {
 	return texture.createView({ label: "makeTextureView" }).id;
 }
 
+// One mip of a 2D image, to sample it alone or to draw into it.
 export function doorMakeLevelView(image: uint32, level: int32): uint32 {
 	if (level < 0) { return 0; }
 	const texture: GPUTexture = { id: image };

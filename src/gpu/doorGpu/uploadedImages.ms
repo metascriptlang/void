@@ -24,6 +24,7 @@ function imageUsage(levels: int32): int32 {
 		: sampled;
 }
 
+// Levels past the first start empty; whoever asks for them draws them through doorMakeLevelView.
 export function doorMakeImage(
 	rgba: Readonly<Span<uint32>>, width: int32, height: int32, levels: int32 = 1,
 ): uint32 {
@@ -41,7 +42,7 @@ export function doorMakeImage(
 }
 
 // Four half floats a texel. Every backend samples and filters them; levels past the first are
-// drawn, so ask doorFormatRenderable before more than one.
+// drawn, so ask doorFormatRenderable about PixelFormat.Rgba16f before more than one.
 export function doorMakeHalfImage(
 	halves: Readonly<Span<uint16>>, width: int32, height: int32, levels: int32 = 1,
 ): uint32 {
@@ -131,6 +132,8 @@ export function doorMakeImageMips(
 	return makeChainOf("makeImageMips", "rgba8unorm", width, height, levels, rgba);
 }
 
+// `blocks` holds the `levels` of a compressed image back to back, level 0 first, each level's size
+// rounded up to whole blocks.
 export function doorMakeBlockImage(
 	blocks: Readonly<Span<uint8>>, width: int32, height: int32, levels: int32, format: PixelFormat,
 ): uint32 {

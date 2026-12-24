@@ -40,6 +40,7 @@ export function doorMakeComparisonSampler(filter: int32, wrap: int32): uint32 {
 	}).id;
 }
 
+// Ordinals of FilterMode, TextureMipFilter and Wrap (void3d/textureMip.ms `doorCall`).
 export function doorMakeSamplerEx(
 	minFilter: int32, magFilter: int32, mipFilter: int32, wrapU: int32, wrapV: int32,
 	minLod: float32, maxLod: float32, maxAnisotropy: int32,
