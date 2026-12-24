@@ -210,19 +210,18 @@ function eachInItsProcess(
 
 function dummyDevice(): BuildNode {
 	const indexed = text(index);
-	const inIndex = (file: LazyPath): boolean =>
-		indexed.includes(`"./${basename(file.sub).replace(".ms", "")}"`);
-	const all = eachInItsProcess(
+	for (const file of dummyFiles) {
+		if (!indexed.includes(`"./${basename(file.sub).replace(".ms", "")}"`)) {
+			throw new Error(`${file.sub} has a dummy-device block, so src/test/index.ms has to import it`);
+		}
+	}
+	return eachInItsProcess(
 		index,
-		dummyFiles.filter(inIndex),
+		dummyFiles,
 		[ownCache("dummy"), DUMMY],
 		"the test files with a dummy-device block, on that device",
 		", dummy device",
 	);
-	for (const file of dummyFiles) {
-		if (!inIndex(file)) { all.deps.push(ran(file, [DUMMY], `${file.sub}, dummy device`)); }
-	}
-	return all;
 }
 
 export const dummy = dummyDevice();
