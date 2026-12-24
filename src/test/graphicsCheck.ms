@@ -1,5 +1,6 @@
 import { NodeRef, GraphicsMesh, Scene2D, clear } from "../void2d/node";
 import "../void2d/scene";
+import { arcSegs, circleSegs } from "../void2d/graphics/points";
 import {
 	fillTriangle,
 	fillRect,
@@ -240,7 +241,7 @@ test "fillPolygon degenerate input emits nothing" {
 
 test "fillCircle area approximates pi r squared" {
 	const g = body().fillCircle(0.0, 0.0, 10.0, rgba(1.0, 1.0, 1.0, 1.0));
-	assert (drawn(g).length as int32) === 264;
+	assert (drawn(g).length as int32) === 22 * 24;
 	assert approxRel(meshTriArea(drawn(g)), PI_AREA_R10, 5.0);
 }
 
@@ -256,10 +257,10 @@ function chordDistance(this p: Vec2, a: Vec2, b: Vec2): float64 {
 	return Math.hypot(px - t * dx, py - t * dy);
 }
 
-test "fillCircle r128 current emitted 64-chord baseline under CPU device maps" {
+test "fillCircle r128 emits 80 chords, a tenth of a pixel from the arc at most, under CPU device maps" {
 	const g = body().fillCircle(0.0, 0.0, 128.0, rgba(1.0, 1.0, 1.0, 1.0));
 	const mesh = drawn(g);
-	assert (mesh.length as int32) === 62 * 24;
+	assert (mesh.length as int32) === 78 * 24;
 	assert !geometry(g).fringed;
 	const boundary: Vec2[] = [vec2(mesh[0], mesh[1]), vec2(mesh[8], mesh[9])];
 	for (let at: int32 = 0; at < (mesh.length as int32); at += 24) {
@@ -269,8 +270,9 @@ test "fillCircle r128 current emitted 64-chord baseline under CPU device maps" {
 		assert mesh[at + 9] === boundary[(boundary.length as int32) - 1].y;
 		boundary.push(vec2(mesh[at + 16], mesh[at + 17]));
 	}
-	assert (boundary.length as int32) === 64;
-	const localSagitta = 128.0 * (1.0 - Math.cos(Math.PI / 64.0));
+	assert (boundary.length as int32) === 80;
+	const localSagitta = 128.0 * (1.0 - Math.cos(Math.PI / 80.0));
+	assert localSagitta <= 0.1;
 	const rotation: float32 = (Math.PI / 9.0) as float32;
 	const maps: Transform2D[] = [
 		trs2d(0.0, 0.0, 0.0, 1.0, 1.0),
@@ -316,6 +318,19 @@ test "fillCircle r128 current emitted 64-chord baseline under CPU device maps" {
 			}
 		}
 	}
+}
+
+test "a chord of a circle, a pie or a corner stays a tenth of a pixel from its arc at any radius" {
+	const radii: float32[] = [0.4, 1.0, 2.0, 16.0, 75.0, 500.0, 4000.0];
+	const sweeps: float32[] = [FULL_TURN, FULL_TURN * 0.25, -4.0, 0.2];
+	for (const r of radii) {
+		assert arcSegs(r, FULL_TURN) === circleSegs(r);
+		for (const sweep of sweeps) {
+			const half: float64 = Math.abs(sweep) / (arcSegs(r, sweep) as float64) * 0.5;
+			assert r * (1.0 - Math.cos(half)) <= 0.1;
+		}
+	}
+	assert circleSegs(1.0e30) === 4 * 2275 && arcSegs(5.0, 0.0) === 1;
 }
 
 test "fillEllipse area approximates pi rx ry" {

@@ -3,7 +3,8 @@ import { sinf, cosf } from "../../math/mat4";
 import { cubicAt, quadAt } from "../stroke/curve";
 
 export const TAU: float32 = 6.2831853;
-const CIRCLE_MAX_SEG: int32 = 64;
+const CIRCLE_TOLERANCE: float64 = 0.1;
+const QUADRANT_MAX_SEG: int32 = 2275;
 
 export function fanTris(count: int32): int32[] {
 	const out: int32[] = [];
@@ -15,16 +16,19 @@ export function fanTris(count: int32): int32[] {
 	return out;
 }
 
-export function arcSegs(r: float32, sweep: float32): int32 {
-	const s: float32 = sweep < 0.0 ? -sweep : sweep;
-	let n: int32 = ((r * s * 0.3) as int32) + 3;
-	if (n > CIRCLE_MAX_SEG) { n = CIRCLE_MAX_SEG; }
-	return n;
+// Impeller's ComputeQuadrantDivisions (tessellator.cc:84-154 @6c7c938f): no chord is further than a tenth
+// of a pixel from its arc, for a shape drawn at the author's scale.
+function quadrantSegs(r: float32): int32 {
+	if (!(r > 0.0)) { return 1; }
+	const n: float64 = Math.ceil(Math.PI * 0.25 / Math.acos(1.0 - CIRCLE_TOLERANCE / Math.ceil(r)));
+	return n < (QUADRANT_MAX_SEG as float64) ? n as int32 : QUADRANT_MAX_SEG;
 }
 
-export function circleSegs(r: float32): int32 {
-	const seg: int32 = (r as int32) / 2 + 8;
-	return seg > CIRCLE_MAX_SEG ? CIRCLE_MAX_SEG : seg;
+export function circleSegs(r: float32): int32 { return 4 * quadrantSegs(r); }
+
+export function arcSegs(r: float32, sweep: float32): int32 {
+	const turn: float64 = Math.abs(sweep) / TAU;
+	return Math.max(Math.ceil((circleSegs(r) as float64) * turn), 1.0) as int32;
 }
 
 export function cornerArc(
