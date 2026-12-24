@@ -506,6 +506,14 @@ const CHECKS: Check[] = [
 	},
 	{ name: "screenColour", runs: passes("screen colour: ") },
 	{
+		name: "forwardOutline",
+		runs: passes("forward outline: ", [
+			[], ["VOID_OUTLINE_FRAMEBUFFER_FACTOR=2"], ["VOID_OUTLINE_STENCIL=1"],
+		]),
+	},
+	{ name: "physicalMaterials", runs: passes("physical materials: ") },
+	{ name: "specularTexture", runs: passes("specular texture: ") },
+	{
 		name: "screenDepth",
 		runs: [
 			...passes("screen depth: "),
