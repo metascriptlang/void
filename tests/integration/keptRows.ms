@@ -1,17 +1,17 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
-import { Vec3, Vec4, vec3, quatBetween, scaled, cross } from "../../src/math/math3d";
+import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { Material, MaterialKind, pbrBlock } from "../../src/void3d/material";
 import { PbrResponseError } from "../../src/void3d/pbrResponse";
-import { MeshData, MeshError, Rgba, addQuad } from "../../src/void3d/meshData";
+import { Rgba } from "../../src/void3d/meshData";
 import {
 	Program, ProgramKey, PBR_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMeshData, addMaterial,
+	DrawContext, DrawItem, MaterialId, MaterialError, addMeshData, addMaterial,
 } from "../../src/void3d/draw";
 import {
-	Scene3D, Transform3D, NodeId3D, SceneError, LightError, addMeshNode, setAmbient, refresh,
-	collectLights, setLocal,
+	Scene3D, NodeId3D, SceneError, LightError, addMeshNode, setAmbient, refresh, collectLights,
+	setLocal,
 } from "../../src/void3d/scene";
 import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import {
@@ -27,6 +27,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { materialBlock } from "../harness/materialBlock";
 import { addSunToward } from "../harness/sun";
+import { cubeMesh, gridPlace } from "../harness/cubes";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -36,10 +37,8 @@ extern function voidRunConfigured(
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
-const SIDE: int32 = 3;
-const HALF: float32 = 0.5;
 const EYE: Vec3 = { x: 0.0, y: 5.0, z: 5.0 };
-const CUBES: int32 = SIDE * SIDE;
+const CUBES: int32 = 9;
 const GREY: Vec4 = { x: 0.2, y: 0.2, z: 0.2, w: 1.0 };
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 const control: boolean = voidCaptureEnvInt("VOID_KEPT_ROWS_CONTROL", 0) != 0;
@@ -78,43 +77,13 @@ function litMaterial(): MaterialId {
 	unreachable;
 }
 
-function cube(): MeshId {
-	let data: MeshData = MeshData.empty();
-	const axes: Vec<Vec3> = [
-		vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0),
-		vec3(-1.0, 0.0, 0.0), vec3(0.0, -1.0, 0.0), vec3(0.0, 0.0, -1.0),
-	];
-	for (const n of axes) {
-		const u: Vec3 = n.y != 0.0 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
-		const v: Vec3 = n.cross(u);
-		const c: Vec3 = n.scaled(HALF);
-		const built: Result<int32, MeshError> = addQuad(
-			data, c - (u + v).scaled(HALF), c + (u - v).scaled(HALF),
-			c + (u + v).scaled(HALF), c - (u - v).scaled(HALF), n, WHITE,
-		);
-		if (!built.ok) { unreachable; }
-	}
-	return accepted(addMeshData(context, data), "a mesh");
-}
-
-function placedAt(i: int32, shift: float32): Transform3D {
-	const x: float32 = ((i % SIDE) - 1) as float32 * 1.6 + shift;
-	const z: float32 = ((i / SIDE) - 1) as float32 * 1.6;
-	const turn: Vec3 = vec3(1.0, (i as float32) * 0.3, 0.5).normalized();
-	const scale: float32 = 0.6 + (i as float32) * 0.05;
-	return {
-		position: vec3(x, 0.0, z), rotation: quatBetween(vec3(0.0, 1.0, 0.0), turn),
-		scale: vec3(scale, scale, scale),
-	};
-}
-
 function init(): void {
 	gfxSetup();
-	const mesh: MeshId = cube();
+	const mesh = accepted(addMeshData(context, cubeMesh(0.5, WHITE)), "a mesh");
 	const material: MaterialId = litMaterial();
 	for (let i = 0; i < CUBES; i++) {
 		const added: Result<NodeId3D, SceneError> =
-			addMeshNode(scene, scene.rootId(), placedAt(i, 0.0), mesh, material);
+			addMeshNode(scene, scene.rootId(), gridPlace(i, 0.0), mesh, material);
 		if (!added.ok) { unreachable; }
 		cubes.push(added.value);
 	}
@@ -133,7 +102,7 @@ function viewOf(): CameraView {
 
 function frame(): void {
 	if (fbWidth() != WIDTH || fbHeight() != HEIGHT) { fail("the framebuffer size changed"); }
-	if (control && stage == 1) { setLocal(scene, cubes[4], placedAt(4, 0.7)); }
+	if (control && stage == 1) { setLocal(scene, cubes[4], gridPlace(4, 0.7)); }
 	if (refresh(scene, items) != CUBES) { fail(`the scene does not draw its ${CUBES} cubes`); }
 	const collected: Result<int32, LightError> = collectLights(scene, lights);
 	if (!collected.ok) { unreachable; }

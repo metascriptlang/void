@@ -33,6 +33,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { materialBlock } from "../harness/materialBlock";
+import { cubeMesh } from "../harness/cubes";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -88,17 +89,6 @@ function makeForward(): ForwardRenderer {
 	unreachable;
 }
 
-function cubeData(): MeshData {
-	let data: MeshData = MeshData.empty();
-	for (const n of [vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0),
-		vec3(-1.0, 0.0, 0.0), vec3(0.0, -1.0, 0.0), vec3(0.0, 0.0, -1.0)]) {
-		const u: Vec3 = n.y != 0.0 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
-		const v: Vec3 = n.cross(u);
-		if (!addQuad(data, n - u - v, n + u - v, n + u + v, n - u + v, n, DARK).ok) { unreachable; }
-	}
-	return data;
-}
-
 function uploaded(data: MeshData): MeshId {
 	return accepted(addMeshData(context, data), "a mesh");
 }
@@ -120,7 +110,7 @@ function addPlain(ref into: Vec<NodeId3D>, at: Transform3D, mesh: MeshId, materi
 
 // The same cube with its top pressed down, and the morph that lifts it back.
 function addMorphedCube(at: Transform3D, material: MaterialId): void {
-	let base: MeshData = cubeData();
+	let base: MeshData = cubeMesh(1.0, DARK);
 	let sources: Vec<int32> = [];
 	let lifted: MorphTarget = { positions: [], normals: [], tangents: [] };
 	const step: int32 = base.stride();
@@ -155,7 +145,7 @@ function init(): void {
 	const turned: Transform3D = {
 		...Transform3D.fromTranslation(vec3(0.0, 1.0, 0.0)), rotation: TURN,
 	};
-	const cube: MeshId = uploaded(cubeData());
+	const cube: MeshId = uploaded(cubeMesh(1.0, DARK));
 	addPlain(cubes, turned, cube, lit);
 	addPlain(cubes, turned, cube, pbr);
 	addMorphedCube(turned, pbr);

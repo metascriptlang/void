@@ -1,7 +1,7 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
-import { Vec3, Vec4, vec3, identity, quatBetween, scaled, cross } from "../../src/math/math3d";
+import { Vec3, Vec4, vec3, identity } from "../../src/math/math3d";
 import { Material, MaterialKind } from "../../src/void3d/material";
-import { MeshData, MeshError, Rgba, addQuad, addSkinAttributes } from "../../src/void3d/meshData";
+import { MeshData, Rgba, addSkinAttributes } from "../../src/void3d/meshData";
 import { SkinPalette, create as createPalette } from "../../src/void3d/skinPalette";
 import { SkinPose, bind as bindPose, syncSkinPose } from "../../src/void3d/skinPose";
 import { SkinGeometry, bind as bindGeometry } from "../../src/void3d/skinGeometry";
@@ -32,6 +32,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { materialBlock } from "../harness/materialBlock";
 import { addSunToward } from "../harness/sun";
+import { cubeMesh, gridPlace } from "../harness/cubes";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -41,10 +42,8 @@ extern function voidRunConfigured(
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
-const SIDE: int32 = 3;
-const HALF: float32 = 0.5;
 const EYE: Vec3 = { x: 0.0, y: 5.0, z: 5.0 };
-const CUBES: int32 = SIDE * SIDE;
+const CUBES: int32 = 9;
 const MOVED_STAGE: int32 = 1;
 const SKIN_MORPH_STAGE: int32 = 3;
 const MORPH_STAGE: int32 = 4;
@@ -87,32 +86,13 @@ function litMaterial(key: ProgramKey): MaterialId {
 	unreachable;
 }
 
-function cube(): MeshData {
-	let data: MeshData = MeshData.empty();
-	const axes: Vec<Vec3> = [
-		vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0),
-		vec3(-1.0, 0.0, 0.0), vec3(0.0, -1.0, 0.0), vec3(0.0, 0.0, -1.0),
-	];
-	for (const n of axes) {
-		const u: Vec3 = n.y != 0.0 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
-		const v: Vec3 = n.cross(u);
-		const c: Vec3 = n.scaled(HALF);
-		const built: Result<int32, MeshError> = addQuad(
-			data, c - (u + v).scaled(HALF), c + (u - v).scaled(HALF),
-			c + (u + v).scaled(HALF), c - (u - v).scaled(HALF), n, WHITE,
-		);
-		if (!built.ok) { unreachable; }
-	}
-	return data;
-}
-
 function uploaded(data: MeshData): MeshId {
 	return accepted(addMeshData(context, data), "a mesh");
 }
 
 function geometryAt(at: int32, data: MeshData, slots: Vec<int32>, weights: Vec<float32>): SkinGeometry {
 	const unweightedAtOrigin: NodeId3D = addGroup(scene, scene.rootId(), Transform3D.identity());
-	const joint: NodeId3D = addGroup(scene, scene.rootId(), placedAt(at, 0.0));
+	const joint: NodeId3D = addGroup(scene, scene.rootId(), gridPlace(at, 0.0));
 	const palette = SkinPalette.create([0, 1]);
 	if (!palette.ok) { unreachable; }
 	const pose = SkinPose.bindPose(
@@ -143,7 +123,8 @@ interface BentCube {
 // A cube whose upper corners are pushed out, and the one morph target that puts them back.
 function bentCube(): BentCube {
 	let bent: BentCube = {
-		base: cube(), sources: [], restored: { positions: [], normals: [], tangents: [] },
+		base: cubeMesh(0.5, WHITE), sources: [],
+		restored: { positions: [], normals: [], tangents: [] },
 	};
 	const stride: int32 = bent.base.stride();
 	for (let vertex = 0; vertex < bent.base.vertexCount(); vertex++) {
@@ -198,28 +179,17 @@ function addMorphedCubes(material: MaterialId): void {
 	const data: MorphData = morphDataOf(bent);
 	for (let i = 0; i < CUBES; i++) {
 		const added = addMorphMeshNode(
-			scene, scene.rootId(), placedAt(i, 0.0), mesh, material, morphOf(data), 0);
+			scene, scene.rootId(), gridPlace(i, 0.0), mesh, material, morphOf(data), 0);
 		if (!added.ok) { console.log(`FAIL skin joints: a morph was refused: ${added.error.toString()}`); unreachable; }
 		morphed.push(added.value);
 	}
 }
 
-function placedAt(i: int32, shift: float32): Transform3D {
-	const x: float32 = ((i % SIDE) - 1) as float32 * 1.6 + shift;
-	const z: float32 = ((i / SIDE) - 1) as float32 * 1.6;
-	const turn: Vec3 = vec3(1.0, (i as float32) * 0.3, 0.5).normalized();
-	const scale: float32 = 0.6 + (i as float32) * 0.05;
-	return {
-		position: vec3(x, 0.0, z), rotation: quatBetween(vec3(0.0, 1.0, 0.0), turn),
-		scale: vec3(scale, scale, scale),
-	};
-}
-
 function init(): void {
 	gfxSetup();
-	const mesh: MeshId = uploaded(cube());
+	const mesh: MeshId = uploaded(cubeMesh(0.5, WHITE));
 	const material: MaterialId = litMaterial(ProgramKey.of(Program.Lit));
-	let posed: MeshData = cube();
+	let posed: MeshData = cubeMesh(0.5, WHITE);
 	let slots: Vec<int32> = [];
 	let weights: Vec<float32> = [];
 	for (let vertex = 0; vertex < posed.vertexCount(); vertex++) {
@@ -231,7 +201,7 @@ function init(): void {
 	const skinMaterial: MaterialId = litMaterial(ProgramKey.of(Program.Lit).withSkin());
 	for (let i = 0; i < CUBES; i++) {
 		const added: Result<NodeId3D, SceneError> =
-			addMeshNode(scene, scene.rootId(), placedAt(i, 0.0), mesh, material);
+			addMeshNode(scene, scene.rootId(), gridPlace(i, 0.0), mesh, material);
 		if (!added.ok) { unreachable; }
 		rigid.push(added.value);
 		addSkinnedCube(i, posedMesh, skinMaterial, slots, weights);
@@ -254,8 +224,8 @@ function viewOf(): CameraView {
 function frame(): void {
 	if (fbWidth() != WIDTH || fbHeight() != HEIGHT) { fail("the framebuffer size changed"); }
 	const skins: boolean = stage == 1 || stage == 2;
-	if (stage == MOVED_STAGE) { setLocal(scene, joints[4], placedAt(4, 0.7)); }
-	if (stage == MOVED_STAGE + 1 && control != 1) { setLocal(scene, joints[4], placedAt(4, 0.0)); }
+	if (stage == MOVED_STAGE) { setLocal(scene, joints[4], gridPlace(4, 0.7)); }
+	if (stage == MOVED_STAGE + 1 && control != 1) { setLocal(scene, joints[4], gridPlace(4, 0.0)); }
 	if (stage == SKIN_MORPH_STAGE && control != 2) {
 		for (const morph of morphs) { if (!setMorphWeights(morph, [1.0]).ok) { fail("a morph refused its weight"); } }
 	}
