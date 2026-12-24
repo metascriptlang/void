@@ -25,103 +25,53 @@
 // intervals, a rounded Mask its own frame and four corner radii; axis-aligned clips stay in
 // the hardware scissor.
 
+export * from "./commandFields";
+export {
+	CommandKind, BreakReason, Pipeline, breakReasonName, commandKindName,
+} from "./displayList/kinds";
+export {
+	EFFECT_FLOATS, SHADER_BLOCK_FLOATS, VERTEX_FLOATS, NO_EFFECT, EFFECT_GRADIENT_META,
+	EFFECT_GRADIENT_PARAMS, EFFECT_GRADIENT_COLOR0, EFFECT_GRADIENT_COLOR1, EFFECT_GRADIENT_COLOR2,
+	EFFECT_GRADIENT_STOPS, EFFECT_GRADIENT_RAMP, GRADIENT_MAX_STOPS, GRADIENT_RAMP_FLOATS,
+} from "./displayList/rowFields";
+export {
+	RoundClip, NO_ROUND_CLIP, Clip, NO_CLIP, EMPTY_CLIP, MaskClip, NO_MASK_CLIP, NO_MASK,
+	PaintState, PaintIndex, ScopeRecord, NO_PAINT,
+} from "./displayList/records";
 import { Bounds2D, Color, Transform2D, rgba } from "./types";
 import { overlap } from "./boxInterior";
 import { Homography2D, identityHomography } from "./homography";
 import { Mat4 } from "../math/math3d";
 import { NO_COLOR_MATRIX, writeColorMatrix, readColorMatrix } from "./effect";
 import { BlendMode } from "../gpu/state";
-import "./face";
 import { zeroFlags } from "./zeros";
 import {
-	COMMAND_FLOATS,
-	commandViewOf,
-	CMD_KIND,
-	CMD_BREAK,
-	CMD_VERTEX_OFFSET,
-	CMD_VERTEX_COUNT,
-	CMD_VIEW,
-	CMD_BLEND,
-	CMD_SAMPLER,
-	SAMPLER_COUNT,
-	CMD_EFFECT,
-	CMD_CLIP_X,
-	CMD_CLIP_Y,
-	CMD_CLIP_W,
-	CMD_CLIP_H,
-	CMD_ARG0,
-	CMD_ARG1,
-	CMD_SHADER,
-	CMD_SHADER_BLOCK,
-	NO_SHADER,
-	CMD_RT_MODE,
-	CMD_CLEAR_R,
-	CMD_CLEAR_G,
-	CMD_CLEAR_B,
-	CMD_CLEAR_A,
-	CMD_PIPELINE,
-	CMD_INSTANCE_OFFSET,
-	CMD_INSTANCE_COUNT,
-	CMD_CLIP_U_X,
-	CMD_CLIP_U_Y,
-	CMD_CLIP_U_MIN,
-	CMD_CLIP_U_MAX,
-	CMD_CLIP_V_X,
-	CMD_CLIP_V_Y,
-	CMD_CLIP_V_MIN,
-	CMD_CLIP_V_MAX,
-	CMD_VIEW_HIGH,
-	CMD_SCOPE,
-	CMD_CLIP_ROUND_U,
-	CMD_CLIP_ROUND_V,
-	CMD_CLIP_RADII,
-	CMD_HOMOGRAPHY,
-	SCOPE_FLOATS,
-	NO_SCOPE,
+	COMMAND_FLOATS, commandViewOf, CMD_KIND, CMD_BREAK, CMD_VERTEX_OFFSET, CMD_VERTEX_COUNT,
+	CMD_VIEW, CMD_BLEND, CMD_SAMPLER, SAMPLER_COUNT, CMD_EFFECT, CMD_CLIP_X, CMD_CLIP_Y, CMD_CLIP_W,
+	CMD_CLIP_H, CMD_ARG0, CMD_ARG1, CMD_SHADER, CMD_SHADER_BLOCK, NO_SHADER, CMD_RT_MODE,
+	CMD_CLEAR_R, CMD_CLEAR_G, CMD_CLEAR_B, CMD_CLEAR_A, CMD_PIPELINE, CMD_INSTANCE_OFFSET,
+	CMD_INSTANCE_COUNT, CMD_CLIP_U_X, CMD_CLIP_U_Y, CMD_CLIP_U_MIN, CMD_CLIP_U_MAX, CMD_CLIP_V_X,
+	CMD_CLIP_V_Y, CMD_CLIP_V_MIN, CMD_CLIP_V_MAX, CMD_VIEW_HIGH, CMD_SCOPE, CMD_CLIP_ROUND_U,
+	CMD_CLIP_ROUND_V, CMD_CLIP_RADII, CMD_HOMOGRAPHY, SCOPE_FLOATS, NO_SCOPE,
 } from "./commandFields";
-export * from "./commandFields";
 import { InstanceMode, UI_PARAM_MODE, UiInstance, packChannel } from "./instance";
 import { floatBits, floatOfBits } from "./floatBits";
 import { copyFloats, copyWords, floatsMatch } from "./wordCopy";
 import { scissorMin, scissorMax } from "./coverage";
 import {
-	UI_STRIDE, SPRITE_STRIDE,
-	WORD_UI_PARAMS0, WORD_UI_COLOR_FILL, UI_WORDS, REC_SPRITE_AFFINE, REC_SPRITE_ORIGIN_SIZE, REC_SPRITE_UV,
-	REC_SPRITE_COLOR,
-	REC_SPRITE_FLOATS,
+	UI_STRIDE, SPRITE_STRIDE, WORD_UI_PARAMS0, WORD_UI_COLOR_FILL, UI_WORDS, REC_SPRITE_FLOATS,
 } from "./instanceLayout";
+import { CommandKind, BreakReason, Pipeline } from "./displayList/kinds";
+import {
+	EFFECT_FLOATS, SHADER_BLOCK_FLOATS, VERTEX_FLOATS, NO_EFFECT, EFFECT_GRADIENT_META,
+	EFFECT_GRADIENT_PARAMS, EFFECT_GRADIENT_COLOR0, EFFECT_GRADIENT_COLOR1, EFFECT_GRADIENT_COLOR2,
+	EFFECT_GRADIENT_STOPS,
+} from "./displayList/rowFields";
+import {
+	RoundClip, NO_ROUND_CLIP, Clip, NO_CLIP, MaskClip, PaintState, PaintIndex, ScopeRecord,
+	NO_PAINT,
+} from "./displayList/records";
 
-export enum CommandKind {
-	Draw,
-	Scissor,
-	Blur,
-	// A render-target pass. These never appear in the swapchain list: a closed target block
-	// is moved out of it into `targetCommands`, so the replay opens every target pass before
-	// the swapchain pass and no pass is ever nested inside another (sokol asserts on that).
-	TargetBegin,
-	TargetEnd,
-}
-
-// Why this command could not join the one before it. Recorded so a T1 snapshot names its
-// own cause: `break: view` is a finding, `break: 300 times` is a mystery.
-export enum BreakReason {
-	First,
-	View,
-	Blend,
-	Sampler,
-	Effect,
-	Clip,
-	Barrier,
-	// P2: the run changed pipeline. A sprite run and a vertex run read different streams
-	// and bind different programs, so they can never be one draw - and a T1 snapshot that
-	// says `break: pipeline` names that, instead of leaving a count to be explained.
-	Pipeline,
-	Shader,
-	Projection,
-}
-
-export const EFFECT_FLOATS: int32 = 124;
-export const SHADER_BLOCK_FLOATS: int32 = 64;
 export const MAX_APP_TEXTURES: int32 = 4;
 export const SHADER_TEXTURE_FLOATS: int32 = 3;
 
@@ -136,25 +86,8 @@ export function refuseSpriteJoin(shader: int32): void {
 	while ((noJoinShaders.length as int32) <= shader) { noJoinShaders.push(false); }
 	noJoinShaders[shader] = true;
 }
-export const VERTEX_FLOATS: int32 = 8;
-export const NO_EFFECT: int32 = -1;
+
 const NO_WATCHED_ROW: int32 = -1;
-
-export const EFFECT_GRADIENT_META: int32 = 24;
-export const EFFECT_GRADIENT_PARAMS: int32 = 28;
-export const EFFECT_GRADIENT_COLOR0: int32 = 32;
-export const EFFECT_GRADIENT_COLOR1: int32 = 36;
-export const EFFECT_GRADIENT_COLOR2: int32 = 40;
-export const EFFECT_GRADIENT_STOPS: int32 = 44;
-export const EFFECT_GRADIENT_RAMP: int32 = 60;
-export const GRADIENT_MAX_STOPS: int32 = 16;
-export const GRADIENT_RAMP_FLOATS: int32 = GRADIENT_MAX_STOPS * 5;
-
-export enum Pipeline {
-	Vertex,
-	Sprite,
-	Ui,
-}
 
 export enum Program2D {
 	Vertex,
@@ -244,129 +177,7 @@ export function commandHomography(cmds: Readonly<Span<float32>>, base: int32): H
 	};
 }
 
-// A rounded Mask in its own frame: a world point P sits at (dot(P, (ux, uy)) - uOffset,
-// dot(P, (vx, vy)) - vOffset) from the shape's centre, in the Mask's local units times its
-// geometric-mean world scale, the units the UI box's SDF is antialiased in. Zero radii: no shape.
-export struct RoundClip {
-	ux: float32;
-	uy: float32;
-	uOffset: float32;
-	uHalf: float32;
-	vx: float32;
-	vy: float32;
-	vOffset: float32;
-	vHalf: float32;
-	topLeft: float32;
-	topRight: float32;
-	bottomRight: float32;
-	bottomLeft: float32;
-}
-
-export const NO_ROUND_CLIP: RoundClip = {
-	ux: 0.0, uy: 0.0, uOffset: 0.0, uHalf: 0.0,
-	vx: 0.0, vy: 0.0, vOffset: 0.0, vHalf: 0.0,
-	topLeft: 0.0, topRight: 0.0, bottomRight: 0.0, bottomLeft: 0.0,
-};
-
-export struct Clip {
-	x: float32;
-	y: float32;
-	w: float32;
-	h: float32;
-	ux: float32;
-	uy: float32;
-	uMin: float32;
-	uMax: float32;
-	vx: float32;
-	vy: float32;
-	vMin: float32;
-	vMax: float32;
-	round: RoundClip;
-}
-
-export const NO_CLIP: Clip = {
-	x: 0.0, y: 0.0, w: 0.0, h: 0.0,
-	ux: 0.0, uy: 0.0, uMin: 0.0, uMax: 0.0,
-	vx: 0.0, vy: 0.0, vMin: 0.0, vMax: 0.0,
-	round: NO_ROUND_CLIP,
-};
-
-export const EMPTY_CLIP: Clip = { ...NO_CLIP, w: -1.0, h: -1.0 };
-
-export struct MaskClip {
-	x0: float32;
-	y0: float32;
-	x1: float32;
-	y1: float32;
-	ux: float32;
-	uy: float32;
-	uMin: float32;
-	uMax: float32;
-	vx: float32;
-	vy: float32;
-	vMin: float32;
-	vMax: float32;
-	round: RoundClip;
-}
-
-export const NO_MASK_CLIP: MaskClip = {
-	x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0,
-	ux: 0.0, uy: 0.0, uMin: 0.0, uMax: 0.0,
-	vx: 0.0, vy: 0.0, vMin: 0.0, vMax: 0.0,
-	round: NO_ROUND_CLIP,
-};
-
-export const NO_MASK: int32 = -1;
 export const NO_REPAINT: int32 = -1;
-
-export enum PaintState {
-	Unpainted,
-	Painted,
-	InTarget,
-	InLanes,
-}
-
-export struct PaintIndex {
-	commands: int32;
-	effects: int32;
-	blocks: int32;
-	points: int32;
-	vertices: int32;
-	uiInstances: int32;
-	spriteInstances: int32;
-	runOpen: boolean;
-	runStart: int32;
-	pipeline: Pipeline;
-	reason: BreakReason;
-	view: uint32;
-	blend: BlendMode;
-	sampler: int32;
-	effect: int32;
-	shader: int32;
-	block: int32;
-	mask: int32;
-	scope: int32;
-}
-
-export struct ScopeRecord {
-	row: int32;
-	parent: int32;
-	scale: float32;
-	dx: float32;
-	dy: float32;
-	x: float32;
-	y: float32;
-	w: float32;
-	h: float32;
-}
-
-export const NO_PAINT: PaintIndex = {
-	commands: 0, effects: 0, blocks: 0, points: 0, vertices: 0, uiInstances: 0, spriteInstances: 0,
-	runOpen: false, runStart: 0, pipeline: Pipeline.Vertex, reason: BreakReason.First, view: 0,
-	blend: BlendMode.Alpha, sampler: 0, effect: NO_EFFECT, shader: NO_SHADER, block: 0,
-	mask: NO_MASK,
-	scope: NO_SCOPE,
-};
 
 const TARGET_DEPTH_RESERVED: int32 = 8;
 export const SAVED_RUN_FLOATS: int32 = 5;
@@ -788,7 +599,6 @@ export function uploaded(): void {
 	activeContext.dirtySprites = false;
 	activeContext.dirtyUiTotal = 0;
 }
-
 
 export function saveRange(a: PaintIndex, b: PaintIndex): void {
 	const ui: int32 = (b.uiInstances - a.uiInstances) * UI_WORDS;
@@ -1782,7 +1592,6 @@ const PLACE_FIELDS: int32[] = [
 	CMD_CLIP_RADII, CMD_CLIP_RADII + 1, CMD_CLIP_RADII + 2, CMD_CLIP_RADII + 3,
 ];
 
-
 function isDraw(cmds: Readonly<Span<float32>>, base: int32): boolean {
 	return (cmds[base + CMD_KIND] as int32) == (CommandKind.Draw as int32);
 }
@@ -2159,31 +1968,6 @@ export function drawCommandCount(): int32 {
 	return count;
 }
 
-export function breakReasonName(reason: int32): string {
-	return match (reason as BreakReason) {
-		BreakReason.First => "first",
-		BreakReason.View => "view",
-		BreakReason.Blend => "blend",
-		BreakReason.Sampler => "sampler",
-		BreakReason.Effect => "effect",
-		BreakReason.Clip => "clip",
-		BreakReason.Barrier => "barrier",
-		BreakReason.Pipeline => "pipeline",
-		BreakReason.Shader => "shader",
-		BreakReason.Projection => "projection",
-	};
-}
-
-export function commandKindName(kind: int32): string {
-	return match (kind as CommandKind) {
-		CommandKind.Draw => "draw",
-		CommandKind.Scissor => "scissor",
-		CommandKind.Blur => "blur",
-		CommandKind.TargetBegin => "target-begin",
-		CommandKind.TargetEnd => "target-end",
-	};
-}
-
 test "spriteRunsJoin's ranges skip exactly break, view, view high and the instance range" {
 	assert CMD_KIND == 0 && CMD_KIND < CMD_BREAK && CMD_BREAK < CMD_VIEW;
 	assert CMD_VIEW < CMD_INSTANCE_OFFSET && CMD_INSTANCE_COUNT == CMD_INSTANCE_OFFSET + 1;
@@ -2394,36 +2178,6 @@ test "a command carries the pipeline set the replay must bind" {
 	recordDraw(BreakReason.Barrier, 6, 6, 1, BlendMode.Alpha, samplerIndex(true, false), NO_EFFECT);
 	assert commandField(1, CMD_RT_MODE) == 1.0;
 	setRenderTargetMode(false);
-}
-
-test "every break reason and command kind has a name" {
-	assert breakReasonName(BreakReason.View as int32).equals("view");
-	assert breakReasonName(BreakReason.Sampler as int32).equals("sampler");
-	assert breakReasonName(BreakReason.Barrier as int32).equals("barrier");
-	assert commandKindName(CommandKind.Scissor as int32).equals("scissor");
-	assert commandKindName(CommandKind.TargetBegin as int32).equals("target-begin");
-}
-
-test "every break reason an emitter can produce is one this module still defines" {
-	// `BreakReason.Capacity` used to be here, produced by nothing and asserted only by a test
-	// that named it - a value that could never appear in a stream, with a test that could
-	// never fail. The recording side has no capacity limit at all: the streams are `Vec`s that
-	// grow, and the only cap is on the GPU buffer, which is the replay's business and reports
-	// itself by dropping the frame with an error.
-	//
-	// This is TESTING.md's "every command kind has a batch-break rule" cross-check in the one
-	// direction that is assertable here: every reason still named is one `draw.ms` passes to
-	// `recordDraw` or `startCommand`. If a reason is added and never emitted, the grep in that
-	// file's review catches it; if one is emitted and not named, `commandKindName`'s match is
-	// non-exhaustive and the compiler refuses to build.
-	assert breakReasonName(BreakReason.First as int32).equals("first");
-	assert breakReasonName(BreakReason.View as int32).equals("view");
-	assert breakReasonName(BreakReason.Blend as int32).equals("blend");
-	assert breakReasonName(BreakReason.Sampler as int32).equals("sampler");
-	assert breakReasonName(BreakReason.Effect as int32).equals("effect");
-	assert breakReasonName(BreakReason.Clip as int32).equals("clip");
-	assert breakReasonName(BreakReason.Barrier as int32).equals("barrier");
-	assert breakReasonName(BreakReason.Pipeline as int32).equals("pipeline");
 }
 
 const defaultContext: DrawContext2D = DrawContext2D.create();
