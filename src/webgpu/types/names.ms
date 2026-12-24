@@ -33,6 +33,7 @@ export type GPUTextureFormat =
 	| "astc-4x4-unorm";
 export type GPUTextureSampleType = "float" | "unfilterable-float" | "depth" | "sint" | "uint";
 export type GPUSamplerBindingType = "filtering" | "non-filtering" | "comparison";
+export type GPUBufferMapState = "unmapped" | "pending" | "mapped";
 export type GPULoadOp = "load" | "clear";
 export type GPUStoreOp = "store" | "discard";
 export type GPUCompareFunction =

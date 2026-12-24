@@ -1,4 +1,10 @@
-import { GPUBuffer, GPUBufferDescriptor, GPUBufferUsage } from "../types.ms";
+import {
+	GPUBuffer,
+	GPUBufferDescriptor,
+	GPUBufferMapState,
+	GPUBufferUsage,
+	GPUMapMode,
+} from "../types.ms";
 import { hasFlag } from "../types/flags.ms";
 import { bufferRecords, put, slotIndex, vacate } from "../pool.ms";
 import { device, queue } from "./device";
@@ -17,17 +23,8 @@ export function createBuffer(
 	descriptor: GPUBufferDescriptor,
 ): void {
 	const usage = descriptor.usage;
-	if (
-		hasFlag(
-			usage,
-			(GPUBufferUsage.MAP_READ as int32) | (GPUBufferUsage.MAP_WRITE as int32),
-		)
-	) {
-		stop(
-			"GPUBufferUsage MAP_READ and MAP_WRITE are not ported to js: " +
-				"GPUBuffer.mapAsync returns a Promise the event loop settles later, " +
-				"and this surface maps synchronously",
-		);
+	if (hasFlag(usage, GPUBufferUsage.MAP_WRITE as int32)) {
+		stop("GPUBufferUsage MAP_WRITE is not ported to js: writeBuffer uploads there");
 	}
 	const native = jsNew();
 	setNumber(native, "size", num(descriptor.size));
@@ -58,16 +55,46 @@ export function writeBuffer<T>(
 	);
 }
 
+extern function mapForRead(
+	buffer: Js,
+	offset: number,
+	length: number,
+): void from "((b,o,n)=>{b.mapAsync(1,o,n).catch((e)=>{if(e.name!=='AbortError')console.error('void js: mapAsync failed: '+e.message);});})(#,#,#)";
+extern function stateOf(buffer: Js): string from "((b)=>b.mapState)(#)";
+extern function copyMapped(
+	out: Vec<uint8>,
+	buffer: Js,
+	offset: number,
+	length: number,
+): void from "((t,b,o,n)=>{const s=new Uint8Array(b.getMappedRange(o,n));for(let i=0;i<n;i++)t[i]=s[i];})(#,#,#,#)";
+extern function unmapNative(buffer: Js): void from "((b)=>b.unmap())(#)";
+
+function nativeOf(buffer: GPUBuffer): Js {
+	return buffers[bufferRecords.slotIndex(buffer.id)].native;
+}
+
 export function mapAsync(
 	buffer: GPUBuffer,
 	mode: int32,
 	offset: int64,
 	length: int64,
 ): void {
-	stop(
-		"mapAsync is not ported to js: GPUBuffer.mapAsync returns a Promise " +
-			"the event loop settles later, and this surface maps synchronously",
-	);
+	if (mode != (GPUMapMode.READ as int32)) {
+		stop("mapAsync WRITE is not ported to js");
+	}
+	mapForRead(nativeOf(buffer), num(offset), num(length));
+}
+
+export function mapState(buffer: GPUBuffer): GPUBufferMapState {
+	return match (stateOf(nativeOf(buffer))) {
+		"pending" => "pending",
+		"mapped" => "mapped",
+		_ => "unmapped",
+	};
+}
+
+export function endMap(buffer: GPUBuffer): void {
+	unmapNative(nativeOf(buffer));
 }
 
 export function getMappedRange(
@@ -75,7 +102,15 @@ export function getMappedRange(
 	offset: int64,
 	length: int64,
 ): Vec<uint8> {
-	stop("getMappedRange is not ported to js: it needs mapAsync");
+	if (mapState(buffer) != "mapped") {
+		stop(
+			`getMappedRange of GPUBuffer ${buffer.id}, whose map has not been answered; ` +
+				"mapState says when",
+		);
+	}
+	let bytes: Vec<uint8> = new Array(length);
+	copyMapped(bytes, nativeOf(buffer), num(offset), num(length));
+	return bytes;
 }
 
 export function writeMappedRange<T>(
@@ -83,5 +118,5 @@ export function writeMappedRange<T>(
 	offset: int64,
 	data: Readonly<Span<T>>,
 ): void {
-	stop("writeMappedRange is not ported to js: it needs mapAsync");
+	stop("writeMappedRange is not ported to js: writeBuffer uploads there");
 }

@@ -1,8 +1,13 @@
-import { GPUBuffer, GPUBufferDescriptor, GPUBufferUsage, labelOf, labelText } from "../types.ms";
+import {
+	GPUBuffer, GPUBufferDescriptor, GPUBufferMapState, GPUBufferUsage, GPUMapMode, labelOf, labelText,
+} from "../types.ms";
 import { hasFlag } from "../types/flags.ms";
 import { bufferRecords, put, slotIndex, vacate } from "../pool.ms";
 import { stop } from "./stop";
-import { WgBufferImpl, wgCreateBuffer, wgReleaseBuffer, wgWriteBuffer } from "./wgpu.h";
+import {
+	WgBufferImpl, wgBufferMapState, wgCreateBuffer, wgMapBuffer, wgReadMapped, wgReleaseBuffer,
+	wgUnmapBuffer, wgWriteBuffer,
+} from "./wgpu.h";
 
 export const NO_BUFFER = null as unknown as Ptr<WgBufferImpl>;
 
@@ -14,11 +19,8 @@ export let buffers: Vec<BufferSlot> = [{}];
 
 export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void {
 	const usage = descriptor.usage;
-	if (hasFlag(usage, (GPUBufferUsage.MAP_READ as int32) | (GPUBufferUsage.MAP_WRITE as int32))) {
-		stop(
-			"GPUBufferUsage MAP_READ and MAP_WRITE are not ported to wgpu: mapAsync completes " +
-				"in the browser's event loop and cannot block here without ASYNCIFY or JSPI",
-		);
+	if (hasFlag(usage, GPUBufferUsage.MAP_WRITE as int32)) {
+		stop("GPUBufferUsage MAP_WRITE is not ported to wgpu: writeBuffer uploads there");
 	}
 	const native = wgCreateBuffer(descriptor.size, usage, labelText(descriptor.label));
 	if (native == null) { stop(`wgpuDeviceCreateBuffer failed for ${labelOf(descriptor.label)}`); }
@@ -37,15 +39,35 @@ export function writeBuffer<T>(buffer: GPUBuffer, offset: int64, data: Readonly<
 	wgWriteBuffer(buffers[bufferRecords.slotIndex(buffer.id)].native, offset, data[0], bytes);
 }
 
-export function mapAsync(buffer: GPUBuffer, mode: int32, offset: int64, length: int64): void {
-	stop(
-		"mapAsync is not ported to wgpu: wgpuBufferMapAsync completes in the browser's event " +
-			"loop, and the build has neither ASYNCIFY nor JSPI to block on it",
-	);
+const MAP_PENDING = 2;
+const MAP_MAPPED = 3;
+
+function nativeOf(buffer: GPUBuffer): Ptr<WgBufferImpl> {
+	return buffers[bufferRecords.slotIndex(buffer.id)].native;
 }
 
+export function mapAsync(buffer: GPUBuffer, mode: int32, offset: int64, length: int64): void {
+	if (mode != (GPUMapMode.READ as int32)) { stop("mapAsync WRITE is not ported to wgpu"); }
+	wgMapBuffer(nativeOf(buffer), offset, length);
+}
+
+export function mapState(buffer: GPUBuffer): GPUBufferMapState {
+	return match (wgBufferMapState(nativeOf(buffer))) {
+		MAP_PENDING => "pending",
+		MAP_MAPPED => "mapped",
+		_ => "unmapped",
+	};
+}
+
+export function endMap(buffer: GPUBuffer): void { wgUnmapBuffer(nativeOf(buffer)); }
+
 export function getMappedRange(buffer: GPUBuffer, offset: int64, length: int64): Vec<uint8> {
-	stop("getMappedRange is not ported to wgpu: it needs mapAsync");
+	let bytes: Vec<uint8> = new Array(length);
+	if (wgReadMapped(nativeOf(buffer), offset, bytes[0], length) == 0) {
+		stop(`getMappedRange of GPUBuffer ${buffer.id}, whose map has not been answered; ` +
+			"mapState says when");
+	}
+	return bytes;
 }
 
 export function writeMappedRange<T>(
@@ -53,5 +75,5 @@ export function writeMappedRange<T>(
 	offset: int64,
 	data: Readonly<Span<T>>,
 ): void {
-	stop("writeMappedRange is not ported to wgpu: it needs mapAsync");
+	stop("writeMappedRange is not ported to wgpu: writeBuffer uploads there");
 }

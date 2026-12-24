@@ -17,6 +17,7 @@ export {
 	getMappedRange,
 	isAlive,
 	mapAsync,
+	mapState,
 	size,
 	unmap,
 	writeMappedRange,

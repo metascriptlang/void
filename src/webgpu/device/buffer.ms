@@ -2,6 +2,7 @@ import * as backend from "./backend";
 import {
 	GPUBuffer,
 	GPUBufferDescriptor,
+	GPUBufferMapState,
 	GPUDevice,
 	GPUMapMode,
 	checkedMapAsync,
@@ -44,8 +45,9 @@ import { onDeviceThread, useDevice } from "./deviceThread";
 	return bufferRecords.slots[bufferRecords.slotIndex(self.id)].size;
 }
 
-// mapAsync blocks on native: the buffer is readable or writable on return. `size` 0 maps to the
-// end.
+// mapAsync blocks except on a browser's WebGPU: the buffer is readable or writable on return. There
+// the answer comes in the page's event loop, so mapState is asked in a later frame. `size` 0 maps to
+// the end.
 @inline export function mapAsync(
 	this self: GPUBuffer,
 	mode: int32,
@@ -92,6 +94,14 @@ function mappedLength(
 	);
 }
 
+// "unmapped" after a mapAsync says the map failed, as it does when the device is lost.
+@inline export function mapState(this self: GPUBuffer): GPUBufferMapState {
+	useDevice("GPUBuffer.mapState");
+	defer backend.endUse();
+	if (bufferRecords.slots[bufferRecords.slotIndex(self.id)].mapMode == 0) { return "unmapped"; }
+	return backend.mapState(self);
+}
+
 // A copy of the mapped bytes, not WebGPU's live ArrayBuffer view; a MAP_WRITE buffer takes
 // writeMappedRange instead.
 @inline export function getMappedRange(
@@ -131,6 +141,7 @@ function mappedLength(
 	defer backend.endUse();
 	const index = bufferRecords.slotIndex(self.id);
 	checkedUnmap(self.id, bufferRecords.slots[index].mapMode);
+	backend.endMap(self);
 	bufferRecords.slots[index].mapMode = 0;
 }
 

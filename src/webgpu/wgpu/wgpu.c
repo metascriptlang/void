@@ -140,6 +140,32 @@ void wgWriteBuffer(WgBuffer buffer, int64_t offset, const void *data, int64_t by
 	}
 }
 
+static void onMapped(WGPUMapAsyncStatus status, WGPUStringView message, void *first, void *second) {
+	(void)first;
+	(void)second;
+	if (status == WGPUMapAsyncStatus_Success || status == WGPUMapAsyncStatus_Aborted) return;
+	fprintf(stderr, "void wgpu: mapAsync failed: %.*s\n", (int)message.length, message.data ? message.data : "");
+}
+
+void wgMapBuffer(WgBuffer buffer, int64_t offset, int64_t bytes) {
+	WGPUBufferMapCallbackInfo answer = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+	answer.mode = WGPUCallbackMode_AllowSpontaneous;
+	answer.callback = onMapped;
+	wgpuBufferMapAsync((WGPUBuffer)buffer, WGPUMapMode_Read, (size_t)offset, (size_t)bytes, answer);
+}
+
+int32_t wgBufferMapState(WgBuffer buffer) {
+	return (int32_t)wgpuBufferGetMapState((WGPUBuffer)buffer);
+}
+
+int32_t wgReadMapped(WgBuffer buffer, int64_t offset, void *out, int64_t bytes) {
+	return wgpuBufferReadMappedRange((WGPUBuffer)buffer, (size_t)offset, out, (size_t)bytes) == WGPUStatus_Success;
+}
+
+void wgUnmapBuffer(WgBuffer buffer) {
+	wgpuBufferUnmap((WGPUBuffer)buffer);
+}
+
 WgTexture wgCreateTexture(
 	int32_t width,
 	int32_t height,

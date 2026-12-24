@@ -113,6 +113,7 @@ export {
 	GPUFilterMode,
 	GPUFrontFace,
 	GPUIndexFormat,
+	GPUBufferMapState,
 	GPULoadOp,
 	GPUMipmapFilterMode,
 	GPUPolygonMode,

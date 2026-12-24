@@ -22,6 +22,10 @@ void *wgTextureNative(WgTexture texture);
 WgBuffer wgCreateBuffer(int64_t bytes, int32_t usage, const char *label);
 void wgReleaseBuffer(WgBuffer buffer);
 void wgWriteBuffer(WgBuffer buffer, int64_t offset, const void *data, int64_t bytes);
+void wgMapBuffer(WgBuffer buffer, int64_t offset, int64_t bytes);
+int32_t wgBufferMapState(WgBuffer buffer);
+int32_t wgReadMapped(WgBuffer buffer, int64_t offset, void *out, int64_t bytes);
+void wgUnmapBuffer(WgBuffer buffer);
 
 WgTexture wgCreateTexture(
 	int32_t width,

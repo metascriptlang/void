@@ -14,6 +14,8 @@ export {
 	destroyBuffer,
 	getMappedRange,
 	mapAsync,
+	mapState,
+	endMap,
 	writeBuffer,
 	writeMappedRange,
 } from "./buffer";
