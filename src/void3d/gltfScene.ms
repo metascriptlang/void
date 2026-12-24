@@ -38,22 +38,9 @@ import {
 	declares,
 	withSkin,
 } from "./gpu3d";
-import { AppMaterialFamily } from "./appMaterialFamily";
 import { GltfLevelPlaces, addLevelNode, levelPlaces } from "./gltfLevelNode";
 import { addGltfLight } from "./gltfLightNode";
-import { PHYSICAL_MAPS } from "./gltfPhysical";
-import type { GltfPhysical } from "./gltfPhysical";
-import {
-	Material,
-	MaterialKind,
-	Phase,
-	UniformBlock,
-	passFor,
-	withSegmentTextures,
-	withSegments,
-	ofKind,
-} from "./material";
-import { PHYSICAL_PARAMS_LENGTH, PHYSICAL_UNIFORM_SLOT } from "./physicalParams";
+import { Material, MaterialKind, UniformBlock, passFor, ofKind } from "./material";
 import { vec3, identityQuat } from "../math/math3d";
 import { SkinPose, bind as bindSkinPose } from "./skinPose";
 import { SkinGeometry, SkinShape, bindShape, of } from "./skinGeometry";
@@ -93,27 +80,14 @@ import { DEFAULT_SOURCE, usesDefaultMaterial, unlitMesh } from "./gltfScene/mesh
 import { isConsistent } from "./gltfScene/documentCheck";
 import { kindOf, gltfProgramOf, declaresPbr } from "./gltfScene/programs";
 import { GltfMaterialSetup, pbrValuesOf, gltfBlockOf } from "./gltfScene/blocks";
+import { physicalDrawingOf, physicalMaterial } from "./gltfScene/physical";
 
 export { GltfSceneError } from "./gltfScene/error";
 export { GltfMeshBinding, GltfLightNode, GltfNodeBinding } from "./gltfScene/bindings";
 export { GltfPhysicalBlock, GltfAssets, isClosed, closeGltfAssets } from "./gltfScene/assets";
 export { gltfProgramOf } from "./gltfScene/programs";
 export { GltfMaterialSetup, gltfBlockOf } from "./gltfScene/blocks";
-
-// What physicalMaterial.ms draws a GltfPhysical with.
-export interface PhysicalDrawing {
-	family: () => AppMaterialFamily;
-	// The block of PhysicalParams; `flags` as gpu3d.ms MATERIAL_DOUBLE_SIDED holds them.
-	write: (physical: Readonly<GltfPhysical>, flags: float32, out: Span<float32>) => void;
-	// One hold on the scene's copy, which a transmitting material reads.
-	holdScene: (context: DrawContext) => TextureId | null;
-}
-
-export let physicalDrawing: PhysicalDrawing | null = null;
-
-export function drawPhysicalWith(drawing: PhysicalDrawing): void { physicalDrawing = drawing; }
-
-export function physicalDrawingOf(): PhysicalDrawing | null { return physicalDrawing; }
+export { PhysicalDrawing, drawPhysicalWith, physicalDrawingOf } from "./gltfScene/physical";
 
 export struct GltfTextureRoles {
 	texture: TextureId;
@@ -144,36 +118,6 @@ export function gltfTextureRoles(
 		metalRough: maps === null ? NO_TEXTURE : textureAt(textures, maps.metalRough),
 		occlusion: maps === null ? NO_TEXTURE : textureAt(textures, maps.occlusion),
 	};
-}
-
-// A material from a GltfPhysical, its key's own block in `material` already.
-export function physicalMaterial(
-	assets: GltfAssets, index: int32, physical: Readonly<GltfPhysical>, material: Material, flags: float32,
-): Result<Material, GltfSceneError> {
-	const context: DrawContext = assets.context;
-	const drawing = physicalDrawing;
-	if (drawing === null) { return Result.err(GltfSceneError.PhysicalOff); }
-	let textures: Vec<TextureId> = [];
-	for (let map = 0; map < PHYSICAL_MAPS; map++) {
-		textures.push(assets.textures[map < physical.maps.length ? physical.maps[map].texture : physical.white]);
-	}
-	const base: TextureId = textures[0];
-	textures.shift();
-	let shown: Material = { ...material, texture: base };
-	if (physical.transmits) {
-		const behind = drawing.holdScene(context);
-		if (behind === null) { return Result.err(GltfSceneError.TextureRefused); }
-		assets.textures.push(behind);
-		textures[PHYSICAL_MAPS - 2] = behind;
-		shown = { ...shown, phase: Phase.Alpha, layer: -1 };
-	}
-	const reserved = reserveUniforms(context, PHYSICAL_UNIFORM_SLOT, PHYSICAL_PARAMS_LENGTH);
-	if (!reserved.ok) { return Result.err(GltfSceneError.UniformsFull); }
-	assets.physical.push({ material: index, flags: flags, block: reserved.value });
-	let values: Vec<float32> = new Array(PHYSICAL_PARAMS_LENGTH);
-	drawing.write(physical, flags, values);
-	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
-	return Result.ok(shown.withSegments(drawing.family(), reserved.value).withSegmentTextures(textures));
 }
 
 // `index` is the material's place in the document's, DEFAULT_MATERIAL for none.
@@ -280,7 +224,7 @@ export function addGltfAssets(
 		}
 	}
 	for (const material of data.materials) {
-		if (material.physical !== null && physicalDrawing === null) { return Result.err(GltfSceneError.PhysicalOff); }
+		if (material.physical !== null && physicalDrawingOf() === null) { return Result.err(GltfSceneError.PhysicalOff); }
 		const key: ProgramKey = gltfProgramOf(material, (setup.receiveShadows ?? true));
 		if (key.pbr) {
 			if (!declaresPbr(key)) { return Result.err(GltfSceneError.PbrFeatureRefused); }
