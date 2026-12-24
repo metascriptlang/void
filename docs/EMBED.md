@@ -49,14 +49,14 @@ Of these references, only sokol was read at source (`sg_swapchain` in the pinned
 ## Frame admission
 
 A view starts a frame only when its surface can take one without waiting for the display.
-`viewReady(v)` answers that without blocking, and `viewFrame(v)` returns false without calling
-the frame closure when it is not. A host that gets false keeps the frame owed and asks its clock
+`viewReady(v)` answers that without blocking, on macOS after at most 4 ms, and `viewFrame(v)` returns
+false without calling the frame closure when it is not. A host that gets false keeps the frame owed and asks its clock
 for the next tick; it never retries in a loop, because the answer changes only when the display
 shows a frame.
 
 | platform | admitted while | primitive |
 |---|---|---|
-| macOS | always while the window is visible; `nextDrawable` blocks once the layer's 3 drawables are out | `maximumDrawableCount` 3, wgpu-hal's latency + 1 (`surface.rs:344-351` @4fb3cca) and sokol_app's unconditional `nextDrawable` (`sokol_app.h:5401` @2e75443d) |
+| macOS | the window is visible and the layer gives a drawable within 4 ms of the tick; a tick that finds none is skipped at once, at most every 0.25 s | `drawableRequest.m`: one `nextDrawable` ahead on a worker, asked for as a frame ends, as GPUI's `drawable_request.rs` (@a923622); `maximumDrawableCount` 3 |
 | iOS | frames acquired and not yet shown < `maximumDrawableCount` (set to 3) | `presentGate.m`: an atomic count, `addPresentedHandler` |
 | Windows (D3D11 flip) | the frame-latency waitable object is signalled (latency 2) | `SetMaximumFrameLatency`, `GetFrameLatencyWaitableObject`, polled with timeout 0 |
 | Web | always | `requestAnimationFrame` already holds one frame in flight |
@@ -71,8 +71,21 @@ count was the wall instead: a presented handler runs on glass, about 31 ms after
 composited window at 120 Hz, so the cap of 3 refused 56% of UnderRealm's ticks (67.9 fps) where
 no gate gave 119.2 fps with about 0.9 ms of `nextDrawable` wait (m1m, 2026-12-13,
 `.inbox/void/2026-12-13-present-gate-refuses-half-the-ticks-on-a-gpu-loaded-table.md`); the
-person dropped the gate on macOS that day. Haro's case above is not re-measured since. The shape is
-Flutter's (`animator.cc`: a frame whose pipeline is full is skipped and a new frame requested)
+person dropped the gate on macOS that day, and with it a late frame again left one drawable more
+queued for as long as every refresh had a frame.
+
+Since 2026-12-24 macOS asks for its drawable off the main thread, as GPUI does, and only a skipped tick
+takes the extra one out again. GPUI skips every tick that has no drawable. On UnderRealm's table that
+drew 81 to 85 fps, because under a loaded GPU the drawable comes back a little after the tick. Waiting
+up to 4 ms for it drew 111 to 113 but never emptied the queue. So a tick that finds none is skipped,
+then none for 0.25 s, twice as long each time the queue fills again soon, up to 64 s, and the late ticks
+between wait their 4 ms; Chromium's `ShouldRecoverImplLatency` (`cc/scheduler/scheduler.cc:780`
+@60.0.3112.113) skips a frame for the same reason. The table then drew 113.3, 116.8 and 115.0 fps
+against 109.2, 114.5 and 114.8 of a blocking `nextDrawable` (m1m, one binary, three rounds), and an
+edit in every frame reached the display after 24.2 to 24.4 ms where the blocking call took 31.5 to
+32.0 in half the runs (VOID2D.md row T2). Haro's case above is not measured again.
+
+The shape is Flutter's (`animator.cc`: a frame whose pipeline is full is skipped and a new frame requested)
 and Chromium's pending-swap limit; wgpu caps latency the same way per backend.
 
 Void's own window driver (`voidRun`) skips its tick on the same gate on macOS. The Windows window
