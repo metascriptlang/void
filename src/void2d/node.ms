@@ -26,9 +26,6 @@ import {
 import { checkFilterChain } from "./filterPlan";
 import { Homography2D, homographyOfMatrix3d, identityHomography } from "./homography";
 import { BlendMode } from "../gpu/state";
-when (voidProfiler) {
-	import { profilerInvalidated } from "./frameMarks";
-}
 import { sinf, cosf } from "../math/mat4";
 import { Mat4 } from "../math/math3d";
 import { NO_COLOR_MATRIX } from "./effect";
@@ -73,53 +70,72 @@ import {
 } from "./icon";
 import { PICTURE_SETTLED_FRAMES, releasePictureMask } from "./pictureMask";
 import { FontId } from "./font";
-import { Picture } from "./pictureData";
 import { Align, TextRun, TextStyle, Truncate, WrapAffinity } from "./textLayout";
 import { TextDirection } from "./textDirection";
 import {
-	ImageStyle, NO_IMAGE_STYLE, allocateImageStyle, updateImageStyle, releaseImageStyle,
+	ImageStyle,
+	NO_IMAGE_STYLE,
+	allocateImageStyle,
+	updateImageStyle,
+	releaseImageStyle,
 } from "./imageStyle";
 import {
-	DrawContext2D, PaintIndex, SHADER_BLOCK_FLOATS, NO_SHADER, AppTexture, readAppTexture,
+	DrawContext2D,
+	PaintIndex,
+	SHADER_BLOCK_FLOATS,
+	NO_SHADER,
+	AppTexture,
+	readAppTexture,
 	writeAppTexture,
 } from "./displayList";
 import { Shader2D, shaderBlockFloats, shaderName, shaderTextureCount } from "./programs.ms";
-
-export enum DrawKind {
-	Group,
-	Rect,
-	Sprite,
-	Label,
-	Anim,
-	Graphics,
-	Mask,
-	ScaleGrid,
-	Underline,
-	Selection,
-	TileGroup,
-	Icon,
+when (voidProfiler) {
+	import { profilerInvalidated } from "./frameMarks";
 }
+import {
+	DrawKind,
+	Changed,
+	NO_COLOR_MATRIX_ROW,
+	NO_SHADER_ROW,
+	NO_FRAME,
+	ALL_TILES,
+	Local2D,
+	Paint2D,
+	Content2D,
+	Order2D,
+	Layout2D,
+	Scroll2D,
+	AnimFrames,
+	GraphicsMesh,
+	TileCell,
+	TileGroupRow,
+} from "./node/records";
 
-export enum Changed {
-	Local,
-	Paint,
-	Content,
-	Text,
-	Filter,
-	Order,
-	Tree,
-	Scroll,
-}
+export {
+	DrawKind,
+	Changed,
+	NO_COLOR_MATRIX_ROW,
+	NO_SHADER_ROW,
+	NO_FRAME,
+	ALL_TILES,
+	Local2D,
+	Paint2D,
+	Content2D,
+	Order2D,
+	Layout2D,
+	Scroll2D,
+	AnimFrames,
+	GraphicsMesh,
+	TileCell,
+	TileGroupRow,
+} from "./node/records";
+export { TextHighlight } from "./labelText";
 
 export const NO_NODE_2D: int32 = -1;
 export const NO_SLOT: int32 = -1;
 const NO_PAYLOAD: int32 = -1;
 const LAST_GENERATION: int32 = 2147483647;
 const NO_FRAMES: Tile[] = [];
-export const NO_COLOR_MATRIX_ROW: int32 = -1;
-export const NO_SHADER_ROW: int32 = -1;
-export const NO_FRAME: int32 = -1;
-export const ALL_TILES: int32 = 2147483647;
 
 export struct NodeId2D {
 	index: int32;
@@ -129,50 +145,6 @@ export struct NodeId2D {
 export struct NodeRef {
 	scene: Scene2D;
 	id: NodeId2D;
-}
-
-export struct Local2D {
-	x: float32;
-	y: float32;
-	scaleX: float32;
-	scaleY: float32;
-	rotation: float32;
-	pivotX: float32;
-	pivotY: float32;
-}
-
-export struct Paint2D {
-	color: Color;
-	alpha: float32;
-	colorAdd: Color;
-	colorKey: Color;
-	colorMatrixRow: int32;
-	shaderRow: int32;
-	blend: BlendMode;
-	// h2d.Drawable.smooth / .tileWrap. `Smooth.Inherit` takes the scene's default, so a node
-	// that says nothing follows the scene and a node that says something wins over it.
-	// `tileWrap` is false by default: a Tile is a sub-rect of an atlas page, and REPEAT on a
-	// sub-rect wraps a neighbour's pixels in at the seam rather than repeating the tile.
-	smooth: Smooth;
-	tileWrap: boolean;
-}
-
-export struct Content2D {
-	w: float32;
-	h: float32;
-	tile: Tile;
-	borderL: float32;
-	borderT: float32;
-	borderR: float32;
-	borderB: float32;
-}
-
-export struct Order2D {
-	zIndex: int32;
-	visible: boolean;
-	name: string;
-	noOverlap: boolean;
-	layerSlot: boolean;
 }
 
 export enum Enclosure {
@@ -189,83 +161,10 @@ export struct LaneFrame {
 	targets: int32;
 }
 
-export struct Layout2D {
-	style: FlexStyle | null;
-	lastStyle: FlexStyle | null;
-	yg: Ptr<YGNode> | null;
-}
-
-export struct Scroll2D {
-	x: float32;
-	y: float32;
-	bounded: boolean;
-	bounds: Bounds2D;
-	radii: CornerRadii;
-}
-
 const NO_SCROLL: Scroll2D = {
 	x: 0.0, y: 0.0, bounded: false, bounds: { xMin: 0.0, yMin: 0.0, xMax: 0.0, yMax: 0.0 },
 	radii: { topLeft: 0.0, topRight: 0.0, bottomRight: 0.0, bottomLeft: 0.0 },
 };
-
-export struct AnimFrames {
-	frames: Tile[];
-	fps: float32;
-	clock: float32;
-	imageStyle: int32;
-	delaysMs: Vec<int32>;
-	speed: float32;
-	looping: boolean;
-	paused: boolean;
-	current: int32;
-	carryMs: float32;
-	cycles: int32;
-	ended: boolean;
-}
-
-// `mesh` holds x y u v r g b a and `edges` EDGE_FLOATS for each vertex, stored where a triangle first names it;
-// `indices` names three a triangle, as h2d.Graphics keeps its content.
-export interface GraphicsMesh {
-	mesh: float32[];
-	edges: float32[];
-	indices: int32[];
-	antialias: boolean;
-	fringed: boolean;
-	vertexCount: int32;
-	records: float32[];
-	ramps: float32[];
-	source: TextureSource;
-	alphaPremultiplied: boolean;
-	stale: boolean;
-	picture: Picture | null;
-	pictureWidth: float32;
-	pictureHeight: float32;
-	flatScale: float32;
-	meshed: boolean;
-	drawnFrame: int32;
-	stillFrames: int32;
-	maskTile: int32;
-}
-
-export struct TileCell {
-	x: float32;
-	y: float32;
-	tile: Tile;
-	color: Color;
-	scaleX: float32;
-	scaleY: float32;
-	rotation: float32;
-	// The shear after the scale and before the rotation: a point at local y moves by skew * y along x.
-	skew: float32;
-}
-
-export struct TileGroupRow {
-	first: int32;
-	count: int32;
-	boundsStale: boolean;
-	reshaped: boolean;
-	retileSerial: int32;
-}
 
 // The half of a frame that belongs to one view of the tree: its display list and the spare it
 // splices from, the linear part of its view baked into the worlds, the whole-pixel shift its camera
@@ -759,12 +658,15 @@ export function labelRow(this n: NodeRef, call: string): int32 {
 export function kind(this n: NodeRef): DrawKind { return n.scene.kinds[n.liveRow("kind")]; }
 export function local(this n: NodeRef): Local2D { return n.scene.locals[n.liveRow("local")]; }
 export function paint(this n: NodeRef): Paint2D { return n.scene.paints[n.liveRow("paint")]; }
+
 export function content(this n: NodeRef): Content2D {
 	return n.scene.contents[n.liveRow("content")];
 }
+
 export function filterChain(this n: NodeRef): FilterChain {
 	return n.scene.filters[n.liveRow("filterChain")];
 }
+
 export function order(this n: NodeRef): Order2D { return n.scene.orders[n.liveRow("order")]; }
 
 function putLocal(this s: Scene2D, i: int32, l: Local2D): void {
@@ -2123,8 +2025,6 @@ export function setWordBreak(this n: NodeRef, on: boolean): NodeRef {
 	setLabelLines(index, { ...labelLines(index), wordBreak: on });
 	return n;
 }
-
-export { TextHighlight } from "./labelText";
 
 // h2d's TextInput.selectionRange; a length of 0 clears it.
 export struct SelectionRange {
