@@ -24,6 +24,7 @@ async function run(name: string): Promise<void> {
 		"environmentLight" => await import("./environmentLight"),
 		"exposure" => await import("./exposure"),
 		"fbTrap" => await import("./fbTrap"),
+		"fog" => await import("./fog"),
 		"forwardSpecular" => await import("./forwardSpecular"),
 		"fxaaForward" => await import("./fxaaForward"),
 		"generatedLevels" => await import("./generatedLevels"),
