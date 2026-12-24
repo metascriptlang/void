@@ -18,6 +18,7 @@ import { ItemCulls, writeItemCull } from "../void3d/itemCull";
 import { Stencil } from "../gpu/state";
 import { collect } from "./drawHelpers";
 import { sameElements as same } from "./helpers";
+import { sameList as sameLists } from "./passListHelpers";
 import { backToFront as farToNear } from "./frustumHelpers";
 
 const NONE: TextureId = { store: 0, index: 0, generation: 0 };
@@ -344,15 +345,6 @@ function placeBins(ref list: PassList, culls: ItemCulls): void {
 function binsFollow(list: PassList, culls: ItemCulls): boolean {
 	for (let i = 0; i < list.count; i++) {
 		if (list.bins[i] != culls.rows[list.indices[i]].bin) { return false; }
-	}
-	return true;
-}
-
-function sameLists(a: PassList, b: PassList): boolean {
-	if (a.count != b.count) { return false; }
-	for (let i = 0; i < a.count; i++) {
-		if (a.indices[i] != b.indices[i] || a.layers[i] != b.layers[i] ||
-			a.orders[i] != b.orders[i]) { return false; }
 	}
 	return true;
 }

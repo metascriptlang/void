@@ -22,19 +22,14 @@ import { PassList, collectVisible, collectVisibleCulled } from "../void3d/passLi
 import { cullRanges } from "../void3d/cullFanOut";
 import { added, litShape } from "./drawHelpers";
 import { perspective } from "./frustumHelpers";
+import { sameList } from "./passListHelpers";
 when (voidDummy) {
 	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
 }
 
 function sameLists(a: Vec<PassList>, b: Vec<PassList>): boolean {
 	for (let p = 0; p < 8; p++) {
-		if (a[p].count != b[p].count) { return false; }
-		for (let i = 0; i < a[p].count; i++) {
-			if (a[p].indices[i] != b[p].indices[i] || a[p].layers[i] != b[p].layers[i] ||
-				a[p].orders[i] != b[p].orders[i]) {
-				return false;
-			}
-		}
+		if (!sameList(a[p], b[p])) { return false; }
 	}
 	return true;
 }

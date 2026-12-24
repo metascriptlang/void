@@ -60,15 +60,6 @@ function ball(x: float32): CullingCollider {
 	};
 }
 
-function phaseLists(): Vec<PassList> {
-	return [
-		PassList.forPhase(Phase.Opaque), PassList.forPhase(Phase.Alpha),
-		PassList.forPhase(Phase.Additive), PassList.forPhase(Phase.Decal),
-		PassList.forPhase(Phase.DecalAfterToneMap), PassList.forPhase(Phase.BeforeToneMap),
-		PassList.forPhase(Phase.AfterToneMap), PassList.forPhase(Phase.Overlay),
-	];
-}
-
 // How many of the scene's items the camera keeps, by the per-item walk.
 function seen(scene: Scene3D, ref items: Vec<DrawItem>, frustum: Frustum3D): int32 {
 	const _count = refresh(scene, items);

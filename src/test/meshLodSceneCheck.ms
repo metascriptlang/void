@@ -28,6 +28,7 @@ import {
 } from "../void3d/passList";
 import { added, collect, litShape } from "./drawHelpers";
 import { approx } from "./helpers";
+import { phaseLists, sameList } from "./passListHelpers";
 import { resolvedView } from "./cameraHelpers";
 
 function twoLevels(): MeshLod {
@@ -348,26 +349,6 @@ function placed(material: int32, x: float32, order: int32, lod: MeshLodPick | nu
 		material: { store: 0, index: material, generation: 1 },
 		world: translation(x, 0.0, 0.5), order: order, lod: lod,
 	};
-}
-
-function sameList(a: PassList, b: PassList): boolean {
-	if (a.count != b.count) { return false; }
-	for (let i = 0; i < a.count; i++) {
-		if (a.indices[i] != b.indices[i] || a.layers[i] != b.layers[i] ||
-			a.orders[i] != b.orders[i]) {
-			return false;
-		}
-	}
-	return true;
-}
-
-function phaseLists(): Vec<PassList> {
-	return [
-		PassList.forPhase(Phase.Opaque), PassList.forPhase(Phase.Alpha),
-		PassList.forPhase(Phase.Additive), PassList.forPhase(Phase.Decal),
-		PassList.forPhase(Phase.DecalAfterToneMap), PassList.forPhase(Phase.BeforeToneMap),
-		PassList.forPhase(Phase.AfterToneMap), PassList.forPhase(Phase.Overlay),
-	];
 }
 
 function walked(
