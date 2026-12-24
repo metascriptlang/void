@@ -16,7 +16,6 @@ import {
 	GPUVertexFormat,
 	GPUPrimitiveTopology,
 	GPURenderPassDescriptor,
-	GPURenderPassEncoder,
 	GPURenderPipeline,
 	GPURenderPipelineDescriptor,
 	GPUSampler,
@@ -50,14 +49,13 @@ import { doorApplyScissor, doorBeginColorPass, doorEndPass, doorMakeTargetImage,
 
 import { Cell, PlainBindings, ScaledBindings, WORKGROUP, plainKernel, scaledKernel, shadyComputeDescriptor } from "./metalShadyCompute";
 import { lengthKernel, overreadKernel, texelOverreadKernel, uniformOverreadKernel } from "./metalOverreadKernel";
-import { drawIndirectRows, drawMaskedTriangle, drawOverLoadedStencil, steppedDepth } from "./webgpuFixtures.ms";
+import {
+	BLUE, GREEN, RED, SIZE, clearingPass, colourTarget, colourUniforms, drawIndirectRows,
+	drawMaskedTriangle, drawOverLoadedStencil, drawTriangleIn, flatDescriptor, flatPipeline, pixel,
+	readCounters, resolveBuffer, steppedDepth, u32At, uniformGroup, uniformGroupAt, vertexBuffer,
+} from "./webgpuFixtures.ms";
 
 @compile("./metalDevice.m");
-
-const SIZE = 64;
-const BLUE: uint32 = 0x0000FFFF;
-const RED: uint32 = 0xFF0000FF;
-const GREEN: uint32 = 0x00FF00FF;
 
 const VERTEX_MSL = "#include <metal_stdlib>\nusing namespace metal;\nstruct In { float2 position [[attribute(0)]]; };\nstruct Out { float4 position [[position]]; };\nvertex Out vmain(In in [[stage_in]]) { Out out; out.position = float4(in.position, 0.0, 1.0); return out; }\n";
 const FRAGMENT_MSL = "#include <metal_stdlib>\nusing namespace metal;\nstruct Params { float4 color; };\nfragment float4 fmain(constant Params& params [[buffer(0)]]) { return params.color; }\n";
@@ -92,74 +90,6 @@ function flatShader(device: GPUDevice): GPUShaderModule {
 	return device.createShaderModule(descriptor);
 }
 
-function flatDescriptor(module: GPUShaderModule, sampleCount: int32): GPURenderPipelineDescriptor {
-	let descriptor: GPURenderPipelineDescriptor = { label: "flat" };
-	descriptor.vertex.module = module;
-	descriptor.vertex.buffers[0].arrayStride = 8;
-	descriptor.vertex.buffers[0].attributes[0] = { format: "float32x2", offset: 0, shaderLocation: 0 };
-	descriptor.fragment.module = module;
-	descriptor.fragment.targets[0].format = "rgba8unorm";
-	descriptor.multisample.count = sampleCount;
-	return descriptor;
-}
-
-function flatPipeline(device: GPUDevice, module: GPUShaderModule, sampleCount: int32): GPURenderPipeline {
-	return device.createRenderPipeline(flatDescriptor(module, sampleCount));
-}
-
-function colourUniforms(device: GPUDevice): GPUBuffer {
-	const buffer = device.createBuffer({
-		label: "colours",
-		size: 512,
-		usage: (GPUBufferUsage.UNIFORM as int32) | (GPUBufferUsage.COPY_DST as int32),
-	});
-	const red: Vec<float32> = [1.0, 0.0, 0.0, 1.0];
-	const green: Vec<float32> = [0.0, 1.0, 0.0, 1.0];
-	device.queue.writeBuffer(buffer, 0, red);
-	device.queue.writeBuffer(buffer, 256, green);
-	return buffer;
-}
-
-function uniformGroupAt(device: GPUDevice, pipeline: GPURenderPipeline, uniforms: GPUBuffer, offset: int64): GPUBindGroup {
-	let descriptor: GPUBindGroupDescriptor = { label: "colours", layout: pipeline.getBindGroupLayout(0) };
-	descriptor.entries[0] = { binding: 0, buffer: uniforms, offset: offset, size: 16 };
-	return device.createBindGroup(descriptor);
-}
-
-function uniformGroup(device: GPUDevice, pipeline: GPURenderPipeline, uniforms: GPUBuffer): GPUBindGroup {
-	return uniformGroupAt(device, pipeline, uniforms, 0);
-}
-
-function vertexBuffer(device: GPUDevice, size: int64): GPUBuffer {
-	return device.createBuffer({
-		label: "vertices",
-		size: size,
-		usage: (GPUBufferUsage.VERTEX as int32) | (GPUBufferUsage.COPY_DST as int32),
-	});
-}
-
-function colourTarget(device: GPUDevice, sampleCount: int32): GPUTexture {
-	return device.createTexture({
-		label: "target",
-		size: { width: SIZE, height: SIZE, depthOrArrayLayers: 1 },
-		format: "rgba8unorm",
-		usage: (GPUTextureUsage.RENDER_ATTACHMENT as int32) | (GPUTextureUsage.COPY_SRC as int32),
-		sampleCount: sampleCount,
-	});
-}
-
-function clearingPass(view: GPUTextureView, resolve: GPUTextureView): GPURenderPassDescriptor {
-	let descriptor: GPURenderPassDescriptor = { label: "pass" };
-	descriptor.colorAttachments[0] = {
-		view: view,
-		resolveTarget: resolve,
-		clearValue: { r: 0.0, g: 0.0, b: 1.0, a: 1.0 },
-		loadOp: "clear",
-		storeOp: "store",
-	};
-	return descriptor;
-}
-
 function readBytes(texture: GPUTexture, level: int32, slice: int32, plane: int32, width: int32, height: int32, bytesPerPixel: int32): Vec<uint8> {
 	let bytes: Vec<uint8> = new Array(width * height * bytesPerPixel);
 	if (metalReadback(nativeQueue(), nativeTexture(texture), level, slice, plane, bytes[0], width, height, bytesPerPixel) != 1) {
@@ -169,12 +99,6 @@ function readBytes(texture: GPUTexture, level: int32, slice: int32, plane: int32
 }
 
 function readPixels(texture: GPUTexture): Vec<uint8> { return readBytes(texture, 0, 0, 0, SIZE, SIZE, 4); }
-
-function pixel(pixels: Vec<uint8>, x: int32, y: int32): uint32 {
-	const at = (y * SIZE + x) * 4;
-	return ((pixels[at] as uint32) << 24) | ((pixels[at + 1] as uint32) << 16) |
-		((pixels[at + 2] as uint32) << 8) | (pixels[at + 3] as uint32);
-}
 
 function drawTriangle(device: GPUDevice, sampleCount: int32, dynamicOffset: uint32): Vec<uint8> {
 	return drawTriangleAt(device, sampleCount, dynamicOffset, 0);
@@ -2088,11 +2012,6 @@ const IMAGE_USAGE: int32 = (GPUTextureUsage.STORAGE_BINDING as int32) | (GPUText
 const LOAD_UINT_MSL = "#include <metal_stdlib>\nusing namespace metal;\nkernel void _main(texture2d<uint> src [[texture(0)]], device uint4* dst [[buffer(0)]], uint2 id [[thread_position_in_grid]]) { dst[id.y * 4 + id.x] = src.read(id); }\n";
 const LOAD_FLOAT_MSL = "#include <metal_stdlib>\nusing namespace metal;\nkernel void _main(texture2d<float> src [[texture(0)]], device uint4* dst [[buffer(0)]], uint2 id [[thread_position_in_grid]]) { dst[id.y * 4 + id.x] = as_type<uint4>(src.read(id)); }\n";
 
-function u32At(bytes: Vec<uint8>, index: int32): uint32 {
-	const at = index * 4;
-	return (bytes[at] as uint32) | ((bytes[at + 1] as uint32) << 8) | ((bytes[at + 2] as uint32) << 16) | ((bytes[at + 3] as uint32) << 24);
-}
-
 function loadTexels<T>(device: GPUDevice, format: GPUTextureFormat, msl: string, sampleType: GPUTextureSampleType, texels: Vec<T>): Vec<uint8> {
 	let descriptor = computeDescriptor(msl, "", 4, 2);
 	descriptor.bindings.push({ group: 1, binding: 0, kind: "texture", visibility: GPUShaderStage.COMPUTE as int32, sampleType: sampleType, nativeSlot: 0 });
@@ -2291,40 +2210,6 @@ test "a label reaches the native object and debug groups balance on the encoder,
 	device.destroy();
 }
 
-function resolveBuffer(device: GPUDevice, size: int64): GPUBuffer {
-	return device.createBuffer({
-		label: "resolved",
-		size: size,
-		usage: (GPUBufferUsage.QUERY_RESOLVE as int32) | (GPUBufferUsage.COPY_SRC as int32),
-	});
-}
-
-function readCounters(device: GPUDevice, resolved: GPUBuffer, count: int32): Vec<uint64> {
-	const read = device.createBuffer({ label: "counters", size: (count as int64) * 8, usage: MAP_READ_USAGE });
-	const encoder = device.createCommandEncoder();
-	encoder.copyBufferToBuffer(resolved, 0, read, 0, (count as int64) * 8);
-	device.queue.submit(encoder.finish());
-	const bytes = mappedRead(read, 0, (count as int64) * 8);
-	let values: Vec<uint64> = new Array(count);
-	for (let i = 0; i < count; i++) {
-		let value: uint64 = 0;
-		for (let b = 7; b >= 0; b--) { value = (value << 8) | (bytes[i * 8 + b] as uint64); }
-		values[i] = value;
-	}
-	return values;
-}
-
-function drawTriangleIn(device: GPUDevice, pipeline: GPURenderPipeline, pass: GPURenderPassEncoder): void {
-	const uniforms = colourUniforms(device);
-	const vertices = vertexBuffer(device, 24);
-	device.queue.writeBuffer(vertices, 0, [-0.5, -0.5, 0.0, 0.5, 0.5, -0.5] as Vec<float32>);
-	const offsets: Vec<uint32> = [256];
-	pass.setPipeline(pipeline);
-	pass.setVertexBuffer(0, vertices, 0);
-	pass.setBindGroup(0, uniformGroup(device, pipeline, uniforms), offsets);
-	pass.draw(3, 1, 0, 0);
-}
-
 test "timestamps around two render passes resolve to nonzero nanoseconds, each pass ending after it began" {
 	const device = openDevice();
 	if (!device.features().has("timestamp-query")) { stopOnMetal("this device has no timestamp-query: the pin cannot run"); }
@@ -2336,7 +2221,7 @@ test "timestamps around two render passes resolve to nonzero nanoseconds, each p
 		let descriptor = clearingPass(target.createView({ label: null }), { id: 0 });
 		descriptor.timestampWrites = { querySet: set, beginningOfPassWriteIndex: i * 2, endOfPassWriteIndex: i == 0 ? 1 : GPU_NO_QUERY_INDEX };
 		const pass = encoder.beginRenderPass(descriptor);
-		drawTriangleIn(device, pipeline, pass);
+		drawTriangleIn(device, pipeline, pass, 256);
 		pass.end();
 	}
 	const resolved = resolveBuffer(device, 512);
@@ -2360,7 +2245,7 @@ test "an occlusion query counts samples over a drawn triangle, none over an empt
 	let encoder = device.createCommandEncoder();
 	let pass = encoder.beginRenderPass(descriptor);
 	pass.beginOcclusionQuery(0);
-	drawTriangleIn(device, pipeline, pass);
+	drawTriangleIn(device, pipeline, pass, 256);
 	pass.endOcclusionQuery();
 	pass.beginOcclusionQuery(1);
 	pass.endOcclusionQuery();
@@ -2375,7 +2260,7 @@ test "an occlusion query counts samples over a drawn triangle, none over an empt
 	encoder = device.createCommandEncoder();
 	pass = encoder.beginRenderPass(descriptor);
 	pass.beginOcclusionQuery(1);
-	drawTriangleIn(device, pipeline, pass);
+	drawTriangleIn(device, pipeline, pass, 256);
 	pass.endOcclusionQuery();
 	pass.beginOcclusionQuery(0);
 	pass.endOcclusionQuery();

@@ -5,7 +5,6 @@ import {
 	GPUBindGroupEntry,
 	GPUBuffer,
 	GPUBufferUsage,
-	GPUCompareFunction,
 	GPUComputePipeline,
 	GPUDevice,
 	GPU_NO_QUERY_INDEX,
@@ -19,7 +18,6 @@ import {
 	GPUShaderModule,
 	GPUShaderModuleDescriptor,
 	GPUShaderStage,
-	GPUStencilOperation,
 	GPUTexture,
 	GPUTextureFormat,
 	GPUTextureSampleType,
@@ -71,12 +69,17 @@ import {
 	drawMaskedTriangle,
 	drawOverLoadedStencil,
 	drawTriangleIn,
+	flatDescriptor,
+	flatPipeline,
+	marked,
 	readBack,
 	readCounters,
 	readbackBuffer,
 	resolveBuffer,
+	stencilPipeline,
 	texelAt,
 	texels,
+	u32At,
 	uniformGroup,
 	uniformGroupAt,
 	vertexBuffer,
@@ -275,12 +278,6 @@ test "a buffer placed where a destroyed one lived reads zero, not the destroyed 
 	for (let i = 0; i < 16; i++) { assert read[i] == 0; }
 	assert debugLayerMessages() == 0;
 	device.destroy();
-}
-
-function marked(count: int32): Vec<uint8> {
-	let bytes: Vec<uint8> = [];
-	for (let i: int32 = 0; i < count; i++) { bytes.push(171); }
-	return bytes;
 }
 
 function zeroRows(read: Vec<uint8>, rowBytes: int32, rows: int32): boolean {
@@ -764,21 +761,6 @@ function flatShader(device: GPUDevice): GPUShaderModule {
 	let descriptor = blobModule("flat", VERTEX_HLSL, FRAGMENT_HLSL);
 	descriptor.bindings.push({ group: 0, binding: 0, kind: "uniform", visibility: GPUShaderStage.FRAGMENT as int32, size: 16, nativeSlot: 0 });
 	return device.createShaderModule(descriptor);
-}
-
-function flatDescriptor(module: GPUShaderModule, sampleCount: int32): GPURenderPipelineDescriptor {
-	let descriptor: GPURenderPipelineDescriptor = { label: "flat" };
-	descriptor.vertex.module = module;
-	descriptor.vertex.buffers[0].arrayStride = 8;
-	descriptor.vertex.buffers[0].attributes[0] = { format: "float32x2", offset: 0, shaderLocation: 0 };
-	descriptor.fragment.module = module;
-	descriptor.fragment.targets[0].format = "rgba8unorm";
-	descriptor.multisample.count = sampleCount;
-	return descriptor;
-}
-
-function flatPipeline(device: GPUDevice, module: GPUShaderModule, sampleCount: int32): GPURenderPipeline {
-	return device.createRenderPipeline(flatDescriptor(module, sampleCount));
 }
 
 function colouredShader(device: GPUDevice): GPUShaderModule {
@@ -1268,11 +1250,6 @@ test "a compute pass writes a storage texture that copies back" {
 const LOAD_UINT_HLSL = "Texture2D<uint4> src : register(t0);\nRWStructuredBuffer<uint4> dst : register(u0);\n[numthreads(4, 2, 1)] void main(uint3 id : SV_DispatchThreadID) { dst[id.y * 4 + id.x] = src.Load(int3(id.xy, 0)); }";
 const LOAD_FLOAT_HLSL = "Texture2D<float4> src : register(t0);\nRWStructuredBuffer<uint4> dst : register(u0);\n[numthreads(4, 2, 1)] void main(uint3 id : SV_DispatchThreadID) { dst[id.y * 4 + id.x] = asuint(src.Load(int3(id.xy, 0))); }";
 
-function u32At(bytes: Vec<uint8>, index: int32): uint32 {
-	const at = index * 4;
-	return (bytes[at] as uint32) | ((bytes[at + 1] as uint32) << 8) | ((bytes[at + 2] as uint32) << 16) | ((bytes[at + 3] as uint32) << 24);
-}
-
 function loadTexels<T>(device: GPUDevice, format: GPUTextureFormat, hlsl: string, sampleType: GPUTextureSampleType, values: Vec<T>): Vec<uint8> {
 	let descriptor: GPUShaderModuleDescriptor = { label: "load", computeCode: hlsl, computeEntryPoint: "" };
 	descriptor.bindings.push({ group: 1, binding: 0, kind: "texture", visibility: GPUShaderStage.COMPUTE as int32, sampleType: sampleType, nativeSlot: 0 });
@@ -1515,21 +1492,6 @@ test "a unorm8x4 vertex colour from a second vertex buffer reaches the fragment 
 	assert texelAt(read, 256, 32, 32) == GREEN && texelAt(read, 256, 2, 2) == BLUE;
 	assert debugLayerMessages() == 0;
 	device.destroy();
-}
-
-function stencilPipeline(device: GPUDevice, module: GPUShaderModule, compare: GPUCompareFunction, passOp: GPUStencilOperation): GPURenderPipeline {
-	let descriptor: GPURenderPipelineDescriptor = { label: "stencil" };
-	descriptor.vertex.module = module;
-	descriptor.vertex.buffers[0].arrayStride = 8;
-	descriptor.vertex.buffers[0].attributes[0] = { format: "float32x2", offset: 0, shaderLocation: 0 };
-	descriptor.fragment.module = module;
-	descriptor.fragment.targets[0].format = "rgba8unorm";
-	descriptor.primitive.topology = "triangle-strip";
-	descriptor.depthStencil.format = "depth24plus-stencil8";
-	descriptor.depthStencil.depthCompare = "always";
-	descriptor.depthStencil.stencilFront = { compare: compare, passOp: passOp };
-	descriptor.depthStencil.stencilBack = { compare: compare, passOp: passOp };
-	return device.createRenderPipeline(descriptor);
 }
 
 test "a stencil write at reference 1 masks a later equal-test draw to the left half" {

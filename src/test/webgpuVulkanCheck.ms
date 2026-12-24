@@ -77,6 +77,8 @@ import {
 	texels,
 	uniformGroup,
 	vertexBuffer,
+	flatDescriptor,
+	marked,
 } from "./webgpuFixtures.ms";
 import { spirvColoured, spirvCompute, spirvFlat, spirvTextured, spirvTint } from "./vulkanSpirv.ms";
 import { programModule, programSource, shaderModuleDescriptor } from "../shader/descriptor";
@@ -153,17 +155,6 @@ function colouredShader(device: GPUDevice): GPUShaderModule {
 		vertexBytecode: spirvColoured(),
 		fragmentBytecode: spirvColoured(),
 	});
-}
-
-function flatDescriptor(module: GPUShaderModule, sampleCount: int32): GPURenderPipelineDescriptor {
-	let descriptor: GPURenderPipelineDescriptor = { label: "flat" };
-	descriptor.vertex.module = module;
-	descriptor.vertex.buffers[0].arrayStride = 8;
-	descriptor.vertex.buffers[0].attributes[0] = { format: "float32x2", offset: 0, shaderLocation: 0 };
-	descriptor.fragment.module = module;
-	descriptor.fragment.targets[0].format = "rgba8unorm";
-	descriptor.multisample.count = sampleCount;
-	return descriptor;
 }
 
 function flatPipeline(device: GPUDevice, sampleCount: int32): GPURenderPipeline {
@@ -539,12 +530,6 @@ test "a MAP_WRITE buffer filled through a mapped range copies to a MAP_READ buff
 }
 
 const MARKED = 16;
-
-function marked(count: int32): Vec<uint8> {
-	let bytes: Vec<uint8> = [];
-	for (let i: int32 = 0; i < count; i++) { bytes.push(171); }
-	return bytes;
-}
 
 function copyable(device: GPUDevice): GPUTexture {
 	return device.createTexture({

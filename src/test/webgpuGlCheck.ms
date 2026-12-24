@@ -8,17 +8,14 @@ import {
 	GPUBindGroupEntry,
 	GPUBuffer,
 	GPUBufferUsage,
-	GPUCompareFunction,
 	GPUDevice,
 	GPU_NO_QUERY_INDEX,
 	GPUMapMode,
-	GPURenderPipeline,
 	GPURenderPipelineDescriptor,
 	GPUSampler,
 	GPUShaderModule,
 	GPUShaderModuleDescriptor,
 	GPUShaderStage,
-	GPUStencilOperation,
 	GPUTexture,
 	GPUTextureUsage,
 	GPUTextureView,
@@ -46,6 +43,8 @@ import {
 	vertexBuffer,
 	drawDirectRows,
 	steppedDepth,
+	flatPipeline,
+	stencilPipeline,
 } from "./webgpuFixtures.ms";
 import { glWindowError, glWindowOpen, glWindowReadback } from "./glWindow.h";
 
@@ -140,17 +139,6 @@ function dummySamplerShader(device: GPUDevice): GPUShaderModule {
 	descriptor.bindings.push({ group: 1, binding: DUMMY_SAMPLER_BINDING, kind: "sampler", visibility: GPUShaderStage.FRAGMENT as int32, size: 0, samplerType: "non-filtering", nativeSlot: -1, nativeName: "tex_SPIRV_Cross_DummySampler", textureBinding: 0 });
 	descriptor.attributes[0] = { location: 0, nativeName: "position", semanticIndex: 0 };
 	return device.createShaderModule(descriptor);
-}
-
-function flatPipeline(device: GPUDevice, module: GPUShaderModule, sampleCount: int32): GPURenderPipeline {
-	let descriptor: GPURenderPipelineDescriptor = { label: "flat" };
-	descriptor.vertex.module = module;
-	descriptor.vertex.buffers[0].arrayStride = 8;
-	descriptor.vertex.buffers[0].attributes[0] = { format: "float32x2", offset: 0, shaderLocation: 0 };
-	descriptor.fragment.module = module;
-	descriptor.fragment.targets[0].format = "rgba8unorm";
-	descriptor.multisample.count = sampleCount;
-	return device.createRenderPipeline(descriptor);
 }
 
 function fullScreenQuad(device: GPUDevice): GPUBuffer {
@@ -1240,21 +1228,6 @@ test "an occlusion query counts samples over a drawn triangle and none over an e
 	assert counts[0] > 0 && counts[32] == counts[0];
 	assert counts[33] == 0;
 	device.destroy();
-}
-
-function stencilPipeline(device: GPUDevice, module: GPUShaderModule, compare: GPUCompareFunction, passOp: GPUStencilOperation): GPURenderPipeline {
-	let descriptor: GPURenderPipelineDescriptor = { label: "stencil" };
-	descriptor.vertex.module = module;
-	descriptor.vertex.buffers[0].arrayStride = 8;
-	descriptor.vertex.buffers[0].attributes[0] = { format: "float32x2", offset: 0, shaderLocation: 0 };
-	descriptor.fragment.module = module;
-	descriptor.fragment.targets[0].format = "rgba8unorm";
-	descriptor.primitive.topology = "triangle-strip";
-	descriptor.depthStencil.format = "depth24plus-stencil8";
-	descriptor.depthStencil.depthCompare = "always";
-	descriptor.depthStencil.stencilFront = { compare: compare, passOp: passOp };
-	descriptor.depthStencil.stencilBack = { compare: compare, passOp: passOp };
-	return device.createRenderPipeline(descriptor);
 }
 
 test "a stencil cleared to 1 and stored is loaded by the next pass while that pass clears its depth" {

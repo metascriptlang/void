@@ -3,6 +3,7 @@ import {
 	GPUBindGroupDescriptor,
 	GPUBuffer,
 	GPUBufferUsage,
+	GPUCompareFunction,
 	GPUDevice,
 	GPULoadOp,
 	GPUMapMode,
@@ -11,6 +12,7 @@ import {
 	GPURenderPipeline,
 	GPURenderPipelineDescriptor,
 	GPUShaderModule,
+	GPUStencilOperation,
 	GPUTexture,
 	GPUTextureUsage,
 	GPUTextureView,
@@ -42,6 +44,36 @@ export function vertexBuffer(device: GPUDevice, size: int64): GPUBuffer {
 		size: size,
 		usage: (GPUBufferUsage.VERTEX as int32) | (GPUBufferUsage.COPY_DST as int32),
 	});
+}
+
+export function flatDescriptor(module: GPUShaderModule, sampleCount: int32): GPURenderPipelineDescriptor {
+	let descriptor: GPURenderPipelineDescriptor = { label: "flat" };
+	descriptor.vertex.module = module;
+	descriptor.vertex.buffers[0].arrayStride = 8;
+	descriptor.vertex.buffers[0].attributes[0] = { format: "float32x2", offset: 0, shaderLocation: 0 };
+	descriptor.fragment.module = module;
+	descriptor.fragment.targets[0].format = "rgba8unorm";
+	descriptor.multisample.count = sampleCount;
+	return descriptor;
+}
+
+export function flatPipeline(device: GPUDevice, module: GPUShaderModule, sampleCount: int32): GPURenderPipeline {
+	return device.createRenderPipeline(flatDescriptor(module, sampleCount));
+}
+
+export function stencilPipeline(device: GPUDevice, module: GPUShaderModule, compare: GPUCompareFunction, passOp: GPUStencilOperation): GPURenderPipeline {
+	let descriptor: GPURenderPipelineDescriptor = { label: "stencil" };
+	descriptor.vertex.module = module;
+	descriptor.vertex.buffers[0].arrayStride = 8;
+	descriptor.vertex.buffers[0].attributes[0] = { format: "float32x2", offset: 0, shaderLocation: 0 };
+	descriptor.fragment.module = module;
+	descriptor.fragment.targets[0].format = "rgba8unorm";
+	descriptor.primitive.topology = "triangle-strip";
+	descriptor.depthStencil.format = "depth24plus-stencil8";
+	descriptor.depthStencil.depthCompare = "always";
+	descriptor.depthStencil.stencilFront = { compare: compare, passOp: passOp };
+	descriptor.depthStencil.stencilBack = { compare: compare, passOp: passOp };
+	return device.createRenderPipeline(descriptor);
 }
 
 export function colourTarget(device: GPUDevice, sampleCount: int32): GPUTexture {
@@ -235,6 +267,12 @@ export function texels(red: uint8, green: uint8, blue: uint8, count: int32): Vec
 	return bytes;
 }
 
+export function marked(count: int32): Vec<uint8> {
+	let bytes: Vec<uint8> = [];
+	for (let i: int32 = 0; i < count; i++) { bytes.push(171); }
+	return bytes;
+}
+
 export function readBack(buffer: GPUBuffer): Vec<uint8> {
 	buffer.mapAsync(GPUMapMode.READ as int32, 0, 0);
 	const bytes = buffer.getMappedRange(0, 0);
@@ -263,6 +301,11 @@ export function resolveBuffer(device: GPUDevice, size: int64): GPUBuffer {
 	});
 }
 
+export function u32At(bytes: Vec<uint8>, index: int32): uint32 {
+	const at = index * 4;
+	return (bytes[at] as uint32) | ((bytes[at + 1] as uint32) << 8) | ((bytes[at + 2] as uint32) << 16) | ((bytes[at + 3] as uint32) << 24);
+}
+
 export function readCounters(device: GPUDevice, resolved: GPUBuffer, count: int32): Vec<uint64> {
 	const readback = readbackBuffer(device, (count as int64) * 8);
 	const encoder = device.createCommandEncoder();
@@ -278,12 +321,14 @@ export function readCounters(device: GPUDevice, resolved: GPUBuffer, count: int3
 	return values;
 }
 
-export function drawTriangleIn(device: GPUDevice, pipeline: GPURenderPipeline, pass: GPURenderPassEncoder): void {
+export function drawTriangleIn(
+	device: GPUDevice, pipeline: GPURenderPipeline, pass: GPURenderPassEncoder, offset: uint32 = 0,
+): void {
 	const uniforms = colourUniforms(device);
 	const vertices = vertexBuffer(device, 24);
 	const triangle: Vec<float32> = [-0.5, -0.5, 0.0, 0.5, 0.5, -0.5];
 	device.queue.writeBuffer(vertices, 0, triangle);
-	const offsets: Vec<uint32> = [0];
+	const offsets: Vec<uint32> = [offset];
 	pass.setPipeline(pipeline);
 	pass.setVertexBuffer(0, vertices, 0);
 	pass.setBindGroup(0, uniformGroup(device, pipeline, uniforms), offsets);
