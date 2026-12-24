@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { ProgramKey } from "../gpu3d";
 import { Phase, isDecalPhase, isLatePhase, isTonePhase, UniformBlock } from "../material";
 import { TextureId, isTexture } from "../texture";
@@ -102,9 +103,8 @@ export function drawPassLists(
 // Rgba16f target holds it; any other pairing shows wrong colours with no error.
 function stopOnColourSpace(renderer: Renderer, targets: TargetLayout): void {
 	const written: string = renderer.linearOutput ? "linear" : "encoded";
-	console.log(`void3d: drawPhase writes ${written} colour into a ${targets.color0.toString()} ` +
+	stop(`drawPhase writes ${written} colour into a ${targets.color0.toString()} ` +
 		"target; linear colour goes into Rgba16f only, through an HDR preset");
-	unreachable;
 }
 
 // fwd.Renderer's renderPass(output, get(name)): one of the lists into the current pass, for a
@@ -161,27 +161,23 @@ export function drawPhase(
 }
 
 function stopOnLinearTarget(phase: Phase, targets: TargetLayout): void {
-	console.log(`void3d: drawPhase(${phase.toString()}) into a ${targets.color0.toString()} ` +
+	stop(`drawPhase(${phase.toString()}) into a ${targets.color0.toString()} ` +
 		"target; the tone-mapped colour is encoded");
-	unreachable;
 }
 
 function stopOnMissingSceneDepth(phase: Phase): void {
-	console.log(`void3d: drawPhase(${phase.toString()}) with a soft particle and no scene depth ` +
+	stop(`drawPhase(${phase.toString()}) with a soft particle and no scene depth ` +
 		"to bind; pass a copy of the depth the opaque list left");
-	unreachable;
 }
 
 function stopOnMissingDepth(phase: Phase): void {
-	console.log(`void3d: drawPhase(${phase.toString()}) into a pass with no depth attachment; ` +
+	stop(`drawPhase(${phase.toString()}) into a pass with no depth attachment; ` +
 		"the scene depth is what it tests");
-	unreachable;
 }
 
 function stopOnDecalPhase(phase: Phase): void {
-	console.log(`void3d: drawPhase(${phase.toString()}) has no scene depth to bind; drawDecals ` +
+	stop(`drawPhase(${phase.toString()}) has no scene depth to bind; drawDecals ` +
 		"draws the decal lists");
-	unreachable;
 }
 
 // h3d.scene.pbr.Renderer's draw("beforeTonemappingDecal") and draw("afterTonemappingDecal")
@@ -198,20 +194,17 @@ export function drawDecals(
 ): void {
 	if (renderer.closed) { stopOnClosed("drawDecals"); }
 	if (!isDecalPhase(phase)) {
-		console.log(`void3d: drawDecals(${phase.toString()}); drawPhase draws that list`);
-		unreachable;
+		stop(`drawDecals(${phase.toString()}); drawPhase draws that list`);
 	}
 	const linear: boolean = phase == Phase.Decal && renderer.linearOutput;
 	if ((targets.color0 == PixelFormat.Rgba16f) != linear) {
 		if (phase == Phase.Decal) { stopOnColourSpace(renderer, targets); }
-		console.log(`void3d: drawDecals(DecalAfterToneMap) into a ${targets.color0.toString()} ` +
+		stop(`drawDecals(DecalAfterToneMap) into a ${targets.color0.toString()} ` +
 			"target; the tone-mapped colour is encoded");
-		unreachable;
 	}
 	if (targets.depth != PixelFormat.None) {
-		console.log("void3d: drawDecals into a pass with a depth attachment; the scene depth is " +
+		stop("drawDecals into a pass with a depth attachment; the scene depth is " +
 			"the texture the decals read");
-		unreachable;
 	}
 	const scene: SceneTexture = {
 		...sceneTextureOf(renderer), depthView: depthView, depthSampler: depthSampler,

@@ -17,6 +17,7 @@ import {
 	updateDataWords,
 } from "../gpu/door";
 import { FilterMode, Wrap } from "../gpu/state";
+import { stop } from "./stop";
 import { CameraView } from "./camera";
 import {
 	ClusterAssignment,
@@ -289,8 +290,7 @@ export function assignFrame(
 }
 
 function stopOnRefusedImage(): void {
-	console.log("void3d: the GPU refused a clustered-light data texture or its sampler");
-	unreachable;
+	stop("the GPU refused a clustered-light data texture or its sampler");
 }
 
 function release(this image: DataImage): void {
@@ -354,8 +354,7 @@ export function clustersView(this frame: ClusterFrame): uint32 { return frame.cl
 export function clusterSampler(this frame: ClusterFrame): uint32 { return frame.sampler; }
 
 function stopOnClosed(call: string): void {
-	console.log(`void3d: ${call} on a closed cluster frame`);
-	unreachable;
+	stop(`${call} on a closed cluster frame`);
 }
 
 export function closeClusterFrame(frame: ClusterFrame): void {

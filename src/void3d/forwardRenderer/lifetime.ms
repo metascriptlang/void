@@ -1,4 +1,5 @@
 import { Vec4 } from "../../math/math3d";
+import { stop } from "../stop";
 import {
 	Program,
 	VERTEX_UNIFORM_LENGTH,
@@ -143,10 +144,7 @@ function make(
 
 export function closeForward(renderer: ForwardRenderer): void {
 	if (renderer.closed) { stopOnClosed("closeForward"); }
-	if (passState() != PassState.None) {
-		console.log("void3d: closeForward with a pass open; endPass ends it");
-		unreachable;
-	}
+	if (passState() != PassState.None) { stop("closeForward with a pass open; endPass ends it"); }
 	renderer.colorTarget.close();
 	renderer.depthTarget.close();
 	renderer.spare.close();

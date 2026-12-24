@@ -7,6 +7,7 @@ import {
 	TargetLayout,
 	Sampler,
 } from "../../gpu/target";
+import { stop } from "../stop";
 import { MaterialId } from "../draw";
 import { ScaledCopy } from "../screenFx";
 import { SkyPass } from "../sky";
@@ -235,6 +236,5 @@ export function isClosed(this renderer: ForwardRenderer): boolean {
 }
 
 export function stopOnClosed(call: string): void {
-	console.log(`void3d: ${call} on a forward preset that was closed`);
-	unreachable;
+	stop(`${call} on a forward preset that was closed`);
 }

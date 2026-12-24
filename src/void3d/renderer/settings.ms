@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { Preset } from "../gpu3d";
 import { Vec3 } from "../../math/math3d";
 import { Environment } from "../environment";
@@ -10,8 +11,7 @@ import { ToneMode, Renderer, stopOnClosed } from "./state";
 export function attachEnvironment(renderer: Renderer, environment: Environment | null): void {
 	if (renderer.closed) { stopOnClosed("attachEnvironment"); }
 	if (environment !== null && environment.closed) {
-		console.log("void3d: attachEnvironment with an environment that was closed");
-		unreachable;
+		stop("attachEnvironment with an environment that was closed");
 	}
 	renderer.environment = environment;
 	renderer.changed = true;
@@ -25,10 +25,7 @@ export function setElapsedTime(renderer: Renderer, seconds: float64): void {
 
 export function setTimeWrap(renderer: Renderer, seconds: float64): void {
 	if (renderer.closed) { stopOnClosed("setTimeWrap"); }
-	if (!(seconds >= 0.0)) {
-		console.log(`void3d: setTimeWrap with ${seconds} seconds; 0 turns the wrap off`);
-		unreachable;
-	}
+	if (!(seconds >= 0.0)) { stop(`setTimeWrap with ${seconds} seconds; 0 turns the wrap off`); }
 	renderer.timeWrap = seconds;
 }
 
@@ -41,8 +38,7 @@ export function setToneMode(renderer: Renderer, mode: ToneMode): void {
 export function setExposure(renderer: Renderer, stops: float32): void {
 	if (renderer.closed) { stopOnClosed("setExposure"); }
 	if (!Number.isFinite(stops)) {
-		console.log(`void3d: setExposure with ${stops} stops; an exposure is a finite number`);
-		unreachable;
+		stop(`setExposure with ${stops} stops; an exposure is a finite number`);
 	}
 	renderer.exposure = stops;
 	renderer.changed = true;
@@ -54,10 +50,7 @@ export function setFog(renderer: Renderer, fog: DistanceFog | null): void {
 	if (fog !== null) {
 		const refusal: string = renderer.preset == Preset.PixelArt ?
 			"the pixel-art look has a fog of its own" : fogRefusal(fog);
-		if (refusal != "") {
-			console.log(`void3d: setFog: ${refusal}`);
-			unreachable;
-		}
+		if (refusal != "") { stop(`setFog: ${refusal}`); }
 	}
 	renderer.fog = fog;
 	renderer.changed = true;
@@ -66,10 +59,7 @@ export function setFog(renderer: Renderer, fog: DistanceFog | null): void {
 export function setCameraPosition(renderer: Renderer, eye: Vec3): void {
 	if (renderer.closed) { stopOnClosed("setCameraPosition"); }
 	if (!Number.isFinite(eye.x) || !Number.isFinite(eye.y) || !Number.isFinite(eye.z)) {
-		console.log(
-			`void3d: setCameraPosition with ${eye.x}, ${eye.y}, ${eye.z}; an eye is finite`,
-		);
-		unreachable;
+		stop(`setCameraPosition with ${eye.x}, ${eye.y}, ${eye.z}; an eye is finite`);
 	}
 	renderer.cameraPosition = eye;
 	renderer.changed = true;

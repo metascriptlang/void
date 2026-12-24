@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { ProgramKey, Preset } from "../gpu3d";
 import { UniformBlock } from "../material";
 import { TextureId } from "../texture";
@@ -140,6 +141,5 @@ export function isClosed(this renderer: Renderer): boolean {
 }
 
 export function stopOnClosed(call: string): void {
-	console.log(`void3d: ${call} on a renderer that was closed`);
-	unreachable;
+	stop(`${call} on a renderer that was closed`);
 }

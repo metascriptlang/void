@@ -1,5 +1,6 @@
 import { Vec4 } from "../../math/math3d";
 import { PixelFormat, LoadAction } from "../../gpu/door";
+import { stop } from "../stop";
 import { UniformBlock } from "../material";
 import {
 	RenderTarget,
@@ -212,6 +213,5 @@ export function isClosed(this renderer: PixelArtRenderer): boolean {
 }
 
 export function stopOnClosed(call: string): void {
-	console.log(`void3d: ${call} on a pixel-art preset that was closed`);
-	unreachable;
+	stop(`${call} on a pixel-art preset that was closed`);
 }

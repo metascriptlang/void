@@ -1,4 +1,5 @@
 import { Vec4 } from "../../math/math3d";
+import { stop } from "../stop";
 import { DepthSource, PixelArtSettings } from "./settings";
 
 // Outline from depth and normal edges (postFs). A pixel whose neighbor lies more than
@@ -32,10 +33,7 @@ export function hasValidRange(this fog: Fog): boolean {
 }
 
 export function requireFogRange(this look: PixelArtLook, call: string): void {
-	if (!look.fog.hasValidRange()) {
-		console.log(`void3d: ${call} requires finite fog.start < fog.end`);
-		unreachable;
-	}
+	if (!look.fog.hasValidRange()) { stop(`${call} requires finite fog.start < fog.end`); }
 }
 
 const ON: float32 = 1.0;

@@ -1,4 +1,5 @@
 import { Vec4 } from "../../math/math3d";
+import { stop } from "../stop";
 import { DrawContext } from "../draw";
 import { BloomSettings } from "../bloom";
 import { SkyMode } from "../sky";
@@ -30,8 +31,7 @@ export function setBackground(renderer: ForwardRenderer, background: Vec4): void
 export function setSky(renderer: ForwardRenderer, mode: SkyMode, blur: float32 = 0.0): void {
 	if (renderer.closed) { stopOnClosed("setSky"); }
 	if (!Number.isFinite(blur) || blur < 0.0 || blur > 1.0) {
-		console.log("void3d: setSky needs a finite blur in [0,1]");
-		unreachable;
+		stop("setSky needs a finite blur in [0,1]");
 	}
 	renderer.sky.mode = mode;
 	renderer.sky.blur = blur;
@@ -81,8 +81,8 @@ export function setScalableAo(renderer: ForwardRenderer, settings: ScalableAoSet
 		return;
 	}
 	if (made === null && !context.uniforms.fits(AMBIENT_OCCLUSION_BLOCKS).ok) {
-		console.log("void3d: setScalableAo needs AMBIENT_OCCLUSION_UNIFORM_LENGTH more uniform floats in its context");
-		unreachable;
+		stop("setScalableAo needs AMBIENT_OCCLUSION_UNIFORM_LENGTH more uniform floats in " +
+			"its context");
 	}
 	const pass: AmbientOcclusion = made ?? AmbientOcclusion.reserve(context);
 	pass.sao.setSettings(settings);
@@ -113,8 +113,7 @@ function ownPassRefusal(
 }
 
 function stopOnEffect(at: int32, why: string): void {
-	console.log(`void3d: effect ${at}'s program ${why} (src/void3d/screenEffect.ms)`);
-	unreachable;
+	stop(`effect ${at}'s program ${why} (src/void3d/screenEffect.ms)`);
 }
 
 // The app's own full-screen passes, each step's in the order given, in place of those set before;
@@ -139,8 +138,7 @@ export function writeEffect(
 ): void {
 	if (renderer.closed) { stopOnClosed("writeEffect"); }
 	if (at < 0 || at >= renderer.effects.length) {
-		console.log(`void3d: writeEffect ${at} of ${renderer.effects.length} effects`);
-		unreachable;
+		stop(`writeEffect ${at} of ${renderer.effects.length} effects`);
 	}
 	if (params.length != renderer.effects[at].params.length) {
 		stopOnEffect(at, `takes ${renderer.effects[at].params.length} floats and is given ${params.length}`);
@@ -154,16 +152,14 @@ export function writeEffect(
 export function setOutlineBlend(renderer: ForwardRenderer, blend: float32): void {
 	if (renderer.closed) { stopOnClosed("setOutlineBlend"); }
 	if (!Number.isFinite(blend) || blend < 0.0 || blend > 1.0) {
-		console.log("void3d: setOutlineBlend needs a finite blend in [0,1]");
-		unreachable;
+		stop("setOutlineBlend needs a finite blend in [0,1]");
 	}
 	if (blend > 0.0 && renderer.outline === null) {
 		const context: DrawContext = renderer.core.context;
 		context.requireOpen("setOutlineBlend");
 		if (!context.uniforms.fits(FORWARD_OUTLINE_BLOCKS).ok) {
-			console.log("void3d: setOutlineBlend needs FORWARD_OUTLINE_PASS_UNIFORM_LENGTH " +
+			stop("setOutlineBlend needs FORWARD_OUTLINE_PASS_UNIFORM_LENGTH " +
 				"additional uniform floats; FORWARD_OUTLINE_UNIFORM_LENGTH budgets plain create");
-			unreachable;
 		}
 		renderer.outline = ForwardOutlinePass.reserve(context);
 	}
@@ -177,9 +173,8 @@ export function setOutlineSettings(
 ): void {
 	if (renderer.closed) { stopOnClosed("setOutlineSettings"); }
 	if (!settings.valid()) {
-		console.log("void3d: setOutlineSettings needs finite straight RGBA [0,1], " +
+		stop("setOutlineSettings needs finite straight RGBA [0,1], " +
 			"pixelWidth [1,16], depthThreshold (0,1], normalThreshold [-1,1]");
-		unreachable;
 	}
 	renderer.outlineSettings = settings;
 	renderer.core.changed = true;

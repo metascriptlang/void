@@ -2,6 +2,7 @@ import { SceneDepth, noSceneDepth } from "../../particles/sceneDepth";
 import { PassState, passState, screenHasDepth, viewAlive } from "../../gpu/door";
 import { FilterMode } from "../../gpu/state";
 import { Sampler, SWAPCHAIN_LAYOUT } from "../../gpu/target";
+import { stop } from "../stop";
 import { drawScaledCopy } from "../screenFx";
 import { openScreen } from "../renderer";
 import { copyToScreen } from "../screenPass";
@@ -60,8 +61,7 @@ export function drawDepthToScreen(
 ): boolean {
 	if (renderer.closed) { stopOnClosed("drawDepthToScreen"); }
 	if (passState() != PassState.Screen) {
-		console.log("void3d: drawDepthToScreen outside a screen pass; open one with beginScreenPass");
-		unreachable;
+		stop("drawDepthToScreen outside a screen pass; open one with beginScreenPass");
 	}
 	const seen: SceneDepth = renderer.depthSeen();
 	if (seen.view == 0 || !screenHasDepth()) { return false; }

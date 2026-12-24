@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import {
 	Program,
 	ProgramKey,
@@ -165,10 +166,7 @@ function make(
 
 export function closePixelArt(renderer: PixelArtRenderer): void {
 	if (renderer.closed) { stopOnClosed("closePixelArt"); }
-	if (passState() != PassState.None) {
-		console.log("void3d: closePixelArt with a pass open; endPass ends it");
-		unreachable;
-	}
+	if (passState() != PassState.None) { stop("closePixelArt with a pass open; endPass ends it"); }
 	renderer.colorTarget.close();
 	renderer.normalTarget.close();
 	renderer.coverageTarget.close();

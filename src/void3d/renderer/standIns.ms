@@ -9,6 +9,7 @@ import {
 	destroyView,
 } from "../../gpu/door";
 import { FilterMode, Wrap } from "../../gpu/state";
+import { stop } from "../stop";
 import { Renderer } from "./state";
 
 export function makeStandIns(renderer: Renderer): void {
@@ -17,17 +18,13 @@ export function makeStandIns(renderer: Renderer): void {
 	renderer.blackCubeView = makeTextureView(renderer.blackCube);
 	renderer.blackCubeSampler = makeSampler(FilterMode.Linear, Wrap.Clamp);
 	if (renderer.blackCube == 0 || renderer.blackCubeView == 0 || renderer.blackCubeSampler == 0) {
-		console.log(
-			"void3d: the GPU refused the 1x1 black cube a pbr key reads without an environment",
-		);
-		unreachable;
+		stop("the GPU refused the 1x1 black cube a pbr key reads without an environment");
 	}
 	const clear: uint32[] = [0];
 	renderer.clearTexel = makeImage(clear, 1, 1);
 	renderer.clearTexelView = makeTextureView(renderer.clearTexel);
 	if (renderer.clearTexel == 0 || renderer.clearTexelView == 0) {
-		console.log("void3d: the GPU refused the 1x1 clear texel a lit key reads without a cookie");
-		unreachable;
+		stop("the GPU refused the 1x1 clear texel a lit key reads without a cookie");
 	}
 }
 

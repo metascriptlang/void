@@ -5,6 +5,7 @@ import {
 	endPass,
 	commit,
 } from "../../gpu/door";
+import { stop } from "../stop";
 import { Phase } from "../material";
 import { RenderTarget, Sampler, beginScreenPass } from "../../gpu/target";
 import { DrawContext, DrawItem, closePrecompile, openPrecompile } from "../draw";
@@ -114,15 +115,12 @@ function placeColours(renderer: ForwardRenderer, outlined: boolean): void {
 function requireOutlineState(renderer: ForwardRenderer): void {
 	if (!Number.isFinite(renderer.outlineBlend) ||
 		renderer.outlineBlend < 0.0 || renderer.outlineBlend > 1.0) {
-		console.log("void3d: prepareFrame needs a finite outlineBlend in [0,1]; " +
-			"setOutlineBlend validates it");
-		unreachable;
+		stop("prepareFrame needs a finite outlineBlend in [0,1]; setOutlineBlend validates it");
 	}
 	if (renderer.outlineBlend > 0.0 &&
 		(renderer.outline === null || !renderer.outlineSettings.valid())) {
-		console.log("void3d: prepareFrame needs outline holders and valid outlineSettings; " +
+		stop("prepareFrame needs outline holders and valid outlineSettings; " +
 			"setOutlineBlend and setOutlineSettings validate them");
-		unreachable;
 	}
 }
 

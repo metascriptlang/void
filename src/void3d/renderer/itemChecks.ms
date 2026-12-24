@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import {
 	Program,
 	ProgramKey,
@@ -86,9 +87,8 @@ export struct ItemsChecked {
 }
 
 function stopOnCullRows(rows: int32, items: int32): void {
-	console.log(`void3d: beginFrame got ${rows} cull rows for ${items} ` +
+	stop(`beginFrame got ${rows} cull rows for ${items} ` +
 		"items; the rows describe the items their owner's refresh wrote");
-	unreachable;
 }
 
 export function checkItems(

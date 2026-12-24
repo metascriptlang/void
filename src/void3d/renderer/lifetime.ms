@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import {
 	Preset,
 	VERTEX_UNIFORM_SLOT,
@@ -135,10 +136,7 @@ export function createDrawing(
 
 export function closeRenderer(renderer: Renderer): void {
 	if (renderer.closed) { stopOnClosed("closeRenderer"); }
-	if (passState() != PassState.None) {
-		console.log("void3d: closeRenderer with a pass open; endPass ends it");
-		unreachable;
-	}
+	if (passState() != PassState.None) { stop("closeRenderer with a pass open; endPass ends it"); }
 	const context: DrawContext = renderer.context;
 	if (!context.hasMesh(renderer.screenMesh)) { stopOnLostScreenMesh(context, renderer); }
 	const screen: int32 = renderer.screenMesh.index;
@@ -156,14 +154,12 @@ export function closeRenderer(renderer: Renderer): void {
 	const late: Result<int32, UniformError> =
 		disownRange(context.uniforms, renderer.lateFrameBlock);
 	if (!camera.ok || !light.ok || !frame.ok || !late.ok) {
-		console.log("void3d: closeRenderer found a block of its own already given back");
-		unreachable;
+		stop("closeRenderer found a block of its own already given back");
 	}
 	renderer.closed = true;
 }
 
 function stopOnLostScreenMesh(context: DrawContext, renderer: Renderer): void {
 	const holders: int32 = context.meshHolders[renderer.screenMesh.index];
-	console.log(`void3d: closeRenderer found its screen mesh released (${holders} holders)`);
-	unreachable;
+	stop(`closeRenderer found its screen mesh released (${holders} holders)`);
 }

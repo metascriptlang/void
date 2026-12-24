@@ -1,22 +1,20 @@
+import { stop } from "../stop";
 import { UniformBlock } from "../material";
 import { DrawItem } from "../draw";
 import { DirShadowMap, ShadowKind, drawShadows, carryShadows, isClosed } from "../dirShadowMap";
 import { Renderer, stopOnClosed } from "./state";
 
 function stopOnForeignShadow(): void {
-	console.log("void3d: attachShadow with a shadow map of another draw context");
-	unreachable;
+	stop("attachShadow with a shadow map of another draw context");
 }
 
 function stopOnClosedShadow(call: string): void {
-	console.log(`void3d: ${call} with a shadow map that was closed`);
-	unreachable;
+	stop(`${call} with a shadow map that was closed`);
 }
 
 function stopOnWrongShadow(call: string, found: ShadowKind): void {
-	console.log(`void3d: ${call} with a ${found.toString()} shadow map; DirShadowMap.create ` +
+	stop(`${call} with a ${found.toString()} shadow map; DirShadowMap.create ` +
 		"makes the sun's, createSpot the spot's and createCube the point's");
-	unreachable;
 }
 
 // A caster whose cut follows moving UVs reads the frame's time, as Heaps' shadow pass runs the
