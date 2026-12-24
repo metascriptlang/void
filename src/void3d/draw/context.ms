@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { SkinJoints } from "../skinJoints";
 import { MorphStore } from "../morphStore";
 import { Texture } from "../../gpu/texture";
@@ -164,8 +165,7 @@ function contextOf(uniforms: UniformPool): DrawContext {
 		samplers[i] = 0;
 	}
 	if (contextSerials == LAST_GENERATION) {
-		console.log("void3d: a DrawContext has no serial left for a new context");
-		unreachable;
+		stop("a DrawContext has no serial left for a new context");
 	}
 	contextSerials = contextSerials + 1;
 	return {
@@ -251,6 +251,5 @@ export function requireOpen(this context: DrawContext, call: string): void {
 }
 
 function stopOnClosedContext(call: string): void {
-	console.log(`void3d: ${call} on a draw context that was closed`);
-	unreachable;
+	stop(`${call} on a draw context that was closed`);
 }

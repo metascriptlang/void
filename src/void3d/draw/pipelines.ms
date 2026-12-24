@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { familyOf, programFor } from "../appMaterial";
 import {
 	VertexLayout,
@@ -66,10 +67,7 @@ class Precompile {
 let precompiling: Precompile | null = null;
 
 export function openPrecompile(budgetMs: float64): void {
-	if (precompiling !== null) {
-		console.log("void3d: openPrecompile inside a precompile frame");
-		unreachable;
-	}
+	if (precompiling !== null) { stop("openPrecompile inside a precompile frame"); }
 	let p = new Precompile();
 	p.until = performance.now() + budgetMs;
 	precompiling = p;
@@ -78,10 +76,7 @@ export function openPrecompile(budgetMs: float64): void {
 // The draws this precompile frame held back for an unbuilt pipeline.
 export function closePrecompile(): int32 {
 	const p = precompiling;
-	if (p === null) {
-		console.log("void3d: closePrecompile without openPrecompile");
-		unreachable;
-	}
+	if (p === null) { stop("closePrecompile without openPrecompile"); }
 	precompiling = null;
 	startAskedPipelines();
 	return p.held;
@@ -152,9 +147,6 @@ export function pipelineOf(
 export function appProgramOf(material: Material, key: ProgramKey): int32 {
 	const family = familyOf(material.appFamily);
 	const program: int32 = family.programFor(programRow(key));
-	if (program < 0) {
-		console.log(`void3d: appMaterial ${family.name} has no program for ${key.describe()}`);
-		unreachable;
-	}
+	if (program < 0) { stop(`appMaterial ${family.name} has no program for ${key.describe()}`); }
 	return program;
 }

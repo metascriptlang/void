@@ -7,6 +7,7 @@
 import { DOOR_BUFFER_STORAGE, doorMakeBuffer, doorUpdateBufferRangeOf } from "../gpu/doorGpu.ms";
 import { contextGeneration } from "../gpu/door";
 import { destroyBuffer } from "../gpu/draw";
+import { stop } from "./stop";
 import { MESH_INSTANCE_STRIDE } from "./draw";
 import { ItemCulls } from "./itemCull";
 import { SPARSE_UPLOAD_SHARE } from "./gpuWork";
@@ -62,8 +63,7 @@ function writeRows(resident: ResidentRows, culls: ItemCulls, first: int32, count
 	const to: int32 = (first + count) * MESH_INSTANCE_STRIDE;
 	if (doorUpdateBufferRangeOf(resident.buffer, (first as int64) * ROW_BYTES,
 		culls.worldRows[from..to]) != 1) {
-		console.log(`void3d: the kept rows' buffer refused rows ${first} to ${first + count}`);
-		unreachable;
+		stop(`the kept rows' buffer refused rows ${first} to ${first + count}`);
 	}
 	return (count as int64) * ROW_BYTES;
 }
@@ -83,10 +83,7 @@ export function uploadResidentRows(resident: ResidentRows, culls: ItemCulls): in
 		let capacity: int32 = Math.max(resident.capacity * 2, MIN_ROWS);
 		while (capacity < count) { capacity = capacity * 2; }
 		resident.buffer = doorMakeBuffer(DOOR_BUFFER_STORAGE, [], (capacity as int64) * ROW_BYTES);
-		if (resident.buffer == 0) {
-			console.log(`void3d: could not make a kept-rows buffer of ${capacity} rows`);
-			unreachable;
-		}
+		if (resident.buffer == 0) { stop(`could not make a kept-rows buffer of ${capacity} rows`); }
 		resident.capacity = capacity;
 		resident.generation = generation;
 		return writeRows(resident, culls, 0, count);

@@ -1,4 +1,5 @@
 import { Mat4 } from "../../math/math3d";
+import { stop } from "../stop";
 import { makeTransientBuffer, appendBuffer } from "../gpu3d";
 import { contextGeneration, frameIndex } from "../../gpu/door";
 import {
@@ -83,14 +84,12 @@ export function takeListRows(this context: DrawContext, count: int32): int32 {
 }
 
 function stopOnNestedList(): void {
-	console.log("void3d: stageListRows with a list already staged; endListRows ends it");
-	unreachable;
+	stop("stageListRows with a list already staged; endListRows ends it");
 }
 
 function stopOnListMismatch(at: int32, count: int32): void {
-	console.log(`void3d: draw ${at} of a staged list takes ${count} rows and the list staged ` +
+	stop(`draw ${at} of a staged list takes ${count} rows and the list staged ` +
 		"another number; draw the items stageListRows was given, in its order");
-	unreachable;
 }
 
 export function stageRows(context: DrawContext, count: int32): void {
@@ -137,9 +136,8 @@ export function appendRows(context: DrawContext, count: int32): int32 {
 	reserveStream(context, floats);
 	const offset: int32 = appendBuffer(context.rowBuffer, context.rows[0..floats]);
 	if (offset < 0) {
-		console.log(`void3d: drawItem appended ${floats} row floats past the ` +
+		stop(`drawItem appended ${floats} row floats past the ` +
 			`${context.rowFloats} its buffer holds`);
-		unreachable;
 	}
 	context.rowsUsed = context.rowsUsed + floats;
 	return offset;
@@ -152,9 +150,8 @@ export function appendSlots(context: DrawContext, slots: Readonly<Span<uint32>>)
 	reserveStream(context, count);
 	const offset: int64 = doorAppendBufferOf(context.rowBuffer, slots);
 	if (offset < 0) {
-		console.log(`void3d: appendSlots appended ${count} slots past the ` +
+		stop(`appendSlots appended ${count} slots past the ` +
 			`${context.rowFloats} words its buffer holds`);
-		unreachable;
 	}
 	context.rowsUsed = context.rowsUsed + count;
 	context.listBuffer = context.rowBuffer;
@@ -175,8 +172,7 @@ function reserveStream(context: DrawContext, floats: int32): void {
 		doom(context, context.rowBuffer, context.rowGeneration);
 		context.rowBuffer = makeTransientBuffer(size);
 		if (context.rowBuffer == 0) {
-			console.log(`void3d: drawItem could not make a row buffer of ${size} floats`);
-			unreachable;
+			stop(`drawItem could not make a row buffer of ${size} floats`);
 		}
 		context.rowGeneration = generation;
 		context.rowFloats = size;

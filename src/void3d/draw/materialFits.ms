@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { familyOf, samplerCount, textureCount } from "../appMaterial";
 import {
 	Program,
@@ -46,8 +47,7 @@ export enum MaterialError {
 }
 
 function stopOnOwnError(error: UniformError): MaterialError {
-	console.log(`void3d: addMaterial got ${error.toString()} from the uniform pool`);
-	unreachable;
+	stop(`addMaterial got ${error.toString()} from the uniform pool`);
 }
 
 export function uniformsError(error: UniformError): MaterialError {

@@ -4,6 +4,7 @@
 // has no room for; one made with `growing` appends room instead, so every offset stays, up to
 // GROWING_POOL_LIMIT floats, past which the reserve is refused the same way.
 
+import { stop } from "./stop";
 import { TypedBlock, UniformBlock, NO_UNIFORMS } from "./material";
 import { uniformSize, writeUniform } from "../shader/uniform";
 import { LAST_GENERATION, nextGeneration } from "./slots";
@@ -49,8 +50,7 @@ export function growing(this typeof UniformPool, initial: int32): UniformPool {
 
 function poolOf(capacity: int32, growable: boolean): UniformPool {
 	if (poolSerials == LAST_GENERATION) {
-		console.log("void3d: UniformPool.withCapacity has no serial left for a new pool");
-		unreachable;
+		stop("UniformPool.withCapacity has no serial left for a new pool");
 	}
 	poolSerials = poolSerials + 1;
 	let lengths: Vec<int32> = new Array(capacity);
@@ -268,10 +268,7 @@ export function liveRanges(this pool: UniformPool): int32 {
 export function closeUniformPool(pool: UniformPool): void {
 	if (pool.closed) { stopOnClosedPool("closeUniformPool"); }
 	const live: int32 = pool.liveRanges();
-	if (live > 0) {
-		console.log(`void3d: closeUniformPool with ranges still reserved: ${live}`);
-		unreachable;
-	}
+	if (live > 0) { stop(`closeUniformPool with ranges still reserved: ${live}`); }
 	pool.closed = true;
 }
 
@@ -280,11 +277,9 @@ export function isClosed(this pool: UniformPool): boolean {
 }
 
 export function stopOnFailedWrite(call: string, error: UniformError): void {
-	console.log(`void3d: ${call} could not write its uniform block: ${error.toString()}`);
-	unreachable;
+	stop(`${call} could not write its uniform block: ${error.toString()}`);
 }
 
 function stopOnClosedPool(call: string): void {
-	console.log(`void3d: ${call} on a uniform pool that was closed`);
-	unreachable;
+	stop(`${call} on a uniform pool that was closed`);
 }

@@ -5,6 +5,7 @@
 import { DOOR_BUFFER_STORAGE, doorMakeBuffer, doorUpdateBufferRangeOf } from "../gpu/doorGpu.ms";
 import { contextGeneration } from "../gpu/door";
 import { destroyBuffer } from "../gpu/draw";
+import { stop } from "./stop";
 
 export struct RowRun {
 	first: int32;
@@ -135,6 +136,5 @@ export function upload<T>(this ref rows: StoredRows<T>): int64 {
 }
 
 @noinline function stopOnRows(name: string, message: string): never {
-	console.log(`void3d: ${name}: ${message}`);
-	unreachable;
+	stop(`${name}: ${message}`);
 }

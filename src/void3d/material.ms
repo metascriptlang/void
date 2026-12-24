@@ -4,6 +4,7 @@
 // Uniform values live in the DrawContext's pool (draw.ms), a Vec<float32> allocated once;
 // a material holds the block's position in it, so materials stay plain values in a table.
 
+import { stop } from "./stop";
 import { AppMaterialFamily, blockSlot } from "./appMaterial";
 import { RenderState, Face } from "../gpu/state";
 import { MaterialKind } from "./materialKind";
@@ -138,8 +139,7 @@ function cutoutOf(program: Program): ProgramKey {
 }
 
 function stopOnNoCutout(program: Program): ProgramKey {
-	console.log(`void3d: MaterialKind.AlphaKill for ${program.toString()}, which has no cutout`);
-	unreachable;
+	stop(`MaterialKind.AlphaKill for ${program.toString()}, which has no cutout`);
 }
 
 // Material.create's default props cast and receive shadows (`shadows: true`), except
@@ -216,9 +216,8 @@ export function withSegments(
 	block: UniformBlock,
 ): Material {
 	if (block.slot != family.blockSlot()) {
-		console.log(`void3d: withSegments: ${family.name}'s block is at slot ` +
+		stop(`withSegments: ${family.name}'s block is at slot ` +
 			`${family.blockSlot()}, the block given is at ${block.slot}`);
-		unreachable;
 	}
 	return { ...material, appFamily: family.id, appBlock: block };
 }

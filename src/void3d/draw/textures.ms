@@ -2,6 +2,7 @@ import { contextGeneration } from "../../gpu/door";
 import { FilterMode, Wrap } from "../../gpu/state";
 import { Texture, TextureError } from "../../gpu/texture";
 import { ImageEntry } from "../../assets/imageLoad";
+import { stop } from "../stop";
 import { TextureMipData, TextureMipFilter } from "../textureMip";
 import { TextureData, TextureId, TextureUploadError, TextureAlpha } from "../texture";
 import { RenderTarget } from "../../gpu/target";
@@ -113,10 +114,7 @@ export function addTargetTexture(
 	mipFilter: TextureMipFilter = TextureMipFilter.None,
 ): Result<TextureId, TextureUploadError> {
 	context.requireOpen("addTargetTexture");
-	if (target.isClosed()) {
-		console.log("void3d: addTargetTexture on a render target that was closed");
-		unreachable;
-	}
+	if (target.isClosed()) { stop("addTargetTexture on a render target that was closed"); }
 	if (!target.sampled) { return Result.err(TextureUploadError.TargetNotSampled); }
 	if (target.image == 0 || target.generation != contextGeneration()) {
 		return Result.err(TextureUploadError.TargetNotAllocated);

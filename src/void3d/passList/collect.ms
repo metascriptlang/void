@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { DrawItem, localBounds } from "../draw";
 import { Material, Phase, ShadowCasting } from "../material";
 import { MeshData } from "../meshData";
@@ -177,9 +178,8 @@ export function collectVisible(
 }
 
 function stopOnRowCount(rows: int32, items: int32): void {
-	console.log(`void3d: ${rows} cull rows for ${items} items; the rows describe the items their ` +
+	stop(`${rows} cull rows for ${items} items; the rows describe the items their ` +
 		"owner's refresh wrote");
-	unreachable;
 }
 
 // collectVisible over `culls`, the rows its items' owner wrote (itemCull.ms): a row with a sphere

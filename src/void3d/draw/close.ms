@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { releaseSkinJoints } from "../skinJoints";
 import { releaseMorphs } from "../morphStore";
 import { PassState, contextGeneration, passState } from "../../gpu/door";
@@ -10,10 +11,7 @@ import { closeSamplers } from "./samplers";
 
 export function closeContext(context: DrawContext): void {
 	context.requireOpen("closeContext");
-	if (passState() != PassState.None) {
-		console.log("void3d: closeContext with a pass open; endPass ends it");
-		unreachable;
-	}
+	if (passState() != PassState.None) { stop("closeContext with a pass open; endPass ends it"); }
 	const meshes: int32 = context.liveMeshes();
 	const materials: int32 = context.liveMaterials();
 	const textures: int32 = context.liveTextures();
@@ -43,9 +41,8 @@ function stopOnLiveHolds(
 	for (const pinned of context.meshPins) { pins = pins + pinned; }
 	for (const pinned of context.materialPins) { pins = pins + pinned; }
 	for (const pinned of context.texturePins) { pins = pins + pinned; }
-	console.log(
-		`void3d: closeContext with holds still live: meshes ${meshes}, materials ${materials}, ` +
+	stop(
+		`closeContext with holds still live: meshes ${meshes}, materials ${materials}, ` +
 		`textures ${textures}, uniform ranges ${ranges}, pins ${pins}`,
 	);
-	unreachable;
 }

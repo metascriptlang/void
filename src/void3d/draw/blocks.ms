@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { applyUniforms, uniformStamp, ProgramKey, Preset } from "../gpu3d";
 import { UNIFORM_SLOTS } from "../../gpu/door";
 import { UniformBlock, TypedBlock, NO_UNIFORMS } from "../material";
@@ -127,13 +128,11 @@ export function applyBlockHead(
 }
 
 function stopOnShortBlock(program: ProgramKey, block: UniformBlock, declared: int32): void {
-	console.log(`void3d: ${program.describe()} reads ${declared} floats of slot ${block.slot} ` +
+	stop(`${program.describe()} reads ${declared} floats of slot ${block.slot} ` +
 		`and its material's block holds ${block.length}`);
-	unreachable;
 }
 
 function stopOnLongBlock(program: ProgramKey, block: UniformBlock, declared: int32): void {
-	console.log(`void3d: ${program.describe()} reads ${declared} floats of slot ${block.slot}, ` +
+	stop(`${program.describe()} reads ${declared} floats of slot ${block.slot}, ` +
 		`so a block of ${block.length} is not its own; only a shadow caster takes a head`);
-	unreachable;
 }

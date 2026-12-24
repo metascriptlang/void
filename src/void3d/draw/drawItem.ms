@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { AppMaterialFamily, familyOf, slotIn } from "../appMaterial";
 import { writePalette } from "../skinPalette";
 import {
@@ -47,61 +48,51 @@ import { takeListRows, stageRows, writeItemRow, appendRows } from "./rows";
 import { precompiled, pipelineOf, appProgramOf } from "./pipelines";
 
 function stopOnSharedPalette(program: ProgramKey): void {
-	console.log(`void3d: drawItem batches skins on ${program.describe()}, which reads one ` +
+	stop(`drawItem batches skins on ${program.describe()}, which reads one ` +
 		"palette block a draw; only the joint-storage program reads a palette per instance");
-	unreachable;
 }
 
 function stopOnNoJointBuffer(program: ProgramKey): void {
-	console.log(`void3d: drawItem draws ${program.describe()} with no joint buffer; ` +
+	stop(`drawItem draws ${program.describe()} with no joint buffer; ` +
 		"beginFrame uploads the joints of the skins bound to the context");
-	unreachable;
 }
 
 function stopOnUntakenInstances(program: ProgramKey, layout: VertexLayout): void {
-	console.log(`void3d: drawItem draws ${program.describe()} on a ${layout.toString()} ` +
+	stop(`drawItem draws ${program.describe()} on a ${layout.toString()} ` +
 		"mesh with instances it does not take");
-	unreachable;
 }
 
 function stopOnAlphaMismatch(program: ProgramKey, alpha: TextureAlpha): void {
-	console.log(`void3d: drawItem draws ${program.describe()} for a ${alpha.toString()} ` +
+	stop(`drawItem draws ${program.describe()} for a ${alpha.toString()} ` +
 		"material or texture; premultiplied input needs a premultiplied program, straight a " +
 		"straight one");
-	unreachable;
 }
 
 // A float picture keeps its own values only as data texels, and is encoded as a colour otherwise.
 function stopOnFloatRole(texture: TextureId, colour: boolean): void {
-	console.log(`void3d: drawItem reads float texture ${texture.index} as ` +
+	stop(`drawItem reads float texture ${texture.index} as ` +
 		`${colour ? "a colour" : "data"}; add it with dataTexels ${colour ? "false" : "true"}`);
-	unreachable;
 }
 
 function stopOnUnheldItem(): void {
-	console.log("void3d: drawItem on an item its context does not hold; beginFrame refuses one");
-	unreachable;
+	stop("drawItem on an item its context does not hold; beginFrame refuses one");
 }
 
 function stopOnPendingMesh(): void {
-	console.log("void3d: drawItem on a dynamic mesh whose vertices were not uploaded; " +
+	stop("drawItem on a dynamic mesh whose vertices were not uploaded; " +
 		"beginFrame uploads them, so this frame changed the mesh after it began");
-	unreachable;
 }
 
 function stopOnUnheldBlock(slot: int32): void {
-	console.log(`void3d: drawItem with a block at slot ${slot} its context does not hold`);
-	unreachable;
+	stop(`drawItem with a block at slot ${slot} its context does not hold`);
 }
 
 function stopOnReplacedBlock(): void {
-	console.log("void3d: drawItem with a material whose block is not the one it was added with");
-	unreachable;
+	stop("drawItem with a material whose block is not the one it was added with");
 }
 
 function stopOnReplacedTexture(): void {
-	console.log("void3d: drawItem with a material whose texture is not the one it was added with");
-	unreachable;
+	stop("drawItem with a material whose texture is not the one it was added with");
 }
 
 // One item into the current pass, whose attachments match `targets`, drawn with `program`:
@@ -199,9 +190,7 @@ export function drawKeptBatch(
 }
 
 function stopOnMixedBatch(at: int32): void {
-	console.log(`void3d: drawBatchWith item ${at} differs from the first in more than its world ` +
-		"matrix");
-	unreachable;
+	stop(`drawBatchWith item ${at} differs from the first in more than its world matrix`);
 }
 
 // One draw of `item`'s mesh, material and range, over the `staged` rows stageRows holds (or the
@@ -300,8 +289,7 @@ function requireDrawable(
 ): void {
 	if (!item.validRange(context.logicalElementCount(item.mesh.index)) ||
 		!item.validSkin(program)) {
-		console.log("void3d: drawItem with invalid skin pose or element range");
-		unreachable;
+		stop("drawItem with invalid skin pose or element range");
 	}
 	if (!item.validInstances(context, program)) { stopOnUntakenInstances(program, mesh.layout); }
 	if (staged > 1 && program.skinned && !program.jointStorage) { stopOnSharedPalette(program); }
@@ -354,8 +342,7 @@ function bindRows(
 	if (run !== null) {
 		if (context.meshStorage[run.stream.index] == VertexStorage.Pending &&
 			!uploadKeptRows(context, run.stream.index)) {
-			console.log("void3d: drawItem could not upload a remade instance stream's kept rows");
-			unreachable;
+			stop("drawItem could not upload a remade instance stream's kept rows");
 		}
 		const stream: GpuMesh = context.meshes[run.stream.index];
 		bindItem(context, mesh, stream.instanceBuffer, run.first * MESH_INSTANCE_STRIDE * 4,
@@ -430,7 +417,6 @@ function drawElements(
 }
 
 function stopOnIndirectShape(): never {
-	console.log("void3d: a stream a compute pass writes draws a whole indexed mesh; this node's " +
+	stop("a stream a compute pass writes draws a whole indexed mesh; this node's " +
 		"mesh has no index buffer or draws a range of it");
-	unreachable;
 }

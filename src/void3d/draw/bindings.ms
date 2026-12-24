@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { familyOf, samplersIn, viewsIn } from "../appMaterial";
 import {
 	VertexLayout,
@@ -83,8 +84,7 @@ export function makeTextureStandIns(context: DrawContext): void {
 		generation: generation,
 	};
 	if (made.whiteView == 0 || made.flatNormalView == 0 || made.sampler == 0) {
-		console.log("void3d: the GPU refused the 1x1 texels a material without a texture reads");
-		unreachable;
+		stop("the GPU refused the 1x1 texels a material without a texture reads");
 	}
 	context.standIns = made;
 }
@@ -262,15 +262,13 @@ function viewAt(this context: DrawContext, index: int32): uint32 {
 }
 
 function stopOnFeedbackTarget(index: int32): void {
-	console.log(`void3d: drawItem samples texture ${index} from the render target this pass ` +
+	stop(`drawItem samples texture ${index} from the render target this pass ` +
 		"draws into; end the pass that writes it first");
-	unreachable;
 }
 
 function stopOnClosedTargetTexture(index: int32): void {
-	console.log(`void3d: drawItem samples texture ${index}, a render target that was ` +
+	stop(`drawItem samples texture ${index}, a render target that was ` +
 		"closed; release the materials that sample it first");
-	unreachable;
 }
 
 export function textureReady(this context: DrawContext, index: int32): boolean {

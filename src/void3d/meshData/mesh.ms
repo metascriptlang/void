@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { Bounds3D } from "../bounds";
 
 // position(3) + normal(3) + rgba(4), the `Lit` vertex layout in vertexLayouts.ms.
@@ -108,10 +109,7 @@ export function withUvs(this typeof MeshData): MeshData {
 }
 
 @inline export function indexCount(this data: Readonly<MeshData>): int32 {
-	if (!data.validIndexStorage()) {
-		console.log("void3d: MeshData has mixed or oversized index storage");
-		unreachable;
-	}
+	if (!data.validIndexStorage()) { stop("MeshData has mixed or oversized index storage"); }
 	if (data.wideIndices !== null) { return data.wideIndices.length as int32; }
 	return data.indices.length as int32;
 }

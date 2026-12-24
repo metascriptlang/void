@@ -7,6 +7,7 @@
 // a palette swap (day/night, a season, a faded look) rewrites pixels and touches no pipeline,
 // and the image is rebuilt from `pixels` after a context loss.
 
+import { stop } from "./stop";
 import { makeDynamicImage, updateImage, destroyImage } from "./gpu3d";
 import {
 	PassState,
@@ -202,10 +203,7 @@ export function releaseGpu(lut: PaletteLut): void {
 
 export function closePalette(lut: PaletteLut): void {
 	if (lut.closed) { stopOnClosed("closePalette"); }
-	if (passState() != PassState.None) {
-		console.log("void3d: closePalette with a pass open; endPass ends it");
-		unreachable;
-	}
+	if (passState() != PassState.None) { stop("closePalette with a pass open; endPass ends it"); }
 	releaseGpu(lut);
 	lut.closed = true;
 }
@@ -215,6 +213,5 @@ export function isClosed(this lut: PaletteLut): boolean {
 }
 
 function stopOnClosed(call: string): void {
-	console.log(`void3d: ${call} on a palette table that was closed`);
-	unreachable;
+	stop(`${call} on a palette table that was closed`);
 }

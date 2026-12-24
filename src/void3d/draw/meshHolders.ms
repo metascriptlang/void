@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { MeshData } from "../meshData";
 import { claim, vacate } from "../slots";
 import { GpuMesh, VACANT_MESH } from "./gpuMesh";
@@ -134,8 +135,7 @@ export function meshPinned(this context: DrawContext, id: MeshId): int32 {
 export function tallyMeshPin(context: DrawContext, id: MeshId): boolean {
 	context.requireOpen("tallyMeshPin");
 	if (!context.issuedMesh(id)) {
-		console.log("void3d: tallyMeshPin through a context that did not issue the mesh");
-		unreachable;
+		stop("tallyMeshPin through a context that did not issue the mesh");
 	}
 	if (!context.hasMesh(id)) { return true; }
 	context.meshTally[id.index] = context.meshTally[id.index] + 1;

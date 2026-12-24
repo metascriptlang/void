@@ -9,6 +9,7 @@ import {
 import { PipelineCache, IndexType, pipelineFor as pipelineForIds } from "../../gpu/pipeline";
 import { RenderState } from "../../gpu/state";
 import { TargetLayout } from "../../gpu/target";
+import { stop } from "../stop";
 import { gpu3dShaderModule } from "../programModules.ms";
 import { programModuleFor } from "../programIr.ms";
 import { ShaderTarget } from "../../shader/layout";
@@ -109,8 +110,7 @@ function indexPrograms(): ProgramRows {
 	const sorted: Result<ProgramRows, ProgramTableFault> = programRowsOf(PROGRAM_KEYS);
 	if (sorted.ok) { return sorted.value; }
 	const twice: string = sorted.error.twice ? " twice" : "";
-	console.log(`void3d: programTableData.ms declares key ${sorted.error.key}${twice}`);
-	unreachable;
+	stop(`programTableData.ms declares key ${sorted.error.key}${twice}`);
 }
 
 const programRows: ProgramRows = indexPrograms();
@@ -120,8 +120,7 @@ export function declares(key: ProgramKey): boolean {
 }
 
 function stopOnUndeclared(this key: ProgramKey): int32 {
-	console.log(`void3d: no program declared for ${key.describe()} (src/void3d/programKeys.txt)`);
-	unreachable;
+	stop(`no program declared for ${key.describe()} (src/void3d/programKeys.txt)`);
 }
 
 let askedKey: int32 = -1;

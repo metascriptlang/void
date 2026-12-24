@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import {
 	ProgramKey,
 	MOVING_UV_MATRIX,
@@ -32,10 +33,7 @@ import { PbrProperties, PbrResponseError, PBR_DEFAULT_REFLECTANCE } from "../pbr
 // no dissolve, the material colour white, and every other float 0; the caller sets its own
 // values over it.
 export function movingDefaults(key: ProgramKey): Vec<float32> {
-	if (!key.moves()) {
-		console.log(`void3d: movingDefaults for ${key.describe()}, which does not move`);
-		unreachable;
-	}
+	if (!key.moves()) { stop(`movingDefaults for ${key.describe()}, which does not move`); }
 	let values: Vec<float32> = new Array(uniformBlockLength(key, MATERIAL_UNIFORM_SLOT));
 	const base: int32 = movingBase(key);
 	for (let i = 0; i < 4; i++) { values[MATERIAL_COLOR + i] = 1.0; }
@@ -55,10 +53,7 @@ export function pbrBlock(
 	key: ProgramKey,
 	properties: PbrProperties,
 ): Result<Vec<float32>, PbrResponseError> {
-	if (!key.pbr) {
-		console.log(`void3d: pbrBlock for ${key.describe()}, which is not pbr`);
-		unreachable;
-	}
+	if (!key.pbr) { stop(`pbrBlock for ${key.describe()}, which is not pbr`); }
 	const checked: PbrProperties = try PbrProperties.heapsValues(
 		properties.metalness, properties.roughness, properties.occlusion,
 	);
@@ -85,9 +80,8 @@ export function appendColorTransform(
 ): void {
 	const base: int32 = colorTransformBase(key);
 	if (!key.colorTransform || (values.length as int32) != base) {
-		console.log(`void3d: appendColorTransform for ${key.describe()} over ` +
+		stop(`appendColorTransform for ${key.describe()} over ` +
 			`${values.length} floats, not its block of ${base}`);
-		unreachable;
 	}
 	for (let i = 0; i < COLOR_TRANSFORM_LENGTH; i++) { values.push(0.0); }
 	matrix.writeTo(values, base + COLOR_TRANSFORM_MATRIX);
@@ -102,9 +96,8 @@ export function appendColorTransform(
 export function appendLodBias(ref values: Vec<float32>, key: ProgramKey, levels: float32): void {
 	const base: int32 = lodBiasBase(key);
 	if (!key.lodBias || (values.length as int32) != base) {
-		console.log(`void3d: appendLodBias for ${key.describe()} over ` +
+		stop(`appendLodBias for ${key.describe()} over ` +
 			`${values.length} floats, not its block of ${base}`);
-		unreachable;
 	}
 	for (let i = 0; i < LOD_BIAS_LENGTH; i++) { values.push(0.0); }
 	values[base + LOD_BIAS_VALUE] = levels;
@@ -122,9 +115,8 @@ export function appendForwardSpecular(
 ): void {
 	const base: int32 = forwardSpecularBase(key);
 	if (!key.forwardSpecular || (values.length as int32) != base) {
-		console.log(`void3d: appendForwardSpecular for ${key.describe()} over ` +
+		stop(`appendForwardSpecular for ${key.describe()} over ` +
 			`${values.length} floats, not its block of ${base}`);
-		unreachable;
 	}
 	for (let i = 0; i < FORWARD_SPECULAR_LENGTH; i++) { values.push(0.0); }
 	values[base + FORWARD_SPECULAR_COLOR] = color.x * amount;

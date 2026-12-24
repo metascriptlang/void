@@ -1,3 +1,4 @@
+import { stop } from "./stop";
 import { Program } from "./program";
 export {
 	MATERIAL_UNIFORM_SLOT,
@@ -167,8 +168,7 @@ export function of(this typeof ProgramKey, program: Program): ProgramKey {
 }
 
 function stopOnFeature(this key: ProgramKey, feature: string): ProgramKey {
-	console.log(`void3d: ${key.describe()} has no ${feature} variant`);
-	unreachable;
+	stop(`${key.describe()} has no ${feature} variant`);
 }
 
 export function withPremultiplied(this key: ProgramKey): ProgramKey {
