@@ -1,0 +1,187 @@
+# h3d.scene.Skin.DynamicJointData against src/void3d/dynamicJoints.ms: a body whose three joints swing
+# behind it, moved, turned and scaled frame by frame, read back as each joint's world matrix.
+#
+# No expected answer here; `sh scripts/oracle.sh regen tests/oracle/dynamicJoint3d.cases` replays the
+# Haxe side through real Heaps. A frame is [dt, body x, body y, body turn]. The first frame steps, as
+# Skin.accumulator starts at one step.
+#
+# lib: heaps format
+# haxe-prelude: import h3d.anim.Skin.Joint;
+# haxe-prelude: import h3d.anim.Skin.DynamicJoint;
+# haxe-prelude: class H {
+# haxe-prelude: 	public static function place(x: Float, y: Float, z: Float, turn: Float): h3d.Matrix {
+# haxe-prelude: 		var m = new h3d.Matrix(); m.initRotation(0, 0, turn);
+# haxe-prelude: 		m._41 = x; m._42 = y; m._43 = z;
+# haxe-prelude: 		return m;
+# haxe-prelude: 	}
+# haxe-prelude: 	public static function swing(force: Float, resistance: Float, damping: Float, stiffness: Float, slackness: Float): DynamicJoint {
+# haxe-prelude: 		var j = new DynamicJoint();
+# haxe-prelude: 		j.globalForce = new h3d.Vector(0, 0, force);
+# haxe-prelude: 		j.resistance = resistance; j.damping = damping; j.stiffness = stiffness; j.slackness = slackness;
+# haxe-prelude: 		return j;
+# haxe-prelude: 	}
+# haxe-prelude: 	public static function run(swings: Array<DynamicJoint>, frames: Array<Float>, scale: Float, sway: Float): Array<Float> {
+# haxe-prelude: 		var root = new Joint();
+# haxe-prelude: 		var all: Array<Joint> = [root];
+# haxe-prelude: 		root.defMat = place(0, 0.5, 0, 0.2);
+# haxe-prelude: 		for (j in swings) { j.parent = all[all.length - 1]; j.parent.subs.push(j); j.defMat = place(0.1, 1, 0.2, 0.15); all.push(j); }
+# haxe-prelude: 		for (i in 0...all.length) { all[i].index = i; all[i].name = "j" + i; }
+# haxe-prelude: 		var data = new h3d.anim.Skin("s", 0, 3);
+# haxe-prelude: 		data.setJoints(all, [root]);
+# haxe-prelude: 		@:privateAccess data.boundJoints = [];
+# haxe-prelude: 		var skin = new h3d.scene.Skin(null);
+# haxe-prelude: 		skin.setSkinData(data, false);
+# haxe-prelude: 		skin.setScale(scale);
+# haxe-prelude: 		var i = 0;
+# haxe-prelude: 		while (i < frames.length) {
+# haxe-prelude: 			hxd.Timer.dt = frames[i]; hxd.Timer.frameCount++;
+# haxe-prelude: 			skin.setPosition(frames[i + 1], frames[i + 2], 0);
+# haxe-prelude: 			skin.setRotation(0, 0, frames[i + 3]);
+# haxe-prelude: 			for (j in swings) if (j.additive) skin.setJointRelPosition(j.name, place(0.1, 1, 0.2, 0.15 + sway * i));
+# haxe-prelude: 			skin.getAbsPos();
+# haxe-prelude: 			@:privateAccess { skin.jointsUpdated = true; skin.syncJoints(); }
+# haxe-prelude: 			i += 4;
+# haxe-prelude: 		}
+# haxe-prelude: 		var out: Array<Float> = [];
+# haxe-prelude: 		for (j in all) {
+# haxe-prelude: 			var m = @:privateAccess skin.jointsData[j.index].currentAbsPos;
+# haxe-prelude: 			for (v in [m._11, m._12, m._13, m._21, m._22, m._23, m._41, m._42, m._43]) out.push(v);
+# haxe-prelude: 		}
+# haxe-prelude: 		return out;
+# haxe-prelude: 	}
+# haxe-prelude: 	public static function moved(count: Int, dt: Float): Array<Float> {
+# haxe-prelude: 		var frames: Array<Float> = [];
+# haxe-prelude: 		for (i in 0...count) { frames.push(dt); frames.push(i * 0.05); frames.push(i % 7 * 0.02); frames.push(i * 0.03); }
+# haxe-prelude: 		return frames;
+# haxe-prelude: 	}
+# haxe-prelude: }
+#
+# ms-prelude: import { vec3, eulerQuat } from "../../../src/math/math3d";
+# ms-prelude: import { DrawContext } from "../../../src/void3d/draw";
+# ms-prelude: import {
+# ms-prelude: 	Scene3D, NodeId3D, Transform3D, addGroup, setAnimatedLocal, setLocal, syncWorld,
+# ms-prelude: } from "../../../src/void3d/scene";
+# ms-prelude: import { DynamicJoint, DynamicJoints } from "../../../src/void3d/dynamicJoints";
+# ms-prelude:
+# ms-prelude: function emit(id: string, values: Readonly<Span<float32>>): void {
+# ms-prelude: 	let line = `CASE ${id}`;
+# ms-prelude: 	for (const value of values) { line = `${line} ${value}`; }
+# ms-prelude: 	console.log(line);
+# ms-prelude: }
+# ms-prelude: function place(x: float32, y: float32, z: float32, turn: float32): Transform3D {
+# ms-prelude: 	return { position: vec3(x, y, z), rotation: eulerQuat(0.0, 0.0, turn), scale: vec3(1.0, 1.0, 1.0) };
+# ms-prelude: }
+# ms-prelude: const NOWHERE: NodeId3D = { scene: 0, index: -1, generation: 0 };
+# ms-prelude: function swing(force: float32, resistance: float32, damping: float32, stiffness: float32, slackness: float32): DynamicJoint {
+# ms-prelude: 	return {
+# ms-prelude: 		...DynamicJoint.on(NOWHERE), globalForce: vec3(0.0, 0.0, force), resistance: resistance,
+# ms-prelude: 		damping: damping, stiffness: stiffness, slackness: slackness,
+# ms-prelude: 	};
+# ms-prelude: }
+# ms-prelude: function run(swings: Vec<DynamicJoint>, frames: Vec<float32>, scale: float32, sway: float32): Vec<float32> {
+# ms-prelude: 	let scene: Scene3D = Scene3D.create(DrawContext.withUniformCapacity(0));
+# ms-prelude: 	const body = addGroup(scene, scene.rootId(), Transform3D.identity());
+# ms-prelude: 	let nodes: Vec<NodeId3D> = [addGroup(scene, body, place(0.0, 0.5, 0.0, 0.2))];
+# ms-prelude: 	let joints: Vec<DynamicJoint> = [];
+# ms-prelude: 	for (const each of swings) {
+# ms-prelude: 		nodes.push(addGroup(scene, nodes[nodes.length - 1], place(0.1, 1.0, 0.2, 0.15)));
+# ms-prelude: 		joints.push({ ...each, node: nodes[nodes.length - 1] });
+# ms-prelude: 	}
+# ms-prelude: 	const made = DynamicJoints.create(scene, joints);
+# ms-prelude: 	if (!made.ok) { unreachable; }
+# ms-prelude: 	for (let i = 0; i < frames.length; i += 4) {
+# ms-prelude: 		setLocal(scene, body, {
+# ms-prelude: 			...place(frames[i + 1], frames[i + 2], 0.0, frames[i + 3]), scale: vec3(scale, scale, scale),
+# ms-prelude: 		});
+# ms-prelude: 		for (const joint of joints) {
+# ms-prelude: 			if (joint.additive) { setAnimatedLocal(scene, joint.node, place(0.1, 1.0, 0.2, 0.15 + sway * (i as float32))); }
+# ms-prelude: 		}
+# ms-prelude: 		const moved = made.value.advance(frames[i]);
+# ms-prelude: 		if (!moved.ok) { unreachable; }
+# ms-prelude: 	}
+# ms-prelude: 	const _synced: int32 = syncWorld(scene);
+# ms-prelude: 	let out: Vec<float32> = [];
+# ms-prelude: 	for (const node of nodes) {
+# ms-prelude: 		const m = scene.worlds[node.index];
+# ms-prelude: 		for (const v of [m.m11, m.m12, m.m13, m.m21, m.m22, m.m23, m.m41, m.m42, m.m43]) { out.push(v); }
+# ms-prelude: 	}
+# ms-prelude: 	return out;
+# ms-prelude: }
+# ms-prelude: function moved(count: int32, dt: float32): Vec<float32> {
+# ms-prelude: 	let frames: Vec<float32> = [];
+# ms-prelude: 	for (let i = 0; i < count; i++) {
+# ms-prelude: 		frames.push(dt); frames.push((i as float32) * 0.05); frames.push(((i % 7) as float32) * 0.02);
+# ms-prelude: 		frames.push((i as float32) * 0.03);
+# ms-prelude: 	}
+# ms-prelude: 	return frames;
+# ms-prelude: }
+
+# One frame: the joints start where they stand and take one step.
+case first-frame tol=2e-4
+haxe> var firstframeS = [H.swing(-0.5,0.2,0.1,0.1,0), H.swing(-0.5,0.2,0.1,0.1,0), H.swing(-0.5,0.2,0.1,0.1,0)];
+haxe> emit("first-frame", H.run(firstframeS, H.moved(1, 0.016), 1, 0));
+ms> let firstframeS: Vec<DynamicJoint> = [swing(-0.5, 0.2, 0.1, 0.1, 0.0), swing(-0.5, 0.2, 0.1, 0.1, 0.0), swing(-0.5, 0.2, 0.1, 0.1, 0.0)];
+ms> emit("first-frame", run(firstframeS, moved(1, 0.016), 1.0, 0.0));
+
+# A step a frame, long enough for the tail to bend.
+case one-step-a-frame tol=2e-4
+haxe> var onestepaframeS = [H.swing(-0.5,0.2,0.1,0.1,0), H.swing(-0.5,0.2,0.1,0.1,0), H.swing(-0.5,0.2,0.1,0.1,0)];
+haxe> emit("one-step-a-frame", H.run(onestepaframeS, H.moved(30, 0.0167), 1, 0));
+ms> let onestepaframeS: Vec<DynamicJoint> = [swing(-0.5, 0.2, 0.1, 0.1, 0.0), swing(-0.5, 0.2, 0.1, 0.1, 0.0), swing(-0.5, 0.2, 0.1, 0.1, 0.0)];
+ms> emit("one-step-a-frame", run(onestepaframeS, moved(30, 0.0167), 1.0, 0.0));
+
+# Twice as many frames as steps: half of them show the way between two steps.
+case two-frames-a-step tol=2e-4
+haxe> var twoframesastepS = [H.swing(-0.5,0.2,0.1,0.1,0), H.swing(-0.5,0.2,0.1,0.1,0), H.swing(-0.5,0.2,0.1,0.1,0)];
+haxe> emit("two-frames-a-step", H.run(twoframesastepS, H.moved(45, 0.0084), 1, 0));
+ms> let twoframesastepS: Vec<DynamicJoint> = [swing(-0.5, 0.2, 0.1, 0.1, 0.0), swing(-0.5, 0.2, 0.1, 0.1, 0.0), swing(-0.5, 0.2, 0.1, 0.1, 0.0)];
+ms> emit("two-frames-a-step", run(twoframesastepS, moved(45, 0.0084), 1.0, 0.0));
+
+# A frame of three steps: Heaps takes one.
+case slow-frames tol=2e-4
+haxe> var slowframesS = [H.swing(-0.5,0.2,0.1,0.1,0), H.swing(-0.5,0.2,0.1,0.1,0), H.swing(-0.5,0.2,0.1,0.1,0)];
+haxe> emit("slow-frames", H.run(slowframesS, H.moved(20, 0.05), 1, 0));
+ms> let slowframesS: Vec<DynamicJoint> = [swing(-0.5, 0.2, 0.1, 0.1, 0.0), swing(-0.5, 0.2, 0.1, 0.1, 0.0), swing(-0.5, 0.2, 0.1, 0.1, 0.0)];
+ms> emit("slow-frames", run(slowframesS, moved(20, 0.05), 1.0, 0.0));
+
+# Joints that keep the shape.
+case stiff tol=2e-4
+haxe> var stiffS = [H.swing(-0.5,0.2,0.1,0.6,0), H.swing(-0.5,0.2,0.1,0.6,0), H.swing(-0.5,0.2,0.1,0.6,0)];
+haxe> emit("stiff", H.run(stiffS, H.moved(25, 0.0167), 1, 0));
+ms> let stiffS: Vec<DynamicJoint> = [swing(-0.5, 0.2, 0.1, 0.6, 0.0), swing(-0.5, 0.2, 0.1, 0.6, 0.0), swing(-0.5, 0.2, 0.1, 0.6, 0.0)];
+ms> emit("stiff", run(stiffS, moved(25, 0.0167), 1.0, 0.0));
+
+# Joints that may leave their length.
+case slack tol=2e-4
+haxe> var slackS = [H.swing(-0.5,0.2,0.1,0.1,0.5), H.swing(-0.5,0.2,0.1,0.1,0.5), H.swing(-0.5,0.2,0.1,0.1,0.5)];
+haxe> emit("slack", H.run(slackS, H.moved(25, 0.0167), 1, 0));
+ms> let slackS: Vec<DynamicJoint> = [swing(-0.5, 0.2, 0.1, 0.1, 0.5), swing(-0.5, 0.2, 0.1, 0.1, 0.5), swing(-0.5, 0.2, 0.1, 0.1, 0.5)];
+ms> emit("slack", run(slackS, moved(25, 0.0167), 1.0, 0.0));
+
+# A force along z that the joints hardly withstand.
+case heavy tol=2e-4
+haxe> var heavyS = [H.swing(-4,0,0.05,0.02,0.2), H.swing(-4,0,0.05,0.02,0.2), H.swing(-4,0,0.05,0.02,0.2)];
+haxe> emit("heavy", H.run(heavyS, H.moved(40, 0.0167), 1, 0));
+ms> let heavyS: Vec<DynamicJoint> = [swing(-4.0, 0.0, 0.05, 0.02, 0.2), swing(-4.0, 0.0, 0.05, 0.02, 0.2), swing(-4.0, 0.0, 0.05, 0.02, 0.2)];
+ms> emit("heavy", run(heavyS, moved(40, 0.0167), 1.0, 0.0));
+
+# Under a body of twice the size.
+case scaled-body tol=4e-4
+haxe> var scaledbodyS = [H.swing(-0.5,0.2,0.1,0.1,0), H.swing(-0.5,0.2,0.1,0.1,0), H.swing(-0.5,0.2,0.1,0.1,0)];
+haxe> emit("scaled-body", H.run(scaledbodyS, H.moved(25, 0.0167), 2, 0));
+ms> let scaledbodyS: Vec<DynamicJoint> = [swing(-0.5, 0.2, 0.1, 0.1, 0.0), swing(-0.5, 0.2, 0.1, 0.1, 0.0), swing(-0.5, 0.2, 0.1, 0.1, 0.0)];
+ms> emit("scaled-body", run(scaledbodyS, moved(25, 0.0167), 2.0, 0.0));
+
+# The middle joint does not move along its parent's x and z.
+case locked-axes tol=2e-4
+haxe> var lockedaxesS = [H.swing(-0.5,0.2,0.1,0.1,0), H.swing(-0.5,0.2,0.1,0.1,0), H.swing(-0.5,0.2,0.1,0.1,0)]; lockedaxesS[1].lockAxis = new h3d.Vector(1, 0, 1);
+haxe> emit("locked-axes", H.run(lockedaxesS, H.moved(25, 0.0167), 1, 0));
+ms> let lockedaxesS: Vec<DynamicJoint> = [swing(-0.5, 0.2, 0.1, 0.1, 0.0), swing(-0.5, 0.2, 0.1, 0.1, 0.0), swing(-0.5, 0.2, 0.1, 0.1, 0.0)]; lockedaxesS[1].lockX = true; lockedaxesS[1].lockZ = true;
+ms> emit("locked-axes", run(lockedaxesS, moved(25, 0.0167), 1.0, 0.0));
+
+# A last joint that swings from its animated pose.
+case additive tol=2e-4
+haxe> var additiveS = [H.swing(-0.5,0.2,0.1,0.1,0), H.swing(-0.5,0.2,0.1,0.1,0), H.swing(-0.5,0.2,0.1,0.1,0)]; additiveS[2].additive = true;
+haxe> emit("additive", H.run(additiveS, H.moved(25, 0.0167), 1, 0.004));
+ms> let additiveS: Vec<DynamicJoint> = [swing(-0.5, 0.2, 0.1, 0.1, 0.0), swing(-0.5, 0.2, 0.1, 0.1, 0.0), swing(-0.5, 0.2, 0.1, 0.1, 0.0)]; additiveS[2].additive = true;
+ms> emit("additive", run(additiveS, moved(25, 0.0167), 1.0, 0.004));
