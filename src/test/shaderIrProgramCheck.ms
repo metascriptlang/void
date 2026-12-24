@@ -165,10 +165,10 @@ test "void2d programs reflect as their committed descriptors" {
 		blurShaderModule()) == "";
 }
 
-test "a field of the wrong JSON kind is an error, not a zero" {
+test "a field of the wrong kind is an error, not a zero" {
 	const m = irFromText("[[],[],[],[],[],[],[[\"main\",\"vertex\",0,[]]],[],[]]");
 	assert !m.ok;
-	if (!m.ok) { assert m.error == "irText: a field is not an integer (JSON kind 3)"; }
+	if (!m.ok) { assert m.error == "irText: expected an integer at byte 28"; }
 }
 
 test "descriptorSource prints a binding's keys in the descriptor's order" {

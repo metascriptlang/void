@@ -4,7 +4,6 @@
 // (~/metascript/.inbox/compiler/2026-10-28-macro-json-stringify-undefined-json-value-of.md)
 // and an enum's toString() is its ordinal.
 
-import { JsonKind, JsonValue, parseJson } from "std/serialize/json";
 import {
 	Access,
 	AssignOp,
@@ -173,245 +172,291 @@ export function irText(m: ShaderModule): string {
 	]);
 }
 
+// The module is read straight from the text, with no tree of it in between, as Heaps reads a compiled
+// shader (hxsl/Serializer.hx:25-36, 489 @61ac399b).
 class Reader {
-	errors: string[] = [];
+	text: string;
+	at: int32 = 0;
+	first: boolean = true;
+	error: string = "";
+
+	constructor(text: string) { this.text = text; }
 }
 
-function fieldsOf(r: Reader, v: JsonValue, count: int32, what: string): JsonValue[] {
-	if (v == null || v.kind != JsonKind.Array || v.items.length != count) {
-		r.errors.push("irText: a " + what + " is not a record of " + String(count) + " fields");
-		return [];
+function wrong(r: Reader, expected: string): void {
+	if (r.error == "") { r.error = `irText: expected ${expected} at byte ${r.at}`; }
+}
+
+function take(r: Reader, byte: int32, expected: string): void {
+	if (r.text.byteAt(r.at) == byte) { r.at++; } else { wrong(r, expected); }
+}
+
+function separate(r: Reader): void {
+	if (r.first) { r.first = false; } else { take(r, ",".code, "a comma"); }
+}
+
+function open(r: Reader): void {
+	separate(r);
+	take(r, "[".code, "a record");
+	r.first = true;
+}
+
+function close(r: Reader): void {
+	take(r, "]".code, "the end of a record");
+	r.first = false;
+}
+
+function listOf<T>(r: Reader, read: (r: Reader) => T): T[] {
+	let out: T[] = [];
+	open(r);
+	while (r.error == "" && r.text.byteAt(r.at) != "]".code) { out.push(read(r)); }
+	close(r);
+	return out;
+}
+
+function digits(r: Reader): float64 {
+	let value: float64 = 0.0;
+	while (true) {
+		const digit = r.text.byteAt(r.at) - "0".code;
+		if (digit < 0 || digit > 9) { return value; }
+		value = value * 10.0 + digit;
+		r.at++;
 	}
-	return v.items;
 }
 
-function itemsOf(r: Reader, v: JsonValue, what: string): JsonValue[] {
-	if (v == null || v.kind != JsonKind.Array) {
-		r.errors.push("irText: " + what + " is not a list");
-		return [];
-	}
-	return v.items;
+function intOf(r: Reader): int32 {
+	separate(r);
+	const negative = r.text.byteAt(r.at) == "-".code;
+	if (negative) { r.at++; }
+	const start = r.at;
+	const value = digits(r) as int32;
+	if (r.at == start) { wrong(r, "an integer"); }
+	return negative ? -value : value;
 }
 
-function wrongKind(r: Reader, v: JsonValue, expected: string): void {
-	r.errors.push(
-		"irText: a field is not " + expected + " (JSON kind " + String(v.kind as int32) + ")");
+function until(r: Reader, byte: int32): string {
+	const start = r.at;
+	while (r.at < r.text.byteLength && r.text.byteAt(r.at) != byte) { r.at++; }
+	return r.text.byteSlice(start, r.at);
 }
 
-function intOf(r: Reader, v: JsonValue): int32 {
-	if (v.kind == JsonKind.Int) { return v.intVal as int32; }
-	if (v.kind == JsonKind.Number) { return v.numVal as int32; }
-	wrongKind(r, v, "an integer");
-	return 0;
+const EXACT_DIGITS: int32 = 15;
+
+function floatOf(r: Reader): float64 {
+	separate(r);
+	const start = r.at;
+	const whole = digits(r);
+	const count = r.at - start;
+	if (count > 0 && count <= EXACT_DIGITS && r.text.byteAt(r.at) == ",".code) { return whole; }
+	r.at = start;
+	const value = until(r, ",".code).parseFloat();
+	if (Number.isNaN(value)) { wrong(r, "a number"); }
+	return value;
 }
 
-function floatOf(r: Reader, v: JsonValue): float64 {
-	if (v.kind == JsonKind.Int) { return v.intVal as float64; }
-	if (v.kind == JsonKind.Number) { return v.numVal; }
-	wrongKind(r, v, "a number");
-	return 0.0;
+function textOf(r: Reader): string {
+	separate(r);
+	take(r, "\"".code, "a string");
+	const text = until(r, "\"".code);
+	take(r, "\"".code, "the end of a string");
+	return text;
 }
 
-function textOf(r: Reader, v: JsonValue): string {
-	if (v.kind == JsonKind.String) { return v.strVal; }
-	wrongKind(r, v, "a string");
-	return "";
+function flagOf(r: Reader): boolean {
+	separate(r);
+	const on = r.text.byteAt(r.at) == "t".code;
+	if (!on && r.text.byteAt(r.at) != "f".code) { wrong(r, "a boolean"); }
+	r.at += on ? 4 : 5;
+	return on;
 }
 
-function flagOf(v: JsonValue): boolean { return v.kind == JsonKind.Bool && v.boolVal; }
-
-function intsOf(r: Reader, v: JsonValue): int32[] {
-	return itemsOf(r, v, "an int list").map((n) => intOf(r, n));
-}
-
-function readType(r: Reader, v: JsonValue): ShaderType {
+function readType(r: Reader): ShaderType {
 	let t = new ShaderType();
-	const f = fieldsOf(r, v, 10, "type");
-	if (f.length == 0) { return t; }
-	t.kind = intOf(r, f[0]) as ShaderTypeKind;
-	t.scalar = intOf(r, f[1]) as ScalarKind;
-	t.rows = intOf(r, f[2]);
-	t.columns = intOf(r, f[3]);
-	t.length = intOf(r, f[4]);
-	t.element = itemsOf(r, f[5], "element").map((e) => readType(r, e));
-	t.structIndex = intOf(r, f[6]);
-	t.shape = intOf(r, f[7]) as TextureShape;
-	t.format = intOf(r, f[8]) as TexelFormat;
-	t.access = intOf(r, f[9]) as Access;
+	open(r);
+	t.kind = intOf(r) as ShaderTypeKind;
+	t.scalar = intOf(r) as ScalarKind;
+	t.rows = intOf(r);
+	t.columns = intOf(r);
+	t.length = intOf(r);
+	t.element = listOf(r, (r) => readType(r));
+	t.structIndex = intOf(r);
+	t.shape = intOf(r) as TextureShape;
+	t.format = intOf(r) as TexelFormat;
+	t.access = intOf(r) as Access;
+	close(r);
 	return t;
 }
 
-function readCondition(r: Reader, v: JsonValue): FeatureCondition {
+function readCondition(r: Reader): FeatureCondition {
 	let c = new FeatureCondition();
-	const f = fieldsOf(r, v, 3, "condition");
-	if (f.length == 0) { return c; }
-	c.kind = intOf(r, f[0]) as ConditionKind;
-	c.feature = textOf(r, f[1]);
-	c.operands = itemsOf(r, f[2], "operands").map((o) => readCondition(r, o));
+	open(r);
+	c.kind = intOf(r) as ConditionKind;
+	c.feature = textOf(r);
+	c.operands = listOf(r, (r) => readCondition(r));
+	close(r);
 	return c;
 }
 
-function readExpr(r: Reader, v: JsonValue): ShaderExpr {
+function readExpr(r: Reader): ShaderExpr {
 	let e = new ShaderExpr();
-	const f = fieldsOf(r, v, 11, "expression");
-	if (f.length == 0) { return e; }
-	e.kind = intOf(r, f[0]) as ExprKind;
-	e.type = readType(r, f[1]);
-	e.value = floatOf(r, f[2]);
-	e.index = intOf(r, f[3]);
-	e.member = intOf(r, f[4]);
-	e.unary = intOf(r, f[5]) as UnaryOp;
-	e.binary = intOf(r, f[6]) as BinaryOp;
-	e.intrinsic = intOf(r, f[7]) as Intrinsic;
-	e.components = intsOf(r, f[8]);
-	e.rgba = flagOf(f[9]);
-	e.operands = itemsOf(r, f[10], "operands").map((o) => readExpr(r, o));
+	open(r);
+	e.kind = intOf(r) as ExprKind;
+	e.type = readType(r);
+	e.value = floatOf(r);
+	e.index = intOf(r);
+	e.member = intOf(r);
+	e.unary = intOf(r) as UnaryOp;
+	e.binary = intOf(r) as BinaryOp;
+	e.intrinsic = intOf(r) as Intrinsic;
+	e.components = listOf(r, (r) => intOf(r));
+	e.rgba = flagOf(r);
+	e.operands = listOf(r, (r) => readExpr(r));
+	close(r);
 	return e;
 }
 
-function readStmts(r: Reader, v: JsonValue): ShaderStmt[] {
-	return itemsOf(r, v, "statements").map((s) => readStmt(r, s));
+function readStmts(r: Reader): ShaderStmt[] {
+	return listOf(r, (r) => readStmt(r));
 }
 
-function readCase(r: Reader, v: JsonValue): ShaderCase {
+function readCase(r: Reader): ShaderCase {
 	let k = new ShaderCase();
-	const f = fieldsOf(r, v, 3, "case");
-	if (f.length == 0) { return k; }
-	k.labels = itemsOf(r, f[0], "labels").map((l) => readExpr(r, l));
-	k.isDefault = flagOf(f[1]);
-	k.body = readStmts(r, f[2]);
+	open(r);
+	k.labels = listOf(r, (r) => readExpr(r));
+	k.isDefault = flagOf(r);
+	k.body = readStmts(r);
+	close(r);
 	return k;
 }
 
-function readStmt(r: Reader, v: JsonValue): ShaderStmt {
+function readStmt(r: Reader): ShaderStmt {
 	let s = new ShaderStmt();
-	const f = fieldsOf(r, v, 11, "statement");
-	if (f.length == 0) { return s; }
-	s.kind = intOf(r, f[0]) as StmtKind;
-	s.local = intOf(r, f[1]);
-	s.assign = intOf(r, f[2]) as AssignOp;
-	s.target = readExpr(r, f[3]);
-	s.expr = readExpr(r, f[4]);
-	s.condition = readCondition(r, f[5]);
-	s.init = readStmts(r, f[6]);
-	s.update = readStmts(r, f[7]);
-	s.body = readStmts(r, f[8]);
-	s.otherwise = readStmts(r, f[9]);
-	s.cases = itemsOf(r, f[10], "cases").map((k) => readCase(r, k));
+	open(r);
+	s.kind = intOf(r) as StmtKind;
+	s.local = intOf(r);
+	s.assign = intOf(r) as AssignOp;
+	s.target = readExpr(r);
+	s.expr = readExpr(r);
+	s.condition = readCondition(r);
+	s.init = readStmts(r);
+	s.update = readStmts(r);
+	s.body = readStmts(r);
+	s.otherwise = readStmts(r);
+	s.cases = listOf(r, (r) => readCase(r));
+	close(r);
 	return s;
 }
 
-function readFields(r: Reader, v: JsonValue): ShaderField[] {
-	return itemsOf(r, v, "fields").map((x) => {
-		let field = new ShaderField();
-		const f = fieldsOf(r, x, 2, "field");
-		if (f.length == 0) { return field; }
-		field.name = textOf(r, f[0]);
-		field.type = readType(r, f[1]);
-		return field;
-	});
+function readField(r: Reader): ShaderField {
+	let field = new ShaderField();
+	open(r);
+	field.name = textOf(r);
+	field.type = readType(r);
+	close(r);
+	return field;
 }
 
-function readStruct(r: Reader, v: JsonValue): ShaderStruct {
+function readFields(r: Reader): ShaderField[] { return listOf(r, (r) => readField(r)); }
+
+function readStruct(r: Reader): ShaderStruct {
 	let s = new ShaderStruct();
-	const f = fieldsOf(r, v, 2, "struct");
-	if (f.length == 0) { return s; }
-	s.name = textOf(r, f[0]);
-	s.members = readFields(r, f[1]);
+	open(r);
+	s.name = textOf(r);
+	s.members = readFields(r);
+	close(r);
 	return s;
 }
 
-function readConstant(r: Reader, v: JsonValue): ShaderConstant {
+function readConstant(r: Reader): ShaderConstant {
 	let c = new ShaderConstant();
-	const f = fieldsOf(r, v, 3, "constant");
-	if (f.length == 0) { return c; }
-	c.name = textOf(r, f[0]);
-	c.type = readType(r, f[1]);
-	c.value = readExpr(r, f[2]);
+	open(r);
+	c.name = textOf(r);
+	c.type = readType(r);
+	c.value = readExpr(r);
+	close(r);
 	return c;
 }
 
-function readResource(r: Reader, v: JsonValue): ShaderResource {
+function readResource(r: Reader): ShaderResource {
 	let res = new ShaderResource();
-	const f = fieldsOf(r, v, 9, "resource");
-	if (f.length == 0) { return res; }
-	res.kind = intOf(r, f[0]) as ResourceKind;
-	res.name = textOf(r, f[1]);
-	res.group = intOf(r, f[2]);
-	res.binding = intOf(r, f[3]);
-	res.type = readType(r, f[4]);
-	res.access = intOf(r, f[5]) as Access;
-	res.sampleType = intOf(r, f[6]) as SampleType;
-	res.samplerType = intOf(r, f[7]) as SamplerType;
-	res.condition = readCondition(r, f[8]);
+	open(r);
+	res.kind = intOf(r) as ResourceKind;
+	res.name = textOf(r);
+	res.group = intOf(r);
+	res.binding = intOf(r);
+	res.type = readType(r);
+	res.access = intOf(r) as Access;
+	res.sampleType = intOf(r) as SampleType;
+	res.samplerType = intOf(r) as SamplerType;
+	res.condition = readCondition(r);
+	close(r);
 	return res;
 }
 
-function readIo(r: Reader, v: JsonValue): ShaderIo {
+function readIo(r: Reader): ShaderIo {
 	let io = new ShaderIo();
-	const f = fieldsOf(r, v, 9, "io");
-	if (f.length == 0) { return io; }
-	io.name = textOf(r, f[0]);
-	io.stage = intOf(r, f[1]) as ShaderStage;
-	io.direction = intOf(r, f[2]) as IoDirection;
-	io.type = readType(r, f[3]);
-	io.location = intOf(r, f[4]);
-	io.builtin = intOf(r, f[5]) as Builtin;
-	io.interpolation = intOf(r, f[6]) as Interpolation;
-	io.sampling = intOf(r, f[7]) as Sampling;
-	io.condition = readCondition(r, f[8]);
+	open(r);
+	io.name = textOf(r);
+	io.stage = intOf(r) as ShaderStage;
+	io.direction = intOf(r) as IoDirection;
+	io.type = readType(r);
+	io.location = intOf(r);
+	io.builtin = intOf(r) as Builtin;
+	io.interpolation = intOf(r) as Interpolation;
+	io.sampling = intOf(r) as Sampling;
+	io.condition = readCondition(r);
+	close(r);
 	return io;
 }
 
-function readFunction(r: Reader, v: JsonValue): ShaderFunction {
+function readFunction(r: Reader): ShaderFunction {
 	let fn = new ShaderFunction();
-	const f = fieldsOf(r, v, 6, "function");
-	if (f.length == 0) { return fn; }
-	fn.name = textOf(r, f[0]);
-	fn.params = readFields(r, f[1]);
-	fn.locals = readFields(r, f[2]);
-	fn.result = readType(r, f[3]);
-	fn.body = readStmts(r, f[4]);
-	fn.condition = readCondition(r, f[5]);
+	open(r);
+	fn.name = textOf(r);
+	fn.params = readFields(r);
+	fn.locals = readFields(r);
+	fn.result = readType(r);
+	fn.body = readStmts(r);
+	fn.condition = readCondition(r);
+	close(r);
 	return fn;
 }
 
-function readEntry(r: Reader, v: JsonValue): ShaderEntry {
+function readEntry(r: Reader): ShaderEntry {
 	let e = new ShaderEntry();
-	const f = fieldsOf(r, v, 4, "entry");
-	if (f.length == 0) { return e; }
-	e.name = textOf(r, f[0]);
-	e.stage = intOf(r, f[1]) as ShaderStage;
-	e.functionIndex = intOf(r, f[2]);
-	e.workgroupSize = intsOf(r, f[3]);
+	open(r);
+	e.name = textOf(r);
+	e.stage = intOf(r) as ShaderStage;
+	e.functionIndex = intOf(r);
+	e.workgroupSize = listOf(r, (r) => intOf(r));
+	close(r);
 	return e;
 }
 
-function readDeclaration(r: Reader, v: JsonValue): ShaderDeclaration {
+function readDeclaration(r: Reader): ShaderDeclaration {
 	let d = new ShaderDeclaration();
-	const f = fieldsOf(r, v, 2, "declaration");
-	if (f.length == 0) { return d; }
-	d.kind = intOf(r, f[0]) as DeclarationKind;
-	d.index = intOf(r, f[1]);
+	open(r);
+	d.kind = intOf(r) as DeclarationKind;
+	d.index = intOf(r);
+	close(r);
 	return d;
 }
 
 export function irFromText(text: string): Result<ShaderModule, string> {
-	const parsed = parseJson(text);
-	if (!parsed.ok) { return Result.err("irText: " + parsed.error); }
-	let r = new Reader();
+	let r = new Reader(text);
 	let m = new ShaderModule();
-	const f = fieldsOf(r, parsed.value, 9, "module");
-	if (f.length == 0) { return Result.err(r.errors[0]); }
-	m.features = itemsOf(r, f[0], "features").map((x) => textOf(r, x));
-	m.structs = itemsOf(r, f[1], "structs").map((x) => readStruct(r, x));
-	m.constants = itemsOf(r, f[2], "constants").map((x) => readConstant(r, x));
-	m.resources = itemsOf(r, f[3], "resources").map((x) => readResource(r, x));
-	m.ios = itemsOf(r, f[4], "ios").map((x) => readIo(r, x));
-	m.functions = itemsOf(r, f[5], "functions").map((x) => readFunction(r, x));
-	m.entries = itemsOf(r, f[6], "entries").map((x) => readEntry(r, x));
-	m.declarations = itemsOf(r, f[7], "declarations").map((x) => readDeclaration(r, x));
-	m.workgroups = readFields(r, f[8]);
-	if (r.errors.length > 0) { return Result.err(r.errors[0]); }
+	open(r);
+	m.features = listOf(r, (r) => textOf(r));
+	m.structs = listOf(r, (r) => readStruct(r));
+	m.constants = listOf(r, (r) => readConstant(r));
+	m.resources = listOf(r, (r) => readResource(r));
+	m.ios = listOf(r, (r) => readIo(r));
+	m.functions = listOf(r, (r) => readFunction(r));
+	m.entries = listOf(r, (r) => readEntry(r));
+	m.declarations = listOf(r, (r) => readDeclaration(r));
+	m.workgroups = readFields(r);
+	close(r);
+	if (r.at != text.byteLength) { wrong(r, "the end of the text"); }
+	if (r.error != "") { return Result.err(r.error); }
 	return Result.ok(m);
 }
