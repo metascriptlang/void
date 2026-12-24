@@ -60,8 +60,7 @@ function versionKey(version: string): string {
 	return key;
 }
 
-// The path `-d:fxc=` names, else the newest Windows Kit's; empty when this host has none. $FXC and
-// PATH wait on card 2026-10-26-macro-vm-extern-env-process, because a macro cannot read them.
+// The path `-d:fxc=` names, else the newest Windows Kit's; empty when this host has none.
 export function findFxc(named: string): string {
 	if (named != "") { return exists(named) ? named : ""; }
 	const kits = "C:/Program Files (x86)/Windows Kits/10/bin";

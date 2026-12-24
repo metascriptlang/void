@@ -683,7 +683,6 @@ function vectorAt(nodes: ShaderTypeNodes, i: number): ShaderType {
 
 function predeclaredTypeOf(nodes: ShaderTypeNodes, t: Node): ShaderType | null {
 	for (let i = 0; i < nodes.atomics.length; i++) {
-		// card: 2026-10-28-macro-vm-enum-array-element-value
 		const scalar: ScalarKind = i == 0 ? ScalarKind.I32 : ScalarKind.U32;
 		if (sameType(t, nodes.atomics[i])) { return atomicType(scalar); }
 		if (sameType(t, nodes.exchanges[i])) { return exchangeResultType(scalar); }
