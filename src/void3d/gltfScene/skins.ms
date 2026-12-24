@@ -44,7 +44,7 @@ export function attachGltfSkins(
 	data: GltfData,
 	bindings: Readonly<Span<GltfMeshBinding>>,
 	mapped: GltfNodeBinding,
-	morphs: Span<SceneMorph | null>,
+	morphs: Vec<SceneMorph | null>,
 ): Result<int32, GltfSceneError> {
 	let addedCount: int32 = 0;
 	for (let node = 0; node < data.nodes.length; node++) {

@@ -1,7 +1,8 @@
 import { GltfData, validateGltfGraph } from "../gltf";
-import { MorphData } from "../morphGeometry";
 import {
 	DrawContext,
+	MeshId,
+	MaterialId,
 	requireOpen,
 	hasMesh,
 	hasMaterial,
@@ -19,8 +20,6 @@ import {
 	addMeshNode,
 	addMorphMeshNode,
 	MorphNodeError,
-	bindSceneMorph,
-	SceneMorph,
 	isLive,
 	remove,
 	setName,
@@ -32,7 +31,8 @@ import {
 import { GltfSceneError } from "./error";
 import { GltfMeshBinding, GltfNodeBinding } from "./bindings";
 import { unlitMesh } from "./meshMaterials";
-import { skinnedMorph, attachGltfSkins } from "./skins";
+import { NodeMorphs, bindNodeMorphs } from "./nodeMorphs";
+import { attachGltfSkins } from "./skins";
 
 function transformOf(data: GltfData, index: int32): Transform3D {
 	return {
@@ -52,20 +52,6 @@ export function addGltfNodes(
 	return Result.ok(added.count);
 }
 
-function failedGltfNodes(
-	scene: Scene3D,
-	data: GltfData,
-	mapped: GltfNodeBinding,
-	error: GltfSceneError,
-): Result<GltfNodeBinding, GltfSceneError> {
-	for (const root of data.sceneRoots) {
-		if (root >= 0 && root < mapped.nodes.length && isLive(scene, mapped.nodes[root])) {
-			remove(scene, mapped.nodes[root]);
-		}
-	}
-	return Result.err(error);
-}
-
 export function addGltfBoundNodes(
 	scene: Scene3D,
 	parent: NodeId3D,
@@ -73,8 +59,25 @@ export function addGltfBoundNodes(
 	bindings: Readonly<Span<GltfMeshBinding>>,
 ): Result<GltfNodeBinding, GltfSceneError> {
 	const _under: int32 = scene.liveRow(parent, "addGltfNodes");
-	const context: DrawContext = scene.context;
-	context.requireOpen("addGltfNodes");
+	scene.context.requireOpen("addGltfNodes");
+	try checkBindings(scene.context, data, bindings);
+	if (!validateGltfGraph(data).ok) { return Result.err(GltfSceneError.InvalidData); }
+	let morphs: NodeMorphs = try bindNodeMorphs(data, bindings);
+	let mapped: GltfNodeBinding = { nodes: [], count: 0, morphs: [], lights: [] };
+	for (let index = 0; index < data.nodes.length; index++) { mapped.nodes.push(NO_NODE_ID); }
+	const added: Result<void, GltfSceneError> =
+		addTree(scene, parent, data, bindings, morphs, mapped);
+	if (!added.ok) {
+		removeRoots(scene, data, mapped);
+		return Result.err(added.error);
+	}
+	mapped.morphs = move morphs.states;
+	return Result.ok(move mapped);
+}
+
+function checkBindings(
+	context: DrawContext, data: GltfData, bindings: Readonly<Span<GltfMeshBinding>>,
+): Result<void, GltfSceneError> {
 	if ((bindings.length as int32) != (data.meshes.length as int32)) {
 		return Result.err(GltfSceneError.BadMeshBinding);
 	}
@@ -96,58 +99,27 @@ export function addGltfBoundNodes(
 			);
 		}
 	}
-	const valid = validateGltfGraph(data);
-	if (!valid.ok) { return Result.err(GltfSceneError.InvalidData); }
-	let owners: Vec<int32> = [];
-	let primitives: Vec<int32> = [];
-	let morphs: Vec<SceneMorph | null> = [];
-	for (let index = 0; index < data.nodes.length; index++) {
-		owners.push(-1);
-		primitives.push(0);
-		morphs.push(null);
-	}
-	for (let index = 0; index < data.nodes.length; index++) {
-		const morph = data.nodes[index].morph;
-		if (morph === null) { continue; }
-		const first: int32 = data.morphs[morph].firstPrimitive;
-		const count: int32 = data.morphs[morph].data.primitives.length as int32;
-		if (first < 0 || count < 1 || first > (data.meshes.length as int32) - count) {
-			return Result.err(GltfSceneError.InvalidData);
-		}
-		let morphData: Readonly<MorphData> = data.morphs[morph].data;
-		if (data.nodes[index].skin !== null) {
-			const skinMeshes = data.nodes[index].skinMeshes;
-			if ((skinMeshes.length as int32) != count) {
-				return Result.err(GltfSceneError.InvalidData);
-			}
-			for (let primitive = 0; primitive < count; primitive++) {
-				if (skinMeshes[primitive] != first + primitive) {
-					return Result.err(GltfSceneError.InvalidData);
-				}
-			}
-			morphData = bindings[first].skinMorph ?? try skinnedMorph(data, morph);
-		}
-		const bound = bindSceneMorph(morphData, data.nodes[index].weights);
-		if (!bound.ok) { return Result.err(GltfSceneError.MorphRefused); }
-		morphs[index] = bound.value;
-		if (data.nodes[index].skin !== null) { continue; }
-		const own: int32 = data.nodes[index].mesh;
-		if (own >= 0) {
-			if (own < first || own >= first + count) {
-				return Result.err(GltfSceneError.InvalidData);
-			}
-			owners[index] = index;
-			primitives[index] = own - first;
-			continue;
-		}
-		for (const child of data.nodes[index].children) {
-			const mesh: int32 = data.nodes[child].mesh;
-			if (data.nodes[child].morph === null && mesh >= first && mesh < first + count) {
-				owners[child] = index;
-				primitives[child] = mesh - first;
-			}
+	return Result.ok(null);
+}
+
+function removeRoots(scene: Scene3D, data: GltfData, mapped: GltfNodeBinding): void {
+	for (const root of data.sceneRoots) {
+		if (root >= 0 && root < mapped.nodes.length && isLive(scene, mapped.nodes[root])) {
+			remove(scene, mapped.nodes[root]);
 		}
 	}
+}
+
+// A parent before its children, both in the document's order; then the skins, whose joints are
+// nodes of the tree.
+function addTree(
+	scene: Scene3D,
+	parent: NodeId3D,
+	data: GltfData,
+	bindings: Readonly<Span<GltfMeshBinding>>,
+	morphs: NodeMorphs,
+	ref mapped: GltfNodeBinding,
+): Result<void, GltfSceneError> {
 	let nodes: Vec<int32> = [];
 	let parents: Vec<NodeId3D> = [];
 	for (let i = (data.sceneRoots.length as int32) - 1; i >= 0; i--) {
@@ -155,42 +127,14 @@ export function addGltfBoundNodes(
 		parents.push(parent);
 	}
 	const places: GltfLevelPlaces = levelPlaces(data);
-	let mapped: GltfNodeBinding = { nodes: [], count: 0, morphs: [], lights: [] };
-	for (let index = 0; index < data.nodes.length; index++) { mapped.nodes.push(NO_NODE_ID); }
 	while ((nodes.length as int32) > 0) {
 		const last: int32 = (nodes.length as int32) - 1;
 		const index: int32 = nodes[last];
 		const under: NodeId3D = parents[last];
 		nodes.pop();
 		parents.pop();
-		let id: NodeId3D = NO_NODE_ID;
+		const id: NodeId3D = try addNode(scene, under, data, bindings, morphs, places, index);
 		const mesh: int32 = data.nodes[index].mesh;
-		if (mesh < 0) {
-			id = addGroup(scene, under, transformOf(data, index));
-		} else if (owners[index] >= 0) {
-			const owner = morphs[owners[index]];
-			if (owner === null) {
-				return failedGltfNodes(scene, data, mapped, GltfSceneError.MeshRefused);
-			}
-			const added: Result<NodeId3D, MorphNodeError> = addMorphMeshNode(
-				scene, under, transformOf(data, index),
-				bindings[mesh].mesh, bindings[mesh].material, owner, primitives[index],
-			);
-			if (!added.ok) {
-				return failedGltfNodes(scene, data, mapped, GltfSceneError.SceneRefused);
-			}
-			id = added.value;
-		} else {
-			const added: Result<NodeId3D, SceneError> = places.finest[index] >= 0
-				? addLevelNode(scene, under, transformOf(data, index), bindings[mesh].mesh,
-					bindings[mesh].material, data, places, index)
-				: addMeshNode(scene, under, transformOf(data, index), bindings[mesh].mesh,
-					bindings[mesh].material);
-			if (!added.ok) {
-				return failedGltfNodes(scene, data, mapped, GltfSceneError.SceneRefused);
-			}
-			id = added.value;
-		}
 		if (mesh >= 0 && unlitMesh(data, mesh)) { setReceiveShadows(scene, id, false); }
 		setName(scene, id, data.nodes[index].name);
 		mapped.nodes[index] = id;
@@ -207,9 +151,34 @@ export function addGltfBoundNodes(
 			parents.push(id);
 		}
 	}
-	const attached = attachGltfSkins(scene, data, bindings, mapped, morphs);
-	if (!attached.ok) { return failedGltfNodes(scene, data, mapped, attached.error); }
-	mapped.count += attached.value;
-	mapped.morphs = move morphs;
-	return Result.ok(move mapped);
+	const attached: int32 = try attachGltfSkins(scene, data, bindings, mapped, morphs.states);
+	mapped.count += attached;
+	return Result.ok(null);
+}
+
+function addNode(
+	scene: Scene3D,
+	under: NodeId3D,
+	data: GltfData,
+	bindings: Readonly<Span<GltfMeshBinding>>,
+	morphs: NodeMorphs,
+	places: Readonly<GltfLevelPlaces>,
+	index: int32,
+): Result<NodeId3D, GltfSceneError> {
+	const local: Transform3D = transformOf(data, index);
+	const at: int32 = data.nodes[index].mesh;
+	if (at < 0) { return Result.ok(addGroup(scene, under, local)); }
+	const mesh: MeshId = bindings[at].mesh;
+	const material: MaterialId = bindings[at].material;
+	if (morphs.owners[index] >= 0) {
+		const morph = morphs.states[morphs.owners[index]];
+		if (morph === null) { return Result.err(GltfSceneError.MeshRefused); }
+		const moved: Result<NodeId3D, MorphNodeError> = addMorphMeshNode(
+			scene, under, local, mesh, material, morph, morphs.primitives[index]);
+		return moved.ok ? Result.ok(moved.value) : Result.err(GltfSceneError.SceneRefused);
+	}
+	const added: Result<NodeId3D, SceneError> = places.finest[index] >= 0
+		? addLevelNode(scene, under, local, mesh, material, data, places, index)
+		: addMeshNode(scene, under, local, mesh, material);
+	return added.ok ? Result.ok(added.value) : Result.err(GltfSceneError.SceneRefused);
 }
