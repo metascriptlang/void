@@ -7,7 +7,7 @@ import { SkinPose, bind as bindPose, syncSkinPose } from "../../src/void3d/skinP
 import { SkinGeometry, bind as bindGeometry } from "../../src/void3d/skinGeometry";
 import {
 	Program, ProgramKey, withSkin, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
-	LIGHT_UNIFORM_LENGTH,
+	LIGHT_UNIFORM_LENGTH, storesMorphs,
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError,
@@ -18,7 +18,8 @@ import { UniformBlock } from "../../src/void3d/material";
 import { UniformError } from "../../src/void3d/uniformPool";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError,
-	SceneMorph, addGroup, addMeshNode, addSkinMeshNode, addSkinMorphMeshNode, addLightNode, setAmbient, refresh,
+	SceneMorph, addGroup, addMeshNode, addSkinMeshNode, addMorphMeshNode, addSkinMorphMeshNode,
+	addLightNode, setAmbient, refresh,
 	collectLights, setLocal, setVisible, bindSceneMorph, setMorphWeights,
 } from "../../src/void3d/scene";
 import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
@@ -46,7 +47,9 @@ const HALF: float32 = 0.5;
 const EYE: Vec3 = { x: 0.0, y: 5.0, z: 5.0 };
 const CUBES: int32 = SIDE * SIDE;
 const MOVED_STAGE: int32 = 1;
-const MORPH_STAGE: int32 = 3;
+const SKIN_MORPH_STAGE: int32 = 3;
+const MORPH_STAGE: int32 = 4;
+const SHOWN: Vec<string> = ["rigid", "skinned", "skinned", "skinned and morphed", "morphed"];
 const GREY: Vec4 = { x: 0.2, y: 0.2, z: 0.2, w: 1.0 };
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 // 1 leaves the moved joint where frame 1 put it, 2 leaves the morphs half way.
@@ -58,6 +61,7 @@ const scene: Scene3D = Scene3D.create(context);
 const forward: ForwardRenderer = makeForward();
 let rigid: Vec<NodeId3D> = [];
 let skinned: Vec<NodeId3D> = [];
+let skinMorphed: Vec<NodeId3D> = [];
 let morphed: Vec<NodeId3D> = [];
 let morphs: Vec<SceneMorph> = [];
 let joints: Vec<NodeId3D> = [];
@@ -144,33 +148,74 @@ function addSkinnedCube(
 	skinned.push(added.value);
 }
 
+interface BentCube {
+	base: MeshData;
+	sources: Vec<int32>;
+	restored: MorphTarget;
+}
+
 // A cube whose upper corners are pushed out, and the one morph target that puts them back.
-function addMorphedCube(at: int32, material: MaterialId, slots: Vec<int32>, weights: Vec<float32>): void {
-	let bent: MeshData = cube();
-	const stride: int32 = bent.stride();
-	let restored: MorphTarget = { positions: [], normals: [], tangents: [] };
-	let sources: Vec<int32> = [];
-	for (let vertex = 0; vertex < bent.vertexCount(); vertex++) {
-		const push: float32 = bent.vertices[vertex * stride + 1] > 0.0 ? 0.25 : 0.0;
-		bent.vertices[vertex * stride] += push;
-		bent.vertices[vertex * stride + 1] += push;
-		for (const offset of [-push, -push, 0.0 as float32]) { restored.positions.push(offset); }
-		sources.push(vertex);
+function bentCube(): BentCube {
+	let bent: BentCube = {
+		base: cube(), sources: [], restored: { positions: [], normals: [], tangents: [] },
+	};
+	const stride: int32 = bent.base.stride();
+	for (let vertex = 0; vertex < bent.base.vertexCount(); vertex++) {
+		const push: float32 = bent.base.vertices[vertex * stride + 1] > 0.0 ? 0.25 : 0.0;
+		bent.base.vertices[vertex * stride] += push;
+		bent.base.vertices[vertex * stride + 1] += push;
+		for (const offset of [-push, -push, 0.0 as float32]) { bent.restored.positions.push(offset); }
+		bent.sources.push(vertex);
 	}
-	let packed: MeshData = bent.copy();
-	if (!addSkinAttributes(packed, slots, weights).ok) { unreachable; }
-	const data = MorphData.createMorph(
-		[{ base: bent, sourceVertexCount: sources.length as int32, sourceVertices: sources, targets: [restored] }], 1);
+	return bent;
+}
+
+function morphDataOf(bent: BentCube): MorphData {
+	const data = MorphData.createMorph([{
+		base: bent.base, sourceVertexCount: bent.sources.length as int32, sourceVertices: bent.sources,
+		targets: [bent.restored],
+	}], 1);
 	if (!data.ok) { unreachable; }
-	const onSkin = data.value.rebased([packed]);
-	if (!onSkin.ok) { unreachable; }
-	const morph = bindSceneMorph(onSkin.value, [0.5]);
+	return data.value;
+}
+
+function morphOf(data: MorphData): SceneMorph {
+	const morph = bindSceneMorph(data, [0.5]);
 	if (!morph.ok) { unreachable; }
-	const added = addSkinMorphMeshNode(scene, scene.rootId(), Transform3D.identity(), uploaded(packed), material,
-		geometryAt(at, packed, slots, weights), 0, null, morph.value, 0);
-	if (!added.ok) { console.log(`FAIL skin joints: a morph was refused: ${added.error.toString()}`); unreachable; }
-	morphed.push(added.value);
 	morphs.push(morph.value);
+	return morph.value;
+}
+
+function addSkinMorphedCube(at: int32, material: MaterialId, slots: Vec<int32>, weights: Vec<float32>): void {
+	const bent = bentCube();
+	let packed: MeshData = bent.base.copy();
+	if (!addSkinAttributes(packed, slots, weights).ok) { unreachable; }
+	const onSkin = morphDataOf(bent).rebased([packed]);
+	if (!onSkin.ok) { unreachable; }
+	const added = addSkinMorphMeshNode(scene, scene.rootId(), Transform3D.identity(), uploaded(packed), material,
+		geometryAt(at, packed, slots, weights), 0, null, morphOf(onSkin.value), 0);
+	if (!added.ok) { console.log(`FAIL skin joints: a morph was refused: ${added.error.toString()}`); unreachable; }
+	skinMorphed.push(added.value);
+}
+
+// Cubes of one mesh, each bent and lit by its corner normals until its own weight restores it.
+function addMorphedCubes(material: MaterialId): void {
+	let bent = bentCube();
+	const stride: int32 = bent.base.stride();
+	for (let vertex = 0; vertex < bent.base.vertexCount(); vertex++) {
+		bent.base.vertices[vertex * stride + 3] += 0.5;
+		for (const offset of [-0.5 as float32, 0.0 as float32, 0.0 as float32]) {
+			bent.restored.normals.push(offset);
+		}
+	}
+	const mesh: MeshId = uploaded(bent.base.copy());
+	const data: MorphData = morphDataOf(bent);
+	for (let i = 0; i < CUBES; i++) {
+		const added = addMorphMeshNode(
+			scene, scene.rootId(), placedAt(i, 0.0), mesh, material, morphOf(data), 0);
+		if (!added.ok) { console.log(`FAIL skin joints: a morph was refused: ${added.error.toString()}`); unreachable; }
+		morphed.push(added.value);
+	}
 }
 
 function placedAt(i: int32, shift: float32): Transform3D {
@@ -205,7 +250,8 @@ function init(): void {
 		rigid.push(added.value);
 		addSkinnedCube(i, posedMesh, skinMaterial, slots, weights);
 	}
-	for (let i = 0; i < CUBES; i++) { addMorphedCube(i, skinMaterial, slots, weights); }
+	for (let i = 0; i < CUBES; i++) { addSkinMorphedCube(i, skinMaterial, slots, weights); }
+	addMorphedCubes(material);
 	const sun: LightInstance = {
 		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0),
 		radius: 0.0, power: 1.0, priority: 0,
@@ -231,16 +277,16 @@ function viewOf(): CameraView {
 function frame(): void {
 	if (fbWidth() != WIDTH || fbHeight() != HEIGHT) { fail("the framebuffer size changed"); }
 	const skins: boolean = stage == 1 || stage == 2;
-	const morphing: boolean = stage == MORPH_STAGE;
 	if (stage == MOVED_STAGE) { setLocal(scene, joints[4], placedAt(4, 0.7)); }
 	if (stage == MOVED_STAGE + 1 && control != 1) { setLocal(scene, joints[4], placedAt(4, 0.0)); }
-	if (morphing && control != 2) {
+	if (stage == SKIN_MORPH_STAGE && control != 2) {
 		for (const morph of morphs) { if (!setMorphWeights(morph, [1.0]).ok) { fail("a morph refused its weight"); } }
 	}
 	for (let i = 0; i < CUBES; i++) {
 		setVisible(scene, rigid[i], stage == 0);
 		setVisible(scene, skinned[i], skins);
-		setVisible(scene, morphed[i], morphing);
+		setVisible(scene, skinMorphed[i], stage == SKIN_MORPH_STAGE);
+		setVisible(scene, morphed[i], stage == MORPH_STAGE);
 	}
 	if (refresh(scene, items) != CUBES) { fail(`the scene does not draw its ${CUBES} cubes`); }
 	const collected: Result<int32, LightError> = collectLights(scene, lights);
@@ -252,7 +298,7 @@ function frame(): void {
 	);
 	if (!drawn.ok) { fail(`forward refused: ${drawn.error.toString()}`); }
 	const draws: int64 = doorFrameStat(DOOR_STAT_DRAWS) as int64;
-	console.log(`skin joints: frame ${stage} ${skins ? "skinned" : morphing ? "skinned and morphed" : "rigid"} draws ${draws}`);
+	console.log(`skin joints: frame ${stage} ${SHOWN[stage]} draws ${draws}`);
 	const readable: boolean = voidCaptureBackend() != 0;
 	if (readable) {
 		if (voidCaptureGrab(stage == 0 ? 0 : 1) == 0) { fail("readback failed"); }
@@ -267,8 +313,10 @@ function frame(): void {
 		}
 	}
 	if (stage == 0) { rigidDraws = draws; }
-	if (skins && hasFeature(Feature.VertexStorage) && draws != rigidDraws) {
-		fail(`the skins took ${draws} draws, not the rigid batch's ${rigidDraws}`);
+	const batched: boolean = skins && hasFeature(Feature.VertexStorage) ||
+		stage == MORPH_STAGE && storesMorphs();
+	if (batched && draws != rigidDraws) {
+		fail(`the ${SHOWN[stage]} cubes took ${draws} draws, not the rigid batch's ${rigidDraws}`);
 	}
 	stage = stage + 1;
 	if (stage <= MORPH_STAGE) { return; }
@@ -277,7 +325,7 @@ function frame(): void {
 		console.log(`skin joints: ${stage} frames rendered, no readback backend to read them`);
 		voidCaptureExit(3);
 	}
-	console.log("PASS skin joints: skinned cubes, and skinned cubes a morph restores, match the rigid cubes pixel for pixel");
+	console.log("PASS skin joints: skinned cubes, and skinned and rigid cubes a morph restores, match the rigid cubes pixel for pixel");
 	voidCaptureExit(0);
 }
 

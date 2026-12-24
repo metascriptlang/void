@@ -8,6 +8,9 @@ import {
 	storeDescriptor, storeOffsets, writeWeights,
 } from "../void3d/morphStore";
 import { takeRun } from "../void3d/storedRows";
+import { Program } from "../void3d/program";
+import { ProgramKey, withSkin } from "../void3d/gpu3d";
+import { PROGRAM_KEYS } from "../void3d/programTableData";
 import {
 	MorphDescriptor as ShaderDescriptor, MorphOffset, MorphWeight, MorphedVertex, VertexBindings,
 	morphVertex,
@@ -196,4 +199,28 @@ when (voidDummy) {
 		assert store.slabs[0].values.length == 0;
 		assert stored(store, data).slab == 0 && uploadMorphs(store) == 150 * 48;
 	}
+}
+
+test "every mesh program has its morphed twin, so no stored morph is drawn at rest" {
+	const programOfBits: int32 = 31;
+	const meshPrograms: Vec<int32> = [
+		Program.Lit as int32, Program.LitTextured as int32, Program.UnlitTextured as int32,
+		Program.Outline as int32,
+	];
+	const plain: ProgramKey = ProgramKey.of(Program.Lit);
+	const storesJoints: ProgramKey = { ...plain, jointStorage: true };
+	const morphs: ProgramKey = { ...plain, morphed: true };
+	const skinned: int32 = plain.withSkin().bits() ^ plain.bits();
+	const joints: int32 = storesJoints.bits() ^ plain.bits();
+	const morphed: int32 = morphs.bits() ^ plain.bits();
+	let declared: Set<int32> = new Set();
+	for (const bits of PROGRAM_KEYS) { declared.add(bits); }
+	let missing: Vec<int32> = [];
+	let twins: int32 = 0;
+	for (const bits of PROGRAM_KEYS) {
+		const onPalette: boolean = (bits & skinned) != 0 && (bits & joints) == 0;
+		if (onPalette || (bits & morphed) != 0 || !meshPrograms.includes(bits & programOfBits)) { continue; }
+		if (declared.has(bits | morphed)) { twins += 1; } else { missing.push(bits); }
+	}
+	assert missing.length == 0 && twins > 0;
 }
