@@ -7,7 +7,7 @@ import { DrawKind, NO_COLOR_MATRIX_ROW, NO_SHADER_ROW } from "./records";
 import { NO_NODE_2D, NO_PAYLOAD, Scene2D } from "./store";
 import { NodeRef, liveRow } from "./nodeRef";
 import { defaultPaint, noLayout } from "./rows";
-import { dropPictureMask } from "./graphics";
+import { emptyMesh } from "./graphics";
 import { releaseLayout } from "./layout";
 import { detach } from "./tree";
 
@@ -34,12 +34,7 @@ function releasePayload(this s: Scene2D, i: int32): void {
 			if (payload != NO_LABEL_TEXT) { releaseLabelText(payload); }
 		},
 		DrawKind.Graphics => {
-			s.meshes[payload].mesh = [];
-			s.meshes[payload].edges = [];
-			s.meshes[payload].indices = [];
-			s.meshes[payload].records = [];
-			s.meshes[payload].ramps = [];
-			dropPictureMask(s.meshes[payload]);
+			emptyMesh(s.meshes[payload]);
 			s.freeMeshes.push(payload);
 		},
 		DrawKind.Mask => {

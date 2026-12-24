@@ -12,6 +12,15 @@ export function dropPictureMask(m: GraphicsMesh): void {
 	m.maskTile = -1;
 }
 
+export function emptyMesh(m: GraphicsMesh): void {
+	m.mesh = [];
+	m.edges = [];
+	m.indices = [];
+	m.records = [];
+	m.ramps = [];
+	dropPictureMask(m);
+}
+
 export function graphics(this s: Scene2D): NodeRef {
 	const payload: int32 = claimRow(s.meshes, s.freeMeshes, {
 		mesh: [], edges: [], indices: [], antialias: true, fringed: false, vertexCount: 0, records: [], ramps: [],
@@ -40,17 +49,12 @@ export function clear(this n: NodeRef): NodeRef {
 		s.reshape(i);
 		return n;
 	}
-	s.meshes[p].mesh = [];
-	s.meshes[p].edges = [];
-	s.meshes[p].indices = [];
+	emptyMesh(s.meshes[p]);
 	s.meshes[p].fringed = false;
-	s.meshes[p].records = [];
-	s.meshes[p].ramps = [];
 	s.meshes[p].source = WHITE_SOURCE;
 	s.meshes[p].alphaPremultiplied = false;
 	s.meshes[p].stale = true;
 	s.meshes[p].picture = null;
-	dropPictureMask(s.meshes[p]);
 	s.markChanged(i, Changed.Content);
 	return n;
 }
