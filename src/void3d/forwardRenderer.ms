@@ -29,7 +29,6 @@ export {
 export { TailStage, tailStageCount, tailStageAt } from "./forwardRenderer/tail";
 export {
 	prepareFrame,
-	depthSeen,
 	recompose,
 	endPrepared,
 	precompileFrame,
@@ -40,4 +39,6 @@ export {
 	drawOverScreen,
 	drawToScreenScaled,
 	drawOverScreenScaled,
+	depthSeen,
+	drawDepthToScreen,
 } from "./forwardRenderer/toScreen";

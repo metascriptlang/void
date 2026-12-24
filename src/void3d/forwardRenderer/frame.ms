@@ -4,7 +4,6 @@ import {
 	StoreAction,
 	endPass,
 	commit,
-	viewAlive,
 } from "../../gpu/door";
 import { Phase } from "../material";
 import { RenderTarget, Sampler, beginScreenPass } from "../../gpu/target";
@@ -31,7 +30,7 @@ import {
 	keepPrepared,
 } from "../renderer";
 import { cameraViewFits, isAllocatedAt, screenRefusal } from "../screenPass";
-import { SceneDepth, depthCamera, noSceneDepth } from "../../particles/sceneDepth";
+import { depthCamera } from "../../particles/sceneDepth";
 import { ItemCulls } from "../itemCull";
 import { CameraView } from "../camera";
 import {
@@ -298,14 +297,6 @@ function drawFrame(
 		drawSceneLists(renderer, items, renderer.hdrColors, lookedThrough ? toneMap.target : null);
 	}
 	drawTail(renderer, items, renderer.toneDepth, renderer.depthTarget.asTexture(), null);
-}
-
-// The last prepared frame's depth and camera, for a particle system that collides with what was
-// drawn (ParticleSystem.sceneDepth); it holds no depth until the frame after the first call. A
-// frame stores its depth from then on, which a tiled GPU otherwise skips.
-export function depthSeen(this renderer: ForwardRenderer): SceneDepth {
-	renderer.keepsSeen = true;
-	return viewAlive(renderer.seen.view) ? renderer.seen : noSceneDepth();
 }
 
 function viewProjOf(camera: Readonly<Span<float32>>): Mat4 {

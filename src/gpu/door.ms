@@ -27,6 +27,7 @@ export {
 	StoreAction,
 	doorBeginPass as beginPassWith,
 	doorEndPass as endPass,
+	doorScreenHasDepth as screenHasDepth,
 } from "./doorGpu/passes";
 export { doorBeginScreenPass as beginScreenPassWith, doorCommit as commit } from "./doorGpu.ms";
 export {

@@ -36,6 +36,9 @@ export struct FollowedPlace {
 	x: float32;
 	y: float32;
 	shown: boolean;
+	// The point's place in the depth buffer, `depthBias` nearer: a node drawn at it after
+	// drawDepthToScreen is cut pixel by pixel where the scene is nearer.
+	depth: float32;
 }
 
 export function defaults(this typeof Follow): Follow {
@@ -61,9 +64,9 @@ export function followedPlace(
 	this scene: Scene3D, object: NodeId3D, view: CameraView, blit: LowResView,
 	pixelsPerUnit: float32, width: float32, height: float32, follow: Follow,
 ): FollowedPlace {
-	if (!scene.isLive(object)) { return { x: 0.0, y: 0.0, shown: false }; }
+	if (!scene.isLive(object)) { return { x: 0.0, y: 0.0, shown: false, depth: 0.0 }; }
 	const world = scene.worldOf(object);
-	if (!world.ok) { return { x: 0.0, y: 0.0, shown: false }; }
+	if (!world.ok) { return { x: 0.0, y: 0.0, shown: false, depth: 0.0 }; }
 	const origin: Vec3 = vec3(world.value.m41, world.value.m42, world.value.m43);
 	const point: Vec3 = origin + (!follow.cameraRelative ? follow.offset :
 		view.basis.right.scaled(follow.offset.x) + view.basis.up.scaled(follow.offset.y) +
@@ -83,6 +86,6 @@ export function followedPlace(
 	}
 	return {
 		x: ((follow.pixelSnap ? Math.round(x) : x) / pixelsPerUnit) as float32,
-		y: ((follow.pixelSnap ? Math.round(y) : y) / pixelsPerUnit) as float32, shown,
+		y: ((follow.pixelSnap ? Math.round(y) : y) / pixelsPerUnit) as float32, shown, depth,
 	};
 }

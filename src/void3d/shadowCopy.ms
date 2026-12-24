@@ -39,18 +39,25 @@ export function depthCopyFs(input: PostInput, b: DepthCopyBindings): DepthCopyOu
 
 shaderProgram(depthCopyProgram, fullscreenVs, depthCopyFs);
 
+export struct SceneDepthCopyParams {
+	// xy the texels of the source a pixel of the pass spans.
+	sceneDepthScale: Vec4f;
+}
+
 export struct SceneDepthCopyBindings {
 	@binding(0) @sampleType(unfilterable_float) copiedDepth: Texture2d;
+	@binding(0) sceneDepthCopyParams: SceneDepthCopyParams;
 }
 
 export function sceneDepthCopyFs(input: PostInput, b: SceneDepthCopyBindings): DepthCopyOutput {
-	return { depth: textureLoad(b.copiedDepth, vec2i(input.position.xy), 0).x };
+	const at = input.position.xy * b.sceneDepthCopyParams.sceneDepthScale.xy;
+	return { depth: textureLoad(b.copiedDepth, vec2i(at), 0).x };
 }
 
 shaderProgram(sceneDepthCopyProgram, fullscreenVs, sceneDepthCopyFs);
 
-// A layer of a depth array, or a scene's depth, into the open depth-only pass of the same size,
-// texel for texel, written whatever the pass holds.
+// A layer of a depth array, or a scene's depth, into the open pass, written whatever the pass holds: a
+// layer into a depth-only pass of its own size, texel for texel.
 export interface DepthCopy {
 	pipelines: PipelineCache;
 	bindings: Vec<uint32>;
@@ -70,7 +77,8 @@ export function empty(this typeof DepthCopy): DepthCopy {
 }
 
 export function copyState(): RenderState {
-	return RenderState.defaults().withCulling(Face.None).withDepth(true, Compare.Always);
+	return RenderState.defaults().withCulling(Face.None).withDepth(true, Compare.Always)
+		.withColorMask(false, false, false, false);
 }
 
 export function drawDepthCopy(
@@ -83,9 +91,13 @@ export function drawDepthCopy(
 	draw(0, 3, 1);
 }
 
-export function drawSceneDepthCopy(copy: DepthCopy, source: uint32, targets: TargetLayout): void {
+export function drawSceneDepthCopy(
+	copy: DepthCopy, source: uint32, targets: TargetLayout, scaleX: float32 = 1.0, scaleY: float32 = 1.0,
+): void {
 	if (copy.closed) { stopOnClosedCopy("drawSceneDepthCopy"); }
 	bindCopy(copy, sceneDepthCopyProgram, source, targets);
+	const params: Vec<float32> = [scaleX, scaleY, 0.0, 0.0];
+	applyUniforms(0, params);
 	draw(0, 3, 1);
 }
 

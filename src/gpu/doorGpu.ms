@@ -226,6 +226,7 @@ export {
 	doorBeginColorPass,
 	doorEndPass,
 	doorBlankScreenPass,
+	doorScreenHasDepth,
 } from "./doorGpu/passes";
 export {
 	doorLingerComputePass,

@@ -243,6 +243,11 @@ export function doorBlankScreenPass(): int64 {
 	return blank ? countedThisFrame(DOOR_STAT_PASSES) : 0;
 }
 
+// Whether the open pass is the screen's and has a depth buffer.
+export function doorScreenHasDepth(): boolean {
+	return openPass == PassState.Screen && !screenDropped && screenDepth != 0;
+}
+
 test "the pass tables hold one entry per member of the enum that indexes them" {
 	assert LOAD_OPS.length as int32 == (LoadAction.DontCare as int32) + 1;
 	assert STORE_OPS.length as int32 == (StoreAction.DontCare as int32) + 1;
