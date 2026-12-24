@@ -22,7 +22,9 @@ export function tick(this s: Scene2D, dt: float32): void {
 					}
 				}
 			},
-			_ => {},
+			DrawKind.Group | DrawKind.Rect | DrawKind.Sprite | DrawKind.Graphics => {},
+			DrawKind.Mask | DrawKind.ScaleGrid | DrawKind.TileGroup | DrawKind.Icon => {},
+			DrawKind.Underline | DrawKind.Selection => {},
 		}
 	}
 }
@@ -40,7 +42,9 @@ export function nextChangeSeconds(this s: Scene2D): float32 {
 			DrawKind.Label => {
 				if (payload != NO_LABEL_TEXT) { due = blinkDueSeconds(labelTexts[payload]); }
 			},
-			_ => {},
+			DrawKind.Group | DrawKind.Rect | DrawKind.Sprite | DrawKind.Graphics => {},
+			DrawKind.Mask | DrawKind.ScaleGrid | DrawKind.TileGroup | DrawKind.Icon => {},
+			DrawKind.Underline | DrawKind.Selection => {},
 		}
 		if (due < soonest) { soonest = due; }
 	}
