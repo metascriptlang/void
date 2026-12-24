@@ -65,6 +65,7 @@ async function run(name: string): Promise<void> {
 		"particleScene" => await import("./particleScene"),
 		"particleVisual" => await import("./particleVisual"),
 		"pbrCrowdedKey" => await import("./pbrCrowdedKey"),
+		"pbrEffects" => await import("./pbrEffects"),
 		"pbrSpecular" => await import("./pbrSpecular"),
 		"perspectiveScroll" => await import("./perspectiveScroll"),
 		"physicalMaterials" => await import("./physicalMaterials"),

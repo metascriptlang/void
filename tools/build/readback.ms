@@ -379,6 +379,20 @@ const CHECKS: Check[] = [
 		),
 	},
 	{
+		name: "pbrEffects",
+		runs: oneControl(
+			"pbr effects",
+			[
+				"flipbook: .* pixels differ",
+				"keyed: .* pixels differ",
+				"dissolved: .* pixels differ",
+				"not its blue",
+				"off the mix",
+			],
+			"VOID_PBR_EFFECTS_CONTROL",
+		),
+	},
+	{
 		name: "forwardSpecular",
 		runs: oneControl(
 			"forward specular",
