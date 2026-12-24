@@ -6,6 +6,7 @@ import {
 	builtin,
 	dot,
 	length,
+	select,
 	upperLeft3x3,
 	vec2f,
 	vec4f,
@@ -24,7 +25,7 @@ export function lineScreenDirection(direction: Vec3f, right: Vec4f, up: Vec4f): 
 	return projected * (1.0 / length(projected));
 }
 
-// LineShader.linearize with reverseDepth off: the view depth of a projected depth in [0, 1].
+// LineShader.linearize: the view depth of a projected depth that grows away from the eye.
 export function lineViewDepth(depth: float32, zNear: float32, zFar: float32): float32 {
 	return (2.0 * zNear * zFar) / (zFar + zNear - (2.0 * depth - 1.0) * (zFar - zNear));
 }
@@ -92,7 +93,11 @@ export function lineVs(input: TexturedAttributes, b: LineVertexBindings): LineVa
 	} else {
 		const across = lineScreenDirection(direction, b.vertexParams.cameraRight,
 			b.vertexParams.cameraUp);
-		const depth = lineViewDepth(clip.z / clip.w, depthRange.x, depthRange.y);
+		const stored = clip.z / clip.w;
+		const reversed = b.vertexParams.cameraPosition.w < 0.0;
+		const depth = lineViewDepth(
+			select(stored, 1.0 - stored, reversed), depthRange.x, depthRange.y,
+		);
 		offset = lineClipOffset(across, input.uv.y, depth, shape.zw, shape.x);
 	}
 	const color = input.color * input.instanceColor;

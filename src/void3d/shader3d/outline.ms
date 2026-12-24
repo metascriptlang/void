@@ -1,4 +1,4 @@
-import { Vec3f, Vec4f, binding, builtin, normalize, vec3f, vec4f } from "../../shader/std";
+import { Vec3f, Vec4f, binding, builtin, normalize, select, vec3f, vec4f } from "../../shader/std";
 import { FrameParams } from "./sceneBlocks";
 import { LitKey, VertexBindings } from "./bindings";
 import {
@@ -28,8 +28,9 @@ export function outlinePosition(world: Vec3f, normal: Vec3f, size: float32): Vec
 	return vec4f(world + normalize(normal) * size, 1.0);
 }
 
-export function outlineDepth(clip: Vec4f, distance: float32): Vec4f {
-	return vec4f(clip.x, clip.y, clip.z - distance * clip.w, clip.w);
+export function outlineDepth(clip: Vec4f, distance: float32, reversed: boolean): Vec4f {
+	const nearer = select(-distance, distance, reversed);
+	return vec4f(clip.x, clip.y, clip.z + nearer * clip.w, clip.w);
 }
 
 export function outlineVs(input: LitAttributes, b: VertexBindings, key: LitKey): OutlineVaryings {
@@ -44,7 +45,8 @@ export function outlineVs(input: LitAttributes, b: VertexBindings, key: LitKey):
 		const pushed = outlinePosition(placed.position, placed.normal, shape.x);
 		return {
 			flatColor: b.outlineParams.outlineColor,
-			clip: outlineDepth(b.vertexParams.viewProj * pushed, shape.y),
+			clip: outlineDepth(b.vertexParams.viewProj * pushed, shape.y,
+				b.vertexParams.cameraPosition.w < 0.0),
 		};
 	} else if (key.skinned) {
 		const matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
@@ -52,7 +54,8 @@ export function outlineVs(input: LitAttributes, b: VertexBindings, key: LitKey):
 		const pushed = outlinePosition(world.xyz, skinNormal(matrix, input.normal), shape.x);
 		return {
 			flatColor: b.outlineParams.outlineColor,
-			clip: outlineDepth(b.vertexParams.viewProj * pushed, shape.y),
+			clip: outlineDepth(b.vertexParams.viewProj * pushed, shape.y,
+				b.vertexParams.cameraPosition.w < 0.0),
 		};
 	} else {
 		const matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
@@ -60,7 +63,8 @@ export function outlineVs(input: LitAttributes, b: VertexBindings, key: LitKey):
 		const pushed = outlinePosition(world.xyz, skinNormal(matrix, input.normal), shape.x);
 		return {
 			flatColor: b.outlineParams.outlineColor,
-			clip: outlineDepth(b.vertexParams.viewProj * pushed, shape.y),
+			clip: outlineDepth(b.vertexParams.viewProj * pushed, shape.y,
+				b.vertexParams.cameraPosition.w < 0.0),
 		};
 	}
 }

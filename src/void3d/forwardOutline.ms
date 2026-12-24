@@ -190,7 +190,8 @@ export interface ForwardOutlinePass {
 function drawNormalsApart(
 	core: Renderer, items: Readonly<Span<DrawItem>>, part: ListPart,
 ): void {
-	drawNormals(core.context, items, part.order[0..part.order.length], OUTLINE_NORMALS_LAYOUT,
+	drawNormals(core.context, items, part.order[0..part.order.length],
+		{ ...OUTLINE_NORMALS_LAYOUT, reversedDepth: core.reversedDepth },
 		[core.cameraBlock, core.frameBlock]);
 }
 
@@ -232,7 +233,9 @@ export function resize(
 	width: int32,
 	height: int32,
 	widthPass: boolean,
+	reversedDepth: boolean,
 ): void {
+	pass.depth.reversed = reversedDepth;
 	pass.normal.resize(width, height);
 	pass.depth.resize(width, height);
 	pass.mask.resize(width, height);
@@ -276,7 +279,7 @@ export function writeSettings(
 			x: 2.0,
 			y: settings.depthThreshold,
 			z: settings.normalThreshold,
-			w: 0.0,
+			w: pass.depth.reversed ? 1.0 : 0.0,
 		},
 	});
 	const mixed = writeBlock(context, pass.mixBlock, {

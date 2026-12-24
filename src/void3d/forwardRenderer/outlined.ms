@@ -48,11 +48,16 @@ export function drawOutlined(
 ): void {
 	const core: Renderer = renderer.core;
 	if (outline.linearSampler.handle == 0) { outline.adoptContext(); }
-	outline.resize(width, height, renderer.outlineSettings.pixelWidth != 2.0);
+	const reversedDepth: boolean = core.reversedDepth;
+	outline.resize(width, height, renderer.outlineSettings.pixelWidth != 2.0, reversedDepth);
 	const toneMap: ToneMapPass | null = renderer.toneMap;
 	const hdr: boolean = toneMap !== null;
-	const opaqueLayout: TargetLayout = hdr ?
-		{ ...OUTLINE_SCENE_LAYOUT, color0: PixelFormat.Rgba16f } : OUTLINE_SCENE_LAYOUT;
+	const layout: TargetLayout = {
+		...(hdr ? FORWARD_HDR_LAYOUT : FORWARD_LAYOUT), reversedDepth: reversedDepth,
+	};
+	const opaqueLayout: TargetLayout = {
+		...OUTLINE_SCENE_LAYOUT, color0: layout.color0, reversedDepth: reversedDepth,
+	};
 	if (toneMap !== null) {
 		outline.sceneColors[0] = toneMap.target.asColor(LoadAction.Clear,
 			linearBackground(renderer.background));
@@ -61,7 +66,6 @@ export function drawOutlined(
 		outline.sceneColors[0] = renderer.sceneColors[0];
 		outline.translucentColors[0] = renderer.shown.at.asColor(LoadAction.Load, SCREEN_CLEAR);
 	}
-	const layout: TargetLayout = hdr ? FORWARD_HDR_LAYOUT : FORWARD_LAYOUT;
 	outline.splitOpaque(core, items);
 	beginPass(outline.sceneColors, outline.sceneDepth, "scene");
 	drawPhase(core, Phase.Opaque, items, opaqueLayout, 0, outline.together);

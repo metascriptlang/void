@@ -42,7 +42,7 @@ import {
 	stepClock,
 	endStep,
 } from "../frameSteps";
-import { CameraView } from "../camera";
+import { CAMERA_NEAR, CameraView } from "../camera";
 import { ClusterAssignment } from "../clusters";
 import { ClusterFrameError, assignFrame, holdsShapedLight, uploadFrame } from "../clusterFrame";
 import { RendererError, meshError } from "./errors";
@@ -85,11 +85,11 @@ function adoptContext(renderer: Renderer): void {
 function writeCamera(
 	renderer: Renderer, camera: Readonly<Span<float32>>,
 ): Result<int32, UniformError> {
-	if (!renderer.reversedDepth) {
-		return writeUniforms(renderer.context, renderer.cameraBlock, camera);
-	}
 	for (let i = 0; i < camera.length; i++) { renderer.cameraValues[i] = camera[i]; }
-	viewProjOf(camera).withReversedDepth().writeTo(renderer.cameraValues, 0);
+	renderer.cameraValues[CAMERA_NEAR] = renderer.reversedDepth ? -1.0 : 0.0;
+	if (renderer.reversedDepth) {
+		viewProjOf(camera).withReversedDepth().writeTo(renderer.cameraValues, 0);
+	}
 	return writeUniforms(renderer.context, renderer.cameraBlock, renderer.cameraValues);
 }
 

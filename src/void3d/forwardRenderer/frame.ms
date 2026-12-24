@@ -15,7 +15,7 @@ import "../bloom";
 import { FxaaPass } from "../fxaa";
 import { AmbientOcclusion } from "../ambientOcclusion";
 import { FrameReflections } from "../reflectionHook";
-import { Program, ProgramError } from "../gpu3d";
+import { ProgramError } from "../gpu3d";
 import { EffectStep, isOwnPass, readsDepth } from "../screenEffect";
 import { ForwardOutlinePass } from "../forwardOutline";
 import { ToneMapPass, linearBackground, shownBackground } from "../toneMap";
@@ -175,7 +175,6 @@ export function prepareFrame(
 		const phases: ForwardError | null = outlinePhases(renderer.core.context, items);
 		if (phases !== null) { return Result.err(phases); }
 	}
-	if (renderer.core.reversedDepth) { stopOnStandardDepth(renderer.core.context, outline, items); }
 	if (renderer.sky.shows() && renderer.core.environment === null) {
 		return Result.err(ForwardError.SkyWithoutEnvironment);
 	}
@@ -219,21 +218,6 @@ export function prepareFrame(
 	}
 	closePrepare(renderer.core);
 	return Result.ok((items.length as int32) - renderer.core.culledCount);
-}
-
-// The programs whose text still reads a depth that grows away from the eye.
-// PENDING3D: reversed-depth-lines-and-outlines
-function stopOnStandardDepth(
-	context: DrawContext, outline: ForwardOutlinePass | null, items: Readonly<Span<DrawItem>>,
-): void {
-	if (outline !== null) { stop("a frame with setReverseDepth on draws no outline yet"); }
-	for (const item of items) {
-		if (!context.hasMaterial(item.material)) { continue; }
-		const program: Program = context.materials[item.material.index].program.program;
-		if (program == Program.Line || program == Program.Outline) {
-			stop(`a frame with setReverseDepth on draws no ${program.toString()} material yet`);
-		}
-	}
 }
 
 function beginScene(

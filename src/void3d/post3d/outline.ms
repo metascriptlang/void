@@ -27,7 +27,8 @@ import {
 } from "../../shader/std";
 import { PostInput } from "./fullscreen";
 
-// outlineEdge: width, clip-depth threshold, normal dot threshold.
+// outlineEdge: width, clip-depth threshold, normal dot threshold, 1 for a depth that runs from 1
+// at the near plane to 0.
 export struct OutlineMaskParams {
 	outlineEdge: Vec4f;
 }
@@ -62,9 +63,10 @@ export function outlineMaskFs(input: PostInput, b: OutlineMaskBindings): Vec4f {
 	let coverage: float32 = 0.0;
 	const n = center.w > 0.5 ? normalize(center.xyz * 2.0 - 1.0) : vec3f(0.0);
 	const depth = outlineDepthAt(b, p, size);
+	const farther = 1.0 - 2.0 * edge.w;
 	for (let i = 0; i < 4; i++) {
 		const silhouette = p + vec2i(round(vec2f(OUTLINE_OFFSETS[i]) * edge.x));
-		const silhouetteDelta = outlineDepthAt(b, silhouette, size) - depth;
+		const silhouetteDelta = (outlineDepthAt(b, silhouette, size) - depth) * farther;
 		const silhouetteNormal = outlineNormalAt(b, outlinePixel(silhouette, size));
 		const crease = p + vec2i(round(vec2f(OUTLINE_OFFSETS[i]) * max(1.0, edge.x * 0.5)));
 		const neighbor = outlineNormalAt(b, outlinePixel(crease, size));

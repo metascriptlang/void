@@ -1,5 +1,7 @@
 import { Mat4x4f, Vec4f } from "../../shader/std";
 
+// cameraPosition.w: below 0 where the scene's depth runs from 1 at the near plane to 0 at the far
+// one. An app's own block holds its near plane there, which a perspective keeps above 0.
 export struct VertexParams {
 	viewProj: Mat4x4f;
 	cameraRight: Vec4f;
