@@ -20,7 +20,6 @@ function effectSlot(): int32 {
 }
 
 // The colour pipeline as a row of its own. Returns the index a command should carry.
-
 export function pushEffect(matrix: Mat4, add: Color, key: Color): int32 {
 	const row: int32 = writeEffect(matrix, add, key);
 	settleRow(activeContext.effects, EFFECT_FLOATS);

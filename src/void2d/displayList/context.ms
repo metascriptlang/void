@@ -145,10 +145,6 @@ export let activeContext: DrawContext2D = defaultContext;
 export function setContextIssuedHook(hook: (id: int32) => void): void { contextIssuedHook = hook; }
 export function contextCount(): int32 { return serials.length as int32; }
 
-// Each starts with one record's worth of zeros so that `arr[0]` is always in bounds: a
-// frame that records no effect at all would otherwise index an empty array to take its
-// address. Counts come from the `*Total` variables, never from `.length`, so the seed is
-// invisible to every reader.
 export function create(this typeof DrawContext2D): DrawContext2D {
 	if ((freeContextIds.length as int32) > 0) { return DrawContext2D.twin(freeContextIds.pop()); }
 	serials.push(0);
@@ -157,6 +153,10 @@ export function create(this typeof DrawContext2D): DrawContext2D {
 	return DrawContext2D.twin(id);
 }
 
+// Each starts with one record's worth of zeros so that `arr[0]` is always in bounds: a
+// frame that records no effect at all would otherwise index an empty array to take its
+// address. Counts come from the `*Total` variables, never from `.length`, so the seed is
+// invisible to every reader.
 export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 	return {
 		id: id,
