@@ -136,7 +136,6 @@ export function validateAsset(asset: ParticleSystemAsset): Result<int32, Particl
 		&& asset.trails.splitSubEmitterRibbons) {
 		return Result.err(ParticleSystemError.SplitSubEmitterRibbons);
 	}
-	const meshes = validateMeshes(asset.renderer);
-	if (!meshes.ok) { return meshes; }
+	try validateMeshes(asset.renderer);
 	return Result.ok(1);
 }
