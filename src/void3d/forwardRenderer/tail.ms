@@ -10,6 +10,7 @@ import { DrawItem } from "../draw";
 import { ToneMapPass } from "../toneMap";
 import { Renderer, drawPhase, drawDecals, sceneDepthFormat } from "../renderer";
 import { ForwardOutlinePass } from "../forwardOutline";
+import { FrameReflections } from "../reflectionHook";
 import {
 	EffectStep, FrameColours, drawEffect, handOn, isBloom, isOutline, keptColors, nextColors,
 } from "../screenEffect";
@@ -39,13 +40,15 @@ function drawSceneDecals(
 	endPass();
 }
 
-// The steps after the scene lists, in pbr.Renderer's order (Renderer.hx:702-717): the decals and
-// the items of BeforeToneMap over the lit colour, the tone map when the scene was drawn into an
-// HDR target, then the decals, the items of AfterToneMap and the Overlay over the tone-mapped
-// colour, which a preset with no tone map pass leaves in the scene colour itself. The app's effects
-// follow the items of their step, where its renderer ends the step for them.
+// The steps after the scene lists, in pbr.Renderer's order (Renderer.hx:702-717): the decals, the
+// reflections, which its SSR draws as the Forward step ends (h3d/pass/SSR.hx end), and the items
+// of BeforeToneMap over the lit colour, the tone map when the scene was drawn into an HDR target,
+// then the decals, the items of AfterToneMap and the Overlay over the tone-mapped colour, which a
+// preset with no tone map pass leaves in the scene colour itself. The app's effects follow the
+// items of their step, where its renderer ends the step for them.
 export enum TailStage {
 	Decal,
+	Reflections,
 	BeforeToneMap,
 	EffectsBeforeToneMap,
 	ToneMap,
@@ -56,7 +59,8 @@ export enum TailStage {
 }
 
 const HDR_TAIL: Vec<TailStage> = [
-	TailStage.Decal, TailStage.BeforeToneMap, TailStage.EffectsBeforeToneMap, TailStage.ToneMap,
+	TailStage.Decal, TailStage.Reflections, TailStage.BeforeToneMap, TailStage.EffectsBeforeToneMap,
+	TailStage.ToneMap,
 	TailStage.DecalAfterToneMap, TailStage.AfterToneMap, TailStage.EffectsAfterToneMap,
 	TailStage.Overlay,
 ];
@@ -92,6 +96,12 @@ export function drawTail(
 	for (let at = 0; at < tailStageCount(hdr); at++) {
 		match (tailStageAt(hdr, at)) {
 			TailStage.Decal => drawSceneDecals(renderer, Phase.Decal, items, lit, depthView),
+			TailStage.Reflections => {
+				const reflections: FrameReflections | null = renderer.reflections;
+				if (reflections !== null) {
+					reflections.draw(renderer.core, items, lit, depth, depthView, screenTriangle(renderer));
+				}
+			},
 			TailStage.BeforeToneMap =>
 				drawToneMapPhase(renderer, Phase.BeforeToneMap, items, lit, depth),
 			TailStage.EffectsBeforeToneMap =>

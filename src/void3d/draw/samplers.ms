@@ -57,6 +57,15 @@ export function linearClampSampler(this context: DrawContext): uint32 {
 	return samplerFor(context, FilterMode.Linear, Wrap.Clamp);
 }
 
+// Smooth within a level and never between two.
+export function levelSampler(this context: DrawContext): uint32 {
+	return mipSamplerFor(context, {
+		minFilter: FilterMode.Linear, magFilter: FilterMode.Linear, mipFilter: TextureMipFilter.Nearest,
+		wrapU: Wrap.Clamp, wrapV: Wrap.Clamp, minLod: 0.0, maxLod: MAX_TEXTURE_MIP_LEVELS as float32,
+		maxAnisotropy: 1,
+	});
+}
+
 // One sampler per distinct sampling, shared as the six above are; 0 when the door refuses it.
 function mipSamplerFor(context: DrawContext, sampling: TextureSampler2D): uint32 {
 	refreshSamplers(context);

@@ -262,6 +262,7 @@ import "./spotCookieCheck";
 import "./decalCheck";
 import "./dynamicJointsCheck";
 import "./saoCheck";
+import "./ssrCheck";
 import "./blurCheck";
 import "./cubeShadowCheck";
 import "./morphSkinSceneCheck";

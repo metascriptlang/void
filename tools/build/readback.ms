@@ -496,6 +496,7 @@ const CHECKS: Check[] = [
 	{ name: "decal", runs: passes("decal: ", [[], ["VOID_DECAL_STENCIL=1"]]) },
 	{ name: "sao", runs: passes("sao: ", [[], ["VOID_SAO_OFF=1"]]) },
 	{ name: "fog", runs: passes("fog: ", [[], ["VOID_FOG_OFF=1"]]) },
+	{ name: "ssr", runs: oneControl("ssr", ["the floor does not show the wall where its mirror does"], "VOID_SSR_OFF") },
 	{ name: "screenColour", runs: passes("screen colour: ") },
 	{ name: "graphicsLine", runs: passes("graphicsLine: ") },
 	{ name: "particleFade", runs: particleFade() },

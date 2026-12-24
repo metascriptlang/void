@@ -116,7 +116,7 @@ export {
 	tallyMaterialPin,
 	clearMaterialTally,
 } from "./draw/materials";
-export { samplerSlot, linearClampSampler } from "./draw/samplers";
+export { samplerSlot, linearClampSampler, levelSampler } from "./draw/samplers";
 export { texturePinned, retainTexture, releaseTexture } from "./draw/textureSlots";
 export { addImageTexture, imagesArrived, takeArrivedImages } from "./draw/imageTextures";
 export { addTexture, addTextureMip, addTargetTexture, rebuildTextures } from "./draw/textures";

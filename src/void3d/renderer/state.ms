@@ -66,6 +66,8 @@ export interface Renderer {
 	linearOutput: boolean;
 	// Forward's enabled outline draws opaque meshes with their normal MRT variants.
 	normalMrt: boolean;
+	// Whether the preset traces the frame in the camera's view after it.
+	reflected: boolean;
 	frameValues: Vec<float32>;
 	// The eye a pbr key's view vector, a cube reflection and a distance fade start from
 	// (setCameraPosition); a frame drawing any of them without one is refused.

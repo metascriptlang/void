@@ -38,6 +38,7 @@ export function outlinePhases(
 	return null;
 }
 
+// PENDING3D: outline-refuses-pbr
 export function drawOutlined(
 	renderer: ForwardRenderer,
 	outline: ForwardOutlinePass,

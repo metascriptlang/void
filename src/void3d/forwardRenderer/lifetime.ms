@@ -20,6 +20,7 @@ import {
 import { SkyPass, closeSky } from "../sky";
 import { FxaaPass } from "../fxaa";
 import { AmbientOcclusion } from "../ambientOcclusion";
+import { FrameReflections } from "../reflectionHook";
 import { coloursBetween } from "../screenEffect";
 import { ForwardOutlineSettings, ForwardOutlinePass } from "../forwardOutline";
 import { ToneMapPass, TONE_MAP_PASS_BLOCKS } from "../toneMap";
@@ -126,6 +127,7 @@ function make(
 		hdrColors: new Array(1),
 		fxaa: null,
 		ambientOcclusion: null,
+		reflections: null,
 		effects: [],
 		shown: coloursBetween(colorTarget, spare),
 		hdr: coloursBetween(toneMap === null ? hdrSpare : toneMap.target, hdrSpare),
@@ -166,6 +168,8 @@ export function closeForward(renderer: ForwardRenderer): void {
 	if (fxaa !== null) { fxaa.close(context, "closeForward"); }
 	const occlusion: AmbientOcclusion | null = renderer.ambientOcclusion;
 	if (occlusion !== null) { occlusion.close(context, "closeForward"); }
+	const reflections: FrameReflections | null = renderer.reflections;
+	if (reflections !== null) { reflections.close(); }
 	if (!renderer.core.isClosed()) { closeRenderer(renderer.core); }
 	renderer.closed = true;
 }

@@ -14,6 +14,8 @@ import { Environment } from "../environment";
 import "../bloom";
 import { FxaaPass } from "../fxaa";
 import { AmbientOcclusion } from "../ambientOcclusion";
+import { FrameReflections } from "../reflectionHook";
+import { ProgramError } from "../gpu3d";
 import { EffectStep, isOwnPass, readsDepth } from "../screenEffect";
 import { ForwardOutlinePass } from "../forwardOutline";
 import { ToneMapPass, linearBackground, shownBackground } from "../toneMap";
@@ -177,7 +179,13 @@ export function prepareFrame(
 		const drawable = occlusion.resolvePrograms(renderer.core.context, items);
 		if (!drawable.ok) { return Result.err(fromCore(castError(drawable.error))); }
 	}
+	const reflections: FrameReflections | null = renderer.reflections;
+	if (reflections !== null) {
+		const undrawn: ProgramError | null = reflections.refusal(renderer.core, items);
+		if (undrawn !== null) { return Result.err(ForwardError.ProgramNotDrawn); }
+	}
 	renderer.core.occluded = occlusion !== null;
+	renderer.core.reflected = reflections !== null;
 	renderer.core.normalMrt = outline !== null;
 	if (!renderer.core.cameraViewFits(width, height)) {
 		return Result.err(ForwardError.ClusterViewSize);
@@ -271,7 +279,8 @@ function drawFrame(
 ): void {
 	const core: Renderer = renderer.core;
 	const lookedThrough: boolean = outline === null && looksThrough(core, items);
-	const keepsDepth: boolean = renderer.keepsSeen || effectsReadDepth(renderer) || core.phaseCount(Phase.Decal) +
+	const keepsDepth: boolean = renderer.keepsSeen || renderer.reflections !== null ||
+		effectsReadDepth(renderer) || core.phaseCount(Phase.Decal) +
 		core.phaseCount(Phase.DecalAfterToneMap) + core.phaseCount(Phase.BeforeToneMap) +
 		core.phaseCount(Phase.AfterToneMap) + core.phaseCount(Phase.Overlay) > 0;
 	renderer.sceneDepth.store = keepsDepth || core.softParticles || lookedThrough ?

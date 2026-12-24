@@ -109,7 +109,8 @@ test "a material in each tone-map phase lands in its own list, whichever walk fi
 
 test "the tail draws in the order of the reference renderer, with the tone map only for HDR" {
 	const hdr: Vec<TailStage> = [
-		TailStage.Decal, TailStage.BeforeToneMap, TailStage.EffectsBeforeToneMap, TailStage.ToneMap,
+		TailStage.Decal, TailStage.Reflections, TailStage.BeforeToneMap, TailStage.EffectsBeforeToneMap,
+		TailStage.ToneMap,
 		TailStage.DecalAfterToneMap, TailStage.AfterToneMap, TailStage.EffectsAfterToneMap,
 		TailStage.Overlay,
 	];

@@ -11,6 +11,7 @@ import { MaterialId } from "../draw";
 import { ScaledCopy } from "../screenFx";
 import { SkyPass } from "../sky";
 import { FxaaPass } from "../fxaa";
+import { FrameReflections } from "../reflectionHook";
 import { AMBIENT_OCCLUSION_UNIFORM_LENGTH, AmbientOcclusion } from "../ambientOcclusion";
 import { EffectStep, FrameColours, ScreenEffect, isOwnPass } from "../screenEffect";
 import {
@@ -57,6 +58,8 @@ export interface ForwardRenderer {
 	fxaa: FxaaPass | null;
 	// The ambient occlusion setScalableAo turned on, drawn before the scene.
 	ambientOcclusion: AmbientOcclusion | null;
+	// What setSsr (ssr.ms) turned on, drawn over the lit colour after the decals.
+	reflections: FrameReflections | null;
 	effects: Vec<ScreenEffect>;
 	// The encoded colour and, in an HDR preset, the lit one, as the passes after the scene hand
 	// them on. `spare` and `hdrSpare` are their second targets, allocated with the first pass that

@@ -191,7 +191,7 @@ export function beginFrame(
 	}
 	const asked: LightsAsked = try checkLights(renderer, lights);
 	const view: CameraView | null = renderer.cameraView;
-	if (asked.records > 0 || renderer.occluded) {
+	if (asked.records > 0 || renderer.occluded || renderer.reflected) {
 		if (view === null) { return Result.err(RendererError.ClusterViewUnset); }
 		if (!viewMatches(view, camera)) { return Result.err(RendererError.ClusterViewStale); }
 	}
