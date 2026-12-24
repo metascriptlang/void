@@ -327,19 +327,20 @@ function checks(hostOs: string): Check[] {
 	];
 	// Xvfb has no window manager, so nothing there clamps the window the trap waits for.
 	if (hostOs == "linux") {
-		list.push({ name: "linuxViews", runs: passes("linux views") });
+		list.push({ name: "linuxViews", alone: true, runs: passes("linux views") });
 	} else {
 		list.push({ name: "fbTrap", release: true, runs: [refused(["the framebuffer is"], [])] });
 	}
 	if (hostOs == "macos") {
 		list.push({
 			name: "metalReadback",
+			alone: true,
 			runs: [
 				...passes("metal readback"),
 				...passes("metal readback: a grab before", [["VOID_READBACK_OPEN=1"]]),
 			],
 		});
-		list.push({ name: "gpuTimer", runs: passes("gpu timer") });
+		list.push({ name: "gpuTimer", alone: true, runs: passes("gpu timer") });
 	}
 	return list;
 }
@@ -364,7 +365,7 @@ const SHOWN: Check[] = [
 	["macWindow", "macOS window:"],
 	["macWindowEscape", "macOS escape:"],
 	["macWindowFps", "macOS frame rate:"],
-].map(([name, line]): Check => ({ name, runs: passes(line, [["VOID_QUIET_WINDOW="]]) }));
+].map(([name, line]): Check => ({ name, alone: true, runs: passes(line, [["VOID_QUIET_WINDOW="]]) }));
 
 export function shownWindowChecks(inputs: LazyPath[], screen: Screen): BuildNode[] {
 	return SHOWN.flatMap((check: Check): BuildNode[] => judged(check, inputs, screen));

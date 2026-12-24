@@ -417,7 +417,12 @@ What the parts of `gate3d` hold:
   both layers share, and glTF decoding without the host bridge), `stops3d` (the `// expect` lines of
   `tests/aborts3d`) and `oracles3d` (`scripts/oracle.sh check` over every `tests/oracle/*.cases`).
 
-**Writing a step.** Each of these cost a run. Choose tests at run time (`--shard`, `--module`) and not at compile time: an index
+**Writing a step.** A program of `readback` or `integration` is a row of its table and a line of
+`tests/integration/programs.ms`, which holds them all in one build and runs the one `VOID_PROGRAM` names; one with
+defines of its own, or for one system only, is built alone. `tests/bench/benches.ms` does the same for `budgets`.
+Alone, a program still runs as `msc run tests/integration/<name>.ms`.
+
+Each of these cost a run. Choose tests at run time (`--shard`, `--module`) and not at compile time: an index
 compiled for a part of the files broke the compiler's data segment (`DATA_BYTES`). Give each compile a `--cache-dir` of its own. Declare
 every directory a step reads: since msc 1ce402e2a047 a missing input fails and names the path, before that it passed in silence. On
 Windows the first compile of the index is not stored, because `stageBlob` writes `out/shaders/dxbc` while it runs.

@@ -41,6 +41,8 @@ export interface Check {
 	name: string;
 	defines?: string[];
 	release?: boolean;
+	// Compiles on one system only, so tests/integration/programs.ms cannot import it.
+	alone?: boolean;
 	runs: Run[];
 }
 
@@ -129,15 +131,30 @@ export function captured(
 	return frames;
 }
 
-export function judged(check: Check, inputs: LazyPath[], screen: Screen): BuildNode[] {
-	const program = executable({
+const PROGRAMS = path("../../tests/integration/programs.ms");
+const together = executable({ entry: PROGRAMS });
+const togetherReleased = executable({ entry: PROGRAMS, optimize: Optimize.ReleaseSafe });
+
+function builtAlone(check: Check): Executable {
+	return executable({
 		entry: path(`../../tests/integration/${check.name}.ms`),
 		defines: check.defines ?? [],
 		optimize: (check.release ?? false) ? Optimize.ReleaseSafe : Optimize.Debug,
 	});
+}
+
+export function judged(check: Check, inputs: LazyPath[], screen: Screen): BuildNode[] {
+	const alone = (check.alone ?? false) || check.defines != null;
+	const program = alone
+		? builtAlone(check)
+		: (check.release ?? false)
+			? togetherReleased
+			: together;
+	const named = alone ? [] : [`VOID_PROGRAM=${check.name}`];
 	return check.runs.map((run: Run): BuildNode => {
-		const command = judgeCommand(run, inputs, screen, check.name, JUDGE);
-		addExpectations(command, program, run);
+		const picked: Run = { ...run, env: [...named, ...(run.env ?? [])] };
+		const command = judgeCommand(picked, inputs, screen, alone ? check.name : "run", JUDGE);
+		addExpectations(command, program, picked);
 		return command;
 	});
 }
