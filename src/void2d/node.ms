@@ -1,4 +1,4 @@
-import { Vec2, Color, Tile, Transform2D, inverse2d, trs2d } from "./types";
+import { Color, Tile } from "./types";
 import { FlexStyle, LayoutMeasure, YGNode, freeLayoutTreeAt } from "../../../yoga/src/index";
 import { NO_BOX_STYLE, releaseBoxStyle } from "./boxStyle";
 import {
@@ -29,12 +29,11 @@ import { Align, TextRun, TextStyle, Truncate, WrapAffinity } from "./textLayout"
 import { TextDirection } from "./textDirection";
 import { NO_IMAGE_STYLE, releaseImageStyle } from "./imageStyle";
 import { DrawKind, Changed, NO_COLOR_MATRIX_ROW, NO_SHADER_ROW, Order2D } from "./node/records";
-import { NO_NODE_2D, NO_PAYLOAD, View2D, Scene2D } from "./node/store";
+import { NO_NODE_2D, NO_PAYLOAD, Scene2D } from "./node/store";
 import { NodeRef, refOf, liveRow, markChanged, requireKind, setPosition } from "./node/nodeRef";
 import { defaultPaint, noLayout, newRow } from "./node/rows";
 import { setSize } from "./node/content";
 import { dropPictureMask } from "./node/graphics";
-import { ownScroll } from "./node/mask";
 
 export {
 	DrawKind,
@@ -156,6 +155,7 @@ export {
 	childWorldOf,
 	ownScroll,
 } from "./node/mask";
+export { setHitShape, localToGlobal, globalToLocal } from "./node/points";
 export { TextHighlight } from "./labelText";
 
 const LAST_GENERATION: int32 = 2147483647;
@@ -277,25 +277,6 @@ export function label(this s: Scene2D, text: string, size: float32, color: Color
 	const i: int32 = s.newRow(DrawKind.Label, payload);
 	s.paints[i] = { ...s.paints[i], color: color };
 	return s.refOf(i);
-}
-
-// h2d.Interactive.shape: hitTest answers by this polygon (non-zero winding), in the node's own
-// units, instead of by its rectangle; no points gives the rectangle back.
-export function setHitShape(this n: NodeRef, points: Readonly<Span<Vec2>>): NodeRef {
-	const i: int32 = n.liveRow("setHitShape");
-	if (n.scene.kinds[i] === DrawKind.Mask || points.length == 1 || points.length == 2) {
-		console.log(`void2d: setHitShape on node ${i} takes no points or at least 3, not ` +
-			`${points.length}, and no Mask, which is hit by its rect and setMaskRadii`);
-		unreachable;
-	}
-	if (points.length == 0) {
-		n.scene.hitShapes.delete(i);
-		return n;
-	}
-	const kept: Vec2[] = [];
-	for (const p of points) { kept.push(p); }
-	n.scene.hitShapes.set(i, kept);
-	return n;
 }
 
 function labelEntry(n: NodeRef, call: string): int32 {
@@ -667,33 +648,6 @@ export function getChildIndex(this n: NodeRef, c: NodeRef): int32 {
 		if (n.scene.children[i][k] == child) { return k; }
 	}
 	return -1;
-}
-
-function scrolledLocal(s: Scene2D, i: int32): Transform2D {
-	const by: Vec2 = s.ownScroll(i);
-	if (by.x == 0.0 && by.y == 0.0) { return s.localMatrices[i]; }
-	return s.localMatrices[i] * trs2d(-by.x, -by.y, 0.0, 1.0, 1.0);
-}
-
-function absoluteMatrix(s: Scene2D, i: int32): Transform2D {
-	let m: Transform2D = scrolledLocal(s, i);
-	let top: int32 = i;
-	while (s.parents[top] != NO_NODE_2D) {
-		top = s.parents[top];
-		m = scrolledLocal(s, top) * m;
-	}
-	if (top != s.root) { return m; }
-	const v: View2D = s.view;
-	const view: Transform2D = { ...v.viewMat, tx: v.viewShift.x, ty: v.viewShift.y };
-	return view * m;
-}
-
-export function localToGlobal(this n: NodeRef, p: Vec2): Vec2 {
-	return p * absoluteMatrix(n.scene, n.liveRow("localToGlobal"));
-}
-
-export function globalToLocal(this n: NodeRef, p: Vec2): Vec2 {
-	return p * inverse2d(absoluteMatrix(n.scene, n.liveRow("globalToLocal")));
 }
 
 function releasePayload(this s: Scene2D, i: int32): void {
