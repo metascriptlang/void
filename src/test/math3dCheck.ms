@@ -6,12 +6,9 @@ import {
 	srgbToLinear, linearToSrgb,
 } from "../math/math3d";
 import { approx } from "./helpers";
+import { nearXyz as near } from "./near";
 
 const HALF_PI: float32 = 1.5707963;
-
-function near(a: Vec3, x: float32, y: float32, z: float32): boolean {
-	return approx(a.x, x) && approx(a.y, y) && approx(a.z, z);
-}
 
 function sameMatrix(a: Mat4, b: Mat4): boolean {
 	return approx(a.m11, b.m11) && approx(a.m12, b.m12)

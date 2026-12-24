@@ -8,17 +8,13 @@ import {
 import { SpawnMeshError } from "../particles/spawnMesh";
 import { MeshData, addTriangle, addVertex, empty } from "../void3d/meshData";
 import { placeSpawnMeshData } from "../void3d/particleSpawnMesh";
+import { near } from "./near";
 
 // Godot's start direction (get_random_direction_from_spread, particle_process_material.cpp:775-807)
 // and its sphere (cpp:645-651) at f62fdbde.
 
 const SLOT: ShapeSlot = { index: 0, count: 1, arcTimer: 0.0, radiusTimer: 0.0 };
 const SAMPLES: uint32 = 2000;
-
-function near(a: float32, b: float32, tol: float32): boolean {
-	const d: float32 = a - b;
-	return d < tol && d > -tol;
-}
 
 function spread(direction: Vec3, degrees: float32, flatness: float32): SpreadModule {
 	return { enabled: true, direction: direction, spread: degrees, flatness: flatness };

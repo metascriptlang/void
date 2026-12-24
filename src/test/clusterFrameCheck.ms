@@ -32,6 +32,7 @@ import {
 } from "../void3d/scene";
 import { vec2f, vec4f } from "../shader/std";
 import { approx } from "./helpers";
+import { nearVec as near } from "./near";
 when (voidDummy) {
 	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
 	import { DIR_SHADOW_UNIFORM_LENGTH, DirShadowMap } from "../void3d/dirShadowMap";
@@ -119,10 +120,6 @@ function lightsOf(): Vec<float32> {
 	const collected: Result<int32, LightError> = collectLights(scene, lights);
 	if (!collected.ok || collected.value != 2) { unreachable; }
 	return move lights;
-}
-
-function near(a: Vec3, b: Vec3): boolean {
-	return approx(a.x, b.x) && approx(a.y, b.y) && approx(a.z, b.z);
 }
 
 function headerOnly(): Vec<float32> {

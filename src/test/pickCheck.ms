@@ -45,6 +45,7 @@ import {
 	DrawContext, MeshId, MaterialId, GpuMesh, addMaterial,
 } from "../void3d/draw";
 import { MeshLod, MeshLodRanges } from "../void3d/meshLod";
+import { nearVec } from "./near";
 
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 const UNCULLED: int32 = 0;
@@ -80,10 +81,6 @@ const NO_VIEW: CameraView = {
 	projectionY: 0.0,
 	nearPlane: 0.0,
 };
-
-function nearVec(a: Vec3, b: Vec3): boolean {
-	return approx(a.x, b.x) && approx(a.y, b.y) && approx(a.z, b.z);
-}
 
 function down(x: float32, z: float32): Ray {
 	return { origin: vec3(x, 10.0, z), direction: vec3(0.0, -1.0, 0.0) };

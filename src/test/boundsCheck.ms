@@ -2,10 +2,7 @@ import { Vec3, vec3, identity, translation, scaling, rotationY } from "../math/m
 import { Bounds3D, addPoint, addPos, addBounds } from "../void3d/bounds";
 import { approx, approxRel } from "./helpers";
 import { Ray } from "../void3d/ray";
-
-function near(a: Vec3, x: float32, y: float32, z: float32): boolean {
-	return approx(a.x, x) && approx(a.y, y) && approx(a.z, z);
-}
+import { nearXyz as near } from "./near";
 
 function unitBox(): Bounds3D {
 	return Bounds3D.fromValues(0.0, 0.0, 0.0, 1.0, 2.0, 3.0);

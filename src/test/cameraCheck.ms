@@ -17,6 +17,7 @@ import { LowResView, lowResView } from "../void3d/blit";
 import { Ray } from "../void3d/ray";
 import { Vec3, Mat4, vec3, identity, rotationZ, scaling, toMatrix, transformDirection, translation } from "../math/math3d";
 import { approx } from "./helpers";
+import { nearVec } from "./near";
 
 // The campfire's camera, and its rule for the texel size: 20 world units across the low-res
 // image's short side (src/examples/campfireScene.ms).
@@ -90,10 +91,6 @@ function texelsAlong(view: CameraView, axis: Vec3): float32 {
 function offGrid(texels: float32): float32 {
 	const under: float32 = texels - (Math.floor(texels) as float32);
 	return under < 0.5 ? under : 1.0 - under;
-}
-
-function nearVec(a: Vec3, b: Vec3): boolean {
-	return approx(a.x, b.x) && approx(a.y, b.y) && approx(a.z, b.z);
 }
 
 test "the basis is orthonormal and looks down from the yaw" {

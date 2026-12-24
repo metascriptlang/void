@@ -4,13 +4,9 @@ import { constantCurve, constantColor, rgbaColor } from "../particles/curve";
 import { ParticleSystem, ParticleSystemError, playSystem, updateSystem } from "../particles/system";
 import { TrailRings } from "../particles/trailRing";
 import { TrailChains, buildTrails } from "../particles/trail";
+import { near } from "./near";
 
 const H: float64 = 1.0 / 60.0;
-
-function near(a: float32, b: float32, eps: float32): boolean {
-	const d: float32 = a - b;
-	return d < eps && d > -eps;
-}
 
 // One particle along +z at 6 units a second, each with a trail.
 function streak(): ParticleSystemAsset {

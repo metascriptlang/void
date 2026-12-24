@@ -7,11 +7,7 @@ import { POS_X, POS_Y, POS_Z, AGE, START_R, START_G, START_B, START_SIZE_X } fro
 import {
 	EffectInstance, EffectErrorKind, playEffect, updateEffect, triggerSubEmitter,
 } from "../particles/effect";
-
-function near(a: float32, b: float32, tol: float32): boolean {
-	const d: float32 = a - b;
-	return d < tol && d > -tol;
-}
+import { near } from "./near";
 
 // tests/unity/goldens/subemitter_*: a parent of one particle along +z for 0.5 s, and a child of
 // three still particles from a burst at time 0.

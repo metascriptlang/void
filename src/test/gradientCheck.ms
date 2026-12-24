@@ -1,10 +1,6 @@
 import { rgba } from "../void2d/types";
 import { GradientSpace, toOklab, fromOklab, mixGradient, dither4x4 } from "../void2d/gradient";
-
-function near(a: float32, b: float32, tolerance: float32): boolean {
-	const d: float32 = a > b ? a - b : b - a;
-	return d <= tolerance;
-}
+import { within as near } from "./near";
 
 test "Oklab uses the published red coordinates and round-trips" {
 	const red = rgba(1.0, 0.0, 0.0, 0.75);

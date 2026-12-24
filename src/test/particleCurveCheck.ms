@@ -3,11 +3,7 @@ import {
 	Gradient, GradientMode, GradientKind, ParticleColorSpace, MinMaxGradient, CurveError,
 	key, linearCurve, constantCurve, twoConstants, curveOf, twoCurves, rgbaColor, unitDraw, pcgHash,
 } from "../particles/curve";
-
-function near(a: float32, b: float32, tol: float32): boolean {
-	const d: float32 = a - b;
-	return d < tol && d > -tol;
-}
+import { near } from "./near";
 
 function compiled(curve: AnimationCurve): CompiledCurve {
 	const made = curve.compile();

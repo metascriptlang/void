@@ -25,10 +25,7 @@ import {
 import { contextOf } from "./drawHelpers";
 import { MovingUnlitMaterialParams } from "../void3d/shader3d";
 import { UniformPool, UniformError, reserveBlock, writeBlock } from "../void3d/uniformPool";
-
-function near(a: Vec3, b: Vec3): boolean {
-	return approx(a.x, b.x) && approx(a.y, b.y) && approx(a.z, b.z);
-}
+import { nearVec as near } from "./near";
 
 function cameraAt(yaw: float32, pitch: float32): Camera3D {
 	return {

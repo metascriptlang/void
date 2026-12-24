@@ -10,6 +10,7 @@ import {
 	POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z, MOVE_X, MOVE_Y, MOVE_Z, AGE, LIFETIME, PARTICLE_COLUMNS,
 	columnStride,
 } from "../particles/system";
+import { near } from "./near";
 
 const TWO_PI: float32 = 6.283185307179586;
 
@@ -18,11 +19,6 @@ test "a column stride is a whole 64-byte line and never a multiple of 256 floats
 	assert columnStride(256) == 272 && columnStride(1024) == 1040;
 	assert columnStride(110592) == 110608 && columnStride(129024) == 129040;
 	assert columnStride(110250) == 110256 && columnStride(110080) == 110096;
-}
-
-function near(a: float32, b: float32, tol: float32): boolean {
-	const d: float32 = a - b;
-	return d < tol && d > -tol;
 }
 
 // A still system: long lives, no speed, no shape spread, no gravity.

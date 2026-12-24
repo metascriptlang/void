@@ -33,6 +33,7 @@ import { SimParticle } from "../particles/simBlocks";
 import {
 	ParticleSystem, ParticleSystemError, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z, playSystem, updateSystem,
 } from "../particles/system";
+import { within as near } from "./near";
 
 // ---- the kernel ----
 
@@ -176,10 +177,6 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 }
 
 // ---- helpers ----
-
-function near(a: float32, b: float32, tolerance: float32): boolean {
-	return a - b <= tolerance && b - a <= tolerance;
-}
 
 function nearVec(a: Vec3f, b: Vec3f, tolerance: float32): boolean {
 	return near(a.x, b.x, tolerance) && near(a.y, b.y, tolerance) && near(a.z, b.z, tolerance);

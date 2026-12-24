@@ -36,13 +36,10 @@ import {
 	addGivenTangents,
 } from "../void3d/meshData";
 import { approx } from "./helpers";
+import { nearXyz as near } from "./near";
 
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 const UP: Vec3 = { x: 0.0, y: 1.0, z: 0.0 };
-
-function near(a: Vec3, x: float32, y: float32, z: float32): boolean {
-	return approx(a.x, x) && approx(a.y, y) && approx(a.z, z);
-}
 
 function positionAt(data: MeshData, index: int32): Vec3 {
 	const base: int32 = index * LIT_VERTEX_STRIDE;

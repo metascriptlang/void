@@ -9,11 +9,7 @@ import {
 	ParticleSystem, playSystem, updateSystem, POS_X, POS_Y, POS_Z, AGE, SIZE_X,
 	COLOR_R, COLOR_G, COLOR_B, COLOR_A,
 } from "../particles/system";
-
-function near(a: float32, b: float32, tol: float32): boolean {
-	const d: float32 = a - b;
-	return d < tol && d > -tol;
-}
+import { near } from "./near";
 
 function heapsState(): EmitterState {
 	return {

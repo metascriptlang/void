@@ -12,6 +12,7 @@ import {
 	svgMaskRasterize,
 } from "../void2d/svgMask";
 import { MAX_MASK_SIDE } from "../void2d/svg/mask";
+import { within as near } from "./near";
 
 const HEAD: string = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" `
 	+ `viewBox="0 0 24 24"`;
@@ -48,10 +49,6 @@ function ink(pixels: Vec<uint8>): float32 {
 	let total: int32 = 0;
 	for (let i: int32 = 0; i < (pixels.length as int32); i++) { total += pixels[i] as int32; }
 	return (total as float32) / 255.0;
-}
-
-function near(value: float32, expected: float32, tolerance: float32): boolean {
-	return Math.abs(value - expected) <= tolerance;
 }
 
 test "the module flag is the one the rasterizer is built under" {

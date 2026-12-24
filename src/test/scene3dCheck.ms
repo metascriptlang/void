@@ -50,6 +50,7 @@ import {
 import { approx } from "./helpers";
 import { contextOf } from "./drawHelpers";
 import { Camera3D, CameraView, CameraError, ProjectionKind } from "../void3d/camera";
+import { nearXyz as near } from "./near";
 
 function translationOf(m: Mat4): Vec3 {
 	return vec3(m.m41, m.m42, m.m43);
@@ -57,10 +58,6 @@ function translationOf(m: Mat4): Vec3 {
 
 function at(x: float32, y: float32, z: float32): Transform3D {
 	return Transform3D.fromTranslation(vec3(x, y, z));
-}
-
-function near(a: Vec3, x: float32, y: float32, z: float32): boolean {
-	return approx(a.x, x) && approx(a.y, y) && approx(a.z, z);
 }
 
 // A mesh node under the root, at `where`. A failure comes back as NO_NODE_3D rather than an

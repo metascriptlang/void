@@ -17,17 +17,13 @@ import {
 	setFollowPositionOnly,
 	NO_NODE_ID,
 } from "../void3d/scene";
-import { approx } from "./helpers";
 import { contextOf } from "./drawHelpers";
+import { nearXyz as near } from "./near";
 
 const QUARTER: float32 = 1.5707963;
 
 function at(x: float32, y: float32, z: float32): Transform3D {
 	return Transform3D.fromTranslation(vec3(x, y, z));
-}
-
-function near(a: Vec3, x: float32, y: float32, z: float32): boolean {
-	return approx(a.x, x) && approx(a.y, y) && approx(a.z, z);
 }
 
 function placed(scene: Scene3D, id: NodeId3D): Vec3 {
