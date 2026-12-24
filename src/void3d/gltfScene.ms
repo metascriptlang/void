@@ -125,8 +125,10 @@ import {
 	liveRow,
 } from "./scene";
 import { GltfSceneError } from "./gltfScene/error";
+import { GltfMeshBinding, GltfNodeBinding } from "./gltfScene/bindings";
 
 export { GltfSceneError } from "./gltfScene/error";
+export { GltfMeshBinding, GltfLightNode, GltfNodeBinding } from "./gltfScene/bindings";
 
 // What physicalMaterial.ms draws a GltfPhysical with.
 export interface PhysicalDrawing {
@@ -142,32 +144,6 @@ export let physicalDrawing: PhysicalDrawing | null = null;
 export function drawPhysicalWith(drawing: PhysicalDrawing): void { physicalDrawing = drawing; }
 
 export function physicalDrawingOf(): PhysicalDrawing | null { return physicalDrawing; }
-
-export struct GltfMeshBinding {
-	skinMesh: MeshId | null;
-	skinMaterial: MaterialId | null;
-	// The skin mesh's bind shape, shared by every instance; without it each builds its own.
-	skinShape: SkinShape | null;
-	// The morph whose first primitive this is, over the skin meshes of its primitives: one for every
-	// instance, so that they draw the targets of one mesh.
-	skinMorph: Readonly<MorphData> | null;
-	mesh: MeshId;
-	material: MaterialId;
-}
-
-// The scene light standing for `light` of the document, one a glTF node that has it.
-export struct GltfLightNode {
-	light: int32;
-	node: NodeId3D;
-}
-
-// `morphs[i]` is glTF node i's shared morph state when its mesh has morph targets, else null.
-export struct GltfNodeBinding {
-	nodes: Vec<NodeId3D>;
-	count: int32;
-	morphs: Vec<SceneMorph | null>;
-	lights: Vec<GltfLightNode>;
-}
 
 // The block a GltfPhysical is drawn from, `material` its place in the document's.
 export struct GltfPhysicalBlock {
