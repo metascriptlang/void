@@ -1,5 +1,5 @@
 import { identity, vec3 } from "../math/math3d";
-import { Mat4x4f, Vec3f, Vec4f, mat4x4f, vec3f, vec4f } from "../shader/std";
+import { Mat4x4f, Vec4f, mat4x4f, vec3f, vec4f } from "../shader/std";
 import {
 	Scene3D, Transform3D, NodeId3D, addGroup, addSkinMeshNode, closeScene, refreshChecked, remove,
 } from "../void3d/scene";
@@ -19,14 +19,7 @@ import { PROGRAM_KEYS } from "../void3d/programTableData";
 import { Feature, hasFeature } from "../gpu/feature";
 import { Face } from "../gpu/state";
 import { contextOf, meshAt, materialAt } from "./drawHelpers";
-
-function within(a: float32, b: float32): boolean {
-	return Math.abs(a - b) <= 1e-4;
-}
-
-function near(a: Vec3f, b: Vec3f): boolean {
-	return within(a.x, b.x) && within(a.y, b.y) && within(a.z, b.z);
-}
+import { near } from "./shaderValues";
 
 function poseAt(scene: Scene3D, x: float32, scaleY: float32): SkinPose {
 	const root: NodeId3D = addGroup(scene, scene.rootId(), {

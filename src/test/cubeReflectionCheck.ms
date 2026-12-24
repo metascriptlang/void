@@ -1,7 +1,7 @@
 // The cube-map key: the surface colour times a cube texel along the normal, or along the view
 // reflected in it, run on the CPU through the fragment stages of both presets.
 
-import { Mat4x4f, Texture2d, TextureCube, Vec3f, Vec4f, mat4x4f, vec2f, vec3f, vec4f } from "../shader/std";
+import { TextureCube, Vec3f, Vec4f, vec2f, vec3f, vec4f } from "../shader/std";
 import {
 	Preset,
 	Program,
@@ -21,23 +21,9 @@ import {
 import {
 	pixelArtLitFs, pixelArtLitTexturedFs, pixelArtUnlitTexturedFs,
 } from "../void3d/pixelArt3d";
-import { oneCascade, oneLayer } from "./shadowHelpers";
 import { SceneLights, sceneLights } from "./lightHelpers";
-
-function identity(): Mat4x4f {
-	return mat4x4f(
-		vec4f(1.0, 0.0, 0.0, 0.0), vec4f(0.0, 1.0, 0.0, 0.0),
-		vec4f(0.0, 0.0, 1.0, 0.0), vec4f(0.0, 0.0, 0.0, 1.0),
-	);
-}
-
-function none(): Vec4f {
-	return vec4f(0.0, 0.0, 0.0, 0.0);
-}
-
-function white(): Texture2d {
-	return { width: 1, height: 1, texels: [1.0, 1.0, 1.0, 1.0] };
-}
+import { plainLitBindings } from "./litBindings";
+import { none, same, white } from "./shaderValues";
 
 const BASE: Vec4f = vec4f(0.8, 0.6, 0.9, 0.75);
 const POSITION: Vec3f = vec3f(0.5, 0.5, 0.5);
@@ -58,13 +44,10 @@ const CUBE: TextureCube = {
 const FACE_X: Vec3f = vec3f(0.5, 0.25, 0.125);
 const FACE_BACK: Vec3f = vec3f(0.125, 0.5, 1.0);
 
-function same(a: Vec4f, b: Vec4f): boolean {
-	return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
-}
-
 function litBindings(): LitBindings {
 	const lights: SceneLights = sceneLights(vec4f(1.0, 1.0, 1.0, 0.0), none(), none(), []);
 	return {
+		...plainLitBindings(lights),
 		materialParams: {
 			material: vec4f(0.0, 0.0, 0.0, 0.5),
 			materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
@@ -73,33 +56,11 @@ function litBindings(): LitBindings {
 			material: none(), materialColor: vec4f(1.0, 1.0, 1.0, 1.0), pbr: vec4f(0.0, 0.5, 1.0, 0.0),
 			uvMatrix: none(), uvMotion: none(), parallax: none(), specular: none(),
 		},
-		lightParams: lights.lightParams,
-		lightRecords: lights.lightRecords,
-		clusterRecords: lights.clusterRecords,
 		frameParams: {
 			frame: vec4f(0.0, 1.0, 0.0, 0.0),
 			cameraPosition: vec4f(0.5, 0.0, 2.0, 0.0),
 		},
-		shadowParams: oneCascade(identity(), none(), identity(), none(), 1.0),
-		shadowMap: oneLayer(white()),
-		spotShadowMap: oneLayer(white()),
-		cubeShadowMap: oneLayer(white()),
-		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
-		cookieTexture: { width: 0, height: 0, texels: [] },
-		ambientOcclusion: { width: 0, height: 0, texels: [] },
-		baseTexture: white(),
-		baseSampler: { nearest: true },
-		backTexture: white(),
-		dissolveTexture: white(),
-		dissolveSampler: { nearest: true },
-		emissiveTexture: white(),
-		normalTexture: white(),
-		metalRoughTexture: white(),
-		occlusionTexture: white(),
-		envDiffuse: { size: 0, texels: [] }, envSpecular: { size: 0, texels: [] },
 		reflectionTexture: CUBE,
-		specularTexture: { width: 0, height: 0, texels: [] },
-		mapTexture6: { width: 0, height: 0, texels: [] },
 		reflectionSampler: { nearest: true },
 	};
 }

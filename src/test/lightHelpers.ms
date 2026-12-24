@@ -5,6 +5,7 @@ import {
 	LIGHT_CUBE_CASTERS, LIGHT_RECORD_LENGTH, LIGHT_RECORD_TEXELS, LIGHT_SPOT_CASTERS, LIGHT_UNIFORM_LENGTH,
 } from "../void3d/gpu3d";
 import { LightParams } from "../void3d/shader3d";
+import { quadAt } from "./shaderValues";
 
 export struct LightRecord {
 	at: Vec4f;
@@ -115,10 +116,6 @@ export function sceneLights(
 			texels: wordTexels(clusterData.words),
 		},
 	};
-}
-
-function quadAt(values: Vec<float32>, at: int32): Vec4f {
-	return vec4f(values[at], values[at + 1], values[at + 2], values[at + 3]);
 }
 
 // The records of a collectLights span.

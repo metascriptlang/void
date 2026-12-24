@@ -32,22 +32,12 @@ import {
 	uiVs,
 	underlineDistance,
 } from "../void2d/shader2d";
+import { filled } from "./shaderValues";
 
 function near(a: float32, b: float32): boolean { return Math.abs(a - b) < 1.0e-5; }
 
 function near(a: Vec4f, b: Vec4f): boolean {
 	return near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z) && near(a.w, b.w);
-}
-
-function filled(width: int32, height: int32, texel: Vec4f): Texture2d {
-	let texels: float32[] = [];
-	for (let i = 0; i < width * height; i++) {
-		texels.push(texel.x);
-		texels.push(texel.y);
-		texels.push(texel.z);
-		texels.push(texel.w);
-	}
-	return { width, height, texels };
 }
 
 const RADII: float32[] = [0.0, 1.5, 12.0];

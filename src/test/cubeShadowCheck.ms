@@ -1,5 +1,5 @@
 import { Vec3, Mat4, vec3, identityQuat } from "../math/math3d";
-import { Texture2d, Texture2dArray, Vec2f, Vec3f, Vec4f, vec3f, vec4f } from "../shader/std";
+import { Texture2dArray, Vec2f, Vec3f, Vec4f, vec3f, vec4f } from "../shader/std";
 import {
 	Scene3D,
 	LightKind,
@@ -54,8 +54,10 @@ import {
 	cubeShadowAt,
 	recordShadowAt,
 } from "../void3d/shader3d";
-import { oneLayer, shadowParamsOf } from "./shadowHelpers";
+import { shadowParamsOf } from "./shadowHelpers";
 import { SceneLights, recordsOf, sceneLights, withCasters } from "./lightHelpers";
+import { plainLitBindings } from "./litBindings";
+import { within as near } from "./near";
 
 const RANGE: float32 = 8.0;
 const LIGHT_AT: Vec3 = vec3(1, 2, 3);
@@ -65,9 +67,6 @@ const UP: Vec3f = vec3f(0.0, 1.0, 0.0);
 const AXES: Vec<Vec3> = [
 	vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 1, 0), vec3(0, -1, 0), vec3(0, 0, 1), vec3(0, 0, -1),
 ];
-function near(a: float32, b: float32, tolerance: float32 = 1e-4): boolean {
-	return Math.abs(a - b) <= tolerance;
-}
 
 function lightOf(kind: LightKind, shadows: boolean): LightInstance {
 	return {
@@ -213,10 +212,6 @@ test "a point whose range does not pass zNear is a named error, not a broken cam
 	assert !views.ok && views.error == CubeShadowError.BadRange;
 }
 
-function white(): Texture2d {
-	return { width: 1, height: 1, texels: [1.0, 1.0, 1.0, 1.0] };
-}
-
 // One texel per face of each caster, caster `of`'s +X face at `blocked` and the others at the far plane.
 function faces(blocked: float32, of: int32 = 0): Texture2dArray {
 	const texels: float32[] = [];
@@ -254,6 +249,7 @@ function pointBindings(
 ): LitBindings {
 	const lights: SceneLights = withCasters(sceneLights(NONE, NONE, NONE, recordsOf(values)), values);
 	return {
+		...plainLitBindings(lights),
 		pbrMaterialParams: {
 			material: vec4f(0.0, 0.0, 0.0, 0.5),
 			materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
@@ -264,33 +260,12 @@ function pointBindings(
 			material: vec4f(0.0, 0.0, 0.0, 0.5),
 			materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
 		},
-		lightParams: lights.lightParams,
-		lightRecords: lights.lightRecords,
-		clusterRecords: lights.clusterRecords,
 		frameParams: {
 			frame: vec4f(0.0, 1.0, 0.0, 0.0),
 			cameraPosition: vec4f(0.0, 5.0, 1.0, 0.0),
 		},
 		shadowParams: shadowParamsOf(packed(values, opacity, pcf, normalBias)),
-		shadowMap: oneLayer(white()),
-		spotShadowMap: oneLayer(white()),
 		cubeShadowMap: faces(blocked, blocks),
-		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
-		cookieTexture: { width: 0, height: 0, texels: [] },
-		ambientOcclusion: { width: 0, height: 0, texels: [] },
-		baseTexture: white(),
-		baseSampler: { nearest: true },
-		backTexture: white(),
-		dissolveTexture: white(),
-		dissolveSampler: { nearest: true },
-		emissiveTexture: white(),
-		normalTexture: white(),
-		metalRoughTexture: white(),
-		occlusionTexture: white(),
-		envDiffuse: { size: 0, texels: [] }, envSpecular: { size: 0, texels: [] },
-		reflectionTexture: { size: 0, texels: [] },
-		specularTexture: { width: 0, height: 0, texels: [] },
-		mapTexture6: { width: 0, height: 0, texels: [] },
 	};
 }
 

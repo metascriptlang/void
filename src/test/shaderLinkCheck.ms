@@ -33,6 +33,7 @@ import {
 	vec3f,
 	vec4f,
 } from "../shader/std";
+import { same as sameColour } from "./shaderValues";
 
 struct UvStage {
 	uv: Vec2f;
@@ -663,10 +664,6 @@ function linkedModule(effects: string[]): ShaderModule {
 
 function bindingList(m: ShaderModule): string {
 	return m.resources.map((r) => r.name + "@" + String(r.binding)).join(",");
-}
-
-function sameColour(a: Vec4f, b: Vec4f): boolean {
-	return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
 }
 
 const PIXEL: Pixel = { position: vec4f(0.0), uv: vec2f(0.25, 0.5) };

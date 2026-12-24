@@ -2,9 +2,7 @@
 // 61de141's shader chunks in a separate program (ledger parity/samples.md), in double precision.
 
 import { Vec3, Vec4, vec3, vec4 } from "../math/math3d";
-import {
-	Mat4x4f, Texture2d, Vec3f, Vec4f, mat4x4f, vec2f, vec3f, vec4f,
-} from "../shader/std";
+import { Texture2d, Vec3f, Vec4f, vec2f, vec3f, vec4f } from "../shader/std";
 import { GltfPhysical, MapRole, IDENTITY_TEXTURE_TRANSFORM, defaultPhysical } from "../void3d/gltfPhysical";
 import { writePhysicalParams } from "../void3d/physicalBlock";
 import { PHYSICAL_PARAMS_LENGTH, PhysicalParams } from "../void3d/physicalParams";
@@ -17,6 +15,7 @@ import {
 import { approxRel } from "./helpers";
 import { SceneLights, sceneLights } from "./lightHelpers";
 import { oneCascade, oneLayer } from "./shadowHelpers";
+import { identity } from "./shaderValues";
 
 const PI: float32 = 3.1415927;
 
@@ -52,13 +51,6 @@ test "a normal map of two channels gets the z that makes it a unit vector" {
 	assert near(packed, 0.6, 0.0, 0.8);
 	assert near(unpackedNormal(vec3f(0.5, 0.5, 1.0)), 0.0, 0.0, 1.0);
 	assert near(unpackedNormal(vec3f(0.5, 0.5, 0.75)), 0.0, 0.0, 0.5);
-}
-
-function identity(): Mat4x4f {
-	return mat4x4f(
-		vec4f(1.0, 0.0, 0.0, 0.0), vec4f(0.0, 1.0, 0.0, 0.0),
-		vec4f(0.0, 0.0, 1.0, 0.0), vec4f(0.0, 0.0, 0.0, 1.0),
-	);
 }
 
 function lineCorner(normal: Vec3f, u: float32, v: float32): Vec4f {

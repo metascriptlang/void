@@ -3,7 +3,7 @@
 // same representative points), and a point slot held bit-identical with the shape arrays zero.
 
 import { Vec3, vec3 } from "../math/math3d";
-import { Texture2d, Vec3f, Vec4f, mat4x4f, vec3f, vec4f } from "../shader/std";
+import { Vec3f, Vec4f, vec3f, vec4f } from "../shader/std";
 import {
 	SpotLightShape,
 	RectangleLightShape,
@@ -24,34 +24,18 @@ import {
 	srgbToLinear,
 	linearToSrgb,
 } from "../void3d/shader3d";
-import { oneCascade, oneLayer } from "./shadowHelpers";
+import { oneCascade } from "./shadowHelpers";
 import { SceneLights, sceneLights } from "./lightHelpers";
+import { plainLitBindings } from "./litBindings";
+import { within as near } from "./near";
+import { identity, none } from "./shaderValues";
 
 const F0: Vec3f = vec3f(0.04);
 
 const QUARTER: float32 = 0.7853981633974483;
 
-function near(a: float32, b: float32, tolerance: float32 = 1e-4): boolean {
-	return Math.abs(a - b) <= tolerance;
-}
-
 function nearVec(a: Vec3f, x: float32, y: float32, z: float32): boolean {
 	return near(a.x, x) && near(a.y, y) && near(a.z, z);
-}
-
-function none(): Vec4f {
-	return vec4f(0.0, 0.0, 0.0, 0.0);
-}
-
-function identity() {
-	return mat4x4f(
-		vec4f(1.0, 0.0, 0.0, 0.0), vec4f(0.0, 1.0, 0.0, 0.0),
-		vec4f(0.0, 0.0, 1.0, 0.0), vec4f(0.0, 0.0, 0.0, 1.0),
-	);
-}
-
-function texture(): Texture2d {
-	return { width: 1, height: 1, texels: [1.0, 1.0, 1.0, 1.0] };
 }
 
 // A spot over the origin: at (0, 4, 0) looking down, range 8, a 90 degree cone.
@@ -270,6 +254,7 @@ function bindingsWith(
 	const lights: SceneLights = sceneLights(vec4f(0.0, 0.0, 0.0, 1.0), none(), none(),
 		[{ at: at, tint: tint, shapeA: a, shapeB: b, shapeC: c, shapeD: d }]);
 	return {
+		...plainLitBindings(lights),
 		pbrMaterialParams: {
 			material: vec4f(0.0, 0.0, 0.0, 0.5),
 			materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
@@ -280,33 +265,11 @@ function bindingsWith(
 			material: vec4f(0.0, 0.0, 0.0, 0.5),
 			materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
 		},
-		lightParams: lights.lightParams,
-		lightRecords: lights.lightRecords,
-		clusterRecords: lights.clusterRecords,
 		frameParams: {
 			frame: vec4f(0.0, 1.0, 0.0, 0.0),
 			cameraPosition: vec4f(0.0, 5.0, 1.0, 0.0),
 		},
 		shadowParams: oneCascade(identity(), vec4f(0.0, 1.0, 0.0, 0.0), identity(), none(), 1.0),
-		shadowMap: oneLayer(texture()),
-		spotShadowMap: oneLayer(texture()),
-		cubeShadowMap: oneLayer(texture()),
-		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
-		cookieTexture: { width: 0, height: 0, texels: [] },
-		ambientOcclusion: { width: 0, height: 0, texels: [] },
-		baseTexture: texture(),
-		baseSampler: { nearest: true },
-		backTexture: texture(),
-		dissolveTexture: texture(),
-		dissolveSampler: { nearest: true },
-		emissiveTexture: texture(),
-		normalTexture: texture(),
-		metalRoughTexture: texture(),
-		occlusionTexture: texture(),
-		envDiffuse: { size: 0, texels: [] }, envSpecular: { size: 0, texels: [] },
-		reflectionTexture: { size: 0, texels: [] },
-		specularTexture: { width: 0, height: 0, texels: [] },
-		mapTexture6: { width: 0, height: 0, texels: [] },
 	};
 }
 

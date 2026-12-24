@@ -1,12 +1,13 @@
 import { linearToSrgb as channelToSrgb, srgbToLinear as channelToLinear } from "../math/math3d";
 import { glsl, glslLinked } from "../shader/emit";
-import { Vec4f, vec2f, vec3f, vec4f, mat4x4f } from "../shader/std";
+import { vec2f, vec3f, vec4f, mat4x4f } from "../shader/std";
 import {
 	BillboardAttributes, BillboardBindings, BillboardFragmentInput, ParticleAttributes,
 	ParticleVisualAttributes, VertexBindings, billboardFs, billboardVs, particleFs, particleVs,
 	particleVisualVs, particleVisualPixelArtVs,
 } from "../void3d/shader3d";
 import { SceneLights, sceneLights } from "./lightHelpers";
+import { none } from "./shaderValues";
 
 test "typed particle VS rotates asymmetric anchored tile in world camera basis" {
 	let input: ParticleVisualAttributes = {
@@ -78,10 +79,6 @@ function upright(): VertexBindings {
 			cameraRight: vec4f(1, 0, 0, 0), cameraUp: vec4f(0, 1, 0, 0), cameraPosition: none(),
 		},
 	};
-}
-
-function none(): Vec4f {
-	return vec4f(0, 0, 0, 0);
 }
 
 // A white texture and tint, no point light, the identity tone.

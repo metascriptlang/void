@@ -19,6 +19,7 @@ import {
 	materialColorMatrixRaw,
 	writeColorMatrixBlock,
 } from "../void3d/colorMatrixPass";
+import { quadAt } from "./shaderValues";
 
 function closeChannel(a: float32, b: float32): boolean {
 	return Number.isFinite(a) && Math.abs(a - b) < 0.000002;
@@ -82,10 +83,6 @@ function matrixAt(values: Vec<float32>, at: int32): Mat4x4f {
 		vec4f(values[at + 8], values[at + 9], values[at + 10], values[at + 11]),
 		vec4f(values[at + 12], values[at + 13], values[at + 14], values[at + 15]),
 	] };
-}
-
-function quadAt(values: Vec<float32>, at: int32): Vec4f {
-	return vec4f(values[at], values[at + 1], values[at + 2], values[at + 3]);
 }
 
 function shaded(

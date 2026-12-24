@@ -4,29 +4,19 @@
 // apart from shader3d.ms; then Heaps' parallax, stepping through the packed texel's alpha.
 
 import { Vec3, vec3 } from "../math/math3d";
-import { Texture2d, Vec2f, Vec3f, Vec4f, mat4x4f, vec2f, vec3f, vec4f } from "../shader/std";
+import { Texture2d, Vec2f, Vec3f, Vec4f, vec2f, vec3f, vec4f } from "../shader/std";
 import {
 	LitBindings, LitKey, LitShaded, LitTexturedFragmentInput, emissive, linearToSrgb,
 	litTexturedFs, parallaxUv, parallaxLayers, parallaxStepsOf, srgbToLinear,
 } from "../void3d/shader3d";
 import { splitSumAnalytic } from "../void3d/pbrEnvironment";
 import { PbrDirectInput, PbrSurface, pbrDefaultDielectricF0 } from "../void3d/pbrResponse";
-import { oneCascade, oneLayer } from "./shadowHelpers";
 import { SceneLights, sceneLights } from "./lightHelpers";
+import { plainLitBindings } from "./litBindings";
+import { near as nearColor, none } from "./shaderValues";
 
 function toVec3f(v: Vec3): Vec3f {
 	return vec3f(v.x, v.y, v.z);
-}
-
-function identity() {
-	return mat4x4f(
-		vec4f(1.0, 0.0, 0.0, 0.0), vec4f(0.0, 1.0, 0.0, 0.0),
-		vec4f(0.0, 0.0, 1.0, 0.0), vec4f(0.0, 0.0, 0.0, 1.0),
-	);
-}
-
-function none(): Vec4f {
-	return vec4f(0.0, 0.0, 0.0, 0.0);
 }
 
 function texel(r: float32, g: float32, b: float32): Texture2d {
@@ -53,38 +43,19 @@ function bindingsOf(factors: Factors, packed: Texture2d, occlusion: Texture2d): 
 	const lights: SceneLights = sceneLights(vec4f(SKY.x, SKY.y, SKY.z, 0.0),
 		vec4f(SUN.x, SUN.y, SUN.z, 1.0), vec4f(1.0, 1.0, 1.0, 1.0), []);
 	return {
+		...plainLitBindings(lights),
 		pbrMaterialParams: {
 			material: vec4f(0.0, 0.0, 0.0, 0.5),
 			materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
 			pbr: vec4f(factors.metalness, factors.roughness, 1.0, factors.strength),
 			specular: vec4f(1.0, 1.0, 1.0, 0.5),
 		},
-		lightParams: lights.lightParams,
-		lightRecords: lights.lightRecords,
-		clusterRecords: lights.clusterRecords,
 		frameParams: {
 			frame: vec4f(0.0, 1.0, 0.0, 0.0),
 			cameraPosition: vec4f(CAMERA.x, CAMERA.y, CAMERA.z, 0.0),
 		},
-		shadowParams: oneCascade(identity(), none(), identity(), none(), 1.0),
-		shadowMap: oneLayer(texel(1.0, 1.0, 1.0)),
-		spotShadowMap: oneLayer(texel(1.0, 1.0, 1.0)),
-		cubeShadowMap: oneLayer(texel(1.0, 1.0, 1.0)),
-		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
-		cookieTexture: { width: 0, height: 0, texels: [] },
-		ambientOcclusion: { width: 0, height: 0, texels: [] },
-		baseTexture: texel(1.0, 1.0, 1.0),
-		baseSampler: { nearest: true },
-		backTexture: texel(1.0, 1.0, 1.0),
-		dissolveTexture: texel(1.0, 1.0, 1.0),
-		emissiveTexture: texel(1.0, 1.0, 1.0),
-		normalTexture: texel(1.0, 1.0, 1.0),
 		metalRoughTexture: packed,
 		occlusionTexture: occlusion,
-		envDiffuse: { size: 0, texels: [] }, envSpecular: { size: 0, texels: [] },
-		reflectionTexture: { size: 0, texels: [] },
-		specularTexture: { width: 0, height: 0, texels: [] },
-		mapTexture6: { width: 0, height: 0, texels: [] },
 	};
 }
 
@@ -143,11 +114,6 @@ function expectedColor(metalness: float32, roughness: float32, occlusion: float3
 		ambientChannel(albedo.y, sky.y, metalness, roughness, occlusion) + direct.y,
 		ambientChannel(albedo.z, sky.z, metalness, roughness, occlusion) + direct.z,
 	));
-}
-
-function nearColor(a: Vec3f, b: Vec3f): boolean {
-	return Math.abs(a.x - b.x) <= 1e-4 && Math.abs(a.y - b.y) <= 1e-4 &&
-		Math.abs(a.z - b.z) <= 1e-4;
 }
 
 test "the packed texel is read as roughness G and metalness B, and swapping them is caught" {

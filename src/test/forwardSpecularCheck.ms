@@ -8,9 +8,7 @@ import { BlockMember } from "../shader/blockMember";
 import { ResourceKind } from "../shader/ir";
 import { blockMembers } from "../shader/layout";
 import { linkedProgram } from "../shader/link";
-import {
-	Mat4x4f, Texture2d, Vec3f, Vec4f, mat4x4f, max, normalize, pow, reflect, vec3f, vec4f,
-} from "../shader/std";
+import { Vec3f, Vec4f, max, normalize, pow, reflect, vec3f, vec4f } from "../shader/std";
 import { vec3 } from "../math/math3d";
 import {
 	FORWARD_SPECULAR_COLOR,
@@ -33,23 +31,9 @@ import {
 	LitBindings, LitKey, linearToSrgb, litFs, litVs, srgbToLinear,
 } from "../void3d/shader3d";
 import { pixelArtLitFs } from "../void3d/pixelArt3d";
-import { oneCascade, oneLayer } from "./shadowHelpers";
 import { LightRecord, SceneLights, pointRecord, sceneLights } from "./lightHelpers";
-
-function identity(): Mat4x4f {
-	return mat4x4f(
-		vec4f(1.0, 0.0, 0.0, 0.0), vec4f(0.0, 1.0, 0.0, 0.0),
-		vec4f(0.0, 0.0, 1.0, 0.0), vec4f(0.0, 0.0, 0.0, 1.0),
-	);
-}
-
-function none(): Vec4f {
-	return vec4f(0.0, 0.0, 0.0, 0.0);
-}
-
-function white(): Texture2d {
-	return { width: 1, height: 1, texels: [1.0, 1.0, 1.0, 1.0] };
-}
+import { plainLitBindings } from "./litBindings";
+import { white } from "./shaderValues";
 
 const POSITION: Vec3f = vec3f(0.5, 0.5, 0.5);
 const NORMAL: Vec3f = vec3f(0.0, 1.0, 0.0);
@@ -64,6 +48,7 @@ function bindings(sun: float32, camera: Vec3f, records: Vec<LightRecord>): LitBi
 	const lights: SceneLights = sceneLights(AMBIENT, vec4f(TOWARD.x, TOWARD.y, TOWARD.z, sun),
 		SUN_COLOR, records);
 	return {
+		...plainLitBindings(lights),
 		materialParams: {
 			material: vec4f(0.0, 0.0, 0.0, 0.0), materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
 		},
@@ -71,33 +56,11 @@ function bindings(sun: float32, camera: Vec3f, records: Vec<LightRecord>): LitBi
 			material: vec4f(0.0, 0.0, 0.0, 0.0), materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
 			specular: SPECULAR,
 		},
-		lightParams: lights.lightParams,
-		lightRecords: lights.lightRecords,
-		clusterRecords: lights.clusterRecords,
 		frameParams: {
 			frame: vec4f(0.0, 1.0, 0.0, 0.0),
 			cameraPosition: vec4f(camera.x, camera.y, camera.z, 0.0),
 		},
-		shadowParams: oneCascade(identity(), none(), identity(), none(), 1.0),
-		shadowMap: oneLayer(white()),
-		spotShadowMap: oneLayer(white()),
-		cubeShadowMap: oneLayer(white()),
-		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
-		cookieTexture: { width: 0, height: 0, texels: [] },
-		ambientOcclusion: { width: 0, height: 0, texels: [] },
-		baseTexture: white(),
-		baseSampler: { nearest: true },
-		backTexture: white(),
-		dissolveTexture: white(),
-		dissolveSampler: { nearest: true },
-		emissiveTexture: white(),
-		normalTexture: white(),
-		metalRoughTexture: white(),
-		occlusionTexture: white(),
-		envDiffuse: { size: 0, texels: [] }, envSpecular: { size: 0, texels: [] },
-		reflectionTexture: { size: 0, texels: [] },
 		specularTexture: white(),
-		mapTexture6: { width: 0, height: 0, texels: [] },
 		reflectionSampler: { nearest: true },
 	};
 }

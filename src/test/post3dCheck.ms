@@ -24,20 +24,10 @@ import {
 	toneMapFs,
 } from "../void3d/post3d";
 import { approx } from "./helpers";
+import { filled } from "./shaderValues";
 
 function at(x: float32, y: float32): PostInput {
 	return { position: { x, y, z: 0.5, w: 1.0 } };
-}
-
-function filled(width: int32, height: int32, texel: Vec4f): Texture2d {
-	const texels: float32[] = [];
-	for (let i = 0; i < width * height; i++) {
-		texels.push(texel.x);
-		texels.push(texel.y);
-		texels.push(texel.z);
-		texels.push(texel.w);
-	}
-	return { width, height, texels };
 }
 
 function near(a: float32, b: float32): boolean { return Math.abs(a - b) < 1.0e-5; }

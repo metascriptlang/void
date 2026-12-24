@@ -3,7 +3,7 @@
 
 import { linearToSrgb as channelToSrgb, srgbToLinear as channelToLinear } from "../math/math3d";
 import { glslLinked } from "../shader/emit";
-import { Mat4x4f, Texture2d, Vec4f, mat4x4f, vec2f, vec3f, vec4f } from "../shader/std";
+import { Texture2d, Vec4f, mat4x4f, vec2f, vec3f, vec4f } from "../shader/std";
 import {
 	BillboardBindings, LitBindings, LitKey, UnlitBindings, VertexBindings,
 } from "../void3d/shader3d";
@@ -22,31 +22,10 @@ import {
 	postFs,
 	toonPointLightAt,
 } from "../void3d/pixelArt3d";
-import { oneCascade, oneLayer } from "./shadowHelpers";
 import { SceneLights, pointRecord, sceneLights } from "./lightHelpers";
-
-function within(a: float32, b: float32): boolean {
-	return Math.abs(a - b) <= 1e-4;
-}
-
-function none(): Vec4f {
-	return vec4f(0.0, 0.0, 0.0, 0.0);
-}
-
-function identity(): Mat4x4f {
-	return mat4x4f(vec4f(1, 0, 0, 0), vec4f(0, 1, 0, 0), vec4f(0, 0, 1, 0), vec4f(0, 0, 0, 1));
-}
-
-function grid(width: int32, height: int32, fill: Vec4f): Texture2d {
-	let texels: float32[] = [];
-	for (let i = 0; i < width * height; i++) {
-		texels.push(fill.x);
-		texels.push(fill.y);
-		texels.push(fill.z);
-		texels.push(fill.w);
-	}
-	return { width, height, texels };
-}
+import { plainLitBindings } from "./litBindings";
+import { within } from "./near";
+import { filled, none } from "./shaderValues";
 
 function put(texture: Texture2d, x: int32, y: int32, value: Vec4f): void {
 	const first = (y * texture.width + x) * 4;
@@ -58,32 +37,14 @@ function put(texture: Texture2d, x: int32, y: int32, value: Vec4f): void {
 
 // White ambient light, no directional or point light, the identity tone.
 function plainLit(): LitBindings {
-	const white = grid(1, 1, vec4f(1, 1, 1, 1));
 	const lights: SceneLights = sceneLights(vec4f(1, 1, 1, 0), none(), none(), []);
 	return {
+		...plainLitBindings(lights),
 		materialParams: {
 			material: vec4f(4.0, 0.0, 0.0, 0.5),
 			materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
 		},
-		lightParams: lights.lightParams,
-		lightRecords: lights.lightRecords,
-		clusterRecords: lights.clusterRecords,
 		frameParams: { frame: vec4f(0, 1, 0, 0) },
-		shadowParams: oneCascade(identity(), none(), identity(), none(), 1.0),
-		shadowMap: oneLayer(white),
-		spotShadowMap: oneLayer(white),
-		cubeShadowMap: oneLayer(white),
-		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
-		cookieTexture: { width: 0, height: 0, texels: [] },
-		ambientOcclusion: { width: 0, height: 0, texels: [] },
-		baseTexture: white, baseSampler: { nearest: true },
-		backTexture: white, dissolveTexture: white, dissolveSampler: { nearest: true },
-		emissiveTexture: white, normalTexture: white,
-		metalRoughTexture: white, occlusionTexture: white,
-		envDiffuse: { size: 0, texels: [] }, envSpecular: { size: 0, texels: [] },
-		reflectionTexture: { size: 0, texels: [] },
-		specularTexture: { width: 0, height: 0, texels: [] },
-		mapTexture6: { width: 0, height: 0, texels: [] },
 	};
 }
 
@@ -101,11 +62,11 @@ function plainPost(): PostBindings {
 			edge: none(), fog: vec4f(0.5, 0.8, 0.0, 0.0), fogColor: none(), features: none(),
 			colorAdjust: none(),
 		},
-		colorTexture: grid(3, 3, vec4f(0.5, 0.5, 0.5, 1.0)),
-		normalTexture: grid(3, 3, vec4f(0.5, 1.0, 0.5, 0.5)),
-		depthTexture: grid(3, 3, none()),
-		paletteTexture: grid(4, 2, none()),
-		coverageTexture: grid(3, 3, vec4f(1.0)),
+		colorTexture: filled(3, 3, vec4f(0.5, 0.5, 0.5, 1.0)),
+		normalTexture: filled(3, 3, vec4f(0.5, 1.0, 0.5, 0.5)),
+		depthTexture: filled(3, 3, none()),
+		paletteTexture: filled(4, 2, none()),
+		coverageTexture: filled(3, 3, vec4f(1.0)),
 	};
 }
 
@@ -158,8 +119,8 @@ test "pixel-art lit stages carry the clip depth into the normal target" {
 }
 
 test "a solid surface writes alpha 1 to the pixel-art colour target, the post pass's outline mask" {
-	const white = grid(1, 1, vec4f(1, 1, 1, 1));
-	const faint = grid(1, 1, vec4f(1, 1, 1, 0.25));
+	const white = filled(1, 1, vec4f(1, 1, 1, 1));
+	const faint = filled(1, 1, vec4f(1, 1, 1, 0.25));
 	const colour = vec4f(0.5, 0.25, 1, 0.5);
 	const up = vec3f(0, 0, 1);
 	for (const solid of [false, true]) {
@@ -206,9 +167,9 @@ test "pixel-art billboard lights by distance and writes cutout alpha 0" {
 		lightRecords: lights.lightRecords,
 		clusterRecords: lights.clusterRecords,
 		frameParams: { frame: vec4f(0, 1, 0, 0) },
-		billboardTexture: grid(1, 1, vec4f(1, 1, 1, 1)),
+		billboardTexture: filled(1, 1, vec4f(1, 1, 1, 1)),
 		billboardSampler: { nearest: true },
-		sceneDepth: grid(1, 1, vec4f(1, 1, 1, 1)),
+		sceneDepth: filled(1, 1, vec4f(1, 1, 1, 1)),
 	};
 	const plain = pixelArtBillboardFs(input, b, { cutout: false, premultiplied: false });
 	assert plain.color.x == 0.5 && plain.color.w == 0.75;
@@ -243,7 +204,7 @@ test "post darkens a depth edge, fogs by the unpacked depth and reads the palett
 	assert within(outlined.x, 0.25) && within(outlined.z, 0.25);
 	b = plainPost();
 	b.postParams.features = vec4f(0, 0, 1, 0);
-	b.depthTexture = grid(3, 3, vec4f(0.5, 0, 0, 0));
+	b.depthTexture = filled(3, 3, vec4f(0.5, 0, 0, 0));
 	b.postParams.fog = vec4f(0, 1, 1, 0);
 	b.postParams.fogColor = vec4f(1, 0, 0, 0);
 	const fogged = postFs(centre, b).color;
@@ -259,8 +220,8 @@ test "transparent post distinguishes cutout coverage from the outline flag" {
 	const centre = { position: vec4f(1.5, 1.5, 0.5, 1.0) };
 	let b = plainPost();
 	b.postParams.colorAdjust = vec4f(0, 1, 0, 0);
-	b.depthTexture = grid(3, 3, vec4f(1, 0, 0, 0));
-	b.coverageTexture = grid(3, 3, none());
+	b.depthTexture = filled(3, 3, vec4f(1, 0, 0, 0));
+	b.coverageTexture = filled(3, 3, none());
 	put(b.normalTexture, 1, 1, vec4f(0.5, 1, 0.5, 1));
 	put(b.colorTexture, 1, 1, none());
 	b.postParams.fog = vec4f(0, 1, 1, 0);
@@ -284,8 +245,8 @@ test "transparent post quantizes straight color and returns premultiplied alpha"
 	const centre = { position: vec4f(1.5, 1.5, 0.5, 1.0) };
 	let b = plainPost();
 	b.postParams.colorAdjust = vec4f(0, 1, 0, 0);
-	b.depthTexture = grid(3, 3, vec4f(1, 0, 0, 0));
-	b.coverageTexture = grid(3, 3, none());
+	b.depthTexture = filled(3, 3, vec4f(1, 0, 0, 0));
+	b.coverageTexture = filled(3, 3, none());
 	put(b.colorTexture, 1, 1, vec4f(0.125, 0.125, 0.125, 0.25));
 	b.postParams.features = vec4f(0, 1, 0, 2);
 	put(b.paletteTexture, 3, 1, vec4f(0, 1, 0, 1));
@@ -295,7 +256,7 @@ test "transparent post quantizes straight color and returns premultiplied alpha"
 }
 
 test "blit reads the scene texel under the scaled fragment, clamped, alpha 1" {
-	let scene = grid(4, 4, none());
+	let scene = filled(4, 4, none());
 	for (let y = 0; y < 4; y++) {
 		for (let x = 0; x < 4; x++) {
 			put(scene, x, y, vec4f((x as float32) / 4.0, (y as float32) / 4.0, 0.0, 0.5));
@@ -304,7 +265,7 @@ test "blit reads the scene texel under the scaled fragment, clamped, alpha 1" {
 	let b: BlitBindings = {
 		blitParams: { pixel: vec4f(2, 2, 0, 0), coverage: none() },
 		sceneTexture: scene,
-		coverageTexture: grid(4, 4, none()),
+		coverageTexture: filled(4, 4, none()),
 	};
 	const texel = blitFs({ position: vec4f(5.5, 3.5, 0.5, 1.0) }, b);
 	assert texel.x == 0.5 && texel.y == 0.25 && texel.w == 1.0;
@@ -316,8 +277,8 @@ test "blit reads the scene texel under the scaled fragment, clamped, alpha 1" {
 test "transparent blit uses coverage without treating cutout alpha as empty" {
 	let b: BlitBindings = {
 		blitParams: { pixel: vec4f(2, 2, 0, 0), coverage: vec4f(1, 0, 0, 0) },
-		sceneTexture: grid(2, 2, none()),
-		coverageTexture: grid(2, 2, none()),
+		sceneTexture: filled(2, 2, none()),
+		coverageTexture: filled(2, 2, none()),
 	};
 	const input = { position: vec4f(2.5, 0.5, 0.5, 1) };
 	const empty = blitFs(input, b);

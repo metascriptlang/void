@@ -33,6 +33,7 @@ import {
 	setMeshRange,
 } from "../void3d/scene";
 import { added, litShape } from "./drawHelpers";
+import { identity } from "./shaderValues";
 
 function within(a: float32, b: float32): boolean {
 	return Math.abs(a - b) <= 1e-5;
@@ -40,13 +41,6 @@ function within(a: float32, b: float32): boolean {
 
 function near(a: Vec4f, b: Vec4f): boolean {
 	return within(a.x, b.x) && within(a.y, b.y) && within(a.z, b.z) && within(a.w, b.w);
-}
-
-function identity(): Mat4x4f {
-	return mat4x4f(
-		vec4f(1.0, 0.0, 0.0, 0.0), vec4f(0.0, 1.0, 0.0, 0.0),
-		vec4f(0.0, 0.0, 1.0, 0.0), vec4f(0.0, 0.0, 0.0, 1.0),
-	);
 }
 
 // A perspective-like matrix whose clip w is 2 + z, so the depth push scales with w.

@@ -12,6 +12,7 @@ import {
 	SHADOW_CUBE_RANGES,
 } from "../void3d/gpu3d";
 import { ShadowParams } from "../void3d/shader3d";
+import { quadAt } from "./shaderValues";
 
 const ALL_DEPTHS: float32 = 3.0e38;
 const NONE: Vec4f = vec4f(0.0, 0.0, 0.0, 0.0);
@@ -43,10 +44,6 @@ export function oneCascade(
 		cubeRanges: [NONE, NONE, NONE, NONE],
 		cubeShadow: NONE,
 	};
-}
-
-function quadAt(values: Vec<float32>, at: int32): Vec4f {
-	return vec4f(values[at], values[at + 1], values[at + 2], values[at + 3]);
 }
 
 function matrixAt(values: Vec<float32>, at: int32): Mat4x4f {

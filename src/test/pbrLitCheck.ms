@@ -3,7 +3,7 @@
 // independent ambient formula.
 
 import { Vec3, vec3 } from "../math/math3d";
-import { Texture2d, TextureCube, Vec3f, Vec4f, mat4x4f, vec2f, vec3f, vec4f } from "../shader/std";
+import { Texture2d, TextureCube, Vec3f, Vec4f, vec2f, vec3f, vec4f } from "../shader/std";
 import { pbrIndirect, splitSumAnalytic } from "../void3d/pbrEnvironment";
 import {
 	Program,
@@ -50,6 +50,8 @@ import {
 } from "../void3d/shader3d";
 import { oneCascade, oneLayer } from "./shadowHelpers";
 import { SceneLights, sceneLights } from "./lightHelpers";
+import { plainLitBindings } from "./litBindings";
+import { identity, near as nearColor, none } from "./shaderValues";
 
 function near(a: float32, b: float32): boolean {
 	return Math.abs(a - b) <= 2e-5 * Math.max(1.0, Math.abs(b));
@@ -154,17 +156,6 @@ test "glTF channel order: roughness is G and metalness is B, and the swap is cau
 	assert !nearVec(shader(texel.y, texel.z, view, light, 1.0, 0.0, 1.0), expected);
 }
 
-function identity() {
-	return mat4x4f(
-		vec4f(1.0, 0.0, 0.0, 0.0), vec4f(0.0, 1.0, 0.0, 0.0),
-		vec4f(0.0, 0.0, 1.0, 0.0), vec4f(0.0, 0.0, 0.0, 1.0),
-	);
-}
-
-function none(): Vec4f {
-	return vec4f(0.0, 0.0, 0.0, 0.0);
-}
-
 function texture(depth: float32): Texture2d {
 	return { width: 1, height: 1, texels: [depth, depth, depth, 1.0] };
 }
@@ -182,15 +173,13 @@ function bindingsAt(
 	const lights: SceneLights = sceneLights(vec4f(SKY.x, SKY.y, SKY.z, 0.0),
 		vec4f(SUN.x, SUN.y, SUN.z, 1.0), vec4f(1.0, 1.0, 1.0, 1.0), []);
 	return {
+		...plainLitBindings(lights),
 		pbrMaterialParams: {
 			material: vec4f(0.0, 0.0, 0.0, 0.5),
 			materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
 			pbr: vec4f(metalness, roughness, occlusion, 0.0),
 			specular: specular,
 		},
-		lightParams: lights.lightParams,
-		lightRecords: lights.lightRecords,
-		clusterRecords: lights.clusterRecords,
 		frameParams: {
 			frame: vec4f(0.0, 1.0, 0.0, 0.0),
 			cameraPosition: vec4f(camera.x, camera.y, camera.z, 0.0),
@@ -199,22 +188,6 @@ function bindingsAt(
 		shadowMap: oneLayer(texture(depth)),
 		spotShadowMap: oneLayer(texture(depth)),
 		cubeShadowMap: oneLayer(texture(depth)),
-		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
-		cookieTexture: { width: 0, height: 0, texels: [] },
-		ambientOcclusion: { width: 0, height: 0, texels: [] },
-		baseTexture: texture(1.0),
-		baseSampler: { nearest: true },
-		backTexture: texture(1.0),
-		dissolveTexture: texture(1.0),
-		dissolveSampler: { nearest: true },
-		emissiveTexture: texture(1.0),
-		normalTexture: texture(1.0),
-		metalRoughTexture: texture(1.0),
-		occlusionTexture: texture(1.0),
-		envDiffuse: { size: 0, texels: [] }, envSpecular: { size: 0, texels: [] },
-		reflectionTexture: { size: 0, texels: [] },
-		specularTexture: { width: 0, height: 0, texels: [] },
-		mapTexture6: { width: 0, height: 0, texels: [] },
 	};
 }
 
@@ -271,11 +244,6 @@ function expectedColor(
 		ambientChannel(albedo.y, sky.y, metalness, roughness, occlusion, f0.y) + direct.y,
 		ambientChannel(albedo.z, sky.z, metalness, roughness, occlusion, f0.z) + direct.z,
 	));
-}
-
-function nearColor(a: Vec3f, b: Vec3f): boolean {
-	return Math.abs(a.x - b.x) <= 1e-4 && Math.abs(a.y - b.y) <= 1e-4 &&
-		Math.abs(a.z - b.z) <= 1e-4;
 }
 
 test "litFs under a pbr key lights with the oracle's direct term and the ambient diffuse" {

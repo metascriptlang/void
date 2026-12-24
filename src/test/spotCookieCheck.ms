@@ -28,8 +28,9 @@ import {
 	Renderer, RendererError, RENDERER_UNIFORM_LENGTH, beginFrame, cookieMapOf,
 } from "../void3d/renderer";
 import { LitBindings, cookieAt, recordCookieAt, litFs } from "../void3d/shader3d";
-import { oneLayer } from "./shadowHelpers";
 import { SceneLights, recordsOf, sceneLights } from "./lightHelpers";
+import { plainLitBindings } from "./litBindings";
+import { within as near } from "./near";
 
 const NO_SHAPE: LightShape = {
 	angle: 0.0, verticalAngle: 0.0, falloff: 0.0, width: 0.0, height: 0.0, length: 0.0,
@@ -40,10 +41,6 @@ const UNIT: Vec3 = vec3(1, 1, 1);
 const DOWN: Quat = axisAngle(vec3(1, 0, 0), RIGHT_ANGLE);
 const COOKIE: TextureId = { store: 3, index: 5, generation: 7 };
 const NONE: Vec4f = vec4f(0.0, 0.0, 0.0, 0.0);
-
-function near(a: float32, b: float32, tolerance: float32 = 1e-4): boolean {
-	return Math.abs(a - b) <= tolerance;
-}
 
 function lightOf(kind: LightKind, cookie: TextureId): LightInstance {
 	return {
@@ -170,6 +167,7 @@ function cookieLights(values: Vec<float32>, cookie: Texture2d): LitBindings {
 	const lights: SceneLights = sceneLights(NONE, NONE, NONE, recordsOf(values));
 	const map: Mat4 = cookieMapOf(cookieView(values));
 	return {
+		...plainLitBindings(lights),
 		pbrMaterialParams: {
 			material: vec4f(0.0, 0.0, 0.0, 0.5),
 			materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
@@ -185,31 +183,12 @@ function cookieLights(values: Vec<float32>, cookie: Texture2d): LitBindings {
 			cookie: vec4f(values[LIGHT_COOKIE], 0.0, 0.0, 0.0),
 			cookieMatrix: asMat4x4f(map),
 		},
-		lightRecords: lights.lightRecords,
-		clusterRecords: lights.clusterRecords,
 		frameParams: {
 			frame: vec4f(0.0, 1.0, 0.0, 0.0),
 			cameraPosition: vec4f(0.0, 5.0, 1.0, 0.0),
 		},
-		shadowMap: oneLayer(flat(1.0, 1.0, 1.0, 1.0)),
-		spotShadowMap: oneLayer(flat(1.0, 1.0, 1.0, 1.0)),
-		cubeShadowMap: oneLayer(flat(1.0, 1.0, 1.0, 1.0)),
-		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
-		baseTexture: flat(1.0, 1.0, 1.0, 1.0),
-		baseSampler: { nearest: true },
-		backTexture: flat(1.0, 1.0, 1.0, 1.0),
-		dissolveTexture: flat(1.0, 1.0, 1.0, 1.0),
-		emissiveTexture: flat(1.0, 1.0, 1.0, 1.0),
-		normalTexture: flat(1.0, 1.0, 1.0, 1.0),
-		metalRoughTexture: flat(1.0, 1.0, 1.0, 1.0),
-		occlusionTexture: flat(1.0, 1.0, 1.0, 1.0),
 		cookieTexture: cookie,
-		ambientOcclusion: { width: 0, height: 0, texels: [] },
 		cookieSampler: { nearest: true },
-		envDiffuse: { size: 0, texels: [] }, envSpecular: { size: 0, texels: [] },
-		reflectionTexture: { size: 0, texels: [] },
-		specularTexture: { width: 0, height: 0, texels: [] },
-		mapTexture6: { width: 0, height: 0, texels: [] },
 	};
 }
 

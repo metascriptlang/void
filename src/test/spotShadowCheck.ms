@@ -65,6 +65,8 @@ import { CascadeError, MAX_CASCADES } from "../void3d/cascades";
 import { oneLayer, shadowParamsOf } from "./shadowHelpers";
 import { SceneLights, recordsOf, sceneLights, withCasters, withTexel } from "./lightHelpers";
 import { Compare, Wrap } from "../gpu/state";
+import { plainLitBindings } from "./litBindings";
+import { within as near } from "./near";
 
 const SUN_PCF: LitKey = { shadowed: true };
 const SUN_PCF5: LitKey = { shadowed: true, shadowPcf5: true };
@@ -78,10 +80,6 @@ const SHAPE: int32 = LIGHT_UNIFORM_LENGTH + LIGHT_RECORD_SHAPE;
 const CONE: int32 = SHAPE + 4;
 const UNIT: Vec3 = vec3(1, 1, 1);
 const DOWN: Quat = axisAngle(vec3(1, 0, 0), RIGHT_ANGLE);
-
-function near(a: float32, b: float32, tolerance: float32 = 1e-4): boolean {
-	return Math.abs(a - b) <= tolerance;
-}
 
 function block(): Vec<float32> {
 	let values: Vec<float32> = [];
@@ -227,6 +225,7 @@ const NONE: Vec4f = vec4f(0.0, 0.0, 0.0, 0.0);
 function spotLights(values: Vec<float32>): LitBindings {
 	const lights: SceneLights = withCasters(sceneLights(NONE, NONE, NONE, recordsOf(values)), values);
 	return {
+		...plainLitBindings(lights),
 		pbrMaterialParams: {
 			material: vec4f(0.0, 0.0, 0.0, 0.5),
 			materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
@@ -237,9 +236,6 @@ function spotLights(values: Vec<float32>): LitBindings {
 			material: vec4f(0.0, 0.0, 0.0, 0.5),
 			materialColor: vec4f(1.0, 1.0, 1.0, 1.0),
 		},
-		lightParams: lights.lightParams,
-		lightRecords: lights.lightRecords,
-		clusterRecords: lights.clusterRecords,
 		frameParams: {
 			frame: vec4f(0.0, 1.0, 0.0, 0.0),
 			cameraPosition: vec4f(0.0, 5.0, 1.0, 0.0),
@@ -251,25 +247,6 @@ function spotLights(values: Vec<float32>): LitBindings {
 			spotShadow: NONE, cubeLights: [NONE, NONE, NONE, NONE], cubeRanges: [NONE, NONE, NONE, NONE],
 			cubeShadow: NONE,
 		},
-		shadowMap: oneLayer(depthTexture(1.0)),
-		spotShadowMap: oneLayer(depthTexture(1.0)),
-		cubeShadowMap: oneLayer(depthTexture(1.0)),
-		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
-		cookieTexture: { width: 0, height: 0, texels: [] },
-		ambientOcclusion: { width: 0, height: 0, texels: [] },
-		baseTexture: depthTexture(1.0),
-		baseSampler: { nearest: true },
-		backTexture: depthTexture(1.0),
-		dissolveTexture: depthTexture(1.0),
-		dissolveSampler: { nearest: true },
-		emissiveTexture: depthTexture(1.0),
-		normalTexture: depthTexture(1.0),
-		metalRoughTexture: depthTexture(1.0),
-		occlusionTexture: depthTexture(1.0),
-		envDiffuse: { size: 0, texels: [] }, envSpecular: { size: 0, texels: [] },
-		reflectionTexture: { size: 0, texels: [] },
-		specularTexture: { width: 0, height: 0, texels: [] },
-		mapTexture6: { width: 0, height: 0, texels: [] },
 	};
 }
 
