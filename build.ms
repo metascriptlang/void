@@ -180,33 +180,47 @@ for (const counts of indexCounts(MODULES, "modules on")) {
 	tests.addFileArg(counts);
 }
 
-// The index compiled once for the dummy device, then one run for each file with a dummy block; a file
-// the binary does not know runs nothing and exits 0, so each must leave a passed test.
+// One compile of `entry`, then one run for each file; a file the binary does not know runs nothing and
+// exits 0, so each must leave a passed test.
 const everyFileRan =
 	'for f in "$@"; do read -r passed failed < "$f"; [ "$passed" -gt 0 ] || { echo "$f: no test ran"; exit 1; }; done';
 
-function dummyDevice(): BuildNode {
-	const compiled = testExecutable({
-		entry: index,
-		args: [ownCache("dummy"), DUMMY],
-		maxRss: 8e9,
-	});
+function eachInItsProcess(
+	entry: LazyPath,
+	files: LazyPath[],
+	args: string[],
+	what: string,
+	suffix: string = "",
+): Command {
+	const compiled = testExecutable({ entry, args, maxRss: 8e9 });
 	const all = systemCommand(["bash", "-c", everyFileRan, "counts"], {
 		expectExitCode: 0,
-		description: "the test files with a dummy-device block, on that device",
+		description: what,
 	});
-	const indexed = text(index);
-	for (const file of dummyFiles) {
-		if (!indexed.includes(`"./${basename(file.sub).replace(".ms", "")}"`)) {
-			all.deps.push(ran(file, [DUMMY], `${file.sub}, dummy device`));
-			continue;
-		}
+	for (const file of files) {
 		const run = runArtifact(compiled, [`--module=${file.resolved()}`], {
 			inputs: readByTests,
 			expectExitCode: 0,
-			description: `test ${file.sub}, dummy device`,
+			description: `test ${file.sub}${suffix}`,
 		});
 		all.addFileArg(run.addPrefixedOutputFileArg("--counts=", "counts"));
+	}
+	return all;
+}
+
+function dummyDevice(): BuildNode {
+	const indexed = text(index);
+	const inIndex = (file: LazyPath): boolean =>
+		indexed.includes(`"./${basename(file.sub).replace(".ms", "")}"`);
+	const all = eachInItsProcess(
+		index,
+		dummyFiles.filter(inIndex),
+		[ownCache("dummy"), DUMMY],
+		"the test files with a dummy-device block, on that device",
+		", dummy device",
+	);
+	for (const file of dummyFiles) {
+		if (!inIndex(file)) { all.deps.push(ran(file, [DUMMY], `${file.sub}, dummy device`)); }
 	}
 	return all;
 }
@@ -397,16 +411,38 @@ function rangeSpan(): BuildNode {
 
 // The Linux hosts have no GL context, so there a file that opens a device runs on the dummy one, which
 // counts its uploads and draws nothing. Its pixels are read back on Windows (WARP) and on a Mac (Metal).
-function deviceFlags(file: LazyPath): string[] {
-	return hostOs == "linux" && text(file).includes("voidDummy") ? [DUMMY] : [];
+function onDummyDevice(file: LazyPath): boolean {
+	return hostOs == "linux" && text(file).includes("voidDummy");
+}
+
+function isolatedTests(): BuildNode[] {
+	const entry = path("tests/isolated/index.ms");
+	const files = glob("tests/isolated/*.ms").filter((file: LazyPath): boolean =>
+		text(file).includes('\ntest "'),
+	);
+	const dummies = files.filter(onDummyDevice);
+	const others = files.filter((file: LazyPath): boolean => !onDummyDevice(file));
+	const runs: BuildNode[] = [
+		eachInItsProcess(entry, others, [ownCache("isolated")], "each isolated test file ran"),
+	];
+	if (dummies.length > 0) {
+		runs.push(
+			eachInItsProcess(
+				entry,
+				dummies,
+				[ownCache("isolated-dummy"), DUMMY],
+				"each isolated test file ran on the dummy device",
+				", dummy device",
+			),
+		);
+	}
+	return runs;
 }
 
 export const isolated = step({
 	description: "the tests that need a process of their own",
 	inputs: [
-		...glob("tests/isolated/*.ms")
-			.filter((file: LazyPath): boolean => text(file).includes('\ntest "'))
-			.map((file: LazyPath): BuildNode => ran(file, deviceFlags(file), file.sub)),
+		...isolatedTests(),
 		ran(
 			path("tests/isolated/colourMemory/colourRefusal.ms"),
 			["-d:voidColourEmoji"],
