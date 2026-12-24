@@ -50,7 +50,6 @@ import {
 import { LowResView, ViewError } from "../void3d/blit";
 import { setCameraView } from "../void3d/renderer";
 import { Bounds3D } from "../void3d/bounds";
-import { PaletteError } from "../void3d/palette";
 import {
 	PixelArtRenderer,
 	PixelArtSettings,
@@ -286,6 +285,24 @@ enum FrameShare {
 	Shared,
 }
 
+// The spike's look: outline and fog tuned on the campfire, palette off.
+const CAMPFIRE_LOOK: PixelArtLook = {
+	background: { x: 0.02, y: 0.02, z: 0.06, w: 0.0 },
+	outline: {
+		depthThreshold: 0.006,
+		normalThreshold: 0.6,
+		depthShade: 0.55,
+		normalShade: 1.35,
+	},
+	fog: {
+		start: 0.5,
+		end: 0.8,
+		strength: 0.85,
+		color: { x: 0.02, y: 0.02, z: 0.07, w: 0.0 },
+	},
+	saturation: 0.0,
+};
+
 const context: DrawContext = DrawContext.withUniformCapacity(
 	PIXEL_ART_UNIFORM_LENGTH + FORWARD_UNIFORM_LENGTH + MATERIAL_POOL_LENGTH,
 );
@@ -412,32 +429,12 @@ function emitterOf(state: EmitterState, seed: uint32, height: float32): Emitter 
 	return { system: system, height: height, node: NO_NODE_ID, stream: NO_MESH };
 }
 
-// The spike's look: outline and fog tuned on the campfire, palette off.
-function campfireLook(): PixelArtLook {
-	return {
-		background: { x: 0.02, y: 0.02, z: 0.06, w: 0.0 },
-		outline: {
-			depthThreshold: 0.006,
-			normalThreshold: 0.6,
-			depthShade: 0.55,
-			normalShade: 1.35,
-		},
-		fog: {
-			start: 0.5,
-			end: 0.8,
-			strength: 0.85,
-			color: { x: 0.02, y: 0.02, z: 0.07, w: 0.0 },
-		},
-		saturation: 0.0,
-	};
-}
-
 // The pool is sized for exactly the renderer's blocks, so create cannot fail.
 function createRenderer(): PixelArtRenderer {
 	const created: Result<PixelArtRenderer, PixelArtError> = PixelArtRenderer.create(
 		context,
 		PixelArtSettings.full(),
-		campfireLook(),
+		CAMPFIRE_LOOK,
 	);
 	if (created.ok) { return created.value; }
 	unreachable;
@@ -446,7 +443,7 @@ function createRenderer(): PixelArtRenderer {
 // The pool is sized for the core's blocks too, so create cannot fail.
 function createForward(): ForwardRenderer {
 	const created: Result<ForwardRenderer, ForwardError> =
-		ForwardRenderer.create(context, campfireLook().background);
+		ForwardRenderer.create(context, CAMPFIRE_LOOK.background);
 	if (created.ok) { return created.value; }
 	unreachable;
 }
@@ -1071,19 +1068,30 @@ function stepParticles(): boolean {
 	return snow.advance() && embers.advance() && snow.draw() && embers.draw();
 }
 
-function applyLookSchedule(): void {
+function fillPalette(colors: Readonly<Span<uint32>>, name: string): boolean {
+	const filled = setPalette(renderer, colors);
+	if (!filled.ok) { console.log(`campfire: the ${name} palette was refused`); }
+	return filled.ok;
+}
+
+function applySettings(): void {
+	setSettings(renderer, settingsWanted);
+	if (paletteWanted && fillPalette(CAMPFIRE_PALETTE, "night")) {
+		setSettings(renderer, { ...settingsWanted, palette: true });
+	}
+}
+
+function applyLookSchedule(frame: int32): void {
 	if (!lookScheduleWanted) { return; }
-	if (frameIndex == LOOK_WINTER_AT) {
-		const swapped: Result<int32, PaletteError> = setPalette(renderer, WINTER_PALETTE);
-		if (!swapped.ok) { console.log("campfire: the winter palette was refused"); }
+	if (frame == LOOK_WINTER_AT) {
+		const _swapped = fillPalette(WINTER_PALETTE, "winter");
 	}
-	if (frameIndex == LOOK_GREY_AT) {
-		setLook(renderer, { ...campfireLook(), saturation: -1.0 });
+	if (frame == LOOK_GREY_AT) {
+		setLook(renderer, { ...CAMPFIRE_LOOK, saturation: -1.0 });
 	}
-	if (frameIndex == LOOK_RESTORED_AT) {
-		const restored: Result<int32, PaletteError> = setPalette(renderer, CAMPFIRE_PALETTE);
-		if (!restored.ok) { console.log("campfire: the night palette was refused"); }
-		setLook(renderer, campfireLook());
+	if (frame == LOOK_RESTORED_AT) {
+		const _restored = fillPalette(CAMPFIRE_PALETTE, "night");
+		setLook(renderer, CAMPFIRE_LOOK);
 	}
 }
 
@@ -1338,13 +1346,7 @@ export function campfireTap(hostX: float32, hostY: float32): Result<PickHit, Pic
 export function initCampfire(): void {
 	gfxSetup();
 	campfireReady = setupDraws().ok;
-	setSettings(renderer, settingsWanted);
-	if (paletteWanted) {
-		const filled: Result<int32, PaletteError> = setPalette(renderer, CAMPFIRE_PALETTE);
-		if (filled.ok) {
-			setSettings(renderer, { ...renderer.settings, palette: true });
-		}
-	}
+	applySettings();
 }
 
 // Everything a frame moves in the scene before it is drawn, whichever preset draws it.
@@ -1488,7 +1490,7 @@ function framePixelArt(share: FrameShare): Result<int32, CampfireError> {
 	cameraView.writeCameraBlock(cameraParams);
 	setCameraView(renderer.core, cameraView);
 	try stepScene();
-	applyLookSchedule();
+	applyLookSchedule(frameIndex);
 	const rendered: Result<int32, PixelArtError> = share == FrameShare.Alone ?
 		renderFrame(renderer, sceneItems, cameraParams, lightParams, viewed.value) :
 		prepareFrame(renderer, sceneItems, cameraParams, lightParams, viewed.value);
