@@ -1,7 +1,7 @@
 import { PixelFormat, LoadAction, endPass } from "../../gpu/door";
 import { Compare } from "../../gpu/state";
 import { Material, Phase } from "../material";
-import { RenderTarget, TargetLayout, beginPass } from "../../gpu/target";
+import { TargetLayout, beginPass } from "../../gpu/target";
 import { DrawContext, DrawItem } from "../draw";
 import { ForwardOutlinePass, OUTLINE_SCENE_LAYOUT } from "../forwardOutline";
 import { ToneMapPass, linearBackground } from "../toneMap";
@@ -57,7 +57,8 @@ export function drawOutlined(
 			linearBackground(renderer.background));
 		outline.translucentColors[0] = toneMap.target.asColor(LoadAction.Load, SCREEN_CLEAR);
 	} else {
-		outline.sceneColors[0].clear = renderer.sceneColors[0].clear;
+		outline.sceneColors[0] = renderer.sceneColors[0];
+		outline.translucentColors[0] = renderer.shown.at.asColor(LoadAction.Load, SCREEN_CLEAR);
 	}
 	beginPass(outline.sceneColors, outline.sceneDepth);
 	drawPhase(core, Phase.Opaque, items, opaqueLayout);
@@ -70,20 +71,12 @@ export function drawOutlined(
 		drawSkyPass(renderer, layout);
 		if (looksThrough(core, items)) {
 			endPass();
-			takeBehind(renderer, toneMap === null ? outline.lit : toneMap.target);
+			takeBehind(renderer, toneMap === null ? renderer.shown.at : toneMap.target);
 			beginPass(outline.translucentColors, outline.translucentDepth);
 		}
 		drawPhase(core, Phase.Alpha, items, layout, depthView);
 		drawPhase(core, Phase.Additive, items, layout, depthView);
 		endPass();
 	}
-	const mixed: RenderTarget = renderer.shown.at;
-	renderer.shown.at = outline.lit;
-	drawTail(renderer, items, outline.translucentDepth, outline.depth.asTexture());
-	outline.prepare(core.context, renderer.outlineSettings, renderer.outlineBlend,
-		renderer.sampler.asHandle(), renderer.shown.at.asTexture());
-	renderer.shown.at = mixed;
-	outline.drawMask(core);
-	if (renderer.outlineSettings.pixelWidth != 2.0) { outline.drawWidth(core); }
-	outline.drawMix(core, renderer.sceneColors);
+	drawTail(renderer, items, outline.translucentDepth, outline.depth.asTexture(), outline);
 }

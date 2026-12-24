@@ -194,7 +194,7 @@ test "forwardOutline lazy holders reuse ranges and settings snapshot marks chang
 			settings.color.w = 0.0;
 			assert renderer.outlineSettings.color.w == 0.5 && renderer.core.changed;
 			closeForward(renderer);
-			assert pass.lit.closed && pass.normal.closed && pass.depth.closed;
+			assert pass.normal.closed && pass.depth.closed;
 			assert pass.mask.closed && pass.width.closed && context.liveMaterials() == 0;
 		}
 	}

@@ -151,7 +151,6 @@ export const OUTLINE_SCREEN_LAYOUT: TargetLayout = {
 const NORMAL_CLEAR: Vec4 = { x: 0.5, y: 0.5, z: 0.5, w: 0.0 };
 
 export interface ForwardOutlinePass {
-	lit: RenderTarget;
 	normal: RenderTarget;
 	depth: RenderTarget;
 	mask: RenderTarget;
@@ -180,7 +179,6 @@ export function reserve(this typeof ForwardOutlinePass, context: DrawContext): F
 	const width: TypedBlock<OutlineWidthParams> =
 		reserveScreenBlock<OutlineWidthParams>(context, 0, call);
 	return {
-		lit: RenderTarget.unallocated(PixelFormat.Rgba8, true),
 		normal: RenderTarget.unallocated(PixelFormat.Rgba8, true),
 		depth: RenderTarget.unallocated(PixelFormat.Depth, true),
 		mask: RenderTarget.unallocated(PixelFormat.Rgba8, true),
@@ -209,7 +207,6 @@ export function resize(
 	height: int32,
 	widthPass: boolean,
 ): void {
-	pass.lit.resize(width, height);
 	pass.normal.resize(width, height);
 	pass.depth.resize(width, height);
 	pass.mask.resize(width, height);
@@ -217,9 +214,7 @@ export function resize(
 		pass.width.resize(width, height);
 		pass.widthColors[0] = pass.width.asColor(LoadAction.DontCare, NO_CLEAR);
 	}
-	pass.sceneColors[0] = pass.lit.asColor(LoadAction.Clear, NO_CLEAR);
 	pass.sceneColors[1] = pass.normal.asColor(LoadAction.Clear, NORMAL_CLEAR);
-	pass.translucentColors[0] = pass.lit.asColor(LoadAction.Load, NO_CLEAR);
 	pass.maskColors[0] = pass.mask.asColor(LoadAction.DontCare, NO_CLEAR);
 	pass.sceneDepth = pass.depth.asDepth(LoadAction.Clear, 1.0, StoreAction.Store);
 	pass.translucentDepth = pass.depth.asDepth(LoadAction.Load, 1.0, StoreAction.Store);
@@ -310,7 +305,6 @@ export function drawMix(
 }
 
 export function close(this pass: ForwardOutlinePass, context: DrawContext): void {
-	pass.lit.close();
 	pass.normal.close();
 	pass.depth.close();
 	pass.mask.close();

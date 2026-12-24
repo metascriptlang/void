@@ -5,7 +5,7 @@ import { SkyMode } from "../sky";
 import { FxaaPass } from "../fxaa";
 import { AMBIENT_OCCLUSION_BLOCKS, AmbientOcclusion } from "../ambientOcclusion";
 import { ScalableAoSettings, setSettings } from "../sao";
-import { EffectStep, ScreenEffect, effectRefusal } from "../screenEffect";
+import { EffectStep, ScreenEffect, effectRefusal, isOutline } from "../screenEffect";
 import { PixelFormat } from "../../gpu/door";
 import { RenderTarget } from "../../gpu/target";
 import {
@@ -90,7 +90,7 @@ export function setScalableAo(renderer: ForwardRenderer, settings: ScalableAoSet
 }
 
 function releaseSpares(renderer: ForwardRenderer): void {
-	if (renderer.shownPasses() == 0) {
+	if (renderer.shownPasses(false) == 0) {
 		renderer.spare.close();
 		renderer.spare = RenderTarget.unallocated(PixelFormat.Rgba8, true);
 	}
@@ -100,6 +100,11 @@ function releaseSpares(renderer: ForwardRenderer): void {
 	}
 }
 
+function outlineRefusal(effect: Readonly<ScreenEffect>, outlined: boolean): string | null {
+	if (outlined) { return "is the outline, which the list holds already"; }
+	return effect.step == EffectStep.AfterToneMap ? null : "is the outline, which draws over the encoded colour";
+}
+
 function stopOnEffect(at: int32, why: string): void {
 	console.log(`void3d: effect ${at}'s program ${why} (src/void3d/screenEffect.ms)`);
 	unreachable;
@@ -107,12 +112,14 @@ function stopOnEffect(at: int32, why: string): void {
 
 // The app's own full-screen passes, each step's in the order given, in place of those set before;
 // `[]` draws none and releases their targets.
-// PENDING3D: effects-under-the-outline
 export function setEffects(renderer: ForwardRenderer, effects: Readonly<Span<ScreenEffect>>): void {
 	if (renderer.closed) { stopOnClosed("setEffects"); }
 	let kept: Vec<ScreenEffect> = [];
+	let outlined: boolean = false;
 	for (let i = 0; i < effects.length; i++) {
-		const why = effectRefusal(effects[i].program, effects[i].params.length as int32);
+		const why = effects[i].isOutline() ? outlineRefusal(effects[i], outlined)
+			: effectRefusal(effects[i].program, effects[i].params.length as int32);
+		outlined = outlined || effects[i].isOutline();
 		if (why !== null) { stopOnEffect(i, why); }
 		kept.push({ ...effects[i], params: [...effects[i].params] });
 	}

@@ -18,10 +18,11 @@ import {
 import { Scene3D, Transform3D, addMeshNode, setAmbient, refresh, collectLights } from "../../src/void3d/scene";
 import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
-import { EffectStep, ScreenEffect } from "../../src/void3d/screenEffect";
+import { EffectStep, OUTLINE_EFFECT, ScreenEffect } from "../../src/void3d/screenEffect";
+import { ForwardOutlineSettings } from "../../src/void3d/forwardOutline";
 import {
 	ForwardRenderer, FORWARD_HDR_UNIFORM_LENGTH, FORWARD_OUTLINE_UNIFORM_LENGTH, closeForward,
-	renderFrame, setEffects, setFxaa, setOutlineBlend, writeEffect,
+	renderFrame, setEffects, setFxaa, setOutlineBlend, setOutlineSettings, writeEffect,
 } from "../../src/void3d/forwardRenderer";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
@@ -72,6 +73,8 @@ struct Stage {
 	fxaa: boolean;
 	outline: boolean;
 	object: string;
+	// The colour beside the object under a blue outline, "" for an outline too faint to look for.
+	edge: string;
 }
 
 const WIDTH: int32 = 320;
@@ -81,7 +84,10 @@ const RED: Rgba = { red: 1.0, green: 0.0, blue: 0.0, alpha: 1.0 };
 const SCREEN: LowResView = { width: WIDTH, height: HEIGHT, scale: 1, offsetX: 0.0, offsetY: 0.0 };
 const OBJECT: Vec3 = { x: -0.7, y: 0.0, z: 0.0 };
 const OVERLAY: Vec3 = { x: 0.7, y: 0.0, z: 0.0 };
+// Two pixels outside the object, where its outline lies on the black background.
+const EDGE: Vec3 = { x: -0.28, y: 0.0, z: 0.0 };
 const LIT: int64 = 128;
+const OUTLINED: int64 = 64;
 const BEFORE: ScreenEffect =
 	{ program: turnProgram, step: EffectStep.BeforeToneMap, params: [] };
 const AFTER: ScreenEffect =
@@ -91,17 +97,22 @@ const PAINT: ScreenEffect =
 // One pass, two, three and four over the frame, which ends in the same target each time; the
 // overlay's red quad is drawn after them all.
 const STAGES: Vec<Stage> = [
-	{ effects: [], fxaa: false, outline: false, object: "red" },
-	{ effects: [AFTER], fxaa: false, outline: false, object: "green" },
-	{ effects: [BEFORE], fxaa: false, outline: false, object: "green" },
-	{ effects: [AFTER, BEFORE], fxaa: false, outline: false, object: "blue" },
-	{ effects: [BEFORE, AFTER], fxaa: true, outline: false, object: "blue" },
-	{ effects: [BEFORE, BEFORE, AFTER], fxaa: true, outline: false, object: "red" },
-	{ effects: [AFTER], fxaa: false, outline: true, object: "green" },
-	{ effects: [BEFORE, AFTER], fxaa: true, outline: true, object: "blue" },
-	{ effects: [PAINT], fxaa: false, outline: false, object: "cyan" },
-	{ effects: [AFTER, PAINT], fxaa: true, outline: true, object: "cyan" },
-	{ effects: [], fxaa: false, outline: false, object: "red" },
+	{ effects: [], fxaa: false, outline: false, object: "red", edge: "" },
+	{ effects: [AFTER], fxaa: false, outline: false, object: "green", edge: "" },
+	{ effects: [BEFORE], fxaa: false, outline: false, object: "green", edge: "" },
+	{ effects: [AFTER, BEFORE], fxaa: false, outline: false, object: "blue", edge: "" },
+	{ effects: [BEFORE, AFTER], fxaa: true, outline: false, object: "blue", edge: "" },
+	{ effects: [BEFORE, BEFORE, AFTER], fxaa: true, outline: false, object: "red", edge: "" },
+	{ effects: [AFTER], fxaa: false, outline: true, object: "green", edge: "" },
+	{ effects: [BEFORE, AFTER], fxaa: true, outline: true, object: "blue", edge: "" },
+	{ effects: [PAINT], fxaa: false, outline: false, object: "cyan", edge: "" },
+	{ effects: [AFTER, PAINT], fxaa: true, outline: true, object: "cyan", edge: "" },
+	{ effects: [AFTER], fxaa: false, outline: true, object: "green", edge: "blue" },
+	{ effects: [AFTER, OUTLINE_EFFECT], fxaa: true, outline: true, object: "green", edge: "blue" },
+	{ effects: [OUTLINE_EFFECT, AFTER], fxaa: false, outline: true, object: "green", edge: "red" },
+	{ effects: [BEFORE, OUTLINE_EFFECT, AFTER], fxaa: true, outline: true, object: "blue", edge: "red" },
+	{ effects: [OUTLINE_EFFECT, AFTER], fxaa: false, outline: false, object: "green", edge: "" },
+	{ effects: [], fxaa: false, outline: false, object: "red", edge: "" },
 ];
 const hdr: boolean = voidCaptureEnvInt("VOID_EFFECTS_HDR", 0) != 0;
 // 1 sets no effect, 2 keeps the first paint where the last stages write another.
@@ -174,12 +185,12 @@ function viewOf(): CameraView {
 	unreachable;
 }
 
-function colourAt(view: CameraView, point: Vec3): string {
+function colourAt(view: CameraView, point: Vec3, lit: int64 = LIT): string {
 	const p: Vec3 = view.project(point, SCREEN, true);
 	const rgb: int64 = voidCapturePixel(0, p.x as int32, p.y as int32) >> 8;
-	const red: boolean = ((rgb >> 16) & 255) > LIT;
-	const green: boolean = ((rgb >> 8) & 255) > LIT;
-	const blue: boolean = (rgb & 255) > LIT;
+	const red: boolean = ((rgb >> 16) & 255) > lit;
+	const green: boolean = ((rgb >> 8) & 255) > lit;
+	const blue: boolean = (rgb & 255) > lit;
 	if (red) { return green || blue ? "mixed" : "red"; }
 	if (green) { return blue ? "cyan" : "green"; }
 	return blue ? "blue" : "nothing";
@@ -192,7 +203,10 @@ function frame(): void {
 	if (!rewritten) {
 		setEffects(forward, control == 1 ? [] : asked.effects);
 		setFxaa(forward, asked.fxaa);
-		setOutlineBlend(forward, asked.outline ? 0.01 : 0.0);
+		setOutlineBlend(forward, !asked.outline ? 0.0 : asked.edge == "" ? 0.01 : 0.4);
+		setOutlineSettings(forward, {
+			...ForwardOutlineSettings.defaults(), color: { x: 0.0, y: 0.0, z: 1.0, w: 1.0 }, pixelWidth: 8.0,
+		});
 	} else if (control != 2) {
 		writeEffect(forward, asked.effects.length - 1, [0.0, 0.0, 1.0, 1.0]);
 	}
@@ -208,6 +222,8 @@ function frame(): void {
 	const wanted: string = rewritten ? "blue" : asked.object;
 	if (object != wanted) { fail(`the object is ${object}, not ${wanted}`); }
 	if (colourAt(view, vec3(0.0, 0.9, 0.0)) != "nothing") { fail("the background is not left alone"); }
+	const edge: string = colourAt(view, EDGE, OUTLINED);
+	if (asked.edge != "" && edge != asked.edge) { fail(`the edge is ${edge}, not ${asked.edge}`); }
 	if (overlay != "red") { fail(`the overlay is ${overlay}, not red`); }
 	console.log(`app effects: hdr ${hdr}, stage ${stage}, object ${object}, overlay ${overlay}`);
 	if (asked.object == "cyan" && !rewritten) { rewritten = true; return; }

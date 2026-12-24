@@ -14,7 +14,7 @@ import { Environment } from "../environment";
 import "../bloom";
 import { FxaaPass } from "../fxaa";
 import { AmbientOcclusion } from "../ambientOcclusion";
-import { EffectStep, readsDepth } from "../screenEffect";
+import { EffectStep, isOutline, readsDepth } from "../screenEffect";
 import { ForwardOutlinePass } from "../forwardOutline";
 import { ToneMapPass, linearBackground, shownBackground } from "../toneMap";
 import {
@@ -89,17 +89,15 @@ function resizeTargets(renderer: ForwardRenderer, width: int32, height: int32): 
 		toneMap.target.asColor(LoadAction.Clear, linearBackground(renderer.background));
 }
 
-// Starts each colour in the target its passes leave for the one that reads it last: with the outline
-// the effects run on its own colour, and only FXAA follows the mix.
+// Starts each colour in the target its passes leave for the one that reads it last.
 function placeColours(renderer: ForwardRenderer, outlined: boolean): void {
 	const target: RenderTarget = renderer.colorTarget;
 	const spare: RenderTarget = renderer.spare;
-	const all: int32 = renderer.shownPasses();
-	if (all > 0) { spare.resize(target.width, target.height); }
-	const after: int32 = outlined ? (renderer.fxaa === null ? 0 : 1) : all;
-	const first: RenderTarget = after % 2 == 0 ? target : spare;
+	const passes: int32 = renderer.shownPasses(outlined);
+	if (passes > 0) { spare.resize(target.width, target.height); }
+	const first: RenderTarget = passes % 2 == 0 ? target : spare;
 	renderer.shown.at = first;
-	renderer.shown.other = after % 2 == 0 ? spare : target;
+	renderer.shown.other = passes % 2 == 0 ? spare : target;
 	if (renderer.sceneColors[0].view != first.attachment) {
 		renderer.sceneColors[0] = first.asColor(LoadAction.Clear, renderer.background);
 	}
@@ -259,7 +257,7 @@ function prepareTargets(
 
 function effectsReadDepth(renderer: ForwardRenderer): boolean {
 	for (let i = 0; i < renderer.effects.length; i++) {
-		if (readsDepth(renderer.effects[i].program)) { return true; }
+		if (!renderer.effects[i].isOutline() && readsDepth(renderer.effects[i].program)) { return true; }
 	}
 	return false;
 }
@@ -290,7 +288,7 @@ function drawFrame(
 	} else {
 		drawSceneLists(renderer, items, renderer.hdrColors, lookedThrough ? toneMap.target : null);
 	}
-	drawTail(renderer, items, renderer.toneDepth, renderer.depthTarget.asTexture());
+	drawTail(renderer, items, renderer.toneDepth, renderer.depthTarget.asTexture(), null);
 }
 
 // The last prepared frame's depth and camera, for a particle system that collides with what was

@@ -38,6 +38,16 @@ export struct ScreenEffect {
 	params: Vec<float32>;
 }
 
+// The mesh outline among an app's effects: those after it in the list are drawn over it. One not in
+// the list is drawn after them all and the Overlay phase. Drawn only while setOutlineBlend asks for it.
+const OUTLINE_PROGRAM: int32 = -2;
+export const OUTLINE_EFFECT: ScreenEffect =
+	{ program: OUTLINE_PROGRAM, step: EffectStep.AfterToneMap, params: [] };
+
+@inline export function isOutline(this effect: Readonly<ScreenEffect>): boolean {
+	return effect.program == OUTLINE_PROGRAM;
+}
+
 const DEPTH_VIEW: uint32 = 2;
 const NO_CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
 
@@ -70,6 +80,18 @@ export function coloursBetween(at: RenderTarget, other: RenderTarget): FrameColo
 	return { at: at, other: other, colors: new Array(1), bindings: new Array(BINDING_LENGTH) };
 }
 
+// The attachment that replaces what the frame holds, for a pass that covers it; `handOn` after it.
+export function nextColors(this frame: FrameColours): Vec<ColorAttachment> {
+	frame.colors[0] = frame.other.asColor(LoadAction.DontCare, NO_CLEAR);
+	return frame.colors;
+}
+
+export function handOn(this frame: FrameColours): void {
+	const drawn: RenderTarget = frame.other;
+	frame.other = frame.at;
+	frame.at = drawn;
+}
+
 // The attachment that draws over what the frame holds so far.
 export function keptColors(this frame: FrameColours): Vec<ColorAttachment> {
 	frame.colors[0] = frame.at.asColor(LoadAction.Load, NO_CLEAR);
@@ -80,8 +102,7 @@ export function drawEffect(
 	program: int32, params: Readonly<Span<float32>>, frame: FrameColours, triangle: uint32,
 	sampler: uint32, depthView: uint32,
 ): void {
-	frame.colors[0] = frame.other.asColor(LoadAction.DontCare, NO_CLEAR);
-	beginPass(frame.colors, NO_DEPTH);
+	beginPass(frame.nextColors(), NO_DEPTH);
 	applyPipeline(pipelineFor(devicePipelines(), program, programLayout(program), false,
 		screenState(), layoutOf(frame.colors, NO_DEPTH)));
 	frame.bindings[BINDING_VERTEX_BUFFER] = triangle;
@@ -92,7 +113,5 @@ export function drawEffect(
 	if (params.length > 0) { applyUniforms(0, params); }
 	draw(0, 3, 1);
 	endPass();
-	const drawn: RenderTarget = frame.other;
-	frame.other = frame.at;
-	frame.at = drawn;
+	frame.handOn();
 }

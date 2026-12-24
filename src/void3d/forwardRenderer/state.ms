@@ -12,7 +12,7 @@ import { ScaledCopy } from "../screenFx";
 import { SkyPass } from "../sky";
 import { FxaaPass } from "../fxaa";
 import { AMBIENT_OCCLUSION_UNIFORM_LENGTH, AmbientOcclusion } from "../ambientOcclusion";
-import { EffectStep, FrameColours, ScreenEffect } from "../screenEffect";
+import { EffectStep, FrameColours, ScreenEffect, isOutline } from "../screenEffect";
 import {
 	ForwardOutlineSettings,
 	ForwardOutlinePass,
@@ -205,16 +205,16 @@ export function fromCore(error: RendererError): ForwardError {
 
 export function effectsAt(this renderer: ForwardRenderer, step: EffectStep): int32 {
 	let count: int32 = 0;
-	for (const effect of renderer.effects) { if (effect.step == step) { count++; } }
+	for (const effect of renderer.effects) { if (effect.step == step && !effect.isOutline()) { count++; } }
 	return count;
 }
 
 // The passes that hand the encoded colour on, each to the other of its two targets.
-export function shownPasses(this renderer: ForwardRenderer): int32 {
-	const smoothed: int32 = renderer.fxaa === null ? 0 : 1;
+export function shownPasses(this renderer: ForwardRenderer, outlined: boolean): int32 {
+	const own: int32 = (renderer.fxaa === null ? 0 : 1) + (outlined ? 1 : 0);
 	const before: int32 =
 		renderer.toneMap === null ? renderer.effectsAt(EffectStep.BeforeToneMap) : 0;
-	return smoothed + before + renderer.effectsAt(EffectStep.AfterToneMap);
+	return own + before + renderer.effectsAt(EffectStep.AfterToneMap);
 }
 
 // The colour the BeforeToneMap step is drawn over.

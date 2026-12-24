@@ -9,7 +9,10 @@ import {
 import { DrawItem } from "../draw";
 import { ToneMapPass } from "../toneMap";
 import { Renderer, drawPhase, drawDecals, sceneDepthFormat } from "../renderer";
-import { EffectStep, FrameColours, drawEffect, keptColors } from "../screenEffect";
+import { ForwardOutlinePass } from "../forwardOutline";
+import {
+	EffectStep, FrameColours, drawEffect, handOn, isOutline, keptColors, nextColors,
+} from "../screenEffect";
 import {
 	ForwardRenderer, FORWARD_LAYOUT, FORWARD_HDR_LAYOUT, SCREEN_CLEAR, litColours, screenTriangle,
 } from "./state";
@@ -73,12 +76,14 @@ export function tailStageAt(hdr: boolean, at: int32): TailStage {
 
 // Each stage into the colour it belongs to: litColours before the tone map, `shown` from it on.
 // `depth` is the scene depth the scene pass stored, loaded for the items that test it, and
-// `depthView` the same depth sampled by the decals and the effects.
+// `depthView` the same depth sampled by the decals and the effects. `outline` is the pass whose
+// normals and depth the scene lists filled.
 export function drawTail(
 	renderer: ForwardRenderer,
 	items: Readonly<Span<DrawItem>>,
 	depth: DepthAttachment,
 	depthView: uint32,
+	outline: ForwardOutlinePass | null,
 ): void {
 	const toneMap: ToneMapPass | null = renderer.toneMap;
 	const hdr: boolean = toneMap !== null;
@@ -90,7 +95,7 @@ export function drawTail(
 			TailStage.BeforeToneMap =>
 				drawToneMapPhase(renderer, Phase.BeforeToneMap, items, lit, depth),
 			TailStage.EffectsBeforeToneMap =>
-				drawEffects(renderer, EffectStep.BeforeToneMap, lit, depthView),
+				drawEffects(renderer, EffectStep.BeforeToneMap, lit, depthView, null),
 			TailStage.ToneMap => {
 				if (toneMap === null) { unreachable; }
 				shown.colors[0] = shown.at.asColor(LoadAction.DontCare, SCREEN_CLEAR);
@@ -101,17 +106,36 @@ export function drawTail(
 			TailStage.AfterToneMap =>
 				drawToneMapPhase(renderer, Phase.AfterToneMap, items, shown, depth),
 			TailStage.EffectsAfterToneMap =>
-				drawEffects(renderer, EffectStep.AfterToneMap, shown, depthView),
+				drawEffects(renderer, EffectStep.AfterToneMap, shown, depthView, outline),
 			TailStage.Overlay => drawToneMapPhase(renderer, Phase.Overlay, items, shown, depth),
 		};
 	}
+	if (outline !== null && !renderer.effects.some((effect) => effect.isOutline())) {
+		mixOutline(renderer, outline);
+	}
+}
+
+function mixOutline(renderer: ForwardRenderer, outline: ForwardOutlinePass): void {
+	const core: Renderer = renderer.core;
+	const frame: FrameColours = renderer.shown;
+	outline.prepare(core.context, renderer.outlineSettings, renderer.outlineBlend,
+		renderer.sampler.asHandle(), frame.at.asTexture());
+	outline.drawMask(core);
+	if (renderer.outlineSettings.pixelWidth != 2.0) { outline.drawWidth(core); }
+	outline.drawMix(core, frame.nextColors());
+	frame.handOn();
 }
 
 function drawEffects(
 	renderer: ForwardRenderer, step: EffectStep, frame: FrameColours, depthView: uint32,
+	outline: ForwardOutlinePass | null,
 ): void {
 	for (let i = 0; i < renderer.effects.length; i++) {
 		if (renderer.effects[i].step != step) { continue; }
+		if (renderer.effects[i].isOutline()) {
+			if (outline !== null) { mixOutline(renderer, outline); }
+			continue;
+		}
 		drawEffect(renderer.effects[i].program, renderer.effects[i].params, frame,
 			screenTriangle(renderer), renderer.linearSampler.asHandle(), depthView);
 	}
