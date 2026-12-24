@@ -3352,9 +3352,9 @@ list (`LANGS`, read from `SHDC_LANGUAGES` in `src/shader/program.ms`), so `shade
 program for every declared key; sokol-shdc's `--ifdef` output keeps each backend's text behind its
 own define, so other backends compile nothing more. Every array the headers held before is
 byte-identical (an array-by-array diff); only glsl430 arrays were added. The backend differences the
-renderer must respect were already queried rather than assumed: depth range (`depthZeroToOne()`,
-the shadow map's `mapMatrix`) and row order (`originTopLeft()`, the label's UV, the shadow map's
-rows). No `src/gpu` change.
+renderer must respect were already queried rather than assumed: depth range (one on every backend
+since 2026-12-24, [SHADER-IR.md](SHADER-IR.md)) and row order (`originTopLeft()`, the label's UV, the
+shadow map's rows). No `src/gpu` change.
 
 **Evidence.** The D3D11 capture bytes are not GL's, so GL is judged as void2d's GL core row is,
 by checks that read their own thresholds: the gate's `gl-core` stage builds `alphaKill`,
@@ -8172,8 +8172,8 @@ over: the GL backend made any square six-layer texture a cube map although it wa
 2d-array (GLES3 has no texture views, so a texture keeps one target), and the cube lookup read GL's
 stored `(z + 1) / 2` as 0..1; void draws six 2d-array layers and picks the face itself
 (`cubeFaceOf`), so Bevy's `texture_depth_cube` fallback for a missing cube array does not apply.
-The GL texture keeps its declared target and the lookup undoes the mapping with `ndcDepthOf`, as
-decals and SAO do (`cubeShadowCheck` pins the GL-mapped case); WebGL2, Metal and D3D12 read back
+The GL texture keeps its declared target; since 2026-12-24 GL stores clip depth 0..1 as the others do,
+so no lookup undoes a mapping; WebGL2, Metal and D3D12 read back
 spot, point, rectangle and capsule shadows and PCF. Still red or never run,
 by name: viewSamples, deviceLoss3d (native only); gltfColour, gltfFrame, viewTeardown, the
 six frame programs and bothLayers on the web (need a file or a native entry); the gate3d
