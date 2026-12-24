@@ -16,6 +16,7 @@ import {
 	NO_STAMP, FrameProfiler, FrameRecord, FrameCounters, FramePhase, frameProfiler, noCounters,
 	invalidated, inputBegin, drawBegin, commit, present,
 } from "./profiler";
+import { stopIn } from "./stop";
 
 const NO_RECORD: FrameRecord = {
 	serial: 0,
@@ -92,11 +93,8 @@ export function profilerCollect(): boolean {
 	const state: int32 = frameClock.state;
 	if (state != FRAME_COMMITTED && state != FRAME_PRESENTED) { return false; }
 	if (frameStats.phase != FramePhase.Drawing) {
-		console.log(
-			`void2d profiler: frame ${frameClock.serial} was committed but its begin was never ` +
-			"seen; the begin mark and profilerFrameOpened must come from the same bracket",
-		);
-		unreachable;
+		stopIn("profiler", `frame ${frameClock.serial} was committed but its begin was never ` +
+			"seen; the begin mark and profilerFrameOpened must come from the same bracket");
 	}
 	takeDroppedInputs();
 	const serial: int32 = frameClock.serial;
@@ -134,11 +132,8 @@ export function profilerCollect(): boolean {
 export function profilerFrameOpened(): void {
 	if (frameStats.phase == FramePhase.Drawing) { return; }
 	if (frameClock.state != FRAME_OPEN) {
-		console.log(
-			`void2d profiler: void2dFrameBegin left the C frame in state ${frameClock.state}, ` +
-			"not open",
-		);
-		unreachable;
+		stopIn("profiler", `void2dFrameBegin left the C frame in state ${frameClock.state}, ` +
+			"not open");
 	}
 	takePendingInputs();
 	frameStats.drawBegin(frameClock.mark(MARK_BEGIN));

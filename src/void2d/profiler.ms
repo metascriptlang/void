@@ -1,3 +1,5 @@
+import { stopIn } from "./stop";
+
 export const RING_CAPACITY: int32 = 1000;
 export const PACE_FRAMES: int32 = 160;
 export const NO_STAMP: int64 = -1;
@@ -20,17 +22,13 @@ export interface DurationRing {
 
 export function durationRing(capacity: int32): DurationRing {
 	if (capacity <= 0) {
-		console.log(`void2d profiler: a duration ring needs a capacity above 0, got ${capacity}`);
-		unreachable;
+		stopIn("profiler", `a duration ring needs a capacity above 0, got ${capacity}`);
 	}
 	return { samples: new Array(0), capacity: capacity, oldest: 0, last: NO_STAMP };
 }
 
 export function durationCheck(ns: int64, what: string): void {
-	if (ns < 0) {
-		console.log(`void2d profiler: ${what} is negative (${ns} ns)`);
-		unreachable;
-	}
+	if (ns < 0) { stopIn("profiler", `${what} is negative (${ns} ns)`); }
 }
 
 export function ringCount(this r: DurationRing): int32 {
@@ -62,13 +60,9 @@ export function ringSorted(this r: DurationRing): float64[] {
 
 export function percentileOf(sorted: float64[], numerator: int32): int64 {
 	const n: int32 = sorted.length as int32;
-	if (n == 0) {
-		console.log("void2d profiler: a percentile of an empty ring has no value");
-		unreachable;
-	}
+	if (n == 0) { stopIn("profiler", "a percentile of an empty ring has no value"); }
 	if (numerator < 0 || numerator > 100) {
-		console.log(`void2d profiler: a percentile is 0 to 100, got ${numerator}`);
-		unreachable;
+		stopIn("profiler", `a percentile is 0 to 100, got ${numerator}`);
 	}
 	return sorted[((n - 1) * numerator) / 100] as int64;
 }
@@ -164,11 +158,8 @@ export function inputBegin(this p: FrameProfiler, now: int64): void {
 export function drawBegin(this p: FrameProfiler, now: int64): void {
 	durationCheck(now, "a drawBegin stamp");
 	if (p.phase != FramePhase.Idle) {
-		console.log(
-			`void2d profiler: drawBegin at ${now} ns while frame ${p.frames} is still open ` +
-			`(drawing or committed with no present recorded)`,
-		);
-		unreachable;
+		stopIn("profiler", `drawBegin at ${now} ns while frame ${p.frames} is still open ` +
+			"(drawing or committed with no present recorded)");
 	}
 	p.phase = FramePhase.Drawing;
 	p.drawStart = now;
@@ -185,14 +176,10 @@ export function drawBegin(this p: FrameProfiler, now: int64): void {
 
 export function commit(this p: FrameProfiler, now: int64): void {
 	if (p.phase != FramePhase.Drawing) {
-		console.log(`void2d profiler: commit at ${now} ns with no drawBegin open`);
-		unreachable;
+		stopIn("profiler", `commit at ${now} ns with no drawBegin open`);
 	}
 	if (now < p.drawStart) {
-		console.log(
-			`void2d profiler: commit at ${now} ns is before drawBegin at ${p.drawStart} ns`,
-		);
-		unreachable;
+		stopIn("profiler", `commit at ${now} ns is before drawBegin at ${p.drawStart} ns`);
 	}
 	p.phase = FramePhase.Committed;
 	p.commitAt = now;
@@ -204,25 +191,16 @@ export function present(
 	presentEnd: int64,
 ): FrameRecord {
 	if (p.phase != FramePhase.Committed) {
-		console.log(
-			`void2d profiler: present at ${presentStart} ns ` +
-			`before the frame was drawn and committed`,
-		);
-		unreachable;
+		stopIn("profiler", `present at ${presentStart} ns ` +
+			"before the frame was drawn and committed");
 	}
 	if (presentStart < p.commitAt) {
-		console.log(
-			`void2d profiler: present starts at ${presentStart} ns, ` +
-			`before commit at ${p.commitAt} ns`,
-		);
-		unreachable;
+		stopIn("profiler", `present starts at ${presentStart} ns, ` +
+			`before commit at ${p.commitAt} ns`);
 	}
 	if (presentEnd < presentStart) {
-		console.log(
-			`void2d profiler: present ends at ${presentEnd} ns, ` +
-			`before it started at ${presentStart} ns`,
-		);
-		unreachable;
+		stopIn("profiler", `present ends at ${presentEnd} ns, ` +
+			`before it started at ${presentStart} ns`);
 	}
 	const drawNs: int64 = p.commitAt - p.drawStart;
 	const dirtyNs: int64 = p.frameDirtyAt == NO_STAMP ? NO_STAMP : presentEnd - p.frameDirtyAt;

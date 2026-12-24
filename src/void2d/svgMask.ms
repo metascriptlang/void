@@ -1,3 +1,5 @@
+import { stopIn } from "./stop";
+
 export enum SvgMaskError {
 	Unparsable,
 	Unsupported,
@@ -34,8 +36,7 @@ when (voidSvg) {
 	import { SvgStatus } from "./svg/refusal";
 
 	function unexpected(code: int32): never {
-		console.log(`void2d svg: unexpected status ${code}`);
-		unreachable;
+		stopIn("svg", `unexpected status ${code}`);
 	}
 
 	function refusalOf(code: int32): SvgMaskRefusal {
@@ -52,8 +53,7 @@ when (voidSvg) {
 	}
 
 	function staleHandle(what: string, handle: int32): void {
-		console.log(`void2d svg: ${what}: handle ${handle} is not a live SVG`);
-		unreachable;
+		stopIn("svg", `${what}: handle ${handle} is not a live SVG`);
 	}
 
 	export function svgMaskCompiled(): boolean { return true; }
@@ -97,8 +97,7 @@ when (voidSvg) {
 	export function svgMaskReleased(): int32 { return maskReleased(); }
 } else {
 	function svgMaskOff(what: string): void {
-		console.log(`void2d svg: ${what} needs the SVG module; build with -d:voidSvg`);
-		unreachable;
+		stopIn("svg", `${what} needs the SVG module; build with -d:voidSvg`);
 	}
 
 	export function svgMaskCompiled(): boolean { return false; }

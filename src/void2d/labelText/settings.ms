@@ -4,6 +4,7 @@ import { Color } from "../types";
 import { decorationsDiffer, runDecorations } from "./decorations";
 import { LabelText } from "./records";
 import { labelTexts } from "./table";
+import { stopIn } from "../stop";
 
 function shapesAlike(stored: Readonly<Span<TextRun>>, runs: Readonly<Span<TextRun>>): boolean {
 	if (stored.length != runs.length) { return false; }
@@ -63,11 +64,8 @@ export function setLabelOutline(index: int32, width: float32, color: Color): voi
 		entry.outlineColor = color;
 	} else {
 		if (width > 0.0) {
-			console.log(
-				"void2d text outline: setOutline needs the outline module; " +
-				"build with -d:voidTextOutline",
-			);
-			unreachable;
+			stopIn("text outline", "setOutline needs the outline module; " +
+				"build with -d:voidTextOutline");
 		}
 	}
 }

@@ -1,3 +1,5 @@
+import { stopIn } from "./stop";
+
 export const FONT_CHARACTERS: string = " 0123456789.-%/ABCDEFGHIJKLMNOPQRSTUVWXYZ:[]";
 
 export const FONT_ROWS: Vec<int32> = [
@@ -52,10 +54,7 @@ export const GLYPH_HEIGHT: int32 = 7;
 
 export function glyphIndex(character: string): int32 {
 	const index: int32 = FONT_CHARACTERS.indexOf(character);
-	if (index < 0) {
-		console.log(`void2d profiler overlay: the 5x7 font has no glyph for '${character}'`);
-		unreachable;
-	}
+	if (index < 0) { stopIn("profiler overlay", `the 5x7 font has no glyph for '${character}'`); }
 	return index;
 }
 

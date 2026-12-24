@@ -1,4 +1,5 @@
 import { Bounds2D, Filter, FilterChain, FilterKind, Vec2 } from "./types";
+import { stopIn } from "./stop";
 
 function deviceRound(v: float32): float32 {
 	return Math.round(v as float64) as float32;
@@ -33,8 +34,7 @@ export struct FilterPlan {
 }
 
 function stopOn(what: string): void {
-	console.log(`void2d filter: ${what}`);
-	unreachable;
+	stopIn("filter", what);
 }
 
 // A chain renders its subtree once, so its steps share one resolution scale.

@@ -1,8 +1,8 @@
 import { ShapeDirection, ShapedGlyph } from "./types";
+import { stopIn } from "../stop";
 
 function shaperOff(what: string): void {
-	console.log(`void2d shaper: ${what} needs the shaper module; build with -d:voidShaper`);
-	unreachable;
+	stopIn("shaper", `${what} needs the shaper module; build with -d:voidShaper`);
 }
 
 export function shaperCompiled(): boolean { return false; }

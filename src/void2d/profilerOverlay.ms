@@ -14,6 +14,7 @@ import {
 	OverlayInk, OverlayTarget, OverlayModel, nextMode, overlayModel,
 } from "./profilerOverlay/model";
 import { OverlayLayout, layoutOverlay } from "./profilerOverlay/layout";
+import { stopIn } from "./stop";
 
 export {
 	DEVICE_CHARACTERS, OverlayInk, TextRun, OverlayRow, OverlayTarget, OverlayModel, nextMode,
@@ -247,10 +248,7 @@ export function recordingHolds(
 }
 
 export function profilerPrepare(w: float32, h: float32, dpi: float32): void {
-	if (prepared) {
-		console.log("void2d profiler overlay: profilerPrepare again before profilerDraw");
-		unreachable;
-	}
+	if (prepared) { stopIn("profiler overlay", "profilerPrepare again before profilerDraw"); }
 	if (overlayMode == OverlayMode.Hidden) { return; }
 	if (!listening) {
 		setEventFilter(profilerOverlayPointer);

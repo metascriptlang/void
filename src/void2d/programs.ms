@@ -17,6 +17,7 @@ import {
 	MAX_APP_TEXTURES, PROGRAMS_2D, Program2D, SHADER_BLOCK_FLOATS, SHADER_TEXTURE_FLOATS,
 	refuseSpriteJoin,
 } from "./displayList";
+import { stopIn } from "./stop";
 
 const VERTEX: DoorAttribute[3] = [
 	{ location: 0, format: "float32x2", buffer: 0 },
@@ -113,8 +114,7 @@ let viewSlots: Vec<int32> = [];
 let samplerSlots: Vec<int32> = [];
 
 function stopShader(name: string, why: string): never {
-	console.log(`void2d shader '${name}': ${why}`);
-	unreachable;
+	stopIn(`shader '${name}'`, why);
 }
 
 function declares(module: GPUShaderModuleDescriptor, b: GPUShaderBinding): boolean {
