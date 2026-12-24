@@ -438,11 +438,10 @@ const CHECKS: Check[] = [
 	},
 	{
 		name: "meshOutline",
-		runs: oneControl(
-			"mesh outline",
-			["no outline ring above", "no outline ring below"],
-			"VOID_OUTLINE_CONTROL",
-		),
+		runs: [
+			...passes("mesh outline: ", [[], REVERSE_DEPTH]),
+			refused(["no outline ring above", "no outline ring below"], ["VOID_OUTLINE_CONTROL=1"], "1"),
+		],
 	},
 	{
 		name: "trailDraw",
@@ -517,7 +516,7 @@ const CHECKS: Check[] = [
 	{
 		name: "outlinePbr",
 		runs: [
-			...passes("outline over pbr: ", [[], ["VOID_OUTLINE_PBR_HDR=1"]]),
+			...passes("outline over pbr: ", [[], ["VOID_OUTLINE_PBR_HDR=1"], REVERSE_DEPTH]),
 			refused(["the lines are missing"], ["VOID_OUTLINE_PBR_OFF=1"], "1"),
 		],
 	},
@@ -525,7 +524,7 @@ const CHECKS: Check[] = [
 	{
 		name: "forwardOutline",
 		runs: passes("forward outline: ", [
-			[], ["VOID_OUTLINE_FRAMEBUFFER_FACTOR=2"], ["VOID_OUTLINE_STENCIL=1"],
+			[], ["VOID_OUTLINE_FRAMEBUFFER_FACTOR=2"], ["VOID_OUTLINE_STENCIL=1"], REVERSE_DEPTH,
 		]),
 	},
 	{ name: "physicalMaterials", runs: passes("physical materials: ") },
@@ -537,7 +536,7 @@ const CHECKS: Check[] = [
 			refused(["the wall did not cut the label behind it"], ["VOID_SCREEN_DEPTH_OFF=1"], "1"),
 		],
 	},
-	{ name: "graphicsLine", runs: passes("graphicsLine: ") },
+	{ name: "graphicsLine", runs: passes("graphicsLine: ", [[], REVERSE_DEPTH]) },
 	{ name: "particleFade", runs: particleFade() },
 	{ name: "particleGpuTarget", runs: passes("particle gpu target:") },
 	{

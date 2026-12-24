@@ -34,6 +34,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { materialBlock } from "../harness/materialBlock";
 import { cubeMesh } from "../harness/cubes";
+import { depthAsAsked } from "../harness/reverseDepth";
 import { voidRunConfigured } from "../harness/window";
 
 struct Stage {
@@ -80,7 +81,7 @@ function fail(message: string): void {
 
 function makeForward(): ForwardRenderer {
 	const made = hdr ? ForwardRenderer.createHdr(context, BLACK) : ForwardRenderer.create(context, BLACK);
-	if (made.ok) { return made.value; }
+	if (made.ok) { return depthAsAsked(made.value); }
 	unreachable;
 }
 

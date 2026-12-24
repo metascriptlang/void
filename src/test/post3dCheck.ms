@@ -108,6 +108,20 @@ test "the outline mask covers a surface pixel whose neighbour is empty, and no o
 	assert outlineMaskFs(at(0.5, 0.5), leftSurfaceOf(2.0)) == vec4f(1.0);
 }
 
+test "the mask draws the nearer side of a step in depth, whichever way the depth runs" {
+	for (const reversed of [false, true]) {
+		let b = leftSurfaceOf(1.0);
+		b.outlineNormal = filled(4, 1, vec4f(0.5, 0.5, 1.0, 1.0));
+		b.outlineMaskParams.outlineEdge.w = reversed ? 1.0 : 0.0;
+		for (let i = 0; i < 4; i++) {
+			const depth: float32 = i < 2 ? 0.2 : 0.8;
+			b.outlineDepth.texels[i * 4] = reversed ? 1.0 - depth : depth;
+		}
+		assert outlineMaskFs(at(1.5, 0.5), b) == vec4f(1.0);
+		assert outlineMaskFs(at(2.5, 0.5), b) == vec4f(0.0);
+	}
+}
+
 function mixOf(blend: float32): Vec4f {
 	return outlineMixFs(at(0.5, 0.5), {
 		outlineLit: filled(2, 2, vec4f(0.2, 0.4, 0.6, 1.0)),

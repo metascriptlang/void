@@ -5,7 +5,9 @@ import { Compare, RenderState } from "../gpu/state";
 import { RenderTarget, SWAPCHAIN_LAYOUT, TargetLayout, layoutOf } from "../gpu/target";
 import { Mat4, Vec3, Vec4, vec3, vec4 } from "../math/math3d";
 import { depthCamera } from "../particles/sceneDepth";
+import { vec4f } from "../shader/std";
 import { Camera3D, CameraView, ProjectionKind } from "../void3d/camera";
+import { outlineDepth } from "../void3d/shader3d";
 
 const FAR_POINT: Vec3 = { x: 12.0, y: -7.0, z: -100.0 };
 
@@ -89,4 +91,11 @@ test "a depth camera looks the same way from the same eye, and only its clip spa
 		assert turned.eye == plain.eye && turned.forward == plain.forward;
 		assert turned.orthographic == plain.orthographic;
 	}
+}
+
+test "a mesh's outline comes toward the eye by the same depth, whichever way the depth runs" {
+	const standard = outlineDepth(vec4f(0.0, 0.0, 3.0, 4.0), 0.125, false);
+	const turned = outlineDepth(vec4f(0.0, 0.0, 1.0, 4.0), 0.125, true);
+	assert standard.z / standard.w == 0.625;
+	assert turned.z / turned.w == 0.375;
 }

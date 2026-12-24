@@ -21,6 +21,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { materialBlock } from "../harness/materialBlock";
+import { depthAsAsked } from "../harness/reverseDepth";
 import { voidRunConfigured } from "../harness/window";
 
 const WIDTH: int32 = 320;
@@ -45,7 +46,7 @@ const STAGES: Vec<Stage> = [
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + (STAGES.length as int32) * LINE_UNIFORM_LENGTH,
 );
-const forward = accepted(ForwardRenderer.create(context, GREY), "the forward preset");
+const forward = depthAsAsked(accepted(ForwardRenderer.create(context, GREY), "the forward preset"));
 let lines: Vec<MaterialId> = [];
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);

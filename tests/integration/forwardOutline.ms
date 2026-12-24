@@ -35,6 +35,7 @@ import { accepted } from "../harness/accepted";
 import { channel } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { depthAsAsked } from "../harness/reverseDepth";
 import { voidRunConfigured } from "../harness/window";
 
 const FACTOR: int32 = voidCaptureEnvInt("VOID_OUTLINE_FRAMEBUFFER_FACTOR", 1);
@@ -48,7 +49,7 @@ const LINE: Vec4 = { x: 1.0, y: 0.5, z: 0.0, w: 0.5 };
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_OUTLINE_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH,
 );
-let renderer = accepted(ForwardRenderer.create(context, CLEAR, STENCIL), "the forward preset");
+let renderer = depthAsAsked(accepted(ForwardRenderer.create(context, CLEAR, STENCIL), "the forward preset"));
 let rawCopy: MaterialId = { store:0,index:0,generation:0 };
 let seedBytes: Vec<uint8> = new Array(WIDTH*HEIGHT);
 let widthBytes: Vec<uint8> = new Array(WIDTH*HEIGHT);
@@ -426,7 +427,7 @@ function frame(): void {
 		closeForward(renderer);
 		const fresh = ForwardRenderer.create(context, CLEAR, STENCIL);
 		if (!fresh.ok) { fail("close did not release uniform holders"); unreachable; }
-		renderer = fresh.value;
+		renderer = depthAsAsked(fresh.value);
 		setOutlineSettings(renderer, { ...ForwardOutlineSettings.defaults(), color: LINE });
 		items = [item(back), item(front)];
 	}
