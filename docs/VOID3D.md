@@ -7931,6 +7931,11 @@ keep its own proportions under a clip made for another skeleton.
   the name is Heaps' and keeps `bindTracks`' lookup, so two joints of one name under `base` bind
   the first. A name no track reads is not looked up and its slot holds `base`, which a compose
   target naming that slot would then write.
+- `dynamicJoints.ms` is `h3d.anim.DynamicJoint` with `h3d.scene.Skin.DynamicJointData`: `DynamicJoints.create`
+  takes the bones of a tail or of hair while the skeleton stands at rest, and `advance(dt)` moves them after the
+  frame's animation. As there, they step 60 times a second and at most once a call, so below 60 frames a second they
+  swing slower; a parent with one joint under it turns to face it, one with more does not; and the parent's scale
+  is taken as uniform. A call costs a few matrix products a joint, and joints at rest write nothing.
 - `scene.ms` `setRetargetAnim(scene, node, true)` is `h3d.anim.Skin.Joint.retargetAnim`
   (`h3d/anim/Skin.hx:22`, applied in `h3d/scene/Skin.hx:90-96`): the node's translation at that
   call is its default, and every animation write keeps it and takes the clip's rotation and

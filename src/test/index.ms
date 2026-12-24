@@ -258,6 +258,7 @@ import "./lightShapeSceneCheck";
 import "./spotShadowCheck";
 import "./spotCookieCheck";
 import "./decalCheck";
+import "./dynamicJointsCheck";
 import "./saoCheck";
 import "./blurCheck";
 import "./cubeShadowCheck";
