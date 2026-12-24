@@ -65,6 +65,7 @@ export function beginTargetList(
 	activeContext.scopeNow = NO_SCOPE;
 }
 
+// Close the open target and move its block out of the swapchain list. Because targets close
 // in LIFO order the block is the tail of `commands`, so this is a copy of a few records and
 // a count, and an inner target has already moved ahead of its consumer.
 export function endTargetList(): boolean {

@@ -16,14 +16,6 @@ export function currentRenderScale(): float32 {
 	return targetScale != 0.0 ? targetScale : ctx.frameDpi;
 }
 
-// Which pipeline set the following draws need: the offscreen one (single sample, no depth)
-// or the swapchain one. Recorded per command rather than flipped here, because the replay
-// runs after the recording has finished — the demo caught this the moment the display list
-// landed, with every render-target draw replaying under the swapchain set.
-// Open a render-target bracket. Nothing touches the GPU here: the commands that follow are
-// moved into the hoisted target list when `endTarget` closes them, and the pass itself is
-// opened by the replay, outside the swapchain pass. The emitter's run state is saved because
-// the target has its own viewport and its own idea of what is already bound.
 function stopOnTarget(target: RenderTarget, scale: float32): void {
 	console.log(`void2d: beginTarget needs an allocated Rgba8 target and a positive scale, got ` +
 		`${target.format.toString()} ${target.width}x${target.height} view ${target.attachment}` +
@@ -41,6 +33,10 @@ function stopOnBlurOutsideTarget(): void {
 	unreachable;
 }
 
+// Open a render-target bracket. Nothing touches the GPU here: the commands that follow are
+// moved into the hoisted target list when `endTarget` closes them, and the pass itself is
+// opened by the replay, outside the swapchain pass. The emitter's run state is saved because
+// the target has its own viewport and its own idea of what is already bound.
 export function beginTarget(
 	target: RenderTarget,
 	w: float32,

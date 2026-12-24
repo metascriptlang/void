@@ -37,7 +37,5 @@ export function growthTarget(have: int32, need: int32): int32 {
 export function recordedDrawCount(): int32 { return drawCommandCount(); }
 export function recordedCommandCount(): int32 { return commandCount(); }
 export function recordedVertexCount(): int32 { return vertexCount(); }
-
-// Counted from the stream rather than from the GPU, so T1 reads them with no GPU at all.
 export function recordedUiInstanceCount(): int32 { return uiInstanceCount(); }
 export function recordedSpriteInstanceCount(): int32 { return spriteInstanceCount(); }

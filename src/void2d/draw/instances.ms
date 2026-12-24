@@ -13,6 +13,7 @@ import { useRun } from "./run";
 // its local size. The shader rebuilds the corners, so the walk stops writing six transformed
 // vertices and writes 64 unchanged bytes instead.
 //
+// `curEffect` is the gate. The sprite program carries no colour pipeline - no colorMatrix, no
 // colorAdd, no colorKey - so a node with one stays on the vertex path. That is a decision the
 // caller makes, not a silent fallback: `spriteInstancingAvailable` is what render.ms asks.
 export function drawSpriteAffine(

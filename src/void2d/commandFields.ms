@@ -21,10 +21,10 @@ export const CMD_ARG1: int32 = 13;
 export const CMD_SHADER: int32 = CMD_ARG0;
 export const CMD_SHADER_BLOCK: int32 = CMD_ARG1;
 export const NO_SHADER: int32 = 0;
-export const CMD_RT_MODE: int32 = 14;
 // Zero for the swapchain; otherwise the render target's physical-pixels-per-logical-pixel
 // scale. The replay uses nonzero to choose the offscreen pipeline and the value to scale
 // logical scissors.
+export const CMD_RT_MODE: int32 = 14;
 export const CMD_CLEAR_R: int32 = 15;
 export const CMD_CLEAR_G: int32 = 16;
 export const CMD_CLEAR_B: int32 = 17;
