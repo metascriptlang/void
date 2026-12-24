@@ -63,7 +63,11 @@ const FRAME_FUNCTIONS: [string, string][] = [
 	["curve/batch", "evaluateBatch curveBatch gradientBatch"],
 	["noise/batches", "noiseFields noiseDirections"],
 	["slots", "isCurrent"],
-	["door", "frameIndex passState beginPassWith beginScreenPassWith endPass passAttachesView"],
+	["door", "passState"],
+	["doorGpu", "doorBeginScreenPass"],
+	["doorGpu/device", "doorFrameIndex"],
+	["doorGpu/openPass", "doorPassState doorPassAttachesView openRenderPass closeRenderPass"],
+	["doorGpu/passes", "startPass startTargetPass openScreenPass doorEndPass"],
 	[
 		"renderer",
 		"beginFrame blockFits texturesFit drawScreen openPrepare closePrepare " +
