@@ -133,7 +133,9 @@ function neighbourSpan(this text: LabelText, k: int32, step: int32): [float32, f
 // Makepad's selection (draw_selection.rs:5-113): a quad per row carrying its neighbours' x and
 // width; the fragment shader joins them with Zed's corners (selectionDistance). Highlights are
 // drawn in the order given, the selection over them.
-export function emitHighlights(blend: BlendMode, text: LabelText, world: Transform2D, na: float32): void {
+export function emitHighlights(
+	blend: BlendMode, text: LabelText, world: Transform2D, na: float32,
+): void {
 	const leading: float32 = text.style.lineSpacing * 0.5;
 	for (let k: int32 = 0; k < (text.highlightSpans.length as int32); k++) {
 		const span: HighlightSpan = text.highlightSpans[k];

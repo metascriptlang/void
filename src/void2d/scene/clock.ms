@@ -17,7 +17,9 @@ export function tick(this s: Scene2D, dt: float32): void {
 				if (payload != NO_LABEL_TEXT) {
 					const shown: boolean = cursorShown(labelTexts[payload]);
 					advanceBlink(payload, dt);
-					if (cursorShown(labelTexts[payload]) != shown) { s.markChanged(i, Changed.Text); }
+					if (cursorShown(labelTexts[payload]) != shown) {
+						s.markChanged(i, Changed.Text);
+					}
 				}
 			},
 			_ => {},

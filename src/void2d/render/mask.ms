@@ -29,8 +29,8 @@ export function emitIcon(s: Scene2D, i: int32, world: Transform2D, col: Color): 
 // Draws the picture from its mask tile, its origin on the nearest device pixel as an icon's is.
 export function emitPictureMask(s: Scene2D, i: int32, world: Transform2D, na: float32): boolean {
 	const blend: BlendMode = s.paints[i].blend;
-	const plain: boolean = blend == BlendMode.Alpha && uiInstancingAvailable() && s.shaderOf(i) == NO_SHADER &&
-		!projecting();
+	const plain: boolean = blend == BlendMode.Alpha && uiInstancingAvailable() &&
+		s.shaderOf(i) == NO_SHADER && !projecting();
 	const index: int32 = pictureTile(s, i, world, plain);
 	const p: Picture | null = s.meshes[s.payloads[i]].picture;
 	if (index < 0 || p == null || p.tint == null) { return false; }
@@ -42,15 +42,16 @@ export function emitPictureMask(s: Scene2D, i: int32, world: Transform2D, na: fl
 	const top: float32 = Math.floor(world.ty * scale + 0.5) as float32 + (box.y as float32);
 	const glyph: PlacedGlyph = {
 		tile: index, page: tile.page, x: left - (Math.floor(world.tx * scale) as float32),
-		y: top - (Math.floor(world.ty * scale) as float32), w: box.w as float32, h: box.h as float32,
-		u0: u0, v0: v0, u1: u1, v1: v1, run: NO_RUN,
+		y: top - (Math.floor(world.ty * scale) as float32),
+		w: box.w as float32, h: box.h as float32, u0: u0, v0: v0, u1: u1, v1: v1, run: NO_RUN,
 	};
 	emitMask(blend, world, true, glyph, PageKind.Mask, p.tint.faded(na));
 	return true;
 }
 
 function emitMask(
-	blend: BlendMode, world: Transform2D, exact: boolean, glyph: PlacedGlyph, kind: PageKind, col: Color,
+	blend: BlendMode, world: Transform2D, exact: boolean, glyph: PlacedGlyph, kind: PageKind,
+	col: Color,
 ): void {
 	const scale: float32 = currentRenderScale();
 	const space: GlyphSpace = {

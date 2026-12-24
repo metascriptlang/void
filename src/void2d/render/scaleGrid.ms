@@ -50,8 +50,10 @@ function drawScaleGrid(
 		for (let ci: int32 = 0; ci < 3; ci++) {
 			const on: boolean =
 				(repeats & (ci == 1 && cj == 1 ? GRID_REPEATS_CENTER : GRID_REPEATS_BORDERS)) != 0;
-			const wide: GridSpan = { to0: dx[ci], to1: dx[ci + 1], from0: sx[ci], from1: sx[ci + 1] };
-			const tall: GridSpan = { to0: dy[cj], to1: dy[cj + 1], from0: sy[cj], from1: sy[cj + 1] };
+			const wide: GridSpan =
+				{ to0: dx[ci], to1: dx[ci + 1], from0: sx[ci], from1: sx[ci + 1] };
+			const tall: GridSpan =
+				{ to0: dy[cj], to1: dy[cj + 1], from0: sy[cj], from1: sy[cj + 1] };
 			const across: boolean = on && ci == 1;
 			const down: boolean = on && cj == 1;
 			const columns: int32 = gridPieces(wide, across);

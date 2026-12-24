@@ -118,7 +118,9 @@ export class FrameClock {
 		if (this.state != FRAME_OPEN) { return; }
 		this.marks[MARK_COMMIT] = now;
 		this.serial = serial;
-		for (let i: int32 = 0; i < VOID2D_COUNTER_SLOTS; i++) { this.counters[i] = void2dCounters[i]; }
+		for (let i: int32 = 0; i < VOID2D_COUNTER_SLOTS; i++) {
+			this.counters[i] = void2dCounters[i];
+		}
 		this.counters[COUNTER_DOOR_MEASURED] = door.valid ? 1 : 0;
 		if (door.valid) {
 			this.counters[COUNTER_DOOR_DRAWS] = lowWord(door.draws);

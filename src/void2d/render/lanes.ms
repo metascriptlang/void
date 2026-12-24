@@ -60,7 +60,8 @@ when (debug) {
 			const reach: float32 = alongX ? ba.xMax : ba.yMax;
 			for (let b: int32 = a + 1; b < m && keyOf(overlapBoxes[b], alongX) < reach; b++) {
 				const bb: Bounds2D = overlapBoxes[b];
-				if (ba.xMin < bb.xMax && bb.xMin < ba.xMax && ba.yMin < bb.yMax && bb.yMin < ba.yMax) {
+				if (ba.xMin < bb.xMax && bb.xMin < ba.xMax &&
+					ba.yMin < bb.yMax && bb.yMin < ba.yMax) {
 					console.log(
 						`void2d: node ${parent} promised setNoOverlap, but its children ` +
 						`${overlapRows[a]} and ${overlapRows[b]} overlap`,
@@ -119,7 +120,11 @@ function remapLaneRows(s: Scene2D, parent: int32, c0: int32, c1: int32): void {
 		let pipeline: Pipeline = Pipeline.Vertex;
 		let at: int32 = start.vertices;
 		let count: int32 = vertices;
-		if (sprites > 0) { pipeline = Pipeline.Sprite; at = start.spriteInstances; count = sprites; }
+		if (sprites > 0) {
+			pipeline = Pipeline.Sprite;
+			at = start.spriteInstances;
+			count = sprites;
+		}
 		if (ui > 0) { pipeline = Pipeline.Ui; at = start.uiInstances; count = ui; }
 		const src: int32 = streams == 1 ? laneSourceHolding(pipeline, at, count, c0) : -1;
 		if (src < 0) {

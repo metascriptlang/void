@@ -98,13 +98,14 @@ export function drawScreenUntil(this s: Scene2D, slot: NodeRef): void {
 	}
 	const l: DrawContext2D = s.view.context;
 	if (!paintedOnScreen(s, i)) {
-		console.log(`void2d: drawScreenUntil on node ${i}, which the prepared frame did not paint ` +
-			"on the screen");
+		console.log(`void2d: drawScreenUntil on node ${i}, which the prepared frame did not ` +
+			"paint on the screen");
 		unreachable;
 	}
 	const boundary: int32 = l.paintStarts[i].commands;
 	if (boundary < l.screenCursor) {
-		console.log(`void2d: drawScreenUntil on node ${i}, which paints before the part already drawn`);
+		console.log(`void2d: drawScreenUntil on node ${i}, which paints before the part ` +
+			"already drawn");
 		unreachable;
 	}
 	l.drawScreenUntil(boundary);
@@ -113,8 +114,8 @@ export function drawScreenUntil(this s: Scene2D, slot: NodeRef): void {
 export function drawTarget(this s: Scene2D, target: RenderTarget): void {
 	s.requireOpen("drawTarget");
 	if ((s.views.length as int32) > 0) {
-		console.log("void2d: drawTarget on a scene with added views; each view's pass would clear " +
-			"the target, so only a one-view scene draws into one");
+		console.log("void2d: drawTarget on a scene with added views; each view's pass would " +
+			"clear the target, so only a one-view scene draws into one");
 		unreachable;
 	}
 	s.view.context.drawTarget(target, s.clear);

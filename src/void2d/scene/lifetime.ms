@@ -8,8 +8,8 @@ export function create(this typeof View2D, primary: boolean): View2D {
 	const context: DrawContext2D = DrawContext2D.create();
 	return {
 		context: context, spareContext: DrawContext2D.twin(context.id),
-		viewMat: identity2d(), viewShift: vec2(0.0, 0.0), viewFold: 1.0, culledShift: vec2(0.0, 0.0),
-		viewInit: false, primary: primary,
+		viewMat: identity2d(), viewShift: vec2(0.0, 0.0), viewFold: 1.0,
+		culledShift: vec2(0.0, 0.0), viewInit: false, primary: primary,
 		cam: camera(), scaleMode: ScaleMode.Resize, designW: 0.0, designH: 0.0,
 		layers: [], viewX: 0.0, viewY: 0.0, viewW: 1.0, viewH: 1.0, clipViewport: true,
 		viewport: emptyBounds(), ownWorlds: false, worlds: [], moved: [], culls: [],
@@ -19,8 +19,9 @@ export function create(this typeof View2D, primary: boolean): View2D {
 export function create(this typeof Scene2D, clear: Color): Scene2D {
 	const s: Scene2D = {
 		closed: false,
-		generations: [], free: [], retired: 0, kinds: [], payloads: [], changed: [], dirty: [], waiting: [],
-		structureChanged: true, frameOwed: true, maskSources: [], locals: [], paints: [], contents: [], filters: [], projections: [], orders: [],
+		generations: [], free: [], retired: 0, kinds: [], payloads: [], changed: [], dirty: [],
+		waiting: [], structureChanged: true, frameOwed: true, maskSources: [], locals: [],
+		paints: [], contents: [], filters: [], projections: [], orders: [],
 		layouts: [], parents: [], children: [], order: [], orderEnd: [], slots: [],
 		orderBuilds: 0, localMatrices: [], worlds: [], bounds: [], alphas: [], moved: [],
 		maskEnds: [], maskKinds: [], lanes: [], laneMarks: [], repaint: [], queued: [],

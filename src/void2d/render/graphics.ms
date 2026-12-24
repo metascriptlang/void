@@ -45,7 +45,8 @@ export function emitGraphics(
 				const c2: Color = rgba(
 					ops[oi + GFX_OP_COLOR2], ops[oi + GFX_OP_COLOR2 + 1],
 					ops[oi + GFX_OP_COLOR2 + 2], ops[oi + GFX_OP_COLOR2 + 3]);
-				const rampAt: int32 = rampFloats(kind) > 0 ? (ops[oi + GFX_OP_PARAMS + 3] as int32) * GRADIENT_RAMP_FLOATS : 0;
+				const rampAt: int32 = rampFloats(kind) > 0
+					? (ops[oi + GFX_OP_PARAMS + 3] as int32) * GRADIENT_RAMP_FLOATS : 0;
 				setGradientEffect(
 					s.colorMatrixOf(i), s.paints[i].colorAdd, s.paints[i].colorKey,
 					kind, ops[oi + GFX_OP_SPACE] as int32,
@@ -62,6 +63,7 @@ export function emitGraphics(
 }
 
 function rampFloats(kind: int32): int32 {
-	const ramped: boolean = kind == GraphicsOpKind.LinearRamp as int32 || kind == GraphicsOpKind.FocalRadialRamp as int32;
+	const ramped: boolean = kind == GraphicsOpKind.LinearRamp as int32 ||
+		kind == GraphicsOpKind.FocalRadialRamp as int32;
 	return ramped ? GRADIENT_RAMP_FLOATS : 0;
 }

@@ -1,7 +1,8 @@
 import { NodeRef } from "./node";
 import { freeLayoutTreeAt, layoutPassAt } from "../../../yoga/src/index";
 
-// pointScale is device pixels per point: boxes round to that pixel grid, as React Native passes the screen scale.
+// pointScale is device pixels per point: boxes round to that pixel grid, as React Native passes the
+// screen scale.
 export function layoutPass(
 	root: NodeRef,
 	availableWidth: float32,

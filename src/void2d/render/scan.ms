@@ -69,7 +69,9 @@ function filterClean(s: Scene2D, i: int32, old: DrawContext2D): boolean {
 	if (old.targetsPending || !old.frameLive || paintStateIn(old, i) != PaintState.InTarget) {
 		return false;
 	}
-	if (inScope() || s.view.viewShift != s.view.culledShift || rowsTouched(s, s.slots[i])) { return false; }
+	if (inScope() || s.view.viewShift != s.view.culledShift || rowsTouched(s, s.slots[i])) {
+		return false;
+	}
 	for (let k: int32 = 0; k < (s.filters[i].steps.length as int32); k++) {
 		const step: Filter = s.filters[i].steps[k];
 		if (step.kind !== FilterKind.Mask) { continue; }
@@ -87,7 +89,8 @@ function scanOrder(s: Scene2D, vw: float32, vh: float32, old: DrawContext2D | nu
 	const n: int32 = s.order.length as int32;
 	let p: int32 = 0;
 	while (p < n) {
-		while ((s.maskEnds.length as int32) > 0 && s.maskEnds[(s.maskEnds.length as int32) - 1] <= p) {
+		while ((s.maskEnds.length as int32) > 0 &&
+			s.maskEnds[(s.maskEnds.length as int32) - 1] <= p) {
 			closeEnclosure(s);
 		}
 		const i: int32 = s.order[p];

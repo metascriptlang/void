@@ -145,7 +145,8 @@ function recolourLine(
 		written++;
 	}
 	if (written != line.emitCount) {
-		console.log(`void2d: a recoloured line holds ${written} glyph records, not ${line.emitCount}`);
+		console.log(`void2d: a recoloured line holds ${written} glyph records, ` +
+			`not ${line.emitCount}`);
 		unreachable;
 	}
 }
@@ -225,7 +226,8 @@ export function emitLabel(s: Scene2D, i: int32, world: Transform2D, col: Color, 
 		? text.placedLines[lineCount - 1].first + text.placedLines[lineCount - 1].count
 		: 0;
 	if (placedEnd != (text.placed.length as int32)) {
-		console.log(`void2d: a label's lines hold ${placedEnd} of its ${text.placed.length} glyphs`);
+		console.log(`void2d: a label's lines hold ${placedEnd} of its ` +
+			`${text.placed.length} glyphs`);
 		unreachable;
 	}
 	for (let pass: int32 = 0; pass < passes; pass++) {
@@ -283,7 +285,8 @@ export function emitLabel(s: Scene2D, i: int32, world: Transform2D, col: Color, 
 				}
 				if (linePage == NO_GLYPH_PAGE) { linePage = p.page; }
 				if (p.page != linePage) { mixed = true; }
-				const run: Color = styled && p.run != NO_RUN ? text.runs[p.run].color.tinted(col) : col;
+				const run: Color =
+					styled && p.run != NO_RUN ? text.runs[p.run].color.tinted(col) : col;
 				const fill: Color = kind == PageKind.Rgba ? rgba(1.0, 1.0, 1.0, run.a) : run;
 				emitGlyph(space, blend, view, p, kind, fill);
 			}

@@ -16,7 +16,9 @@ export function addView(this s: Scene2D): View2D {
 	return v;
 }
 
-export function setViewport(this v: View2D, x: float32, y: float32, w: float32, h: float32): View2D {
+export function setViewport(
+	this v: View2D, x: float32, y: float32, w: float32, h: float32,
+): View2D {
 	if (!(x >= 0.0 && y >= 0.0 && w > 0.0 && h > 0.0 && x + w <= 1.0 && y + h <= 1.0)) {
 		console.log(`void2d: setViewport(${x}, ${y}, ${w}, ${h}) is not a part of the window; ` +
 			"each is a fraction of it, from 0 to 1");
@@ -30,7 +32,8 @@ export function setViewport(this v: View2D, x: float32, y: float32, w: float32, 
 	return v;
 }
 
-// h2d's opt-out: a view that does not clip draws past its viewport, as an h2d Camera does by default.
+// h2d's opt-out: a view that does not clip draws past its viewport, as an h2d Camera does by
+// default.
 export function setClipViewport(this v: View2D, clip: boolean): View2D {
 	v.clipViewport = clip;
 	v.viewInit = false;

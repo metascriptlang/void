@@ -28,7 +28,8 @@ export function planeRow(s: Scene2D, i: int32, ref out: Bounds2D): void {
 }
 
 // What a node with a 3D transform maps its world plane through: its world, its projection in its
-// local points, and back, so the subtree drawn in world space lands where world * projection puts it.
+// local points, and back, so the subtree drawn in world space lands where world * projection puts
+// it.
 export function worldProjection(s: Scene2D, i: int32, world: Transform2D): Homography2D {
 	return homographyOf(world) * s.projections[i] * homographyOf(inverse2d(world));
 }

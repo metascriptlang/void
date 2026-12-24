@@ -11,7 +11,8 @@ export function pushMask(s: Scene2D, i: int32): boolean {
 	const tr: Vec2 = vec2(lb.xMax, lb.yMin) * world;
 	const bl: Vec2 = vec2(lb.xMin, lb.yMax) * world;
 	const round: RoundClip = s.maskRounded(i)
-		? roundClipOf(tl, tr, bl, lb.xMax - lb.xMin, lb.yMax - lb.yMin, s.scrolls[s.payloads[i]].radii)
+		? roundClipOf(
+			tl, tr, bl, lb.xMax - lb.xMin, lb.yMax - lb.yMin, s.scrolls[s.payloads[i]].radii)
 		: NO_ROUND_CLIP;
 	return pushRoundedClip(tl, tr, vec2(lb.xMax, lb.yMax) * world, bl, round);
 }

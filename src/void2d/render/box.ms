@@ -110,7 +110,8 @@ export function emitBox(
 	const fill: BoxFill = boxStyles[payload].fill;
 	const radii: [float32, float32, float32, float32] =
 		[corner.topLeft, corner.topRight, corner.bottomRight, corner.bottomLeft];
-	let borders: [float32, float32, float32, float32] = [side.left, side.top, side.right, side.bottom];
+	let borders: [float32, float32, float32, float32] =
+		[side.left, side.top, side.right, side.bottom];
 	if (aligned) {
 		borders = [
 			snapStroke(borders[0] * deviceAX) / deviceAX,

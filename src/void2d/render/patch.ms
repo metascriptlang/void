@@ -42,7 +42,8 @@ function restampable(s: Scene2D, i: int32, vw: float32, vh: float32): boolean {
 	if (s.kinds[i] !== DrawKind.Sprite || rowUnseen(s, i, s.alphas[i])) { return false; }
 	const bits: BitSet<Changed> = s.changed[i];
 	if (!bits.isEmpty() && bits != (0 as BitSet<Changed>).incl(Changed.Local)) { return false; }
-	if (s.imageStyleOf(i) != NO_IMAGE_STYLE || s.contents[i].tile.source.currentView() == STALE_VIEW) {
+	if (s.imageStyleOf(i) != NO_IMAGE_STYLE ||
+		s.contents[i].tile.source.currentView() == STALE_VIEW) {
 		return false;
 	}
 	const start: PaintIndex = paintStartOf(i);
@@ -99,7 +100,8 @@ function descend(s: Scene2D, d: int32, overlapping: boolean, vw: float32, vh: fl
 		s.propagationVisits = s.propagationVisits + 1;
 		const i: int32 = s.order[p];
 		const up: int32 = s.parents[i];
-		const world: Transform2D = (p == 0 ? s.view.viewMat : s.childWorld(up)) * s.localMatrices[i];
+		const world: Transform2D =
+			(p == 0 ? s.view.viewMat : s.childWorld(up)) * s.localMatrices[i];
 		const alpha: float32 = ((p == 0 ? 1.0 : s.alphas[up]) * s.paints[i].alpha) as float32;
 		const moved: boolean = world != s.worlds[i];
 		if (p > top && !moved && alpha == s.alphas[i] && s.changed[i].isEmpty()) {
@@ -107,7 +109,9 @@ function descend(s: Scene2D, d: int32, overlapping: boolean, vw: float32, vh: fl
 		} else {
 			if (overlapping) { s.propagated[i] = s.patchSerial; }
 			const state: PaintState = paintStateOf(i);
-			if (state == PaintState.InTarget || state == PaintState.InLanes) { s.scanNeeded = true; }
+			if (state == PaintState.InTarget || state == PaintState.InLanes) {
+				s.scanNeeded = true;
+			}
 			if (state == PaintState.InTarget) { s.queued[i] = s.patchSerial; }
 			if (moved && s.kinds[i] === DrawKind.Mask) { s.scanNeeded = true; }
 			const faded: boolean = alpha != s.alphas[i];

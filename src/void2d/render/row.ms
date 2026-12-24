@@ -90,7 +90,8 @@ function emitNode(
 ): void {
 	const blend: BlendMode = s.paints[i].blend;
 	const payload: int32 = s.payloads[i];
-	// A shape of operations sets an effect for each; one here would part it from an equal gradient before it.
+	// A shape of operations sets an effect for each; one here would part it from an equal gradient
+	// before it.
 	const ownEffects: boolean = s.kinds[i] === DrawKind.Graphics &&
 		s.meshes[payload].picture == null && (s.meshes[payload].records.length as int32) > 0;
 	if (!ownEffects) { setEffect(s.colorMatrixOf(i), s.paints[i].colorAdd, s.paints[i].colorKey); }
@@ -238,9 +239,9 @@ export function panOrder(s: Scene2D, vw: float32, vh: float32): void {
 		if (reach.xMin > reach.xMax) { continue; }
 		const state: PaintState = paintStateOf(i);
 		if (state == PaintState.InTarget) {
-			if (s.filters[i].steps.length > 0 && !s.projected(i)
-				&& targetRect(reach, was, vw, vh, dpi * s.filters[i].resolutionScale(), false)
-					!= targetRect(reach, now, vw, vh, dpi * s.filters[i].resolutionScale(), false)) {
+			if (s.filters[i].steps.length > 0 && !s.projected(i) &&
+				targetRect(reach, was, vw, vh, dpi * s.filters[i].resolutionScale(), false) !=
+					targetRect(reach, now, vw, vh, dpi * s.filters[i].resolutionScale(), false)) {
 				s.scanNeeded = true;
 			}
 		} else if (state == PaintState.InLanes) {
