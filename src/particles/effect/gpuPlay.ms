@@ -13,7 +13,7 @@ export function renewGpuTarget(ref effect: EffectInstance, s: int32): void {
 
 when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
 	import { GpuLink, gpuLink, gpuLinkGap } from "../gpuEvents";
-	import { GpuStep, advanceForGpu, emitWithinGpu, runGpuStep } from "../system";
+	import { advanceForGpu, emitWithinGpu, runGpuStep } from "../system";
 
 	let effectLinks: Vec<Vec<GpuLink>> = [];
 	let effectLinksFree: Vec<int32> = [];
@@ -72,14 +72,14 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 		let systems: Vec<ParticleSystem> = move effect.systems;
 		for (let k = 0; k < frame.count; k++) {
 			for (let s = 0; s < (systems.length as int32); s++) {
-				if (systems[s].gpuSim < 0) { continue; }
-				const step: GpuStep = advanceForGpu(systems[s], frame, k);
-				runGpuStep(step);
+				const parent: int32 = systems[s].gpuSim;
+				if (parent < 0) { continue; }
+				runGpuStep(advanceForGpu(systems[s], frame, k));
 				for (let l = 0; l < (effect.links.length as int32); l++) {
 					if (effect.links[l].parent != s) { continue; }
 					const child = effect.links[l].entry.system;
 					emitWithinGpu(
-						step.sim, systems[child].gpuSim, effectLinks[effect.gpuLinks][l],
+						parent, systems[child].gpuSim, effectLinks[effect.gpuLinks][l],
 						systems[s].stepIndex,
 					);
 				}
