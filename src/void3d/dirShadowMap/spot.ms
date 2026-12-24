@@ -41,7 +41,8 @@ export function drawSpotShadows(
 		bases.push(view.value.basis);
 	}
 	writeVec4(shadow.shadowValues, SHADOW_SPOT_BIAS, vec4(shadow.bias * map.m33,
-		casters.value.length > 0 ? shadow.opacity : 0.0, shadow.size as float32, filterScaleOf(shadow)));
+		casters.value.length > 0 ? shadow.opacity : 0.0, shadow.size as float32,
+		filterScaleOf(shadow)));
 	if (clips.length == 0) {
 		clips.push(identity());
 		bases.push(lightBasis(vec3(0.0, 0.0, 0.0)));

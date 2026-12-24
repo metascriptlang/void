@@ -53,8 +53,8 @@ export function everyLayer(clips: Readonly<Span<Mat4>>): Vec<int32> {
 	return layers;
 }
 
-// The array with a layer per clip at least, made again when the size changed, a clip has no layer or
-// its context was lost.
+// The array with a layer per clip at least, made again when the size changed, a clip has no layer
+// or its context was lost.
 function fitted(target: ArrayTarget, size: int32, layers: int32): ArrayTarget {
 	if (target.isCurrent() && target.size == size && target.layers >= layers) { return target; }
 	target.close();
@@ -64,7 +64,8 @@ function fitted(target: ArrayTarget, size: int32, layers: int32): ArrayTarget {
 }
 
 // The pass each layer of `drawnLayers` takes in turn, depth only: the casters in that layer's
-// frustum, drawn from its clip. The camera block holds one layer's clip at a time; a draw applies it as it is drawn.
+// frustum, drawn from its clip. The camera block holds one layer's clip at a time; a draw applies
+// it as it is drawn.
 export function drawLayers(
 	shadow: DirShadowMap,
 	items: Readonly<Span<DrawItem>>,
@@ -157,8 +158,8 @@ export function casterState(this material: Readonly<Material>): RenderState {
 function drawCasters(shadow: DirShadowMap, items: Readonly<Span<DrawItem>>): void {
 	const clamp: boolean = castersClamp(shadow);
 	drawDepths(
-		shadow.context, items, shadow.layerCasters.indices[0..shadow.layerCasters.count], shadow.cast, shadow.globals,
-		(material) => material.casterState().withDepthClamp(clamp),
+		shadow.context, items, shadow.layerCasters.indices[0..shadow.layerCasters.count],
+		shadow.cast, shadow.globals, (material) => material.casterState().withDepthClamp(clamp),
 	);
 }
 

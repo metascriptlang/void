@@ -20,8 +20,8 @@ import { lightBasis } from "./lightSpace";
 import { TEXEL_DIAGONAL, filterScaleOf, writeVec4 } from "./block";
 import { drawLocalLayers } from "./cached";
 
-// CubeShadowMap.draw: six faces a casting light, each a layer, or cleared layers with no shadow when
-// no light of the light block casts the cube map.
+// CubeShadowMap.draw: six faces a casting light, each a layer, or cleared layers with no shadow
+// when no light of the light block casts the cube map.
 export function drawCubeShadows(
 	shadow: DirShadowMap,
 	items: Readonly<Span<DrawItem>>,

@@ -7,8 +7,8 @@ import { ShadowMode, DirShadowMap, stopOnLostBlocks } from "./state";
 import { redrawsStatic, frameCasters } from "./settings";
 import { everyLayer, drawLayers } from "./layers";
 
-// The frame's own casters over the cached map, or the cached map as it is; `cached` items were drawn
-// into it this frame.
+// The frame's own casters over the cached map, or the cached map as it is; `cached` items were
+// drawn into it this frame.
 export function drawOverCached(
 	shadow: DirShadowMap,
 	items: Readonly<Span<DrawItem>>,
@@ -30,11 +30,12 @@ export function drawOverCached(
 	return total;
 }
 
-// The layers of `clips` whose cached part was drawn from another view, or never: a light that moved,
-// or took the place of one that stopped casting.
+// The layers of `clips` whose cached part was drawn from another view, or never: a light that
+// moved, or took the place of one that stopped casting.
 export function staleLayers(shadow: DirShadowMap, clips: Readonly<Span<Mat4>>): Vec<int32> {
-	const kept: int32 = shadow.redrawsStatic() || shadow.staticTarget.layers < (clips.length as int32)
-		? 0 : shadow.staticClips.length as int32;
+	const kept: int32 =
+		shadow.redrawsStatic() || shadow.staticTarget.layers < (clips.length as int32) ?
+			0 : shadow.staticClips.length as int32;
 	let stale: Vec<int32> = [];
 	for (let i = 0; i < (clips.length as int32); i++) {
 		if (i >= kept || !sameView(shadow.staticClips[i], clips[i])) { stale.push(i); }
@@ -75,7 +76,9 @@ export function drawLocalLayers(
 		collectCasters(shadow.casters, items, materials, CasterSet.StaticOnly);
 		drawn = drawLayers(shadow, items, bases, clips, stale, true);
 		for (const layer of stale) {
-			while ((shadow.staticClips.length as int32) <= layer) { shadow.staticClips.push(identity()); }
+			while ((shadow.staticClips.length as int32) <= layer) {
+				shadow.staticClips.push(identity());
+			}
 			shadow.staticClips[layer] = clips[layer];
 		}
 		shadow.staticCurrent = true;
