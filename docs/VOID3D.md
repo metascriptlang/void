@@ -6283,7 +6283,7 @@ order (`filament/src/PostProcessManager.cpp` `structure`, `screenSpaceAmbientOcc
    material's own occlusion holds, as in Filament (`surface_light_indirect.fs` `diffuseAO`) and Bevy
    (`pbr_fragment.wesl:544`). Each program then uses it as it used the material's.
 
-The texture binds at view 19 in every lit program, past the morph rows. A frame without occlusion skips the read by a
+The texture binds at view 11 in every lit program. A frame without occlusion skips the read by a
 uniform (`FRAME_OCCLUDED`), and the lists after the opaque one read a white texel, since what they draw
 is not in the depth. A frame with it on needs the camera view (`setCameraView`).
 
