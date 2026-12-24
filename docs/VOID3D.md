@@ -8232,17 +8232,18 @@ it there stops naming the feature; there is no filled fallback. The prewarm key 
 (WARP): the centre keeps the clear colour and the edges are coloured, and a filled control colours
 both. Not run: a Vulkan readback, and a void3d frame drawing a wireframe material.
 
-### Static and mixed sun shadows (2026-11-04)
+### Static and mixed shadows (2026-11-04, spots and cubes 2026-12-24)
 
-A sun map can cache the shadows of what never moves and draw only what does, Heaps'
-`h3d/pass/Shadows.hx:3-8` `RenderMode` on `DirShadowMap` (`:255-360`). Bevy has no counterpart,
+A shadow map can cache the shadows of what never moves and draw only what does, Heaps'
+`h3d/pass/Shadows.hx:3-8` `RenderMode` on `DirShadowMap` (`:255-360`), `ProjectedShadowMap` and
+`PointShadowMap`. Bevy has no counterpart,
 so this is a port of Heaps.
 
 ```ms
 const ground = Material.plain(Program.Lit, state, Phase.Opaque)
 	.withShadows(ShadowCasting.On, true).withStaticShadows(true);
 sun.setShadowMode(ShadowMode.Mixed);
-// after a static caster moved, or the light turned:
+// after a static caster moved, or the sun turned:
 sun.invalidateStatic();
 ```
 
@@ -8262,10 +8263,15 @@ sun.invalidateStatic();
   (`staticShadowBounds`), as Heaps' `calcShadowBounds` does outside Dynamic.
 - Heaps computes the cached part only when asked (`computeStatic`, `needStaticUpdate`); here the
   first frame of a cached mode draws it, and `invalidateStatic` is `needStaticUpdate`. Heaps'
-  `None` is a map not attached. Spot and cube maps, and cascades, stop by name in a cached mode.
+  `None` is a map not attached. Cascades stop by name in a cached mode.
+- A spot or cube map holds several lights' layers and keeps, for each, the view it was drawn from
+  (`staleLayers`), so a light that moves, starts casting or takes another's layer draws its own
+  layers again and nothing else. Heaps keeps a map a light and waits for `needStaticUpdate`, which
+  leaves a moved light its old shadow. A light that moves every frame gains nothing from it in Mixed.
 - Checked on the CPU (`src/test/staticShadowCheck.ms`, 5 tests: the material flag, each caster
   set with a non-casting control, the modes' frame casters, the redraw state, the cached box
-  against the view-fitted one). The depth-writing copy is the first program here with a
+  against the view-fitted one; and since 2026-12-24 the passes a spot and a cube map take as lights
+  move, come and go). The depth-writing copy is the first program here with a
   `fragDepth` output. Both modes read back on Metal (m1m, msc `6db51a10`, 2026-11-11) by `tests/integration/staticShadow.ms`
   (gate3d stage `static-shadow`), whose Dynamic control fails on each; other backends have not
   run it.
