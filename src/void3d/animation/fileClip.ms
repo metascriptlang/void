@@ -26,6 +26,7 @@ export function clipSeconds(this clip: Readonly<GltfAnimation>): float64 {
 
 // About FRAMES_A_SECOND frames a second, a whole number of them in the clip, so that a loop is as
 // long as the clip. One that does not loop has a frame more, its last pose, which it ends on.
+// PENDING3D: anim-file-clip-loops-on-its-last-key
 export function forClip(
 	this typeof AnimationClock, clip: Readonly<GltfAnimation>, loops: boolean,
 ): Result<AnimationClock, AnimationError> {
@@ -38,8 +39,10 @@ export function forClip(
 	return Result.ok(clock);
 }
 
+// A clip played once stays at its end, where Heaps' clock runs on to `frameCount`.
 export function seconds(this clock: AnimationClock): float64 {
-	return clock.frame / clock.sampling;
+	const last: int32 = clock.loop ? clock.frameCount : clock.frameCount - 1;
+	return Math.min(clock.frame, last as float64) / clock.sampling;
 }
 
 export function frameAt(this clock: AnimationClock, seconds: float64): int32 {

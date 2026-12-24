@@ -1,6 +1,6 @@
 import {
 	AnimationClock, AnimationEvents, CrossingKind, addEvent, advance, clipSeconds, empty, forClip, frameAt,
-	seconds,
+	isFinished, seconds,
 } from "../void3d/animation";
 import { GltfAnimation } from "../void3d/gltf";
 import { GltfCurve, GltfCurveMode, GltfCurvePath, GltfWeightCurve, forValues, forWeightValues } from "../void3d/gltfCurve";
@@ -59,7 +59,7 @@ test "a clip played once reports its end once and stays on its last pose" {
 	let events = AnimationEvents.empty();
 	assert addEvent(events, clock, clock.frameAt(0.4), "land").ok;
 	assert played(clock, events, 0.25, 6).join(" ") == "land@0.40 end@0.40";
-	assert approx(clock.seconds() as float32, 0.4);
+	assert clock.isFinished() && approx(clock.seconds() as float32, 0.4);
 }
 
 test "a clip of one key is one frame, and an event past a clip is refused" {
