@@ -11,6 +11,7 @@ import {
 	ParticleSystem, ParticleSystemError, playSystem, updateSystem, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z,
 } from "../particles/system";
 import { EmitterState, ShapeKind, constant, fromHeaps } from "../void3d/fromHeaps";
+import { near } from "./near";
 
 // Godot's turbulence (particle_process_material.cpp:1039-1062 at f62fdbde), one particle at a time:
 //   vel_infl = clamp(turb_influence * influence_over_life, 0, 1)
@@ -18,11 +19,6 @@ import { EmitterState, ShapeKind, constant, fromHeaps } from "../void3d/fromHeap
 // with noise_direction = get_noise_direction(TRANSFORM[3].xyz) at the frame's TIME (cpp:474-481).
 
 const STEP: float64 = 1.0 / 60.0;
-
-function near(a: float32, b: float32): boolean {
-	const d: float32 = a - b;
-	return d < 1e-4 && d > -1e-4;
-}
 
 function nearVec(a: Vec3, b: Vec3): boolean {
 	return near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z);

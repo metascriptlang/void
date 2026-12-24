@@ -17,6 +17,7 @@ import {
 	writeMeshParticles, meshIndexOf, MeshDrawOrder, MeshRun,
 } from "../void3d/particleMeshWriter";
 import { alignmentOf, emitterWorld, flipped, golden, numberAt, unityView } from "./unityGoldens";
+import { near } from "./near";
 
 // Each m3d_ golden in tests/unity/goldens is a group of Mesh-mode particles seen by a placed
 // camera, from a moved and turned emitter; Unity's BakeMesh gives every particle's world vertices
@@ -245,11 +246,6 @@ test "every Unity mesh-mode golden replays through the writer at 1e-3" {
 }
 
 // ---- pure CPU: no golden needed ----
-
-function near(a: float32, b: float32): boolean {
-	const d: float32 = a - b;
-	return d < 1e-4 && d > -1e-4;
-}
 
 // One drifting-nowhere mesh particle at the origin of a World-space system.
 function one(meshes: int32): ParticleSystemAsset {

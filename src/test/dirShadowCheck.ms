@@ -72,6 +72,7 @@ import { Bounds3D } from "../void3d/bounds";
 import { keyFor } from "../void3d/depthDraw";
 import { CameraBasis, Camera3D, CameraProjection, ProjectionKind } from "../void3d/camera";
 import { resolvedView } from "./cameraHelpers";
+import { near } from "./near";
 
 const LIT_PROGRAMS: Vec<Program> = [Program.Lit, Program.LitTextured];
 
@@ -91,11 +92,6 @@ function castAs(key: ProgramKey): ProgramKey {
 
 function bit(slot: int32): uint32 {
 	return (1 as uint32) << (slot as uint32);
-}
-
-function near(a: float32, b: float32): boolean {
-	const d: float32 = a - b;
-	return d < 0.0001 && d > -0.0001;
 }
 
 test "a receiver draws shadowed only in a frame with a shadow map, in both presets" {

@@ -1,7 +1,7 @@
 import { approx } from "./helpers";
 import { Vec3 } from "../math/math3d";
 
-export function near(a: float32, b: float32, tolerance: float32): boolean {
+export function near(a: float32, b: float32, tolerance: float32 = 1e-4): boolean {
 	const d: float32 = a - b;
 	return d < tolerance && d > -tolerance;
 }

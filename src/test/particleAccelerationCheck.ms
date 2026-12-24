@@ -2,6 +2,7 @@ import { Vec3, vec3, identity } from "../math/math3d";
 import { ParticleSystemAsset } from "../particles/asset";
 import { constantCurve } from "../particles/curve";
 import { ParticleSystem, playSystem, updateSystem, POS_X, POS_Y, POS_Z, VEL_X, VEL_Y, VEL_Z } from "../particles/system";
+import { near } from "./near";
 
 // Godot's accelerations (particle_process_material.cpp:965-989 at f62fdbde), one particle at a time:
 //   force = gravity + normalize(VELOCITY) * linear_accel + normalize(pos - org) * radial_accel
@@ -11,11 +12,6 @@ import { ParticleSystem, playSystem, updateSystem, POS_X, POS_Y, POS_Z, VEL_X, V
 
 const STEP: float64 = 1.0 / 60.0;
 const DT: float32 = STEP as float32;
-
-function near(a: float32, b: float32): boolean {
-	const d: float32 = a - b;
-	return d < 1e-4 && d > -1e-4;
-}
 
 function nearVec(a: Vec3, b: Vec3): boolean {
 	return near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z);
