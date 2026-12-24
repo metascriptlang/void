@@ -202,7 +202,7 @@ function declarationsText(this p: EntryPrinter, parts: EntryParts, reads: Reads)
 }
 
 // A uniform block is one `vec4 <block>[size / 16]` and each texture-sampler pair one combined
-// sampler, both bound by name (src/webgpu/gl/backend.ms resolveUniforms, resolveTextureUnits).
+// sampler, both bound by name (src/webgpu/gl/program.ms resolveUniforms, resolveTextureUnits).
 export function printGlsl(
 	source: ShaderModule,
 	entryIndex: int32,

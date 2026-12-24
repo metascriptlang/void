@@ -7,7 +7,7 @@ when (voidDummy || windows) {
 	import { openTestDevice } from "./testDevice.ms";
 }
 
-// What the gl backend reports for a context without compute (gl/backend.ms queryLimits).
+// What the gl backend reports for a context without compute (gl/capabilities.ms limits).
 function limitsOf(storageBuffers: int32, invocations: int32): GPUSupportedLimits {
 	return {
 		maxTextureDimension1D: 8192,
