@@ -22,7 +22,12 @@ const THIRD: float64 = 0.333333;
 const WEIGHT_UNIT: float64 = 0.0001;
 const CLAMP_THRESHOLD: float64 = 0.0;
 
-export enum FbxJoin { Held, HeldNext, Line, Cubic }
+export enum FbxJoin {
+	Held,
+	HeldNext,
+	Line,
+	Cubic,
+}
 
 // `join` leads to the next key; a tangent reaches `width` seconds and `height` in value.
 export struct FbxKey {

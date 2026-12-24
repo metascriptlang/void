@@ -36,7 +36,11 @@ import {
 	ZERO3,
 } from "./modelMath";
 
-enum Inherit { Componentwise, Normal, IgnoreParent }
+enum Inherit {
+	Componentwise,
+	Normal,
+	IgnoreParent,
+}
 
 // What the curves of a model move.
 export struct Motion {

@@ -47,7 +47,14 @@ interface FbxTexture {
 	clamp: boolean;
 }
 
-enum Role { Colour, Normal, Emissive, Occlusion, Alpha, None }
+enum Role {
+	Colour,
+	Normal,
+	Emissive,
+	Occlusion,
+	Alpha,
+	None,
+}
 
 // "3dsMax|Parameters|base_color_map", "Maya|TEX_color_map" and "DiffuseColor" by one spelling.
 function plainName(property: string): string {

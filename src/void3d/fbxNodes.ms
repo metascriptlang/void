@@ -15,7 +15,13 @@ import {
 	wholeAt,
 } from "./modelText";
 
-export enum FbxKind { Whole, Real, Text, Raw, Array }
+export enum FbxKind {
+	Whole,
+	Real,
+	Text,
+	Raw,
+	Array,
+}
 
 // Raw bytes, a text's and an array's lie at `from`. `element` is the array's type letter, 0 for one
 // written as text.
