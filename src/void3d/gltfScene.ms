@@ -1,11 +1,4 @@
-import { RenderState, Face } from "../gpu/state";
-import {
-	GltfData,
-	GltfMaterial,
-	validateGltfGraph,
-	DEFAULT_MATERIAL,
-	NO_TEXTURE_INDEX,
-} from "./gltf";
+import { GltfData, GltfMaterial, validateGltfGraph, DEFAULT_MATERIAL } from "./gltf";
 import { GltfWeightTrack, sampleWeights } from "./gltfCurve";
 import { MorphData, rebased } from "./morphGeometry";
 import {
@@ -13,16 +6,11 @@ import {
 	MeshId,
 	DrawRange,
 	MaterialId,
-	MaterialError,
 	MeshUploadError,
 	HandleError,
-	addMaterial,
 	addMeshData,
 	addImageTexture,
 	addTexture,
-	releaseUniforms,
-	reserveUniforms,
-	writeUniforms,
 	requireOpen,
 	hasMesh,
 	hasMaterial,
@@ -30,7 +18,6 @@ import {
 	issuedMaterial,
 } from "./draw";
 import {
-	MATERIAL_UNIFORM_SLOT,
 	MATERIAL_UNIFORM_LENGTH,
 	MATERIAL_DOUBLE_SIDED,
 	MATERIAL_ALPHA_KILL,
@@ -40,15 +27,13 @@ import {
 } from "./gpu3d";
 import { GltfLevelPlaces, addLevelNode, levelPlaces } from "./gltfLevelNode";
 import { addGltfLight } from "./gltfLightNode";
-import { Material, MaterialKind, UniformBlock, passFor, ofKind } from "./material";
 import { vec3, identityQuat } from "../math/math3d";
 import { SkinPose, bind as bindSkinPose } from "./skinPose";
 import { SkinGeometry, SkinShape, bindShape, of } from "./skinGeometry";
 import { SkinPalette } from "./skinPalette";
 import { MeshData } from "./meshData";
-import { TextureData, TextureId, TextureUploadError, NO_TEXTURE } from "./texture";
+import { TextureData, TextureId, TextureUploadError } from "./texture";
 import { ImageEntry } from "../assets/imageLoad";
-import { UniformError } from "./uniformPool";
 import {
 	Scene3D,
 	NodeId3D,
@@ -78,9 +63,10 @@ import { GltfMeshBinding, GltfNodeBinding } from "./gltfScene/bindings";
 import { GltfAssets, releaseHolds } from "./gltfScene/assets";
 import { DEFAULT_SOURCE, usesDefaultMaterial, unlitMesh } from "./gltfScene/meshMaterials";
 import { isConsistent } from "./gltfScene/documentCheck";
-import { kindOf, gltfProgramOf, declaresPbr } from "./gltfScene/programs";
-import { GltfMaterialSetup, pbrValuesOf, gltfBlockOf } from "./gltfScene/blocks";
-import { physicalDrawingOf, physicalMaterial } from "./gltfScene/physical";
+import { gltfProgramOf, declaresPbr } from "./gltfScene/programs";
+import { GltfMaterialSetup, pbrValuesOf } from "./gltfScene/blocks";
+import { physicalDrawingOf } from "./gltfScene/physical";
+import { GltfTextureRoles, NO_ROLES, gltfTextureRoles, madeMaterial } from "./gltfScene/materials";
 
 export { GltfSceneError } from "./gltfScene/error";
 export { GltfMeshBinding, GltfLightNode, GltfNodeBinding } from "./gltfScene/bindings";
@@ -88,88 +74,7 @@ export { GltfPhysicalBlock, GltfAssets, isClosed, closeGltfAssets } from "./gltf
 export { gltfProgramOf } from "./gltfScene/programs";
 export { GltfMaterialSetup, gltfBlockOf } from "./gltfScene/blocks";
 export { PhysicalDrawing, drawPhysicalWith, physicalDrawingOf } from "./gltfScene/physical";
-
-export struct GltfTextureRoles {
-	texture: TextureId;
-	emissive: TextureId;
-	normal: TextureId;
-	metalRough: TextureId;
-	occlusion: TextureId;
-}
-
-export const NO_ROLES: GltfTextureRoles = {
-	texture: NO_TEXTURE, emissive: NO_TEXTURE, normal: NO_TEXTURE,
-	metalRough: NO_TEXTURE, occlusion: NO_TEXTURE,
-};
-
-function textureAt(textures: Readonly<Span<TextureId>>, index: int32): TextureId {
-	return index == NO_TEXTURE_INDEX ? NO_TEXTURE : textures[index];
-}
-
-export function gltfTextureRoles(
-	source: GltfMaterial,
-	textures: Readonly<Span<TextureId>>,
-): GltfTextureRoles {
-	const maps = source.pbrMaps;
-	return {
-		texture: textureAt(textures, source.texture),
-		emissive: textureAt(textures, source.emissiveTexture),
-		normal: textureAt(textures, source.normalTexture),
-		metalRough: maps === null ? NO_TEXTURE : textureAt(textures, maps.metalRough),
-		occlusion: maps === null ? NO_TEXTURE : textureAt(textures, maps.occlusion),
-	};
-}
-
-// `index` is the material's place in the document's, DEFAULT_MATERIAL for none.
-export function madeMaterial(
-	assets: GltfAssets,
-	index: int32,
-	setup: GltfMaterialSetup,
-	source: GltfMaterial,
-	roles: GltfTextureRoles,
-	skinned: boolean = false,
-): Result<MaterialId, GltfSceneError> {
-	const context: DrawContext = assets.context;
-	let program: ProgramKey = gltfProgramOf(source, (setup.receiveShadows ?? true));
-	if (skinned) { program = program.withSkin(); }
-	const doubleSided: boolean = source.doubleSided;
-	const values: Vec<float32> = gltfBlockOf(setup, source, program);
-	const reserved: Result<UniformBlock, UniformError> =
-		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, values.length as int32);
-	if (!reserved.ok) { return Result.err(GltfSceneError.UniformsFull); }
-	const written: Result<int32, UniformError> = writeUniforms(context, reserved.value, values);
-	if (!written.ok) { unreachable; }
-	const sided: RenderState = doubleSided || source.lines ? { ...setup.pass, culling: Face.None } : setup.pass;
-	const kind: MaterialKind = kindOf(source.alphaMode);
-	const pass: RenderState = passFor(kind, sided);
-	let material: Material = {
-		...Material.ofKind(program.program, kind),
-		program: program,
-		pass: pass,
-		texture: roles.texture,
-		emissiveTexture: roles.emissive,
-		normalTexture: roles.normal,
-		metalRoughTexture: roles.metalRough,
-		occlusionTexture: roles.occlusion,
-		uniforms: reserved.value,
-	};
-	const physical = source.physical;
-	if (physical !== null) {
-		const shaded = physicalMaterial(assets, index, physical, material, values[MATERIAL_DOUBLE_SIDED]);
-		if (!shaded.ok) {
-			if (!releaseUniforms(context, reserved.value).ok) { unreachable; }
-			return Result.err(shaded.error);
-		}
-		material = shaded.value;
-	}
-	const added: Result<MaterialId, MaterialError> = addMaterial(context, material);
-	if (!added.ok) {
-		const released: Result<int32, UniformError> = releaseUniforms(context, reserved.value);
-		if (!released.ok) { unreachable; }
-		return Result.err(GltfSceneError.MaterialRefused);
-	}
-	return Result.ok(added.value);
-}
+export { GltfTextureRoles, gltfTextureRoles } from "./gltfScene/materials";
 
 function undone(
 	context: DrawContext,
