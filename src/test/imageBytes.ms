@@ -235,3 +235,13 @@ export function solidFrame(width: int32, height: int32, index: int32, delay: int
 		x: 0, y: 0, w: width, h: height, indices: indices, delayCentiseconds: delay, disposal: 1,
 	};
 }
+
+export function fourFrames(): Vec<GifFrame> {
+	const patch: GifFrame = {
+		x: 1, y: 1, w: 2, h: 1, indices: bytesOf([2, 2]), delayCentiseconds: 5, disposal: 2,
+	};
+	const corner: GifFrame = {
+		x: 0, y: 0, w: 1, h: 1, indices: bytesOf([3]), delayCentiseconds: 1, disposal: 1,
+	};
+	return [solidFrame(4, 3, 0, 10), solidFrame(4, 3, 1, 20), patch, corner];
+}

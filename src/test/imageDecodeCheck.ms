@@ -18,6 +18,7 @@ import {
 	GIF_GREEN,
 	GIF_BLUE,
 	GIF_YELLOW,
+	fourFrames,
 } from "./imageBytes";
 
 function channel(word: uint32, shift: int32): int32 {
@@ -176,16 +177,6 @@ test "a refused image after a decoded one answers its own refusal and nothing st
 	const again = decodeImage(rgbaPng());
 	assert again.ok;
 	if (again.ok) { assert again.value.width == 2 && (again.value.pixels.length as int32) == 4; }
-}
-
-function fourFrames(): Vec<GifFrame> {
-	const patch: GifFrame = {
-		x: 1, y: 1, w: 2, h: 1, indices: bytesOf([2, 2]), delayCentiseconds: 5, disposal: 2,
-	};
-	const corner: GifFrame = {
-		x: 0, y: 0, w: 1, h: 1, indices: bytesOf([3]), delayCentiseconds: 1, disposal: 1,
-	};
-	return [solidFrame(4, 3, 0, 10), solidFrame(4, 3, 1, 20), patch, corner];
 }
 
 function frameWord(animation: DecodedAnimation, frame: int32, x: int32, y: int32): uint32 {

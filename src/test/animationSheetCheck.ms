@@ -7,19 +7,9 @@ import {
 	sheetLayout, packSheet, sheetOf, frameTiles, animation,
 } from "../void2d/animation";
 import { fakeTexture, approx } from "./helpers";
-import { GifFrame, animatedGif, solidFrame, bytesOf } from "./imageBytes";
+import { animatedGif, fourFrames } from "./imageBytes";
 
 const SHEET_VIEW: uint32 = 7;
-
-function fourFrames(): Vec<GifFrame> {
-	const patch: GifFrame = {
-		x: 1, y: 1, w: 2, h: 1, indices: bytesOf([2, 2]), delayCentiseconds: 5, disposal: 2,
-	};
-	const corner: GifFrame = {
-		x: 0, y: 0, w: 1, h: 1, indices: bytesOf([3]), delayCentiseconds: 1, disposal: 1,
-	};
-	return [solidFrame(4, 3, 0, 10), solidFrame(4, 3, 1, 20), patch, corner];
-}
 
 function decodedFour(): DecodedAnimation {
 	const decoded = decodeAnimation(animatedGif(0x39, 4, 3, fourFrames()));
