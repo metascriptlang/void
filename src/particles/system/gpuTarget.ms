@@ -14,14 +14,13 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 	import { freeGpuTarget, gpuTargetFor } from "./captureTarget";
 	export { freeGpuTarget, gpuTargetFor, stepGpuTarget } from "./captureTarget";
 } else {
+	import { stop } from "../stop";
 	export function gpuTargetFor(sys: ParticleSystem): int32 {
-		console.log("particles: the GPU target in a build with no compute backend");
-		unreachable;
+		stop("the GPU target in a build with no compute backend");
 	}
 	export function freeGpuTarget(at: int32): void {}
 	export function stepGpuTarget(ref sys: ParticleSystem, h: float32): void {
-		console.log("particles: the GPU target in a build with no compute backend");
-		unreachable;
+		stop("the GPU target in a build with no compute backend");
 	}
 }
 

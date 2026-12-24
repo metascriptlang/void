@@ -12,6 +12,7 @@ export function renewGpuTarget(ref effect: EffectInstance, s: int32): void {
 }
 
 when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
+	import { stop } from "../stop";
 	import { GpuLink, gpuLink, gpuLinkGap } from "../gpuEvents";
 	import { advanceForGpu, emitWithinGpu, runGpuStep } from "../system";
 
@@ -32,10 +33,7 @@ when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy 
 				link.entry, l, link.birth, systems[link.parent].stride, systems[child].capacity,
 				curves,
 			);
-			if (!one.ok) {
-				console.log(`particles: ${one.error}`);
-				unreachable;
-			}
+			if (!one.ok) { stop(one.error); }
 			made.push(one.value);
 		}
 		if (effectLinksFree.length > 0) {

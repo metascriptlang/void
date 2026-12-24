@@ -1,6 +1,7 @@
 // The GPU target of a build with compute (simTarget.ms chose it; gpuExecutor.ms runs it): what each
 // system it runs holds on the GPU.
 
+import { stop } from "../stop";
 import { ParticleSystemAsset } from "../asset";
 import { SimCurves, simCurves } from "../simTables";
 import { CompiledCurves } from "../compiled";
@@ -43,10 +44,7 @@ export function eventsOf(sys: ParticleSystem): int32 {
 export function gpuTargetFor(sys: ParticleSystem): int32 {
 	const looks = simCurves(sys.asset, sys.curves);
 	if (!looks.ok) {
-		console.log(
-			`particles: the GPU target opened for an asset whose looks do not fit: ${looks.error}`,
-		);
-		unreachable;
+		stop(`the GPU target opened for an asset whose looks do not fit: ${looks.error}`);
 	}
 	let sim = GpuSimState.create(sys.capacity, eventsOf(sys), sys.bears);
 	sim.spawned = sys.spawned;
@@ -69,11 +67,9 @@ function openTrails(sys: ParticleSystem): int32 {
 	const c: Borrow<CompiledCurves> = sys.curves;
 	const gap = trailGap(asset, c, sys.capacity, trailStep(sys));
 	if (gap != "") {
-		console.log(
-			`particles: the GPU target opened for ${gap}; `
-				+ "its fixedStep changed after the target was chosen",
+		stop(
+			`the GPU target opened for ${gap}; its fixedStep changed after the target was chosen`,
 		);
-		unreachable;
 	}
 	const made = GpuTrails.create(asset, c, sys.capacity, trailStep(sys));
 	if (freeTrails.length > 0) {

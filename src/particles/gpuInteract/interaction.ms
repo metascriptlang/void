@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { interacts } from "../simTarget";
 import { ParticleSystemAsset, noVolume } from "../asset";
 import { colliderTable, fieldTable, sdfRows, vectorFieldRows } from "../collision";
@@ -39,8 +40,7 @@ export struct GpuInteraction {
 
 export function inTable<T>(table: Result<T, string>): T {
 	if (table.ok) { return table.value; }
-	console.log(`particles: ${table.error}; SimTarget.Cpu takes any number`);
-	unreachable;
+	stop(`${table.error}; SimTarget.Cpu takes any number`);
 }
 
 export function create(this typeof GpuInteraction, asset: ParticleSystemAsset): GpuInteraction {

@@ -1,4 +1,5 @@
 import { Vec3 } from "../../math/math3d";
+import { stop } from "../stop";
 import { SimCurves, simCurves } from "../simTables";
 import { Vec4f } from "../../shader/std";
 import { FeedbackSim, destroy, slots, stepped, writeInstances } from "../feedbackSim";
@@ -21,10 +22,7 @@ let heldFree: Vec<int32> = [];
 export function gpuTargetFor(sys: ParticleSystem): int32 {
 	const curves = simCurves(sys.asset, sys.curves);
 	if (!curves.ok) {
-		console.log(
-			`particles: the GPU target opened for an asset whose looks do not fit: ${curves.error}`,
-		);
-		unreachable;
+		stop(`the GPU target opened for an asset whose looks do not fit: ${curves.error}`);
 	}
 	const one: Held = {
 		sim: FeedbackSim.create(sys.capacity, curves.value, sys.spawned), curves: curves.value,

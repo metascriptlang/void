@@ -2,6 +2,7 @@ import { vec4f } from "../../shader/std";
 import {
 	DOOR_BUFFER_INDIRECT, DOOR_BUFFER_STORAGE, doorDestroyBuffer, doorMakeBuffer, doorMakeBufferOf,
 } from "../../gpu/doorGpu.ms";
+import { stop } from "../stop";
 import { ParticleSystemAsset, SimulationSpace } from "../asset";
 import { CompiledCurves } from "../compiled";
 import { evaluate } from "../curve";
@@ -74,10 +75,7 @@ export function create(
 ): GpuTrails {
 	const gap = trailGap(a, c, capacity, step);
 	const made = trailTables(a, c);
-	if (gap != "" || !made.ok) {
-		console.log(`particles: the GPU target was given ${gap}`);
-		unreachable;
-	}
+	if (gap != "" || !made.ok) { stop(`the GPU target was given ${gap}`); }
 	const shape = trailShape(a, c, step);
 	const none = vec4f(0.0, 0.0, 0.0, 0.0);
 	const t = a.trails;
