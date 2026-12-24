@@ -252,6 +252,19 @@ async function typing(backend) {
 		says('a copy reaches the clipboard', text === 'copied', text);
 		await press('keyUp', 'c', 67, 2);
 
+		await evaluate(s, `window.kept = []; addEventListener('keydown', (e) => window.kept.push(e.key + ' ' + e.defaultPrevented)); true`);
+		for (const [key, code, modifiers] of [['s', 83, 2], ['s', 83, 4], ['k', 75, 2]]) {
+			await press('rawKeyDown', key, code, modifiers);
+			await press('keyUp', key, code, modifiers);
+		}
+		const kept = await evaluate(s, `window.kept.join(', ')`);
+		says('a chord the app takes stays from the browser, and another reaches it', kept === 's true, s true, k false', kept);
+		const typed = s.logs.length;
+		await s.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, text: 'a' });
+		await press('keyUp', 'a', 65, 0);
+		await evaluate(s, 'true');
+		says('a key the app leaves still types', heard(typed) === 'typing: char, typing: key 65 up', heard(typed));
+
 		await press('rawKeyDown', 'b', 66, 0);
 		const blur = s.logs.length;
 		await evaluate(s, `window.dispatchEvent(new FocusEvent('blur')); true`);

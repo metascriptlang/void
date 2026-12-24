@@ -1,4 +1,5 @@
-// The window scripts/webViews.mjs types into: text input is on until T is pressed, and Ctrl+C copies inside its key event.
+// The window scripts/webViews.mjs types into: text input is on until T is pressed, Ctrl+C copies inside
+// its key event, and the app takes S.
 
 import { beginScreenPassWith, commit, endPass } from "../../src/gpu/door";
 import { gfxSetup } from "../../src/host/gpu";
@@ -18,8 +19,9 @@ when (js) {
 	}
 
 	function endTextInput(): void { browserWindow.setTextInput(false); }
+	function take(): void { appWindow.consumeEvent(); }
 } else {
-	import { AppEvent, onAppEvent, setClipboard, setTextInput } from "../../src/host/window";
+	import { AppEvent, consumeEvent, onAppEvent, setClipboard, setTextInput } from "../../src/host/window";
 
 	@include("../../src/host/bridge.h");
 
@@ -31,11 +33,13 @@ when (js) {
 	}
 
 	function endTextInput(): void { setTextInput(false); }
+	function take(): void { consumeEvent(); }
 }
 
 extern function voidRun(w: int32, h: int32, init: () => void, frame: () => void): void;
 
 const KEY_C: int32 = 67;
+const KEY_S: int32 = 83;
 const KEY_T: int32 = 84;
 
 function hear(event: AppEventType, key: int32): void {
@@ -45,8 +49,10 @@ function hear(event: AppEventType, key: int32): void {
 		AppEventType.KeyUp => { console.log(`typing: key ${key} up`); },
 		AppEventType.KeyDown => {
 			if (key == KEY_C) { copy("copied"); }
+			if (key == KEY_S) { take(); }
 			if (key == KEY_T) { endTextInput(); }
 		},
+		AppEventType.Char => { console.log("typing: char"); },
 		AppEventType.ClipboardPasted => { console.log("typing: pasted"); },
 		_ => {},
 	}
