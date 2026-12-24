@@ -140,7 +140,11 @@ The `cards` case of the same harness (2026-12-23, m1m, two rounds, sides in turn
 | recolour | 1.30 | 4.88 | 2.8 | 15.1 | 7.7 | 39.5 |
 | move | 1.06 | 4.84 | 2.7 | 15.0 | 8.0 | 39.4 |
 
-GPU busy, from `tests/bench/bevyBase/probe.m` in both processes: Void 2.0-2.4 ms a frame, GPUI 1.5-1.7, over three windows. Void draws a card and its shadow as one instance and GPUI as two, so Void shades fewer pixels and pays more for each. Skipping the shadow under an opaque card and the border outside it does not help at this size: 2.2-2.6 ms, and 2.5-2.7 when the blur sits in two branches, because one SIMD group of so small a card runs every branch. Levien's form is measured against Void's four samples for error only (22 levels at full black on a pill, within 8 for Void), not yet for time in Void's shader.
+GPU busy, from `tests/bench/bevyBase/probe.m` in both processes (2026-12-24, quiet m1m, two windows of three rounds), ms a frame: Void 1.67-1.83, GPUI 1.43-1.49, Void before its shadow took GPUI's closed form 2.33-2.37. Void draws a card and its shadow as one instance and GPUI as two, so Void shades fewer pixels and pays more for each. What is left is not the blur: with none at all Void still reads 1.57-1.77.
+
+**The closed form draws a shadow where it is near the exact blur** (`src/void2d/shader2d/shadow.ms` `cardBlurShare`). Levien's form, set up once a vertex as GPUI does, is at most 0.019 off the exact blur for a shape five sigma or more on its short side whose corner circles stay a sigma off its middle, where the four samples are up to 0.058 off on a large card. GPUI uses it for every shadow; on a pill, a circle or a wide blur it is up to 0.085 off where Void's samples are within 0.041 (short side to 20 sigma), so those keep the samples. The two fade into each other over one sigma, so a card that rounds into a pill never jumps. Corners of several radii keep the samples too.
+
+Tried on the same cards and slower, so left out: ending the shader early outside the box and under an opaque fill, 1.78-1.95, because one SIMD group of so small a card runs every branch; and passing the values that are one a box `@interpolate(flat)`, as GPUI does, 2.19-2.45.
 
 The GPUI window is placed at an integral origin: `Bounds::centered` gave a 1280x721 viewport on this display, which the harness refuses.
 
