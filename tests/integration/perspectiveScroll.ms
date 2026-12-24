@@ -19,6 +19,7 @@ import {
 	voidCaptureExit,
 } from "../capture/capture.h";
 import { channel } from "../capture/pixels";
+import { cssTilt } from "../harness/cssTilt";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -42,33 +43,6 @@ const tiltAfterScroll: boolean = env.get("TILT_AFTER_SCROLL") == "1";
 const DARK: Color = { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
 const RED: Color = { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
 const BLUE: Color = { r: 0.0, g: 0.0, b: 1.0, a: 1.0 };
-
-function mul4(a: float64[], b: float64[]): float64[] {
-	const out: float64[] = [];
-	for (let col: int32 = 0; col < 4; col++) {
-		for (let row: int32 = 0; row < 4; row++) {
-			let sum: float64 = 0.0;
-			for (let k: int32 = 0; k < 4; k++) { sum += a[k * 4 + row] * b[col * 4 + k]; }
-			out.push(sum);
-		}
-	}
-	return out;
-}
-
-function translate(x: float64, y: float64): float64[] {
-	return [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, x, y, 0.0, 1.0];
-}
-
-function tilt(): float64[] {
-	const perspective: float64[] = [
-		1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, -1.0 / DEPTH, 0.0, 0.0, 0.0, 1.0,
-	];
-	const c: float64 = Math.cos(ANGLE);
-	const s: float64 = Math.sin(ANGLE);
-	const rotateY: float64[] = [c, 0.0, -s, 0.0, 0.0, 1.0, 0.0, 0.0, s, 0.0, c, 0.0, 0.0, 0.0, 0.0, 1.0];
-	return mul4(mul4(translate(CARD_W / 2.0, CARD_H / 2.0), mul4(perspective, rotateY)),
-		translate(-CARD_W / 2.0, -CARD_H / 2.0));
-}
 
 let scene: Scene2D | null = null;
 let scroller: NodeRef | null = null;
@@ -107,6 +81,8 @@ function init(): void {
 		voidCaptureExit(3);
 	}
 }
+
+function tilt(): float64[] { return cssTilt(CARD_W, CARD_H, DEPTH, ANGLE); }
 
 function absf(v: float64): float64 { return v < 0.0 ? -v : v; }
 
