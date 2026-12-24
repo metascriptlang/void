@@ -102,7 +102,7 @@ test "a still one-colour picture draws as one raw-coverage quad on whole pixels 
 	frame(s);
 	assert masked(n);
 	assert s.view.context.uiInstanceTotal == 1;
-	assert (s.view.context.vertices.length as int32) <= VERTEX_FLOATS;
+	assert (s.view.context.points.length as int32) <= VERTEX_FLOATS;
 	assert lane(s, WORD_UI_PARAMS0) == (InstanceMode.Glyph as int32) as float32;
 	assert lane(s, WORD_UI_PARAMS0 + 1) == RAW_COVERAGE_FLAG;
 	assert lane(s, WORD_UI_ORIGIN_SIZE) == 21.0 && lane(s, WORD_UI_ORIGIN_SIZE + 1) == 32.0;
@@ -140,7 +140,7 @@ test "a picture that changes every frame stays a mesh and takes no atlas room" {
 		n.setPicture(square(5.0 + (i as float32) * 0.01));
 		frame(s);
 		assert !masked(n) && meshOf(n).maskTile < 0 && meshOf(n).vertexCount >= 0;
-		assert (s.view.context.vertices.length as int32) > VERTEX_FLOATS;
+		assert (s.view.context.points.length as int32) > VERTEX_FLOATS;
 	}
 	assert glyphAtlas.rasterizations == before && glyphAtlas.tileSlots() == slots;
 }
