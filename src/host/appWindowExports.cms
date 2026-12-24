@@ -105,6 +105,12 @@ export function exportWindowEvent(event: Ptr<NativeAppEvent>): void {
 	appWindow.windowEvent(copyEvent(event));
 }
 
+@exportName("voidConsumeEvent")
+export function exportConsumeEvent(): void { appWindow.consumeEvent(); }
+
+@exportName("voidAppEventConsumed")
+export function exportEventConsumed(): int32 { return appWindow.consumed ? 1 : 0; }
+
 @exportName("voidEventType")
 export function exportEventType(): int32 { return appWindow.eventType(); }
 

@@ -1,6 +1,7 @@
 import { appWindowScriptOps, appWindowScriptRun } from "./appWindowPortScript";
 import { AppWindow, AppWindowPlatform } from "../host/appWindow";
 import { linesDigest } from "./fnvDigest";
+import { AppEventType, blankAppEvent } from "../platform/appEvent";
 
 // FNV-1a digests of the transcripts of seeds 1 to 8, 400 ops each, recorded from the C
 // appWindow.c before the port replaced it: its shell build (the iOS and Android stand-ins and
@@ -66,6 +67,18 @@ test "a quit request is recorded and a touch past the end is refused by name" {
 	const lines = appWindowScriptRun(appWindowScriptOps(2, 400, false), false);
 	assert count(lines, "quit 1") > 0;
 	assert count(lines, "H touch past the end FAIL voidEventTouchX(") > 0;
+}
+
+test "an event the handler consumes is marked until the next one, and only the handler consumes" {
+	const window = new AppWindow(new AppWindowPlatform());
+	let takes = true;
+	window.setHandler((): void => { if (takes) { window.consumeEvent(); } });
+	assert window.deliver(blankAppEvent(AppEventType.KeyDown)) && window.consumed;
+	takes = false;
+	assert window.deliver(blankAppEvent(AppEventType.KeyDown)) && !window.consumed;
+	let refusal = "";
+	try { window.consumeEvent(); } catch (error) { refusal = (error as Error).message; }
+	assert refusal.includes("voidConsumeEvent: called outside the event handler"), refusal;
 }
 
 class PresentPlatform extends AppWindowPlatform {

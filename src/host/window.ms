@@ -9,6 +9,7 @@ export { AppEventType, MouseCursor } from "../platform/appEvent";
 @include("appText.h");
 
 extern function voidSetEventHandler(handler: () => void): void;
+extern function voidConsumeEvent(): void;
 extern function voidEventType(): int32;
 extern function voidEventKeyCode(): int32;
 extern function voidEventCharCode(): uint32;
@@ -141,6 +142,11 @@ export function onAppEvent(handler: (e: AppEvent) => void): void {
 	eventHandler = handler;
 	voidSetEventHandler(dispatchEvent);
 }
+
+// Call it in the handler for an event the app took: in a browser, which would act on it too (Ctrl+S
+// saves the page, Cmd+[ leaves it), nothing more happens. A key-down taken types no text, so leave
+// typing alone. The browser keeps a few chords for itself (Ctrl+W, Ctrl+T, Ctrl+N).
+export function consumeEvent(): void { voidConsumeEvent(); }
 
 export function setWindowTitle(title: string): void { voidSetWindowTitle(title); }
 

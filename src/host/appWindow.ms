@@ -60,6 +60,7 @@ export class AppWindow {
 	handler: (() => void) | null = null;
 	event: NativeAppEvent = blankAppEvent(AppEventType.Invalid);
 	inEvent: boolean = false;
+	consumed: boolean = false;
 	text: string = "";
 	cursor: int32 = 0;
 	safeTop: float32 = 0;
@@ -81,6 +82,7 @@ export class AppWindow {
 	handlerSet(): boolean { return this.handler !== null; }
 
 	deliver(e: NativeAppEvent): boolean {
+		this.consumed = false;
 		const filter = eventFilter;
 		if (filter !== null && filter(e)) { return true; }
 		const handler = this.handler;
@@ -104,6 +106,13 @@ export class AppWindow {
 		if (e.type == AppEventType.KeyDown && e.keyCode == (KeyCode.Escape as int32)) {
 			this.platform.requestQuit();
 		}
+	}
+
+	consumeEvent(): void {
+		if (!this.inEvent) {
+			this.platform.fail("voidConsumeEvent: called outside the event handler voidSetEventHandler registered");
+		}
+		this.consumed = true;
 	}
 
 	current(field: string): NativeAppEvent {

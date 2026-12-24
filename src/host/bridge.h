@@ -67,6 +67,9 @@ void voidRequestedSize(int *w, int *h);
 // calls it and Escape no longer quits; the voidEvent* getters read the event it was called
 // for. The title may be set before or after voidRun.
 void voidSetEventHandler(msClosure handler);
+// Inside the handler: the app took the event, so the browser does nothing with it (sapp_consume_event).
+// A key-down taken types no text. No effect on the other systems.
+void voidConsumeEvent(void);
 int voidEventType(void);
 int voidEventKeyCode(void);
 uint32_t voidEventCharCode(void);

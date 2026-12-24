@@ -164,6 +164,7 @@ static void _event(const VoidAppEvent *e) {
 	if (imeTookKey(e)) return;
 	keepKeysFromBrowser(e);
 	voidAppWindowEvent(e);
+	if (voidAppEventConsumed()) voidWebConsumeEvent();
 }
 
 static void _cleanup(void) { doorShutdown(); }

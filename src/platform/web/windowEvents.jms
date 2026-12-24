@@ -301,7 +301,7 @@ export class WindowEvents {
 			return false;
 		}
 		this.window.windowEvent(e);
-		return this.imeInput.keepsFromBrowser(e.type, e.keyCode);
+		return this.window.consumed || this.imeInput.keepsFromBrowser(e.type, e.keyCode);
 	}
 
 	key(event: Js, type: AppEventType): boolean {
