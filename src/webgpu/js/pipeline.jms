@@ -288,8 +288,8 @@ extern function compileInto(
 	answer: (pipeline: Js) => void,
 ): void from "((d,p,a)=>{d.createRenderPipelineAsync(p).then(a,()=>a(null))})(#,#,#)";
 
-function askNow(ticket: int32, descriptor: GPURenderPipelineDescriptor): void {
-	compileInto(device, descriptor.toJs(), (pipeline: Js): void => {
+function askNow(ticket: int32, descriptor: Js): void {
+	compileInto(device, descriptor, (pipeline: Js): void => {
 		if (answerPipeline(ticket) && !isNone(pipeline)) { made.set(ticket, pipeline); }
 		startAskedPipelines();
 	});
@@ -297,11 +297,12 @@ function askNow(ticket: int32, descriptor: GPURenderPipelineDescriptor): void {
 
 export function askRenderPipeline(descriptor: GPURenderPipelineDescriptor): int32 {
 	checkedRenderModule(shaders[shaderRecords.slotIndex(descriptor.vertex.module.id)].isCompute);
-	return queuePipeline(descriptor);
+	const native: Js = descriptor.toJs();
+	return queuePipeline(descriptor.vertex.module.id, (ticket) => askNow(ticket, native));
 }
 
 export function startAskedPipelines(): void {
-	startWaiting(mostCompiling(processors()), askNow);
+	startWaiting(mostCompiling(processors()));
 }
 
 export function renderPipelineWaits(ticket: int32): boolean {

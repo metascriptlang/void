@@ -162,11 +162,11 @@ function askNow(ticket: int32, descriptor: GPURenderPipelineDescriptor): void {
 
 export function askRenderPipeline(descriptor: GPURenderPipelineDescriptor): int32 {
 	checkedRenderModule(shaders[shaderRecords.slotIndex(descriptor.vertex.module.id)].compute != null);
-	return queuePipeline(descriptor);
+	return queuePipeline(descriptor.vertex.module.id, (ticket) => askNow(ticket, descriptor));
 }
 
 export function startAskedPipelines(): void {
-	startWaiting(mostCompiling(wgProcessors()), askNow);
+	startWaiting(mostCompiling(wgProcessors()));
 }
 
 export function renderPipelineWaits(ticket: int32): boolean {

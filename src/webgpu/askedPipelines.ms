@@ -1,11 +1,11 @@
 // The render pipelines asked of a browser, which compiles them beside the page.
 
-import { GPURenderPipelineDescriptor } from "./types.ms";
 import { alive, shaderRecords } from "./pool.ms";
 
 struct AskedPipeline {
 	ticket: int32;
-	descriptor: GPURenderPipelineDescriptor;
+	shader: uint32;
+	start: (ticket: int32) => void;
 }
 
 struct CompilingPipeline {
@@ -18,9 +18,10 @@ let issued: int32 = 0;
 let waiting: Vec<AskedPipeline> = [];
 let compiling: Vec<CompilingPipeline> = [];
 
-export function queuePipeline(descriptor: GPURenderPipelineDescriptor): int32 {
+// `start` is called with the ticket once there is room, if the module `shader` is still alive.
+export function queuePipeline(shader: uint32, start: (ticket: int32) => void): int32 {
 	issued++;
-	waiting.push({ ticket: issued, descriptor: descriptor });
+	waiting.push({ ticket: issued, shader, start });
 	return issued;
 }
 
@@ -31,15 +32,13 @@ export function mostCompiling(processors: int32): int32 {
 }
 
 // Starts the oldest until `most` compile. One whose shader module is gone by now is given up.
-export function startWaiting(
-	most: int32, start: (ticket: int32, descriptor: GPURenderPipelineDescriptor) => void,
-): void {
+export function startWaiting(most: int32): void {
 	while (waiting.length > 0 && compiling.length < most) {
 		const next = waiting[0];
 		waiting.splice(0, 1);
-		if (!shaderRecords.alive(next.descriptor.vertex.module.id)) { continue; }
+		if (!shaderRecords.alive(next.shader)) { continue; }
 		compiling.push({ ticket: next.ticket, wanted: true });
-		start(next.ticket, next.descriptor);
+		next.start(next.ticket);
 	}
 }
 
@@ -67,6 +66,6 @@ export function giveUpPipeline(ticket: int32): void {
 
 // With the device: what was asked of it is asked again of the next one.
 export function dropPipelines(): void {
-	waiting = [];
-	compiling = [];
+	waiting.length = 0;
+	compiling.length = 0;
 }
