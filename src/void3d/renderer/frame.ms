@@ -1,0 +1,416 @@
+import {
+	Program,
+	ProgramKey,
+	Preset,
+	ProgramError,
+	LIGHT_UNIFORM_LENGTH,
+	LIGHT_RECORD_LENGTH,
+	LIGHT_RECORD_SHAPE,
+	LIGHT_COOKIE,
+	LIGHT_COOKIE_MATRIX,
+	LIGHT_KIND_SPOT,
+	FRAME_UNIFORM_LENGTH,
+	FRAME_TIME,
+	FRAME_EXPOSURE,
+	FRAME_LINEAR,
+	FRAME_TONE_MODE,
+	FRAME_CAMERA_POSITION,
+	FRAME_OCCLUDED,
+	forFrameLights,
+	storesMorphs,
+} from "../gpu3d";
+import { Phase, isTonePhase } from "../material";
+import { TextureId, NO_TEXTURE } from "../texture";
+import { drawPendingMips } from "../mipGeneration";
+import { Vec3, Mat4, writeTo } from "../../math/math3d";
+import { contextGeneration } from "../../gpu/door";
+import { Environment, compute, isCurrent } from "../environment";
+import {
+	DrawContext,
+	DrawItem,
+	MeshId,
+	MaterialId,
+	NO_MESH,
+	NO_MATERIAL,
+	buryDoomed,
+	rebuildMeshes,
+	rebuildTextures,
+	makeTextureStandIns,
+	takeArrivedImages,
+	uploadDirtyMeshes,
+	writeUniforms,
+	validSkin,
+	validRange,
+	hasMesh,
+	hasTexture,
+	logicalElementCount,
+	validInstances,
+	hasNothingToDraw,
+} from "../draw";
+import { UniformError } from "../uniformPool";
+import {
+	PassList,
+	collectVisible,
+	collectVisibleCulled,
+	sortBackToFront,
+	sortByLayer,
+	sortByMaterial,
+	sortByBins,
+} from "../passList";
+import { makeScreenTriangle } from "../screenFx";
+import { Frustum3D } from "../frustum";
+import { ItemCulls } from "../itemCull";
+import { uploadResidentRows } from "../residentRows";
+import { uploadSkinJoints } from "../skinJoints";
+import { uploadMorphs } from "../morphStore";
+import { Feature, hasFeature } from "../../gpu/feature";
+import {
+	STEP_CHECK_ITEMS,
+	STEP_FRAME_BLOCKS,
+	STEP_COLLECT,
+	STEP_SORT_OPAQUE,
+	STEP_SORT_OTHERS,
+	stepClock,
+	endStep,
+} from "../frameSteps";
+import { DirShadowMap, castsAll, isClosed } from "../dirShadowMap";
+import {
+	SpotShadowError,
+	NOT_A_RECORD,
+	spotCasters,
+	spotShadowView,
+	casterRecord,
+	recordKind,
+} from "../spotShadow";
+import { CubeShadowError, cubeCasters, cubeShadowViews } from "../cubeShadow";
+import { CameraView } from "../camera";
+import { ClusterAssignment } from "../clusters";
+import {
+	ClusterFrameError,
+	assignFrame,
+	holdsShapedLight,
+	recordCountOf,
+	uploadFrame,
+} from "../clusterFrame";
+import { writeFog } from "../fog";
+import { RendererError, meshError, castError } from "./errors";
+import { ToneMode, Renderer, stopOnClosed } from "./state";
+import { stopOnClosedShadow } from "./shadows";
+import { pairProgram, readsFrameTime } from "./itemChecks";
+import { cookieMapOf, viewMatches } from "./lightChecks";
+import { frameTime, exposureMultiplier, writeEnvironment } from "./frameBlocks";
+import { makeStandIns } from "./standIns";
+
+function stopOnCullRows(rows: int32, items: int32): void {
+	console.log(`void3d: beginFrame got ${rows} cull rows for ${items} ` +
+		"items; the rows describe the items their owner's refresh wrote");
+	unreachable;
+}
+
+// Starts a frame: uploads the camera and lights, adopts a new GPU context if there is one and fills
+// the pass lists from `items`. A camera or light span that is not its block's length, an item whose
+// material names a program this renderer does not draw, a material whose block is not the one that
+// program reads or has been released, or that lacks a texture or sampler it samples, names a
+// texture it does not sample or another than it was added with, or a mesh whose vertex layout it
+// does not read, or a quad-layout mesh with a vertex buffer or with instances and no instance
+// buffer, or a Decal-phase item under the pixel-art preset, is refused before anything changes.
+// Answers true when the context is new: every handle the caller made before is stale then (it may
+// name an object of the new context), so the caller drops its own without destroying them and makes
+// them again before drawing. The core has already dropped the pipelines, remade the screen
+// triangle, and remade every mesh and texture that carries its CPU data (draw.ms rebuildMeshes,
+// rebuildTextures); what is left is whatever the caller uploaded from buffers only it keeps.
+// A frame refused after the switch answers true on the next one accepted.
+export function beginFrame(
+	renderer: Renderer,
+	items: Readonly<Span<DrawItem>>,
+	camera: Readonly<Span<float32>>,
+	lights: Readonly<Span<float32>>,
+	culls: ItemCulls | null = null,
+): Result<boolean, RendererError> {
+	if (renderer.closed) { stopOnClosed("beginFrame"); }
+	const context: DrawContext = renderer.context;
+	if (!context.hasMesh(renderer.screenMesh)) {
+		return Result.err(meshError(context, renderer.screenMesh));
+	}
+	const shadow: DirShadowMap | null = renderer.shadow;
+	const spotShadow: DirShadowMap | null = renderer.spotShadow;
+	const cubeShadow: DirShadowMap | null = renderer.cubeShadow;
+	if (shadow !== null && shadow.isClosed()) { stopOnClosedShadow("beginFrame"); }
+	if (spotShadow !== null && spotShadow.isClosed()) { stopOnClosedShadow("beginFrame"); }
+	if (cubeShadow !== null && cubeShadow.isClosed()) { stopOnClosedShadow("beginFrame"); }
+	const shadowed: boolean = shadow !== null || spotShadow !== null || cubeShadow !== null;
+	let checkedMesh: MeshId = NO_MESH;
+	let checkedMaterial: MaterialId = NO_MATERIAL;
+	let checked: ProgramKey = ProgramKey.of(Program.Lit);
+	let checkedTotal: int32 = 0;
+	let readsTime: boolean = false;
+	let decal: boolean = false;
+	let decalAfterToneMap: boolean = false;
+	let tonePhase: boolean = false;
+	let soft: boolean = false;
+	while ((renderer.pairs.length as int32) < (context.materials.length as int32)) {
+		renderer.pairs.push(ProgramKey.of(Program.Lit));
+	}
+	if (culls !== null && (culls.rows.length as int32) != (items.length as int32)) {
+		stopOnCullRows(culls.rows.length as int32, items.length as int32);
+	}
+	let stepStart: float64 = stepClock();
+	const byPair: boolean = culls !== null && culls.itemChecks == 0;
+	if (culls !== null && byPair) {
+		for (let p = 0; p < (culls.pairs.length as int32); p++) {
+			if (culls.pairs[p].rows == 0) { continue; }
+			const mesh: MeshId = culls.pairs[p].mesh;
+			const material: MaterialId = culls.pairs[p].material;
+			if (!context.hasMesh(mesh)) { return Result.err(meshError(context, mesh)); }
+			const pair: Result<ProgramKey, RendererError> =
+				pairProgram(renderer, mesh, material, shadowed);
+			if (!pair.ok) { return Result.err(pair.error); }
+			renderer.pairs[material.index] = pair.value;
+			readsTime = readsTime || readsFrameTime(context, material.index, pair.value);
+			const phase: Phase = context.materials[material.index].phase;
+			decal = decal || phase == Phase.Decal;
+			decalAfterToneMap = decalAfterToneMap || phase == Phase.DecalAfterToneMap;
+			tonePhase = tonePhase || isTonePhase(phase);
+			soft = soft || pair.value.program == Program.SoftParticle;
+			if (pair.value.skinned) { return Result.err(RendererError.SkinPose); }
+		}
+	}
+	const checkedItems: int32 = byPair ? 0 : items.length as int32;
+	for (let i = 0; i < checkedItems; i++) {
+		const mesh: MeshId = items[i].mesh;
+		const material: MaterialId = items[i].material;
+		const known: boolean = mesh == checkedMesh && material == checkedMaterial;
+		if (!known) {
+			if (!context.hasMesh(mesh)) { return Result.err(meshError(context, mesh)); }
+			checkedTotal = context.logicalElementCount(mesh.index);
+		}
+		if (!items[i].validRange(checkedTotal)) { return Result.err(RendererError.DrawRange); }
+		if (!known) {
+			const pair: Result<ProgramKey, RendererError> =
+				pairProgram(renderer, mesh, material, shadowed);
+			if (!pair.ok) { return Result.err(pair.error); }
+			checked = pair.value;
+			checkedMesh = mesh;
+			checkedMaterial = material;
+			renderer.pairs[material.index] = checked;
+			readsTime = readsTime || readsFrameTime(context, material.index, checked);
+			const phase: Phase = context.materials[material.index].phase;
+			decal = decal || phase == Phase.Decal;
+			decalAfterToneMap = decalAfterToneMap || phase == Phase.DecalAfterToneMap;
+			tonePhase = tonePhase || isTonePhase(phase);
+			soft = soft || checked.program == Program.SoftParticle;
+		}
+		if (!items[i].validSkin(checked)) { return Result.err(RendererError.SkinPose); }
+		if (!items[i].validInstances(context, checked)) {
+			return Result.err(RendererError.Instances);
+		}
+	}
+	stepStart = endStep(STEP_CHECK_ITEMS, stepStart);
+	if ((decal || decalAfterToneMap) && renderer.preset == Preset.PixelArt) {
+		return Result.err(RendererError.DecalPreset);
+	}
+	if (tonePhase && renderer.preset == Preset.PixelArt) {
+		return Result.err(RendererError.TonePhasePreset);
+	}
+	if (shadow !== null) {
+		const cast: Result<int32, ProgramError> = shadow.castsAll(items);
+		if (!cast.ok) { return Result.err(castError(cast.error)); }
+	}
+	if (spotShadow !== null) {
+		const cast: Result<int32, ProgramError> = spotShadow.castsAll(items);
+		if (!cast.ok) { return Result.err(castError(cast.error)); }
+	}
+	if (cubeShadow !== null) {
+		const cast: Result<int32, ProgramError> = cubeShadow.castsAll(items);
+		if (!cast.ok) { return Result.err(castError(cast.error)); }
+	}
+	if ((camera.length as int32) != renderer.cameraBlock.length) {
+		return Result.err(RendererError.CameraBlockLength);
+	}
+	if (renderer.fog !== null && renderer.cameraPosition === null) {
+		return Result.err(RendererError.CameraPosition);
+	}
+	const counted: Result<int32, ClusterFrameError> = recordCountOf(lights);
+	if (!counted.ok) { return Result.err(RendererError.LightBlockLength); }
+	const records: int32 = counted.value;
+	if (renderer.preset == Preset.PixelArt) {
+		for (let i = 0; i < records; i++) {
+			const record: int32 = LIGHT_UNIFORM_LENGTH + i * LIGHT_RECORD_LENGTH;
+			const kind: int32 = record + LIGHT_RECORD_SHAPE + 3;
+			if (lights[kind] != 0.0) { return Result.err(RendererError.ShapedLightPreset); }
+		}
+	}
+	const spotCast: Result<Vec<int32>, SpotShadowError> = spotCasters(lights);
+	if (!spotCast.ok) { return Result.err(RendererError.BadShadowSpot); }
+	const spotsShadowed: boolean = spotCast.value.length > 0;
+	for (const light of spotCast.value) {
+		if (!spotShadowView(lights, light).ok) { return Result.err(RendererError.BadShadowSpot); }
+	}
+	if (spotsShadowed && spotShadow === null) {
+		return Result.err(RendererError.SpotShadowUnattached);
+	}
+	const cubeCast: Result<Vec<int32>, CubeShadowError> = cubeCasters(lights);
+	if (!cubeCast.ok) { return Result.err(RendererError.BadCubeShadow); }
+	const cubesShadowed: boolean = cubeCast.value.length > 0;
+	for (const light of cubeCast.value) {
+		if (!cubeShadowViews(lights, light).ok) { return Result.err(RendererError.BadCubeShadow); }
+	}
+	if (cubesShadowed && cubeShadow === null) {
+		return Result.err(RendererError.CubeShadowUnattached);
+	}
+	const cookieSpot: int32 = casterRecord(lights, LIGHT_COOKIE);
+	if (cookieSpot == NOT_A_RECORD ||
+		(cookieSpot >= 0 && recordKind(lights, cookieSpot) != LIGHT_KIND_SPOT)) {
+		return Result.err(RendererError.BadCookieSpot);
+	}
+	let cookie: TextureId = NO_TEXTURE;
+	let cookieMatrix: Mat4 | null = null;
+	if (cookieSpot >= 0) {
+		const placed: Result<CameraView, SpotShadowError> = spotShadowView(lights, cookieSpot);
+		if (!placed.ok) { return Result.err(RendererError.BadCookieSpot); }
+		cookieMatrix = cookieMapOf(placed.value);
+		cookie = {
+			store: lights[LIGHT_COOKIE + 1] as int32,
+			index: lights[LIGHT_COOKIE + 2] as int32,
+			generation: lights[LIGHT_COOKIE + 3] as int32,
+		};
+		if (!context.hasTexture(cookie)) { return Result.err(RendererError.StaleCookie); }
+	}
+	const view: CameraView | null = renderer.cameraView;
+	const viewed: boolean = records > 0 || renderer.occluded;
+	if (viewed && view === null) { return Result.err(RendererError.ClusterViewUnset); }
+	if (viewed && view !== null && !viewMatches(view, camera)) {
+		return Result.err(RendererError.ClusterViewStale);
+	}
+	const cameraWritten: Result<int32, UniformError> =
+		writeUniforms(context, renderer.cameraBlock, camera);
+	if (!cameraWritten.ok) { return Result.err(RendererError.CameraBlockLength); }
+	for (let i = 0; i < LIGHT_UNIFORM_LENGTH; i++) { renderer.lightValues[i] = lights[i]; }
+	const matrixPart: Span<float32> =
+		renderer.lightValues[LIGHT_COOKIE_MATRIX..LIGHT_COOKIE_MATRIX + 16];
+	if (cookieMatrix !== null) {
+		cookieMatrix.writeTo(matrixPart, 0);
+	} else {
+		for (let i = 0; i < 16; i++) { matrixPart[i] = 0.0; }
+	}
+	renderer.cookie = cookie;
+	const assigned: Result<ClusterAssignment, ClusterFrameError> = renderer.clusters.assignFrame(
+		lights, view, renderer.lightValues);
+	if (!assigned.ok) { return Result.err(RendererError.ClusterAssign); }
+	const lightsWritten: Result<int32, UniformError> =
+		writeUniforms(context, renderer.lightBlock, renderer.lightValues);
+	if (!lightsWritten.ok) { return Result.err(RendererError.LightBlockLength); }
+	renderer.time = renderer.time + renderer.elapsedTime;
+	renderer.frameValues[FRAME_TIME] = frameTime(renderer.time, renderer.timeWrap);
+	renderer.frameValues[FRAME_EXPOSURE] = exposureMultiplier(renderer.exposure);
+	renderer.frameValues[FRAME_LINEAR] = renderer.linearOutput ? 1.0 : 0.0;
+	renderer.frameValues[FRAME_TONE_MODE] = renderer.toneMode as float32;
+	renderer.frameValues[FRAME_OCCLUDED] = renderer.occluded ? 1.0 : 0.0;
+	const eye: Vec3 | null = renderer.cameraPosition;
+	if (eye !== null) {
+		renderer.frameValues[FRAME_CAMERA_POSITION] = eye.x;
+		renderer.frameValues[FRAME_CAMERA_POSITION + 1] = eye.y;
+		renderer.frameValues[FRAME_CAMERA_POSITION + 2] = eye.z;
+	}
+	writeEnvironment(renderer);
+	writeFog(renderer.frameValues, renderer.fog, exposureMultiplier(renderer.exposure));
+	if (!writeUniforms(context, renderer.frameBlock, renderer.frameValues).ok) { unreachable; }
+	for (let i = 0; i < FRAME_UNIFORM_LENGTH; i++) {
+		renderer.lateFrameValues[i] = renderer.frameValues[i];
+	}
+	writeFog(renderer.lateFrameValues, null, 1.0);
+	renderer.lateFrameValues[FRAME_OCCLUDED] = 0.0;
+	renderer.lateFrameValues[FRAME_EXPOSURE] = 1.0;
+	renderer.lateFrameValues[FRAME_LINEAR] = 0.0;
+	renderer.lateFrameValues[FRAME_TONE_MODE] = ToneMode.Linear as float32;
+	if (!writeUniforms(context, renderer.lateFrameBlock, renderer.lateFrameValues).ok) {
+		unreachable;
+	}
+	while ((renderer.drawn.length as int32) < (renderer.pairs.length as int32)) {
+		renderer.drawn.push(ProgramKey.of(Program.Lit));
+	}
+	const recordMaps: boolean = spotsShadowed || cubesShadowed || cookieSpot >= 0;
+	const shaped: boolean = holdsShapedLight(lights);
+	for (let i = 0; i < (renderer.pairs.length as int32); i++) {
+		const key: ProgramKey = renderer.pairs[i];
+		const family: boolean = context.materials[i].appFamily != 0;
+		renderer.drawn[i] = family ? key : forFrameLights(key, recordMaps, shaped);
+	}
+	renderer.readsTime = readsTime;
+	const generation: int32 = contextGeneration();
+	const _buried: int32 = buryDoomed(context, generation);
+	takeArrivedImages(context);
+	if (generation != renderer.generation) {
+		rebuildMeshes(context);
+		rebuildTextures(context);
+		makeTextureStandIns(context);
+		context.meshes[renderer.screenMesh.index].vertexBuffer = makeScreenTriangle();
+		makeStandIns(renderer);
+		renderer.generation = generation;
+		renderer.adoptPending = true;
+		renderer.changed = true;
+	}
+	drawPendingMips(context);
+	if (!uploadDirtyMeshes(context).ok) { return Result.err(RendererError.MeshWrite); }
+	if (hasFeature(Feature.VertexStorage)) {
+		const _joints: int64 = uploadSkinJoints(context.joints);
+	}
+	if (storesMorphs()) { const _morphs: int64 = uploadMorphs(context.morphs); }
+	if (!renderer.clusters.uploadFrame(lights, assigned.value).ok) {
+		return Result.err(RendererError.ClusterUpload);
+	}
+	const fresh: boolean = renderer.adoptPending;
+	renderer.adoptPending = false;
+	const environment: Environment | null = renderer.environment;
+	if (environment !== null && !environment.isCurrent()) { environment.compute(); }
+	let viewProj: Mat4 = {
+		m11: camera[0], m12: camera[1], m13: camera[2], m14: camera[3],
+		m21: camera[4], m22: camera[5], m23: camera[6], m24: camera[7],
+		m31: camera[8], m32: camera[9], m33: camera[10], m34: camera[11],
+		m41: camera[12], m42: camera[13], m43: camera[14], m44: camera[15],
+	};
+	let frustum: Frustum3D = Frustum3D.fromMatrix(viewProj);
+	stepStart = endStep(STEP_FRAME_BLOCKS, stepStart);
+	renderer.culledCount = culls === null ? collectVisible(
+		renderer.opaque, renderer.alpha, renderer.additive, renderer.decal,
+		renderer.decalAfterToneMap, renderer.beforeToneMap, renderer.afterToneMap, renderer.overlay,
+		items, context.materials, context.meshData, frustum,
+	) : collectVisibleCulled(
+		renderer.opaque, renderer.alpha, renderer.additive, renderer.decal,
+		renderer.decalAfterToneMap, renderer.beforeToneMap, renderer.afterToneMap, renderer.overlay,
+		items, context.materials, context.meshData, frustum, culls, renderer.cullTrusted,
+	);
+	stepStart = endStep(STEP_COLLECT, stepStart);
+	renderer.softParticles =
+		soft && (drawsSoft(renderer, renderer.alpha, items) || drawsSoft(renderer, renderer.additive, items));
+	renderer.frameCulls = culls;
+	if (culls !== null && hasFeature(Feature.VertexStorage)) {
+		const _uploaded: int64 = uploadResidentRows(renderer.resident, culls);
+	}
+	if (culls === null) {
+		sortByMaterial(renderer.opaque, items, renderer.drawn, context.materials);
+	} else {
+		sortByBins(renderer.opaque, renderer.opaqueBins, culls, renderer.drawn, context.materials);
+	}
+	stepStart = endStep(STEP_SORT_OPAQUE, stepStart);
+	sortBackToFront(renderer.alpha, items, camera);
+	sortByLayer(renderer.additive);
+	sortByLayer(renderer.decal);
+	sortByLayer(renderer.decalAfterToneMap);
+	sortByMaterial(renderer.beforeToneMap, items, renderer.drawn, context.materials);
+	sortByMaterial(renderer.afterToneMap, items, renderer.drawn, context.materials);
+	sortByMaterial(renderer.overlay, items, renderer.drawn, context.materials);
+	const _sorted: float64 = endStep(STEP_SORT_OTHERS, stepStart);
+	return Result.ok(fresh);
+}
+
+function drawsSoft(renderer: Renderer, list: PassList, items: Readonly<Span<DrawItem>>): boolean {
+	for (let i = 0; i < list.count; i++) {
+		const item: Borrow<DrawItem> = items[list.indices[i]];
+		if (renderer.drawn[item.material.index].program == Program.SoftParticle &&
+			!renderer.context.meshes[item.mesh.index].hasNothingToDraw()) {
+			return true;
+		}
+	}
+	return false;
+}
