@@ -1,6 +1,7 @@
 // The keys of an FBX animation curve and what they make of a time between them, ported from ufbx.c
 // ufbxi_read_animation_curve (14106-14535), ufbxi_find_cubic_bezier_t (25014) and
-// ufbx_evaluate_curve_flags (30830) of Godot @e7cfa294. three.js joins every pair of keys by a line.
+// ufbx_evaluate_curve_flags (30830) of Godot @e7cfa294. three.js joins every pair of keys by a
+// line.
 
 import { childOf, FbxNode } from "./fbxNodes";
 import { realsIn, valueAt, wholesIn } from "./fbxScene";
@@ -55,7 +56,13 @@ function pastBias(bias: float64): float64 {
 	return past > 0.0 ? past * past * 40.0 : 0.0;
 }
 
-function autoSlope(k: Neighbours, weightLeft: float64, weightRight: float64, bias: float64, flags: int64): float64 {
+function autoSlope(
+	k: Neighbours,
+	weightLeft: float64,
+	weightRight: float64,
+	bias: float64,
+	flags: int64,
+): float64 {
 	const nearest = Math.min(Math.abs(k.valueBefore - k.value), Math.abs(k.valueAfter - k.value));
 	if (has(flags, CLAMP) && nearest <= CLAMP_THRESHOLD) { return 0.0; }
 	let slope = (k.valueAfter - k.valueBefore) / (k.timeAfter - k.timeBefore);
@@ -79,14 +86,24 @@ function autoSlope(k: Neighbours, weightLeft: float64, weightRight: float64, bia
 	const reachRight = weightRight * (k.timeAfter - k.time);
 	const mostLeft = reachLeft > 0.0 ? sign * (k.value - k.valueBefore) / reachLeft : 0.0;
 	const mostRight = reachRight > 0.0 ? sign * (k.valueAfter - k.value) / reachRight : 0.0;
-	return sign * Math.min(sign * slope, Math.min(mostLeft > 0.0 ? mostLeft : 0.0, mostRight > 0.0 ? mostRight : 0.0));
+	return (
+		sign *
+		Math.min(
+			sign * slope,
+			Math.min(mostLeft > 0.0 ? mostLeft : 0.0, mostRight > 0.0 ? mostRight : 0.0),
+		)
+	);
 }
 
 // Of a first or a last key, which has one neighbour.
 function endSlope(rise: float64, run: float64, bias: float64, flags: int64): float64 {
-	if (has(flags, CLAMP_PROGRESSIVE) || (has(flags, CLAMP) && Math.abs(rise) <= CLAMP_THRESHOLD)) { return 0.0; }
+	if (has(flags, CLAMP_PROGRESSIVE) || (has(flags, CLAMP) && Math.abs(rise) <= CLAMP_THRESHOLD)) {
+		return 0.0;
+	}
 	const slope = rise / run;
-	return has(flags, TIME_INDEPENDENT) ? slope : slope + (bias > 0.0 ? pastBias(bias) : -pastBias(bias));
+	return has(flags, TIME_INDEPENDENT)
+		? slope
+		: slope + (bias > 0.0 ? pastBias(bias) : -pastBias(bias));
 }
 
 struct Slopes {
@@ -94,23 +111,47 @@ struct Slopes {
 	right: float64;
 }
 
-function tcbSlopes(tension: float64, continuity: float64, bias: float64, left: float64, right: float64, edge: boolean): Slopes {
+function tcbSlopes(
+	tension: float64,
+	continuity: float64,
+	bias: float64,
+	left: float64,
+	right: float64,
+	edge: boolean,
+): Slopes {
 	const share = (edge ? 1.0 : 0.5) * (1.0 - tension);
 	return {
-		left: share * ((1.0 + bias) * (1.0 - continuity) * left + (1.0 - bias) * (1.0 + continuity) * right),
-		right: share * ((1.0 + bias) * (1.0 + continuity) * left + (1.0 - bias) * (1.0 - continuity) * right),
+		left:
+			share *
+			((1.0 + bias) * (1.0 - continuity) * left + (1.0 - bias) * (1.0 + continuity) * right),
+		right:
+			share *
+			((1.0 + bias) * (1.0 + continuity) * left + (1.0 - bias) * (1.0 - continuity) * right),
 	};
 }
 
-function autoSlopes(k: Neighbours, first: boolean, last: boolean, slopes: Slopes, weightLeft: float64, weightRight: float64, flags: int64): Slopes {
+function autoSlopes(
+	k: Neighbours,
+	first: boolean,
+	last: boolean,
+	slopes: Slopes,
+	weightLeft: float64,
+	weightRight: float64,
+	flags: int64,
+): Slopes {
 	if (!first && !last) {
 		const right = autoSlope(k, weightLeft, weightRight, slopes.right, flags);
-		if (Math.abs(slopes.left + slopes.right) <= 0.0001) { return { left: right, right: right }; }
+		if (Math.abs(slopes.left + slopes.right) <= 0.0001) {
+			return { left: right, right: right };
+		}
 		return { left: autoSlope(k, weightLeft, weightRight, -slopes.left, flags), right: right };
 	}
 	let slope: float64 = 0.0;
-	if (!first) { slope = endSlope(k.value - k.valueBefore, k.time - k.timeBefore, -slopes.left, flags); }
-	else if (!last) { slope = endSlope(k.valueAfter - k.value, k.timeAfter - k.time, slopes.right, flags); }
+	if (!first) {
+		slope = endSlope(k.value - k.valueBefore, k.time - k.timeBefore, -slopes.left, flags);
+	} else if (!last) {
+		slope = endSlope(k.valueAfter - k.value, k.timeAfter - k.time, slopes.right, flags);
+	}
 	return { left: slope, right: slope };
 }
 
@@ -123,9 +164,17 @@ struct Attributes {
 	counts: Vec<int64>;
 }
 
-function attributesOf(bytes: Readonly<Span<uint8>>, node: FbxNode, version: int32, ascii: boolean): Result<Attributes, string> {
+function attributesOf(
+	bytes: Readonly<Span<uint8>>,
+	node: FbxNode,
+	version: int32,
+	ascii: boolean,
+): Result<Attributes, string> {
 	let out: Attributes = {
-		flags: try wholesIn(bytes, node, "KeyAttrFlags"), data: [], bits: [], counts: try wholesIn(bytes, node, "KeyAttrRefCount"),
+		flags: try wholesIn(bytes, node, "KeyAttrFlags"),
+		data: [],
+		bits: [],
+		counts: try wholesIn(bytes, node, "KeyAttrRefCount"),
 	};
 	if (ascii && version >= 7200) {
 		for (const written of try wholesIn(bytes, node, "KeyAttrDataFloat")) {
@@ -147,12 +196,18 @@ function attributesOf(bytes: Readonly<Span<uint8>>, node: FbxNode, version: int3
 
 // The curve `node` holds, its times in seconds.
 export function curveOf(
-	bytes: Readonly<Span<uint8>>, node: FbxNode, version: int32, ascii: boolean, ticksPerSecond: float64,
+	bytes: Readonly<Span<uint8>>,
+	node: FbxNode,
+	version: int32,
+	ascii: boolean,
+	ticksPerSecond: float64,
 ): Result<FbxCurve, string> {
 	const ticks = try wholesIn(bytes, node, "KeyTime");
 	const values = try realsIn(bytes, node, "KeyValueFloat");
 	const count = ticks.length as int32;
-	if ((values.length as int32) != count) { return Result.err("an animation curve has more keys than values, or fewer"); }
+	if ((values.length as int32) != count) {
+		return Result.err("an animation curve has more keys than values, or fewer");
+	}
 	const attributes = try attributesOf(bytes, node, version, ascii);
 	const curve: FbxCurve = { keys: [] };
 	let run: int32 = 0;
@@ -161,12 +216,16 @@ export function curveOf(
 	let weightLeft = THIRD;
 	for (let i = 0; i < count; i++) {
 		if (left <= 0) { return Result.err("an animation curve has keys without tangents"); }
-		if (!Number.isFinite(values[i])) { return Result.err("an animation curve holds a value that is no finite number"); }
+		if (!Number.isFinite(values[i])) {
+			return Result.err("an animation curve holds a value that is no finite number");
+		}
 		const time = (ticks[i] as float64) / ticksPerSecond;
 		const k: Neighbours = {
 			timeBefore: i > 0 ? (ticks[i - 1] as float64) / ticksPerSecond : time, time: time,
 			timeAfter: i + 1 < count ? (ticks[i + 1] as float64) / ticksPerSecond : time,
-			valueBefore: i > 0 ? values[i - 1] : values[i], value: values[i], valueAfter: i + 1 < count ? values[i + 1] : values[i],
+			valueBefore: i > 0 ? values[i - 1] : values[i],
+			value: values[i],
+			valueAfter: i + 1 < count ? values[i + 1] : values[i],
 		};
 		const first = !(k.time > k.timeBefore);
 		const last = !(k.timeAfter > k.time);
@@ -185,8 +244,12 @@ export function curveOf(
 			join = FbxJoin.Cubic;
 			// Two weights in ten-thousandths share the third float's bits.
 			const packed = attributes.bits[at + 2];
-			if (has(flags, WEIGHTED_RIGHT)) { weightRight = ((packed & 65535) as float64) * WEIGHT_UNIT; }
-			if (has(flags, WEIGHTED_NEXT_LEFT)) { nextWeight = ((packed >> 16) as float64) * WEIGHT_UNIT; }
+			if (has(flags, WEIGHTED_RIGHT)) {
+				weightRight = ((packed & 65535) as float64) * WEIGHT_UNIT;
+			}
+			if (has(flags, WEIGHTED_NEXT_LEFT)) {
+				nextWeight = ((packed >> 16) as float64) * WEIGHT_UNIT;
+			}
 			if (has(flags, TCB)) {
 				slopes = tcbSlopes(
 					attributes.data[at], attributes.data[at + 1], attributes.data[at + 2],
@@ -205,7 +268,11 @@ export function curveOf(
 		const leftWidth = weightLeft * Math.max(k.time - k.timeBefore, 0.0);
 		const rightWidth = weightRight * Math.max(k.timeAfter - k.time, 0.0);
 		curve.keys.push({
-			time: k.time, value: k.value, join: join, leftWidth: leftWidth, leftHeight: finite(leftWidth * slopes.left),
+			time: k.time,
+			value: k.value,
+			join: join,
+			leftWidth: leftWidth,
+			leftHeight: finite(leftWidth * slopes.left),
 			rightWidth: rightWidth, rightHeight: finite(rightWidth * slopes.right),
 		});
 		slopes.left = nextSlope;
@@ -258,7 +325,11 @@ export function valueOfCurve(curve: FbxCurve, time: float64, missing: float64): 
 	if (from.join == FbxJoin.Line) { return from.value * (1.0 - share) + to.value * share; }
 	const t = bezierShare(from.rightWidth / run, 1.0 - to.leftWidth / run, share);
 	const u = 1.0 - t;
-	return u * u * u * from.value + 3.0 * u * t * (u * (from.value + from.rightHeight) + t * (to.value - to.leftHeight)) + t * t * t * to.value;
+	return (
+		u * u * u * from.value +
+		3.0 * u * t * (u * (from.value + from.rightHeight) + t * (to.value - to.leftHeight)) +
+		t * t * t * to.value
+	);
 }
 
 // Whether the curve goes on past its first or last key other than by holding it.

@@ -1,8 +1,18 @@
 // The objects of an FBX, how they are connected and what their properties hold (ufbx.c
 // ufbxi_read_objects, ufbxi_read_connections and the templates of ufbxi_read_definitions, of Godot
-// @e7cfa294): a property an object leaves out has its class's default, which three.js does not read.
+// @e7cfa294): a property an object leaves out has its class's default, which three.js does not
+// read.
 
-import { childOf, FbxKind, FbxNode, FbxTree, FbxValue, readFbxTree, realsOf, wholesOf } from "./fbxNodes";
+import {
+	childOf,
+	FbxKind,
+	FbxNode,
+	FbxTree,
+	FbxValue,
+	readFbxTree,
+	realsOf,
+	wholesOf,
+} from "./fbxNodes";
 import { Real3, real3 } from "./modelMath";
 
 // `property` is what the connection feeds, "" for the object as a whole.
@@ -65,17 +75,35 @@ function objectName(text: string, ascii: boolean): string {
 export function readFbxScene(bytes: Readonly<Span<uint8>>): Result<FbxScene, string> {
 	const tree = try readFbxTree(bytes);
 	const scene: FbxScene = {
-		version: tree.version, settings: emptyNode(), templates: new Map<string, FbxNode>(), ticksPerSecond: ticksOf(tree),
+		version: tree.version,
+		settings: emptyNode(),
+		templates: new Map<string, FbxNode>(),
+		ticksPerSecond: ticksOf(tree),
 		ascii: tree.ascii, creator: "",
-		objects: [{ id: 0, kind: "Root", name: "", subtype: "", node: emptyNode(), sources: [], owners: [] }],
+		objects: [
+			{
+				id: 0,
+				kind: "Root",
+				name: "",
+				subtype: "",
+				node: emptyNode(),
+				sources: [],
+				owners: [],
+			},
+		],
 	};
 	const byId = new Map<int64, int32>();
 	byId.set(0, ROOT);
 	for (const section of tree.nodes) {
-		if (section.name == "GlobalSettings") { scene.settings = section; }
-		else if (section.name == "Definitions") { readTemplates(scene, section); }
-		else if (section.name == "FBXHeaderExtension") { scene.creator = textOfChild(section, "Creator"); }
-		else if (section.name == "Objects") { readObjects(scene, section, byId, tree.ascii); }
+		if (section.name == "GlobalSettings") {
+			scene.settings = section;
+		} else if (section.name == "Definitions") {
+			readTemplates(scene, section);
+		} else if (section.name == "FBXHeaderExtension") {
+			scene.creator = textOfChild(section, "Creator");
+		} else if (section.name == "Objects") {
+			readObjects(scene, section, byId, tree.ascii);
+		}
 	}
 	for (const section of tree.nodes) {
 		if (section.name == "Connections") { connect(scene, section, byId); }
@@ -88,7 +116,9 @@ export function readFbxScene(bytes: Readonly<Span<uint8>>): Result<FbxScene, str
 function ticksOf(tree: FbxTree): float64 {
 	let ticks = tree.version < 8000 ? OLD_TICKS : NEW_TICKS;
 	for (const node of tree.nodes) {
-		if (node.name != "FBXHeaderExtension" || wholeOfChild(node, "FBXHeaderVersion", 0) < 1004) { continue; }
+		if (node.name != "FBXHeaderExtension" || wholeOfChild(node, "FBXHeaderVersion", 0) < 1004) {
+			continue;
+		}
 		const flags = childOf(node, "OtherFlags");
 		if (flags === null || childOf(flags, "TCDefinition") === null) { continue; }
 		ticks = wholeOfChild(flags, "TCDefinition", 0) == 127 ? OLD_TICKS : NEW_TICKS;
@@ -104,7 +134,12 @@ function readTemplates(scene: FbxScene, section: FbxNode): void {
 	}
 }
 
-function readObjects(scene: FbxScene, section: FbxNode, byId: Map<int64, int32>, ascii: boolean): void {
+function readObjects(
+	scene: FbxScene,
+	section: FbxNode,
+	byId: Map<int64, int32>,
+	ascii: boolean,
+): void {
 	for (const node of section.children) {
 		const id = valueAt(node, 0);
 		if (id === null || id.kind != FbxKind.Whole || byId.has(id.whole)) { continue; }
@@ -146,19 +181,36 @@ export function propertyOf(scene: FbxScene, object: FbxObject, name: string): Fb
 	return template === null ? null : propertyIn(template, name);
 }
 
-export function writtenProperty(object: FbxObject, name: string): FbxNode | null { return propertyIn(object.node, name); }
+export function writtenProperty(object: FbxObject, name: string): FbxNode | null {
+	return propertyIn(object.node, name);
+}
 
-export function realProperty(scene: FbxScene, object: FbxObject, name: string, missing: float64): float64 {
+export function realProperty(
+	scene: FbxScene,
+	object: FbxObject,
+	name: string,
+	missing: float64,
+): float64 {
 	const property = propertyOf(scene, object, name);
 	return property === null ? missing : finite(property.values[4].real, missing);
 }
 
-export function wholeProperty(scene: FbxScene, object: FbxObject, name: string, missing: int64): int64 {
+export function wholeProperty(
+	scene: FbxScene,
+	object: FbxObject,
+	name: string,
+	missing: int64,
+): int64 {
 	const property = propertyOf(scene, object, name);
 	return property === null ? missing : property.values[4].whole;
 }
 
-export function real3Property(scene: FbxScene, object: FbxObject, name: string, missing: Real3): Real3 {
+export function real3Property(
+	scene: FbxScene,
+	object: FbxObject,
+	name: string,
+	missing: Real3,
+): Real3 {
 	return real3Of(propertyOf(scene, object, name), missing);
 }
 
@@ -170,7 +222,9 @@ export function real3Of(property: FbxNode | null, missing: Real3): Real3 {
 	);
 }
 
-function finite(value: float64, missing: float64): float64 { return Number.isFinite(value) ? value : missing; }
+function finite(value: float64, missing: float64): float64 {
+	return Number.isFinite(value) ? value : missing;
+}
 
 export function settingOf(scene: FbxScene, name: string, missing: int64): int64 {
 	return propertyIn(scene.settings, name)?.values[4].whole ?? missing;
@@ -181,7 +235,11 @@ export function realSettingOf(scene: FbxScene, name: string, missing: float64): 
 }
 
 // The numbers of the child `name`, none when the node has no such child.
-export function realsIn(bytes: Readonly<Span<uint8>>, node: FbxNode, name: string): Result<Vec<float64>, string> {
+export function realsIn(
+	bytes: Readonly<Span<uint8>>,
+	node: FbxNode,
+	name: string,
+): Result<Vec<float64>, string> {
 	const child = childOf(node, name);
 	if (child === null || child.values.length == 0) { return Result.ok([]); }
 	if (child.values[0].kind == FbxKind.Array) { return realsOf(bytes, child.values[0]); }
@@ -190,7 +248,11 @@ export function realsIn(bytes: Readonly<Span<uint8>>, node: FbxNode, name: strin
 	return Result.ok(move out);
 }
 
-export function wholesIn(bytes: Readonly<Span<uint8>>, node: FbxNode, name: string): Result<Vec<int64>, string> {
+export function wholesIn(
+	bytes: Readonly<Span<uint8>>,
+	node: FbxNode,
+	name: string,
+): Result<Vec<int64>, string> {
 	const child = childOf(node, name);
 	if (child === null || child.values.length == 0) { return Result.ok([]); }
 	if (child.values[0].kind == FbxKind.Array) { return wholesOf(bytes, child.values[0]); }

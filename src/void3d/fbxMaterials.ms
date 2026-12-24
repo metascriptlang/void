@@ -1,13 +1,25 @@
-// FBX materials (three.js examples/jsm/loaders/FBXLoader.js:480-760 @61de141) and the names 3ds Max,
-// Maya and Arnold give theirs (ufbx.c:19476-19900 of Godot @e7cfa294). A connected texture replaces
-// the value it feeds, so a textured colour is white times its factor, as Godot has it
+// FBX materials (three.js examples/jsm/loaders/FBXLoader.js:480-760 @61de141) and the names 3ds
+// Max, Maya and Arnold give theirs (ufbx.c:19476-19900 of Godot @e7cfa294). A connected texture
+// replaces the value it feeds, so a textured colour is white times its factor, as Godot has it
 // (modules/fbx/fbx_document.cpp). A texture's transform places the texture on the surface, so the
-// coordinates take its inverse (ufbx.c:23353, Blender's import_fbx.py), where three.js applies it as is.
+// coordinates take its inverse (ufbx.c:23353, Blender's import_fbx.py), where three.js applies it
+// as is.
 
 import { Wrap } from "../gpu/state";
 import { imageFormatOf, ImageFormat } from "../assets/imageTypes";
 import { childOf, FbxKind, FbxNode } from "./fbxNodes";
-import { FbxLink, FbxObject, FbxScene, propertyOf, real3Of, real3Property, realProperty, textOfChild, wholeProperty, writtenProperty } from "./fbxScene";
+import {
+	FbxLink,
+	FbxObject,
+	FbxScene,
+	propertyOf,
+	real3Of,
+	real3Property,
+	realProperty,
+	textOfChild,
+	wholeProperty,
+	writtenProperty,
+} from "./fbxScene";
 import { poseWith } from "./fbxTransform";
 import { EMBEDDED, ModelDocument, ModelMaterial, PLAIN_MATERIAL } from "./modelDocument";
 import { UV_AS_WRITTEN, UvPlace } from "./modelMesh";
@@ -64,7 +76,10 @@ function isOff(material: FbxObject, property: string): boolean {
 	const split = (property.lastIndexOf("|") as int32) + 1;
 	const name = property.substring(split);
 	const switches = [
-		property.substring(0, split) + "use_" + (name.startsWith("TEX_") ? name.substring(4) : name), property + "_on",
+		property.substring(0, split) +
+			"use_" +
+			(name.startsWith("TEX_") ? name.substring(4) : name),
+		property + "_on",
 	];
 	for (const by of switches) {
 		const written = writtenProperty(material, by);
@@ -92,13 +107,21 @@ function mimeOfBase64(text: string): string {
 }
 
 // The image inside the file, "" when there is none.
-function embeddedUri(bytes: Readonly<Span<uint8>>, node: FbxNode, name: string, document: ModelDocument): string {
+function embeddedUri(
+	bytes: Readonly<Span<uint8>>,
+	node: FbxNode,
+	name: string,
+	document: ModelDocument,
+): string {
 	const content = childOf(node, "Content");
 	if (content === null || content.values.length == 0) { return ""; }
 	const first = content.values[0];
 	if (first.kind == FbxKind.Raw && first.length > 0) {
 		const mime = mimeOf(bytes[first.from..first.from + first.length]);
-		if (mime == "") { document.leaveOut(`the image "${name}" inside the file, which is no PNG, JPEG or WebP`); return ""; }
+		if (mime == "") {
+			document.leaveOut(`the image "${name}" inside the file, which is no PNG, JPEG or WebP`);
+			return "";
+		}
 		for (let i = 0; i < (document.embedded.length as int32); i++) {
 			if (document.embedded[i].offset == first.from) { return EMBEDDED + `${i}`; }
 		}
@@ -107,19 +130,31 @@ function embeddedUri(bytes: Readonly<Span<uint8>>, node: FbxNode, name: string, 
 	}
 	const parts: string[] = [];
 	for (const value of content.values) {
-		if (value.kind == FbxKind.Text && value.length > 0) { parts.push(textOf(bytes, value.from, value.from + value.length)); }
+		if (value.kind == FbxKind.Text && value.length > 0) {
+			parts.push(textOf(bytes, value.from, value.from + value.length));
+		}
 	}
 	if (parts.length == 0) { return ""; }
 	const text = parts.join("");
 	const mime = mimeOfBase64(text);
-	if (mime == "") { document.leaveOut(`the image "${name}" inside the file, which is no PNG, JPEG or WebP`); return ""; }
+	if (mime == "") {
+		document.leaveOut(`the image "${name}" inside the file, which is no PNG, JPEG or WebP`);
+		return "";
+	}
 	return `data:${mime};base64,${text}`;
 }
 
-function uriOf(bytes: Readonly<Span<uint8>>, scene: FbxScene, texture: FbxObject, document: ModelDocument): string {
+function uriOf(
+	bytes: Readonly<Span<uint8>>,
+	scene: FbxScene,
+	texture: FbxObject,
+	document: ModelDocument,
+): string {
 	const holders: FbxObject[] = [];
 	for (const link of texture.sources) {
-		if (scene.objects[link.object].kind == "Video") { holders.push(scene.objects[link.object]); }
+		if (scene.objects[link.object].kind == "Video") {
+			holders.push(scene.objects[link.object]);
+		}
 	}
 	holders.push(texture);
 	for (const holder of holders) {
@@ -137,41 +172,74 @@ function uriOf(bytes: Readonly<Span<uint8>>, scene: FbxScene, texture: FbxObject
 
 function placeOf(scene: FbxScene, texture: FbxObject, document: ModelDocument): UvPlace {
 	const pose = poseWith({
-		order: { first: 0, second: 1, third: 2 }, before: NO_TURN, after: NO_TURN, turnOffset: ZERO3,
+			order: { first: 0, second: 1, third: 2 },
+			before: NO_TURN,
+			after: NO_TURN,
+			turnOffset: ZERO3,
 		turnPivot: real3Property(scene, texture, "TextureRotationPivot", ZERO3), scaleOffset: ZERO3,
 		scalePivot: real3Property(scene, texture, "TextureScalingPivot", ZERO3),
-	}, real3Property(scene, texture, "Translation", ZERO3), real3Property(scene, texture, "Rotation", ZERO3),
+		},
+		real3Property(scene, texture, "Translation", ZERO3),
+		real3Property(scene, texture, "Rotation", ZERO3),
 		real3Property(scene, texture, "Scaling", ONE3));
-	if (wholeProperty(scene, texture, "UVSwap", 0) != 0) { document.leaveOut(`the swapped axes of texture "${texture.name}"`); }
+	if (wholeProperty(scene, texture, "UVSwap", 0) != 0) {
+		document.leaveOut(`the swapped axes of texture "${texture.name}"`);
+	}
 	const back = undone(placed(pose.position, pose.turn, pose.scale));
 	if (back === null) { return UV_AS_WRITTEN; }
-	return { xx: back.x.x, xy: back.y.x, yx: back.x.y, yy: back.y.y, x: back.origin.x, y: back.origin.y };
+	return {
+		xx: back.x.x,
+		xy: back.y.x,
+		yx: back.x.y,
+		yy: back.y.y,
+		x: back.origin.x,
+		y: back.origin.y,
+	};
 }
 
 function textureOf(
-	bytes: Readonly<Span<uint8>>, scene: FbxScene, material: FbxObject, link: FbxLink, document: ModelDocument,
+	bytes: Readonly<Span<uint8>>,
+	scene: FbxScene,
+	material: FbxObject,
+	link: FbxLink,
+	document: ModelDocument,
 ): FbxTexture | null {
 	let texture = scene.objects[link.object];
 	if (texture.kind == "LayeredTexture") {
 		const layers: FbxObject[] = [];
 		for (const layer of texture.sources) {
-			if (scene.objects[layer.object].kind == "Texture") { layers.push(scene.objects[layer.object]); }
+			if (scene.objects[layer.object].kind == "Texture") {
+				layers.push(scene.objects[layer.object]);
+			}
 		}
 		if (layers.length == 0) { return null; }
-		if (layers.length > 1) { document.leaveOut(`${material.name}: the layers of texture "${texture.name}" past the first`); }
+		if (layers.length > 1) {
+			document.leaveOut(
+				`${material.name}: the layers of texture "${texture.name}" past the first`,
+			);
+		}
 		texture = layers[0];
 	}
 	if (texture.kind != "Texture") { return null; }
 	const uri = uriOf(bytes, scene, texture, document);
 	if (uri == "") {
-		document.leaveOut(`${material.name}: ${link.property} from "${texture.name}", which names no image`);
+		document.leaveOut(
+			`${material.name}: ${link.property} from "${texture.name}", which names no image`,
+		);
 		return null;
 	}
 	const wrapU = wholeProperty(scene, texture, "WrapModeU", 0);
 	const wrapV = wholeProperty(scene, texture, "WrapModeV", 0);
-	if (wrapU != wrapV) { document.leaveOut(`the wrap of texture "${texture.name}" across v, drawn as across u`); }
+	if (wrapU != wrapV) {
+		document.leaveOut(`the wrap of texture "${texture.name}" across v, drawn as across u`);
+	}
 	const set = propertyOf(scene, texture, "UVSet");
-	return { uri: uri, place: placeOf(scene, texture, document), set: set === null ? "" : set.values[4].text, clamp: wrapU != 0 };
+	return {
+		uri: uri,
+		place: placeOf(scene, texture, document),
+		set: set === null ? "" : set.values[4].text,
+		clamp: wrapU != 0,
+	};
 }
 
 // The first of `names` the material itself writes.
@@ -185,7 +253,9 @@ function firstWritten(material: FbxObject, names: string[]): FbxNode | null {
 
 function realIn(material: FbxObject, names: string[], missing: float64): float64 {
 	const written = firstWritten(material, names);
-	return written !== null && Number.isFinite(written.values[4].real) ? written.values[4].real : missing;
+	return written !== null && Number.isFinite(written.values[4].real)
+		? written.values[4].real
+		: missing;
 }
 
 function srgb(colour: Real3): Real3 { return linearColour(colour.x, colour.y, colour.z); }
@@ -193,27 +263,46 @@ function srgb(colour: Real3): Real3 { return linearColour(colour.x, colour.y, co
 function colourOf(scene: FbxScene, material: FbxObject): Real3 {
 	// These shaders write linear light, where the classic ones write what the screen shows.
 	const shader = firstWritten(material, [
-		"3dsMax|Parameters|base_color", "3dsMax|main|baseColor", "3dsMax|main|base_color", "Maya|base_color", "Maya|baseColor",
+		"3dsMax|Parameters|base_color",
+		"3dsMax|main|baseColor",
+		"3dsMax|main|base_color",
+		"Maya|base_color",
+		"Maya|baseColor",
 	]);
 	if (shader !== null) { return real3Of(shader, ONE3); }
-	const classic = real3Of(writtenProperty(material, "Diffuse"), real3Property(scene, material, "DiffuseColor", ONE3));
+	const classic = real3Of(
+		writtenProperty(material, "Diffuse"),
+		real3Property(scene, material, "DiffuseColor", ONE3),
+	);
 	return scaled(srgb(classic), realProperty(scene, material, "DiffuseFactor", 1.0));
 }
 
 function emissiveOf(scene: FbxScene, material: FbxObject, mapped: boolean): Real3 {
 	const shader = firstWritten(material, [
-		"3dsMax|Parameters|emit_color", "3dsMax|main|emissionColor", "3dsMax|main|emit_color", "Maya|emissive", "Maya|emissionColor",
+		"3dsMax|Parameters|emit_color",
+		"3dsMax|main|emissionColor",
+		"3dsMax|main|emit_color",
+		"Maya|emissive",
+		"Maya|emissionColor",
 	]);
 	if (shader !== null) {
-		const strength = realIn(material, ["3dsMax|Parameters|emission", "Maya|emissive_intensity", "Maya|emission"], 1.0);
+		const strength = realIn(
+			material,
+			["3dsMax|Parameters|emission", "Maya|emissive_intensity", "Maya|emission"],
+			1.0,
+		);
 		return scaled(mapped ? ONE3 : real3Of(shader, ZERO3), strength);
 	}
 	const factor = realProperty(scene, material, "EmissiveFactor", 1.0);
-	const written = real3Of(writtenProperty(material, "Emissive"), real3Property(scene, material, "EmissiveColor", ZERO3));
+	const written = real3Of(
+		writtenProperty(material, "Emissive"),
+		real3Property(scene, material, "EmissiveColor", ZERO3),
+	);
 	return scaled(mapped ? ONE3 : srgb(written), factor);
 }
 
-// FBXLoader.js:540: exporters disagree on what a factor of 1 means, so only one between 0 and 1 is taken.
+// FBXLoader.js:540: exporters disagree on what a factor of 1 means, so only one between 0 and 1 is
+// taken.
 function opacityOf(material: FbxObject): float64 {
 	const opacity = 1.0 - realIn(material, ["TransparencyFactor"], 0.0);
 	if (opacity > 0.0 && opacity < 1.0) { return opacity; }
@@ -222,25 +311,42 @@ function opacityOf(material: FbxObject): float64 {
 
 function roughnessOf(scene: FbxScene, material: FbxObject): float64 {
 	const written = realIn(material, [
-		"3dsMax|Parameters|roughness", "3dsMax|main|roughness", "3dsMax|main|Roughness", "Maya|roughness", "Maya|specularRoughness",
+			"3dsMax|Parameters|roughness",
+			"3dsMax|main|roughness",
+			"3dsMax|main|Roughness",
+			"Maya|roughness",
+			"Maya|specularRoughness",
 	], -1.0);
 	if (written >= 0.0) { return written; }
 	if (textOfChild(material.node, "ShadingModel").toLowerCase() == "lambert") { return 1.0; }
-	const shininess = realIn(material, ["Shininess", "ShininessExponent"], realProperty(scene, material, "ShininessExponent", 0.0));
+	const shininess = realIn(
+		material,
+		["Shininess", "ShininessExponent"],
+		realProperty(scene, material, "ShininessExponent", 0.0),
+	);
 	return Math.max(1.0 - Math.sqrt(Math.max(shininess, 0.0)) * 0.1, 0.0);
 }
 
 function metallicOf(scene: FbxScene, material: FbxObject): float64 {
 	// Blender keeps its metalness there (ufbx.c:19816).
-	const blender = scene.creator.startsWith("Blender") ? realIn(material, ["ReflectionFactor"], 0.0) : 0.0;
+	const blender = scene.creator.startsWith("Blender")
+		? realIn(material, ["ReflectionFactor"], 0.0)
+		: 0.0;
 	return realIn(material, [
 		"3dsMax|Parameters|metalness", "3dsMax|main|metalness", "Maya|metallic", "Maya|metalness",
 	], blender);
 }
 
-function isSamePlace(a: FbxTexture, b: FbxTexture): boolean { return a.place == b.place && a.set == b.set; }
+function isSamePlace(a: FbxTexture, b: FbxTexture): boolean {
+	return a.place == b.place && a.set == b.set;
+}
 
-export function surfaceOf(bytes: Readonly<Span<uint8>>, scene: FbxScene, material: FbxObject, document: ModelDocument): FbxSurface {
+export function surfaceOf(
+	bytes: Readonly<Span<uint8>>,
+	scene: FbxScene,
+	material: FbxObject,
+	document: ModelDocument,
+): FbxSurface {
 	let colour: FbxTexture | null = null;
 	let normal: FbxTexture | null = null;
 	let emissive: FbxTexture | null = null;
@@ -249,7 +355,10 @@ export function surfaceOf(bytes: Readonly<Span<uint8>>, scene: FbxScene, materia
 	for (const link of material.sources) {
 		if (link.property == "" || isOff(material, link.property)) { continue; }
 		const role = roleOf(link.property);
-		if (role == Role.None) { document.leaveOut(`${material.name}: the texture of ${link.property}`); continue; }
+		if (role == Role.None) {
+			document.leaveOut(`${material.name}: the texture of ${link.property}`);
+			continue;
+		}
 		const texture = textureOf(bytes, scene, material, link, document);
 		if (texture === null) { continue; }
 		if (role == Role.Colour) { colour = colour ?? texture; }
@@ -262,12 +371,17 @@ export function surfaceOf(bytes: Readonly<Span<uint8>>, scene: FbxScene, materia
 	const wrap = first !== null && first.clamp ? Wrap.Clamp : Wrap.Repeat;
 	if (first !== null) {
 		for (const other of [emissive, normal]) {
-			if (other !== null && !isSamePlace(other, first)) { document.leaveOut(`${material.name}: a texture placed otherwise than its colour's`); }
+			if (other !== null && !isSamePlace(other, first)) {
+				document.leaveOut(`${material.name}: a texture placed otherwise than its colour's`);
+			}
 		}
 	}
 	let look: ModelMaterial = PLAIN_MATERIAL;
 	look.name = material.name;
-	look.colour = colour !== null ? scaled(ONE3, realProperty(scene, material, "DiffuseFactor", 1.0)) : colourOf(scene, material);
+	look.colour =
+		colour !== null
+			? scaled(ONE3, realProperty(scene, material, "DiffuseFactor", 1.0))
+			: colourOf(scene, material);
 	look.emissive = emissiveOf(scene, material, emissive !== null);
 	look.metallic = metallicOf(scene, material);
 	look.roughness = roughnessOf(scene, material);
@@ -281,13 +395,17 @@ export function surfaceOf(bytes: Readonly<Span<uint8>>, scene: FbxScene, materia
 		look.occlusionSet = isSamePlace(occlusion, first) ? 0 : 1;
 	}
 	if (alpha !== null) {
-		if (colour !== null && alpha.uri == colour.uri) { look.blend = true; }
-		else { document.leaveOut(`${material.name}: a transparency texture other than its colour's`); }
+		if (colour !== null && alpha.uri == colour.uri) {
+			look.blend = true;
+		} else {
+			document.leaveOut(`${material.name}: a transparency texture other than its colour's`);
+		}
 	}
 	return {
 		material: document.material(look), textured: first !== null, normalMapped: normal !== null,
 		place: first === null ? UV_AS_WRITTEN : first.place, set: first === null ? "" : first.set,
-		occluded: look.occlusionSet == 1, occlusionPlace: occlusion === null ? UV_AS_WRITTEN : occlusion.place,
+		occluded: look.occlusionSet == 1,
+		occlusionPlace: occlusion === null ? UV_AS_WRITTEN : occlusion.place,
 		occlusionSet: occlusion === null ? "" : occlusion.set,
 	};
 }

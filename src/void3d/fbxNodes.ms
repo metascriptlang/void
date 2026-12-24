@@ -5,7 +5,15 @@
 
 import { zlibDecode } from "../assets/png";
 import { floatOfBits } from "../void2d/floatBits";
-import { isBinaryFbx, lineEnds, lineOf, realAt, startsWithText, textOf, wholeAt } from "./modelText";
+import {
+	isBinaryFbx,
+	lineEnds,
+	lineOf,
+	realAt,
+	startsWithText,
+	textOf,
+	wholeAt,
+} from "./modelText";
 
 export enum FbxKind { Whole, Real, Text, Raw, Array }
 
@@ -45,7 +53,15 @@ const LONGEST_TEXT: int32 = 8192;
 const MOST_INFLATED: int64 = 1032;
 
 const EMPTY: FbxValue = {
-	kind: FbxKind.Whole, whole: 0, real: 0.0, text: "", from: 0, length: 0, count: 0, element: 0, packed: false,
+	kind: FbxKind.Whole,
+	whole: 0,
+	real: 0.0,
+	text: "",
+	from: 0,
+	length: 0,
+	count: 0,
+	element: 0,
+	packed: false,
 };
 
 export function childOf(node: FbxNode, name: string): FbxNode | null {
@@ -56,7 +72,12 @@ export function childOf(node: FbxNode, name: string): FbxNode | null {
 }
 
 export function word(bytes: Readonly<Span<uint8>>, at: int32): uint32 {
-	return (bytes[at] as uint32) | ((bytes[at + 1] as uint32) << 8) | ((bytes[at + 2] as uint32) << 16) | ((bytes[at + 3] as uint32) << 24);
+	return (
+		(bytes[at] as uint32) |
+		((bytes[at + 1] as uint32) << 8) |
+		((bytes[at + 2] as uint32) << 16) |
+		((bytes[at + 3] as uint32) << 24)
+	);
 }
 
 function signed(bits: uint32): int32 {
@@ -92,7 +113,8 @@ export function readFbxTree(bytes: Readonly<Span<uint8>>): Result<FbxTree, strin
 }
 
 function tooOld(version: int32): string {
-	return `it is FBX ${version / 1000}.${(version / 100) % 10}, and FBX is read from 7.0 on; save it again as FBX 2014 or later`;
+	return `it is FBX ${version / 1000}.${(version / 100) % 10}, and FBX is read from 7.0 on; ` +
+		"save it again as FBX 2014 or later";
 }
 
 function readBinary(bytes: Readonly<Span<uint8>>): Result<FbxTree, string> {
@@ -113,15 +135,25 @@ function readBinary(bytes: Readonly<Span<uint8>>): Result<FbxTree, string> {
 // A count or an offset, refused past the file's end.
 function sizeAt(bytes: Readonly<Span<uint8>>, at: int32, eight: boolean): Result<int32, string> {
 	const size: int64 = eight ? wide(bytes, at) : word(bytes, at) as int64;
-	if (size < 0 || size > (bytes.length as int64)) { return Result.err(`a size at byte ${at} is past the end of the file`); }
+	if (size < 0 || size > (bytes.length as int64)) {
+		return Result.err(`a size at byte ${at} is past the end of the file`);
+	}
 	return Result.ok(size as int32);
 }
 
 // The node at `at`, or null for the empty one that ends a list; moves past it.
-function binaryNode(bytes: Readonly<Span<uint8>>, ref at: int32, limit: int32, eight: boolean, depth: int32): Result<FbxNode | null, string> {
+function binaryNode(
+	bytes: Readonly<Span<uint8>>,
+	ref at: int32,
+	limit: int32,
+	eight: boolean,
+	depth: int32,
+): Result<FbxNode | null, string> {
 	const start = at;
 	const field: int32 = eight ? 8 : 4;
-	if (limit - start < field * 3 + 1) { return Result.err(`a node at byte ${start} ends too early`); }
+	if (limit - start < field * 3 + 1) {
+		return Result.err(`a node at byte ${start} ends too early`);
+	}
 	const end = try sizeAt(bytes, start, eight);
 	const valueCount = try sizeAt(bytes, start + field, eight);
 	const valueBytes = try sizeAt(bytes, start + field * 2, eight);
@@ -135,7 +167,9 @@ function binaryNode(bytes: Readonly<Span<uint8>>, ref at: int32, limit: int32, e
 	const node: FbxNode = { name: textOf(bytes, at, at + nameLength), values: [], children: [] };
 	at += nameLength;
 	const childrenAt = at + valueBytes;
-	for (let i = 0; i < valueCount; i++) { node.values.push(try binaryValue(bytes, at, childrenAt)); }
+	for (let i = 0; i < valueCount; i++) {
+		node.values.push(try binaryValue(bytes, at, childrenAt));
+	}
 	at = childrenAt;
 	while (at < end) {
 		const child = try binaryNode(bytes, at, end, eight, depth + 1);
@@ -146,7 +180,11 @@ function binaryNode(bytes: Readonly<Span<uint8>>, ref at: int32, limit: int32, e
 	return Result.ok(node);
 }
 
-function binaryValue(bytes: Readonly<Span<uint8>>, ref at: int32, limit: int32): Result<FbxValue, string> {
+function binaryValue(
+	bytes: Readonly<Span<uint8>>,
+	ref at: int32,
+	limit: int32,
+): Result<FbxValue, string> {
 	const start = at;
 	const left = limit - at - 1;
 	if (left < 0) { return Result.err(`a value at byte ${start} ends too early`); }
@@ -163,9 +201,17 @@ function binaryValue(bytes: Readonly<Span<uint8>>, ref at: int32, limit: int32):
 		if (letter == "F".code || letter == "D".code) {
 			value.kind = FbxKind.Real;
 			value.real = size == 4 ? floatOfBits(word(bytes, at)) as float64 : double(bytes, at);
-			value.whole = Number.isFinite(value.real) && Math.abs(value.real) < 1000000000000000.0 ? value.real as int64 : 0;
+			value.whole =
+				Number.isFinite(value.real) && Math.abs(value.real) < 1000000000000000.0
+					? value.real as int64
+					: 0;
 		} else {
-			value.whole = size == 8 ? wide(bytes, at) : (size == 4 ? signed(word(bytes, at)) as int64 : shortAt(bytes, at, size) as int64);
+			value.whole =
+				size == 8
+					? wide(bytes, at)
+					: size == 4
+						? signed(word(bytes, at)) as int64
+						: shortAt(bytes, at, size) as int64;
 			value.real = value.whole as float64;
 		}
 		at += size;
@@ -175,13 +221,19 @@ function binaryValue(bytes: Readonly<Span<uint8>>, ref at: int32, limit: int32):
 		if (left < 4) { return Result.err(`a value at byte ${start} ends too early`); }
 		value.length = try sizeAt(bytes, at, false);
 		value.from = at + 4;
-		if (value.length > left - 4) { return Result.err(`a text at byte ${start} ends too early`); }
+		if (value.length > left - 4) {
+			return Result.err(`a text at byte ${start} ends too early`);
+		}
 		value.kind = letter == "S".code ? FbxKind.Text : FbxKind.Raw;
-		if (value.kind == FbxKind.Text && value.length <= LONGEST_TEXT) { value.text = textOf(bytes, value.from, nameEnd(bytes, value)); }
+		if (value.kind == FbxKind.Text && value.length <= LONGEST_TEXT) {
+			value.text = textOf(bytes, value.from, nameEnd(bytes, value));
+		}
 		at = value.from + value.length;
 		return Result.ok(value);
 	}
-	if (elementSize(bytes[start]) == 0) { return Result.err(`a value at byte ${start} has the unknown type ${letter}`); }
+	if (elementSize(bytes[start]) == 0) {
+		return Result.err(`a value at byte ${start} has the unknown type ${letter}`);
+	}
 	if (left < 12) { return Result.err(`an array at byte ${start} ends too early`); }
 	const count = word(bytes, at) as int64;
 	const encoding = word(bytes, at + 4);
@@ -191,13 +243,17 @@ function binaryValue(bytes: Readonly<Span<uint8>>, ref at: int32, limit: int32):
 	value.from = at + 12;
 	value.packed = encoding == 1;
 	const unpacked = count * elementSize(value.element);
-	if (encoding > 1) { return Result.err(`an array at byte ${start} has the unknown encoding ${encoding}`); }
+	if (encoding > 1) {
+		return Result.err(`an array at byte ${start} has the unknown encoding ${encoding}`);
+	}
 	if (!value.packed) { value.length = Math.min(unpacked, 2147483647) as int32; }
 	if (value.length > left - 12) { return Result.err(`an array at byte ${start} ends too early`); }
 	if (value.packed && unpacked > (value.length as int64) * MOST_INFLATED) {
 		return Result.err(`an array at byte ${start} claims more numbers than its bytes can hold`);
 	}
-	if (unpacked > 2147483647) { return Result.err(`an array at byte ${start} is larger than 2 GiB`); }
+	if (unpacked > 2147483647) {
+		return Result.err(`an array at byte ${start} is larger than 2 GiB`);
+	}
 	value.count = count as int32;
 	at = value.from + value.length;
 	return Result.ok(value);
@@ -233,8 +289,14 @@ function skipSpace(bytes: Readonly<Span<uint8>>, ref at: int32): void {
 
 function isWordByte(byte: uint8): boolean {
 	const lower = (byte | 32) as int32;
-	return (lower >= "a".code && lower <= "z".code) || (byte >= "0".code && byte <= "9".code) || byte == "_".code
-		|| byte == "-".code || byte == "|".code || byte >= 128;
+	return (
+		(lower >= "a".code && lower <= "z".code) ||
+		(byte >= "0".code && byte <= "9".code) ||
+		byte == "_".code ||
+		byte == "-".code ||
+		byte == "|".code ||
+		byte >= 128
+	);
 }
 
 function wordEnd(bytes: Readonly<Span<uint8>>, from: int32): int32 {
@@ -259,9 +321,16 @@ function readAscii(bytes: Readonly<Span<uint8>>): Result<FbxTree, string> {
 	return Result.err("it names no FBXVersion");
 }
 
-function byteAt(bytes: Readonly<Span<uint8>>, at: int32): int32 { return at < (bytes.length as int32) ? bytes[at] as int32 : -1; }
+function byteAt(bytes: Readonly<Span<uint8>>, at: int32): int32 {
+	return at < (bytes.length as int32) ? bytes[at] as int32 : -1;
+}
 
-function asciiNodes(bytes: Readonly<Span<uint8>>, ref at: int32, into: FbxNode[], depth: int32): Result<void, string> {
+function asciiNodes(
+	bytes: Readonly<Span<uint8>>,
+	ref at: int32,
+	into: FbxNode[],
+	depth: int32,
+): Result<void, string> {
 	if (depth > DEEPEST) { return Result.err("its nodes are nested too deep"); }
 	while (true) {
 		skipSpace(bytes, at);
@@ -274,7 +343,9 @@ function asciiNodes(bytes: Readonly<Span<uint8>>, ref at: int32, into: FbxNode[]
 			return Result.ok(null);
 		}
 		const end = wordEnd(bytes, at);
-		if (end == at || byteAt(bytes, end) != ":".code) { return Result.err("a node's name is expected"); }
+		if (end == at || byteAt(bytes, end) != ":".code) {
+			return Result.err("a node's name is expected");
+		}
 		const node: FbxNode = { name: textOf(bytes, at, end), values: [], children: [] };
 		at = end + 1;
 		into.push(node);
@@ -283,7 +354,12 @@ function asciiNodes(bytes: Readonly<Span<uint8>>, ref at: int32, into: FbxNode[]
 }
 
 // Up to the node's end: a list of children, a "}" of the node around it, or the next node's name.
-function asciiValues(bytes: Readonly<Span<uint8>>, ref at: int32, node: FbxNode, depth: int32): Result<void, string> {
+function asciiValues(
+	bytes: Readonly<Span<uint8>>,
+	ref at: int32,
+	node: FbxNode,
+	depth: int32,
+): Result<void, string> {
 	while (true) {
 		skipSpace(bytes, at);
 		const byte = byteAt(bytes, at);
@@ -296,7 +372,12 @@ function asciiValues(bytes: Readonly<Span<uint8>>, ref at: int32, node: FbxNode,
 		if (byte == "\"".code) { node.values.push(try asciiText(bytes, at)); continue; }
 		if (byte == "*".code) { node.values.push(try asciiArray(bytes, at)); continue; }
 		const end = wordEnd(bytes, at);
-		if (byte == "-".code || byte == "+".code || byte == ".".code || (byte >= "0".code && byte <= "9".code)) {
+		if (
+			byte == "-".code ||
+			byte == "+".code ||
+			byte == ".".code ||
+			(byte >= "0".code && byte <= "9".code)
+		) {
 			node.values.push(try asciiNumber(bytes, at));
 			continue;
 		}
@@ -325,7 +406,10 @@ function asciiNumber(bytes: Readonly<Span<uint8>>, ref at: int32): Result<FbxVal
 	value.kind = FbxKind.Real;
 	value.real = realAt(bytes, at);
 	if (at == from) { return Result.err("a number is expected"); }
-	value.whole = Number.isFinite(value.real) && Math.abs(value.real) < 1000000000000000.0 ? value.real as int64 : 0;
+	value.whole =
+		Number.isFinite(value.real) && Math.abs(value.real) < 1000000000000000.0
+			? value.real as int64
+			: 0;
 	return Result.ok(value);
 }
 
@@ -339,7 +423,7 @@ function asciiText(bytes: Readonly<Span<uint8>>, ref at: int32): Result<FbxValue
 	value.length = at - value.from;
 	at++;
 	if (value.length <= LONGEST_TEXT) {
-		value.text = textOf(bytes, value.from, value.from + value.length).replaceAll("&quot;", "\"");
+		value.text = textOf(bytes, value.from, value.from + value.length).replaceAll("&quot;", '"');
 	}
 	return Result.ok(value);
 }
@@ -365,16 +449,31 @@ function asciiArray(bytes: Readonly<Span<uint8>>, ref at: int32): Result<FbxValu
 	if (at >= (bytes.length as int32)) { return Result.err("an array is not closed"); }
 	value.length = at - value.from;
 	at++;
-	if (count < 0 || count > ((value.length as int64) + 1) / 2) { return Result.err("an array holds fewer numbers than it says"); }
+	if (count < 0 || count > ((value.length as int64) + 1) / 2) {
+		return Result.err("an array holds fewer numbers than it says");
+	}
 	value.count = count as int32;
 	return Result.ok(value);
 }
 
 function unpacked(bytes: Readonly<Span<uint8>>, value: FbxValue): Result<uint8[], string> {
 	const expected = value.count * elementSize(value.element);
-	const out = zlibDecode(bytes.slice(value.from, value.from + value.length), value.length, Math.max(expected, 1), true, expected as int64);
-	if (!out.ok) { return Result.err(`a packed array at byte ${value.from} is broken: ${out.error}`); }
-	if (out.value.length != expected) { return Result.err(`a packed array at byte ${value.from} unpacks to ${out.value.length} bytes of ${expected}`); }
+	const out = zlibDecode(
+		bytes.slice(value.from, value.from + value.length),
+		value.length,
+		Math.max(expected, 1),
+		true,
+		expected as int64,
+	);
+	if (!out.ok) {
+		return Result.err(`a packed array at byte ${value.from} is broken: ${out.error}`);
+	}
+	if (out.value.length != expected) {
+		return Result.err(
+			`a packed array at byte ${value.from} unpacks to ${out.value.length} bytes ` +
+				`of ${expected}`,
+		);
+	}
 	return Result.ok(out.value.bytes);
 }
 
@@ -386,7 +485,10 @@ function skipComma(bytes: Readonly<Span<uint8>>, ref at: int32): void {
 	}
 }
 
-export function realsOf(bytes: Readonly<Span<uint8>>, value: FbxValue): Result<Vec<float64>, string> {
+export function realsOf(
+	bytes: Readonly<Span<uint8>>,
+	value: FbxValue,
+): Result<Vec<float64>, string> {
 	let out: Vec<float64> = [];
 	if (value.element == 0) {
 		let at = value.from;
@@ -394,7 +496,11 @@ export function realsOf(bytes: Readonly<Span<uint8>>, value: FbxValue): Result<V
 			skipComma(bytes, at);
 			const before = at;
 			out.push(realAt(bytes, at));
-			if (at == before) { return Result.err(`line ${lineOf(bytes, at)}: an array holds a word that is no number`); }
+			if (at == before) {
+				return Result.err(
+					`line ${lineOf(bytes, at)}: an array holds a word that is no number`,
+				);
+			}
 		}
 		return Result.ok(move out);
 	}
@@ -407,7 +513,12 @@ export function realsOf(bytes: Readonly<Span<uint8>>, value: FbxValue): Result<V
 	return Result.ok(move out);
 }
 
-function pushReals(bytes: Readonly<Span<uint8>>, from: int32, value: FbxValue, ref out: Vec<float64>): void {
+function pushReals(
+	bytes: Readonly<Span<uint8>>,
+	from: int32,
+	value: FbxValue,
+	ref out: Vec<float64>,
+): void {
 	const size = elementSize(value.element);
 	const float = value.element == "f".code || value.element == "d".code;
 	for (let i = 0; i < value.count; i++) {
@@ -418,10 +529,17 @@ function pushReals(bytes: Readonly<Span<uint8>>, from: int32, value: FbxValue, r
 }
 
 function wholeElement(bytes: Readonly<Span<uint8>>, at: int32, size: int32): int64 {
-	return size == 8 ? wide(bytes, at) : (size == 4 ? signed(word(bytes, at)) as int64 : bytes[at] as int64);
+	return size == 8
+		? wide(bytes, at)
+		: size == 4
+			? signed(word(bytes, at)) as int64
+			: bytes[at] as int64;
 }
 
-export function wholesOf(bytes: Readonly<Span<uint8>>, value: FbxValue): Result<Vec<int64>, string> {
+export function wholesOf(
+	bytes: Readonly<Span<uint8>>,
+	value: FbxValue,
+): Result<Vec<int64>, string> {
 	let out: Vec<int64> = [];
 	if (value.element == 0) {
 		let at = value.from;
@@ -429,7 +547,11 @@ export function wholesOf(bytes: Readonly<Span<uint8>>, value: FbxValue): Result<
 			skipComma(bytes, at);
 			const before = at;
 			out.push(wholeAt(bytes, at));
-			if (at == before) { return Result.err(`line ${lineOf(bytes, at)}: an array holds a word that is no whole number`); }
+			if (at == before) {
+				return Result.err(
+					`line ${lineOf(bytes, at)}: an array holds a word that is no whole number`,
+				);
+			}
 		}
 		return Result.ok(move out);
 	}
@@ -445,7 +567,12 @@ export function wholesOf(bytes: Readonly<Span<uint8>>, value: FbxValue): Result<
 	return Result.ok(move out);
 }
 
-function pushWholes(bytes: Readonly<Span<uint8>>, from: int32, value: FbxValue, ref out: Vec<int64>): void {
+function pushWholes(
+	bytes: Readonly<Span<uint8>>,
+	from: int32,
+	value: FbxValue,
+	ref out: Vec<int64>,
+): void {
 	const size = elementSize(value.element);
 	for (let i = 0; i < value.count; i++) { out.push(wholeElement(bytes, from + i * size, size)); }
 }

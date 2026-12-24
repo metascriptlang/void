@@ -1,10 +1,11 @@
-// The animation stacks of an FBX as glTF clips. A stack's layers are combined and its curves sampled
-// as ufbx does it (ufbx.c ufbxi_combine_anim_layer 25690-25750 and ufbxi_bake_anim 26765-27460 of
-// Godot @e7cfa294): a line stays two keys where a glTF line says the same, and a bezier, a rotation
-// and whatever moves by a pivot is sampled thirty times a second. three.js keeps the keys alone.
+// The animation stacks of an FBX as glTF clips. A stack's layers are combined and its curves
+// sampled as ufbx does it (ufbx.c ufbxi_combine_anim_layer 25690-25750 and ufbxi_bake_anim
+// 26765-27460 of Godot @e7cfa294): a line stays two keys where a glTF line says the same, and a
+// bezier, a rotation and whatever moves by a pivot is sampled thirty times a second. three.js keeps
+// the keys alone.
 //
-// A clip is what the stack's own time span shows, from its start on, where three.js plays every key at
-// the time the file gives it.
+// A clip is what the stack's own time span shows, from its start on, where three.js plays every key
+// at the time the file gives it.
 
 import { FbxCurve, curveOf, FbxJoin, runsOn, valueOfCurve } from "./fbxCurves";
 import { FbxObject, FbxScene, realProperty, wholeProperty, writtenProperty } from "./fbxScene";
@@ -12,7 +13,17 @@ import { FbxModel, Motion, poseAt } from "./fbxHierarchy";
 import { movesByPivots, Pose, TurnOrder, turnIn } from "./fbxTransform";
 import { MorphNode, mixShapes } from "./fbxMorph";
 import { ModelDocument } from "./modelDocument";
-import { blendedTurn, eulerDegrees, NO_TURN, plus, Real3, real3, Real4, scaled, turned } from "./modelMath";
+import {
+	blendedTurn,
+	eulerDegrees,
+	NO_TURN,
+	plus,
+	Real3,
+	real3,
+	Real4,
+	scaled,
+	turned,
+} from "./modelMath";
 
 const TRANSLATION = "Lcl Translation";
 const ROTATION = "Lcl Rotation";
@@ -61,17 +72,28 @@ export interface FbxStack {
 }
 
 function isRead(kind: string, property: string): boolean {
-	if (kind == "Model") { return property == TRANSLATION || property == ROTATION || property == SCALING; }
-	return (kind == "Deformer" && property == PERCENT) || (kind == "AnimationLayer" && property == WEIGHT);
+	if (kind == "Model") {
+		return property == TRANSLATION || property == ROTATION || property == SCALING;
+	}
+	return (
+		(kind == "Deformer" && property == PERCENT) ||
+		(kind == "AnimationLayer" && property == WEIGHT)
+	);
 }
 
 function fixedPart(node: FbxObject, axis: string): float64 | null {
 	const written = writtenProperty(node, `d|${axis}`) ?? writtenProperty(node, axis);
-	return written === null || !Number.isFinite(written.values[4].real) ? null : written.values[4].real;
+	return written === null || !Number.isFinite(written.values[4].real)
+		? null
+		: written.values[4].real;
 }
 
 function readCurves(
-	bytes: Readonly<Span<uint8>>, scene: FbxScene, node: FbxObject, into: LayerValue, known: Map<int32, FbxCurve>,
+	bytes: Readonly<Span<uint8>>,
+	scene: FbxScene,
+	node: FbxObject,
+	into: LayerValue,
+	known: Map<int32, FbxCurve>,
 	document: ModelDocument,
 ): Result<void, string> {
 	for (const link of node.sources) {
@@ -79,11 +101,19 @@ function readCurves(
 		if (object.kind != "AnimationCurve") { continue; }
 		let curve = known.get(link.object);
 		if (curve === null) {
-			const read = curveOf(bytes, object.node, scene.version, scene.ascii, scene.ticksPerSecond);
+			const read = curveOf(
+				bytes,
+				object.node,
+				scene.version,
+				scene.ascii,
+				scene.ticksPerSecond,
+			);
 			if (!read.ok) { return Result.err(read.error); }
 			curve = read.value;
 			known.set(link.object, read.value);
-			if (runsOn(object.node)) { document.leaveOut("what a curve does past its first and last key, which hold"); }
+			if (runsOn(object.node)) {
+				document.leaveOut("what a curve does past its first and last key, which hold");
+			}
 		}
 		if (curve.keys.length == 0) { continue; }
 		if (link.property.endsWith("|Y") || link.property == "Y") { into.y = curve; }
@@ -94,12 +124,19 @@ function readCurves(
 }
 
 function readLayer(
-	bytes: Readonly<Span<uint8>>, scene: FbxScene, index: int32, known: Map<int32, FbxCurve>, document: ModelDocument,
+	bytes: Readonly<Span<uint8>>,
+	scene: FbxScene,
+	index: int32,
+	known: Map<int32, FbxCurve>,
+	document: ModelDocument,
 ): Result<FbxLayer, string> {
 	const object = scene.objects[index];
 	const mode = wholeProperty(scene, object, "BlendMode", 0);
 	const layer: FbxLayer = {
-		weight: shareOf(realProperty(scene, object, WEIGHT, 100.0)), weightCurve: null, adds: mode == 0, blends: mode == 2,
+		weight: shareOf(realProperty(scene, object, WEIGHT, 100.0)),
+		weightCurve: null,
+		adds: mode == 0,
+		blends: mode == 2,
 		composesTurns: wholeProperty(scene, object, "RotationAccumulationMode", 0) == 0,
 		composesScales: wholeProperty(scene, object, "ScaleAccumulationMode", 0) == 0,
 		values: new Map<int32, LayerValue[]>(),
@@ -111,11 +148,18 @@ function readLayer(
 			const moved = scene.objects[target.object];
 			if (target.property == "") { continue; }
 			if (!isRead(moved.kind, target.property)) {
-				if (node.sources.length > 0) { document.leaveOut(`the animation of ${target.property}`); }
+				if (node.sources.length > 0) {
+					document.leaveOut(`the animation of ${target.property}`);
+				}
 				continue;
 			}
 			const value: LayerValue = {
-				object: target.object, property: target.property, x: null, y: null, z: null, fixedX: fixedPart(node, "X"),
+				object: target.object,
+				property: target.property,
+				x: null,
+				y: null,
+				z: null,
+				fixedX: fixedPart(node, "X"),
 				fixedY: fixedPart(node, "Y"), fixedZ: fixedPart(node, "Z"),
 			};
 			const _curves = try readCurves(bytes, scene, node, value, known, document);
@@ -124,22 +168,35 @@ function readLayer(
 				continue;
 			}
 			const values = layer.values.get(target.object);
-			if (values === null) { layer.values.set(target.object, [value]); } else { values.push(value); }
+			if (values === null) {
+				layer.values.set(target.object, [value]);
+			} else {
+				values.push(value);
+			}
 		}
 	}
 	return Result.ok(layer);
 }
 
 // ufbx.c:22239: as much as all of it is all of it.
-function shareOf(percent: float64): float64 { return percent > 99.999 ? 1.0 : Math.max(percent / 100.0, 0.0); }
+function shareOf(percent: float64): float64 {
+	return percent > 99.999 ? 1.0 : Math.max(percent / 100.0, 0.0);
+}
 
-export function readStacks(bytes: Readonly<Span<uint8>>, scene: FbxScene, document: ModelDocument): Result<FbxStack[], string> {
+export function readStacks(
+	bytes: Readonly<Span<uint8>>,
+	scene: FbxScene,
+	document: ModelDocument,
+): Result<FbxStack[], string> {
 	const stacks: FbxStack[] = [];
 	const known = new Map<int32, FbxCurve>();
 	for (const object of scene.objects) {
 		if (object.kind != "AnimationStack") { continue; }
 		const stack: FbxStack = {
-			name: object.name, layers: [], start: secondsOf(scene, object, "LocalStart"), stop: secondsOf(scene, object, "LocalStop"),
+			name: object.name,
+			layers: [],
+			start: secondsOf(scene, object, "LocalStart"),
+			stop: secondsOf(scene, object, "LocalStop"),
 		};
 		if (stack.stop <= stack.start) {
 			stack.start = secondsOf(scene, object, "ReferenceStart");
@@ -205,7 +262,12 @@ function layerValue(layer: FbxLayer, object: int32, property: string): LayerValu
 	return null;
 }
 
-function partAt(curve: FbxCurve | null, fixed: float64 | null, missing: float64, time: float64): float64 {
+function partAt(
+	curve: FbxCurve | null,
+	fixed: float64 | null,
+	missing: float64,
+	time: float64,
+): float64 {
 	return curve === null ? fixed ?? missing : valueOfCurve(curve, time, missing);
 }
 
@@ -215,11 +277,20 @@ function powered(value: float64, by: float64): float64 {
 	return value < 0.0 ? -Math.pow(-value, by) : Math.pow(value, by);
 }
 
-function poweredAll(v: Real3, by: float64): Real3 { return real3(powered(v.x, by), powered(v.y, by), powered(v.z, by)); }
+function poweredAll(v: Real3, by: float64): Real3 {
+	return real3(powered(v.x, by), powered(v.y, by), powered(v.z, by));
+}
 
 function multiplied(a: Real3, b: Real3): Real3 { return real3(a.x * b.x, a.y * b.y, a.z * b.z); }
 
-function combined(layer: FbxLayer, weight: float64, property: string, below: Real3, value: Real3, order: TurnOrder): Real3 {
+function combined(
+	layer: FbxLayer,
+	weight: float64,
+	property: string,
+	below: Real3,
+	value: Real3,
+	order: TurnOrder,
+): Real3 {
 	if (!layer.adds && !layer.blends) { return value; }
 	const kept = layer.adds ? 1.0 : 1.0 - weight;
 	if (property == SCALING && layer.composesScales) {
@@ -228,25 +299,38 @@ function combined(layer: FbxLayer, weight: float64, property: string, below: Rea
 	if (property == ROTATION && layer.composesTurns) {
 		const under = turnIn(below, order);
 		const over = turnIn(value, order);
-		const turn: Real4 = layer.adds ? turned(under, blendedTurn(NO_TURN, over, weight)) : blendedTurn(under, over, weight);
+		const turn: Real4 = layer.adds
+			? turned(under, blendedTurn(NO_TURN, over, weight))
+			: blendedTurn(under, over, weight);
 		return eulerDegrees(turn, order.first, order.second, order.third);
 	}
 	return plus(scaled(below, kept), scaled(value, weight));
 }
 
 // The property's value at `time`, `rest` where no layer moves it.
-function valueIn(stack: FbxStack, object: int32, property: string, rest: Real3, order: TurnOrder, time: float64): Real3 {
+function valueIn(
+	stack: FbxStack,
+	object: int32,
+	property: string,
+	rest: Real3,
+	order: TurnOrder,
+	time: float64,
+): Real3 {
 	let result = rest;
 	for (let i = 0; i < (stack.layers.length as int32); i++) {
 		const layer = stack.layers[i];
 		const value = layerValue(layer, object, property);
 		if (value === null) { continue; }
 		const at = real3(
-			partAt(value.x, value.fixedX, rest.x, time), partAt(value.y, value.fixedY, rest.y, time),
+			partAt(value.x, value.fixedX, rest.x, time),
+			partAt(value.y, value.fixedY, rest.y, time),
 			partAt(value.z, value.fixedZ, rest.z, time),
 		);
 		if (i == 0) { result = at; continue; }
-		const weight = layer.weightCurve === null ? layer.weight : shareOf(valueOfCurve(layer.weightCurve, time, 100.0));
+		const weight =
+			layer.weightCurve === null
+				? layer.weight
+				: shareOf(valueOfCurve(layer.weightCurve, time, 100.0));
 		result = combined(layer, weight, property, result, at, order);
 	}
 	return result;
@@ -254,8 +338,22 @@ function valueIn(stack: FbxStack, object: int32, property: string, rest: Real3, 
 
 function motionIn(stack: FbxStack, model: FbxModel, time: float64): Motion {
 	return {
-		translation: valueIn(stack, model.object, TRANSLATION, model.rest.translation, model.pivots.order, time),
-		degrees: valueIn(stack, model.object, ROTATION, model.rest.degrees, model.pivots.order, time),
+		translation: valueIn(
+			stack,
+			model.object,
+			TRANSLATION,
+			model.rest.translation,
+			model.pivots.order,
+			time,
+		),
+		degrees: valueIn(
+			stack,
+			model.object,
+			ROTATION,
+			model.rest.degrees,
+			model.pivots.order,
+			time,
+		),
 		scale: valueIn(stack, model.object, SCALING, model.rest.scale, model.pivots.order, time),
 	};
 }
@@ -265,10 +363,18 @@ function addBetween(ref times: Vec<float64>, from: float64, to: float64): void {
 	const run = to - from;
 	if (run <= DENSE_ENOUGH) { return; }
 	const steps = Math.min(Math.ceil(run * SAMPLES_PER_SECOND), MOST_SAMPLES as float64) as int32;
-	for (let i = 1; i < steps; i++) { times.push(from + run * ((i as float64) / (steps as float64))); }
+	for (let i = 1; i < steps; i++) {
+		times.push(from + run * ((i as float64) / (steps as float64)));
+	}
 }
 
-function addTimes(ref times: Vec<float64>, curve: FbxCurve, bends: boolean, start: float64, stop: float64): void {
+function addTimes(
+	ref times: Vec<float64>,
+	curve: FbxCurve,
+	bends: boolean,
+	start: float64,
+	stop: float64,
+): void {
 	for (let i = 0; i < (curve.keys.length as int32); i++) {
 		const key = curve.keys[i];
 		times.push(key.time);
@@ -278,9 +384,13 @@ function addTimes(ref times: Vec<float64>, curve: FbxCurve, bends: boolean, star
 		const next = curve.keys[i + 1].time;
 		if (next < start || key.time > stop) { continue; }
 		const jump = Math.min(JUMP, (next - key.time) * 0.5);
-		if (key.join == FbxJoin.Held) { times.push(next - jump); }
-		else if (key.join == FbxJoin.HeldNext) { times.push(key.time + jump); }
-		else if (bends || key.join == FbxJoin.Cubic) { addBetween(times, Math.max(key.time, start), Math.min(next, stop)); }
+		if (key.join == FbxJoin.Held) {
+			times.push(next - jump);
+		} else if (key.join == FbxJoin.HeldNext) {
+			times.push(key.time + jump);
+		} else if (bends || key.join == FbxJoin.Cubic) {
+			addBetween(times, Math.max(key.time, start), Math.min(next, stop));
+		}
 	}
 }
 
@@ -290,7 +400,13 @@ struct TrackTimes {
 	moved: boolean;
 }
 
-function addProperty(ref track: TrackTimes, stack: FbxStack, object: int32, property: string, bends: boolean): void {
+function addProperty(
+	ref track: TrackTimes,
+	stack: FbxStack,
+	object: int32,
+	property: string,
+	bends: boolean,
+): void {
 	let layered: boolean = false;
 	for (const layer of stack.layers) {
 		const value = layerValue(layer, object, property);
@@ -299,12 +415,15 @@ function addProperty(ref track: TrackTimes, stack: FbxStack, object: int32, prop
 			track.moved = true;
 			addTimes(track.times, curve, bends || layered, stack.start, stack.stop);
 		}
-		if (layered && layer.weightCurve !== null) { addTimes(track.times, layer.weightCurve, true, stack.start, stack.stop); }
+		if (layered && layer.weightCurve !== null) {
+			addTimes(track.times, layer.weightCurve, true, stack.start, stack.stop);
+		}
 		layered = true;
 	}
 }
 
-// In order within the clip, from its start, as float32 tells them apart; the clip's ends are among them.
+// In order within the clip, from its start, as float32 tells them apart; the clip's ends are among
+// them.
 function clipTimes(ref track: TrackTimes, stack: FbxStack): Vec<float64> {
 	const inside: float64[] = [stack.start, stack.stop];
 	for (const time of track.times) {
@@ -345,7 +464,12 @@ class Track {
 		if (count < 2) { return false; }
 		for (let i = 0; i < this.width; i++) {
 			const at = (count - 1) * this.width + i;
-			if (this.values[at] != (parts[i] as float32) || this.values[at - this.width] != this.values[at]) { return false; }
+			if (
+				this.values[at] != (parts[i] as float32) ||
+				this.values[at - this.width] != this.values[at]
+			) {
+				return false;
+			}
 		}
 		return true;
 	}
@@ -365,7 +489,9 @@ interface Baking {
 
 function takeKeys(baking: Baking, count: int64): boolean {
 	baking.keys += count;
-	if (baking.keys > MOST_KEYS) { baking.document.fail(`its animation takes more than ${MOST_KEYS} keys`); }
+	if (baking.keys > MOST_KEYS) {
+		baking.document.fail(`its animation takes more than ${MOST_KEYS} keys`);
+	}
 	return baking.keys <= MOST_KEYS;
 }
 
@@ -414,7 +540,9 @@ function bakeModel(baking: Baking, model: FbxModel): void {
 		for (const time of times) {
 			let at = posesAt(baking, model, time).turn;
 			// The same turn on the near side of the one before.
-			if (at.x * last.x + at.y * last.y + at.z * last.z + at.w * last.w < 0.0) { at = { x: -at.x, y: -at.y, z: -at.z, w: -at.w }; }
+			if (at.x * last.x + at.y * last.y + at.z * last.z + at.w * last.w < 0.0) {
+				at = { x: -at.x, y: -at.y, z: -at.z, w: -at.w };
+			}
 			last = at;
 			track.key(time - stack.start, [at.x, at.y, at.z, at.w]);
 		}
@@ -439,7 +567,9 @@ function bakeModel(baking: Baking, model: FbxModel): void {
 function bakeMorph(baking: Baking, morph: MorphNode): void {
 	const stack = baking.stack;
 	let moves: TrackTimes = { times: [], moved: false };
-	for (const channel of morph.channels) { addProperty(moves, stack, channel.object, PERCENT, channel.full.length > 1); }
+	for (const channel of morph.channels) {
+		addProperty(moves, stack, channel.object, PERCENT, channel.full.length > 1);
+	}
 	if (!moves.moved) { return; }
 	const times = clipTimes(moves, stack);
 	if (!takeKeys(baking, (times.length as int64) * morph.shapeCount)) { return; }
@@ -448,7 +578,18 @@ function bakeMorph(baking: Baking, morph: MorphNode): void {
 	let weights: Vec<float64> = new Array(morph.shapeCount);
 	for (const time of times) {
 		for (const channel of morph.channels) {
-			mixShapes(channel, valueIn(stack, channel.object, PERCENT, real3(channel.percent, 0.0, 0.0), order, time).x, weights);
+			mixShapes(
+				channel,
+				valueIn(
+					stack,
+					channel.object,
+					PERCENT,
+					real3(channel.percent, 0.0, 0.0),
+					order,
+					time,
+				).x,
+				weights,
+			);
 		}
 		track.key(time - stack.start, weights);
 	}
@@ -456,11 +597,22 @@ function bakeMorph(baking: Baking, morph: MorphNode): void {
 }
 
 // A clip for each stack that moves something.
-export function addClips(document: ModelDocument, stacks: readonly FbxStack[], models: readonly FbxModel[], morphs: readonly MorphNode[]): void {
+export function addClips(
+	document: ModelDocument,
+	stacks: readonly FbxStack[],
+	models: readonly FbxModel[],
+	morphs: readonly MorphNode[],
+): void {
 	let keys: int64 = 0;
 	for (const stack of stacks) {
 		if (stack.stop <= stack.start) { continue; }
-		const baking: Baking = { document: document, stack: stack, models: models, clip: document.clip(stack.name), keys: keys };
+		const baking: Baking = {
+			document: document,
+			stack: stack,
+			models: models,
+			clip: document.clip(stack.name),
+			keys: keys,
+		};
 		for (const model of models) { bakeModel(baking, model); }
 		for (const morph of morphs) { bakeMorph(baking, morph); }
 		keys = baking.keys;

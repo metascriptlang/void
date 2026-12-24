@@ -34,7 +34,9 @@ export function mixShapes(channel: FbxChannel, percent: float64, ref weights: Ve
 	}
 	// Below zero with no shape there, the first shape is taken off.
 	if (after < 0) {
-		if (percent != 0.0 && count > 0 && channel.full[0] != 0.0) { weights[channel.first] = percent / channel.full[0]; }
+		if (percent != 0.0 && count > 0 && channel.full[0] != 0.0) {
+			weights[channel.first] = percent / channel.full[0];
+		}
 		return;
 	}
 	const from = before < 0 ? 0.0 : channel.full[before];

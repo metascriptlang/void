@@ -1,11 +1,18 @@
-// An FBX file, binary or ASCII, from version 7.0 on, into the glTF document gltf.ms reads, as Godot's
-// FBXDocument and Facebook's FBX2glTF do. The parts are ported from three.js and from ufbx where the
-// two differ and ufbx follows the format; each file says which.
+// An FBX file, binary or ASCII, from version 7.0 on, into the glTF document gltf.ms reads, as
+// Godot's FBXDocument and Facebook's FBX2glTF do. The parts are ported from three.js and from ufbx
+// where the two differ and ufbx follows the format; each file says which.
 
 import { GltfImages, GltfMaterialImport } from "./gltf";
 import { namedLevels } from "./gltfLevels";
 import { childOf } from "./fbxNodes";
-import { FbxObject, FbxScene, readFbxScene, realProperty, realsIn, wholeProperty } from "./fbxScene";
+import {
+	FbxObject,
+	FbxScene,
+	readFbxScene,
+	realProperty,
+	realsIn,
+	wholeProperty,
+} from "./fbxScene";
 import { FbxCluster, FbxGeometry, geometryOf, shapeOf, skinOf } from "./fbxMesh";
 import { FbxSurface, surfaceOf } from "./fbxMaterials";
 import { FbxModel, modelsOf } from "./fbxHierarchy";
@@ -40,7 +47,12 @@ interface FbxBuild {
 	morphs: MorphNode[];
 }
 
-function readChannels(bytes: Readonly<Span<uint8>>, build: FbxBuild, object: FbxObject, drawable: FbxDrawable): Result<void, string> {
+function readChannels(
+	bytes: Readonly<Span<uint8>>,
+	build: FbxBuild,
+	object: FbxObject,
+	drawable: FbxDrawable,
+): Result<void, string> {
 	const scene = build.scene;
 	const pointCount = (drawable.geometry.mesh.points.length as int32) / 3;
 	for (const deformer of object.sources) {
@@ -55,28 +67,48 @@ function readChannels(bytes: Readonly<Span<uint8>>, build: FbxBuild, object: Fbx
 			for (const target of slider.sources) {
 				const shape = scene.objects[target.object];
 				if (shape.kind != "Geometry" || shape.subtype != "Shape") { continue; }
-				if ((pointCount as int64) * (drawable.shapeCount + 1) * 3 > MOST_SHAPE_NUMBERS) { return Result.err("its shapes take more than 1 GiB"); }
+				if ((pointCount as int64) * (drawable.shapeCount + 1) * 3 > MOST_SHAPE_NUMBERS) {
+					return Result.err("its shapes take more than 1 GiB");
+				}
 				drawable.geometry.mesh.shapes.push(try shapeOf(bytes, shape, pointCount));
 				full.push(full.length < written.length ? written[full.length] : 100.0);
 				drawable.shapeCount++;
 			}
 			// Blender writes the percent beside the properties.
 			const field = childOf(slider.node, "DeformPercent");
-			const percent = realProperty(scene, slider, "DeformPercent", field === null || field.values.length == 0 ? 0.0 : field.values[0].real);
-			drawable.channels.push({ object: link.object, first: first, full: full, percent: percent });
+			const percent = realProperty(
+				scene,
+				slider,
+				"DeformPercent",
+				field === null || field.values.length == 0 ? 0.0 : field.values[0].real,
+			);
+			drawable.channels.push({
+				object: link.object,
+				first: first,
+				full: full,
+				percent: percent,
+			});
 		}
 	}
 	return Result.ok(null);
 }
 
-function drawableOf(bytes: Readonly<Span<uint8>>, build: FbxBuild, index: int32): Result<FbxDrawable, string> {
+function drawableOf(
+	bytes: Readonly<Span<uint8>>,
+	build: FbxBuild,
+	index: int32,
+): Result<FbxDrawable, string> {
 	const known = build.drawables.get(index);
 	if (known !== null) { return Result.ok(known); }
 	const object = build.scene.objects[index];
 	const geometry = geometryOf(bytes, object, build.document);
 	if (!geometry.ok) { return Result.err(`mesh "${object.name}": ${geometry.error}`); }
 	const drawable: FbxDrawable = {
-		geometry: geometry.value, clusters: [], channels: [], shapeCount: 0, meshes: new Map<string, int32>(),
+		geometry: geometry.value,
+		clusters: [],
+		channels: [],
+		shapeCount: 0,
+		meshes: new Map<string, int32>(),
 	};
 	build.drawables.set(index, drawable);
 	const clusters = skinOf(bytes, build.scene, object, geometry.value.mesh, build.document);
@@ -91,7 +123,10 @@ function plainSurface(build: FbxBuild): FbxSurface {
 	const known = build.plain;
 	if (known !== null) { return known; }
 	const surface: FbxSurface = {
-		material: build.document.material(PLAIN_MATERIAL), textured: false, normalMapped: false, place: UV_AS_WRITTEN,
+		material: build.document.material(PLAIN_MATERIAL),
+		textured: false,
+		normalMapped: false,
+		place: UV_AS_WRITTEN,
 		set: "", occluded: false, occlusionPlace: UV_AS_WRITTEN, occlusionSet: "",
 	};
 	build.plain = surface;
@@ -101,7 +136,9 @@ function plainSurface(build: FbxBuild): FbxSurface {
 function materialsOf(build: FbxBuild, model: FbxObject): int32[] {
 	const materials: int32[] = [];
 	for (const link of model.sources) {
-		if (link.property == "" && build.scene.objects[link.object].kind == "Material") { materials.push(link.object); }
+		if (link.property == "" && build.scene.objects[link.object].kind == "Material") {
+			materials.push(link.object);
+		}
 	}
 	return materials;
 }
@@ -114,9 +151,14 @@ function setNamed(drawable: FbxDrawable, name: string): int32 {
 	return 0;
 }
 
-// The document's mesh for a geometry drawn with a model's materials, or -1 when it holds no triangle.
+// The document's mesh for a geometry drawn with a model's materials, or -1 when it holds no
+// triangle.
 function meshOf(
-	bytes: Readonly<Span<uint8>>, build: FbxBuild, drawable: FbxDrawable, model: FbxObject, mirrored: boolean,
+	bytes: Readonly<Span<uint8>>,
+	build: FbxBuild,
+	drawable: FbxDrawable,
+	model: FbxObject,
+	mirrored: boolean,
 ): int32 {
 	const materials = materialsOf(build, model);
 	const key = `${mirrored} ${materials.join(" ")}`;
@@ -133,14 +175,26 @@ function meshOf(
 	}
 	const primitives: JsonValue[] = [];
 	for (const slot of order) {
-		const surface = slot < (materials.length as int32) ? knownSurface(bytes, build, materials[slot]) : plainSurface(build);
+		const surface =
+			slot < (materials.length as int32)
+				? knownSurface(bytes, build, materials[slot])
+				: plainSurface(build);
 		const look: PrimitiveLook = {
-			material: surface.material, place: surface.place, secondPlace: surface.occlusionPlace, textured: surface.textured,
-			uvSet: setNamed(drawable, surface.set), secondUvSet: surface.occluded ? setNamed(drawable, surface.occlusionSet) : -1,
+			material: surface.material,
+			place: surface.place,
+			secondPlace: surface.occlusionPlace,
+			textured: surface.textured,
+			uvSet: setNamed(drawable, surface.set),
+			secondUvSet: surface.occluded ? setNamed(drawable, surface.occlusionSet) : -1,
 			// The decoder makes no tangents for a mesh that morphs.
 			tangents: surface.normalMapped && drawable.shapeCount > 0, mirrored: mirrored,
 		};
-		const primitive = primitiveOf(build.document, drawable.geometry.mesh, facesOf.get(slot) ?? [], look);
+		const primitive = primitiveOf(
+			build.document,
+			drawable.geometry.mesh,
+			facesOf.get(slot) ?? [],
+			look,
+		);
 		if (primitive !== null) { primitives.push(primitive); }
 	}
 	const name = drawable.geometry.name == "" ? model.name : drawable.geometry.name;
@@ -167,7 +221,12 @@ function addWeights(build: FbxBuild, drawable: FbxDrawable, node: int32): void {
 
 // A mesh that its bones do not move: on the model's own node, or on one below it when the model's
 // geometry has a transform of its own.
-function addRigid(bytes: Readonly<Span<uint8>>, build: FbxBuild, drawable: FbxDrawable, model: FbxModel): void {
+function addRigid(
+	bytes: Readonly<Span<uint8>>,
+	build: FbxBuild,
+	drawable: FbxDrawable,
+	model: FbxModel,
+): void {
 	const object = build.scene.objects[model.object];
 	const own = geometryPose(build.scene, object);
 	const sign: float64 = model.mirrored ? -1.0 : 1.0;
@@ -192,24 +251,37 @@ function addRigid(bytes: Readonly<Span<uint8>>, build: FbxBuild, drawable: FbxDr
 
 function nonZero(scale: Real3): Real3 {
 	const least: float64 = 0.000001;
-	return real3(scale.x == 0.0 ? least : scale.x, scale.y == 0.0 ? least : scale.y, scale.z == 0.0 ? least : scale.z);
+	return real3(
+		scale.x == 0.0 ? least : scale.x,
+		scale.y == 0.0 ? least : scale.y,
+		scale.z == 0.0 ? least : scale.z,
+	);
 }
 
 function affineOf(pose: Pose): Affine { return placed(pose.position, pose.turn, pose.scale); }
 
-// From the geometry's points to the bone at the time it was bound (ufbx.c ufbxi_update_skin_cluster):
-// what the file says, else by where the bone and the model were, else by where they rest.
-function boundTo(build: FbxBuild, cluster: FbxCluster, bone: FbxModel, model: FbxModel, own: Affine): Affine {
+// From the geometry's points to the bone at the time it was bound (ufbx.c
+// ufbxi_update_skin_cluster): what the file says, else by where the bone and the model were, else
+// by where they rest.
+function boundTo(
+	build: FbxBuild,
+	cluster: FbxCluster,
+	bone: FbxModel,
+	model: FbxModel,
+	own: Affine,
+): Affine {
 	const written = cluster.fromBone;
 	if (written !== null && determinant(written) != 0.0) { return joined(written, own); }
 	const boundAt = cluster.boundAt;
 	// The file's matrix is in the scene's own space, below the root that converts it.
-	const back = undone(boundAt === null ? bone.world : joined(build.models[0].world, boundAt)) ?? undone(bone.world);
+	const back =
+		undone(boundAt === null ? bone.world : joined(build.models[0].world, boundAt)) ??
+		undone(bone.world);
 	return back === null ? own : joined(joined(back, model.world), own);
 }
 
-// The joint's node: the bone's, or an empty one under it when the skin holds the bone already, since
-// a skin names a node once.
+// The joint's node: the bone's, or an empty one under it when the skin holds the bone already,
+// since a skin names a node once.
 function jointNode(build: FbxBuild, bone: FbxModel, taken: int32[]): int32 {
 	if (!taken.includes(bone.outer)) { return bone.outer; }
 	const again = build.document.node(modelNode(`${build.scene.objects[bone.object].name}_joint`));
@@ -233,9 +305,14 @@ function pushMatrix(ref into: Vec<float32>, bound: Affine, joint: boolean, mesh:
 	pushColumn(into, scaled(bound.origin, joint ? -1.0 : 1.0), 1.0);
 }
 
-// A mesh its bones move. A joint's node hands on its reflection as any node does, so the matrix takes
-// it, and the mesh is turned inside out when the bones mirror it as it was bound.
-function addSkinned(bytes: Readonly<Span<uint8>>, build: FbxBuild, drawable: FbxDrawable, model: FbxModel): void {
+// A mesh its bones move. A joint's node hands on its reflection as any node does, so the matrix
+// takes it, and the mesh is turned inside out when the bones mirror it as it was bound.
+function addSkinned(
+	bytes: Readonly<Span<uint8>>,
+	build: FbxBuild,
+	drawable: FbxDrawable,
+	model: FbxModel,
+): void {
 	const object = build.scene.objects[model.object];
 	const own = affineOf(geometryPose(build.scene, object));
 	const bones: FbxModel[] = [];
@@ -269,19 +346,25 @@ function addSkinned(bytes: Readonly<Span<uint8>>, build: FbxBuild, drawable: Fbx
 }
 
 function noteAttribute(build: FbxBuild, object: FbxObject): void {
-	if (object.kind == "NodeAttribute" && object.subtype == "Light") { build.document.leaveOut("lights"); }
-	else if (object.kind == "NodeAttribute" && object.subtype == "Camera") { build.document.leaveOut("cameras"); }
-	else if (object.kind == "Geometry" && object.subtype != "Mesh" && object.subtype != "Shape") { build.document.leaveOut(`${object.subtype} geometry`); }
-	else if (object.kind == "Constraint") { build.document.leaveOut("constraints"); }
-	else if (object.kind == "Deformer" && object.subtype == "VertexCacheDeformer") { build.document.leaveOut("vertex caches"); }
+	if (object.kind == "NodeAttribute" && object.subtype == "Light") {
+		build.document.leaveOut("lights");
+	} else if (object.kind == "NodeAttribute" && object.subtype == "Camera") {
+		build.document.leaveOut("cameras");
+	} else if (object.kind == "Geometry" && object.subtype != "Mesh" && object.subtype != "Shape") {
+		build.document.leaveOut(`${object.subtype} geometry`);
+	} else if (object.kind == "Constraint") {
+		build.document.leaveOut("constraints");
+	} else if (object.kind == "Deformer" && object.subtype == "VertexCacheDeformer") {
+		build.document.leaveOut("vertex caches");
+	}
 }
 
 function isLodGroup(object: FbxObject): boolean {
 	return object.kind == "NodeAttribute" && object.subtype == "LodGroup";
 }
 
-// ufbx.h ufbx_lod_group: a group's children are its levels in order, with a threshold between two, a
-// percentage of the screen or a distance.
+// ufbx.h ufbx_lod_group: a group's children are its levels in order, with a threshold between two,
+// a percentage of the screen or a distance.
 function addLevels(build: FbxBuild, model: FbxModel): void {
 	const scene = build.scene;
 	if (model.children.length < 2) { return; }
@@ -313,7 +396,11 @@ function levelsAmong(scene: FbxScene, models: readonly FbxModel[]): boolean[] {
 	let names: Vec<string> = [];
 	for (const model of models) { names.push(scene.objects[model.object].name); }
 	for (const model of models) {
-		if (scene.objects[model.object].sources.some((link) => isLodGroup(scene.objects[link.object]))) {
+		if (
+			scene.objects[model.object].sources.some((link) =>
+				isLodGroup(scene.objects[link.object]),
+			)
+		) {
 			for (const child of model.children) { leveled[child] = true; }
 		}
 		for (const group of namedLevels(model.children, names)) {
@@ -323,7 +410,12 @@ function levelsAmong(scene: FbxScene, models: readonly FbxModel[]): boolean[] {
 	return leveled;
 }
 
-function addModel(bytes: Readonly<Span<uint8>>, build: FbxBuild, model: FbxModel, isLevel: boolean): Result<void, string> {
+function addModel(
+	bytes: Readonly<Span<uint8>>,
+	build: FbxBuild,
+	model: FbxModel,
+	isLevel: boolean,
+): Result<void, string> {
 	const object = build.scene.objects[model.object];
 	const hidden = !isLevel && realProperty(build.scene, object, "Visibility", 1.0) == 0.0;
 	for (const link of object.sources) {
@@ -344,9 +436,14 @@ function readModel(bytes: Readonly<Span<uint8>>, document: ModelDocument): Resul
 	const models = try modelsOf(scene, document, (object: int32): boolean => moved.has(object));
 	const build: FbxBuild = {
 		scene: scene, document: document, models: models, modelOf: new Map<int32, int32>(),
-		drawables: new Map<int32, FbxDrawable>(), surfaces: new Map<int32, FbxSurface>(), plain: null, morphs: [],
+		drawables: new Map<int32, FbxDrawable>(),
+		surfaces: new Map<int32, FbxSurface>(),
+		plain: null,
+		morphs: [],
 	};
-	for (let at = 0; at < (models.length as int32); at++) { build.modelOf.set(models[at].object, at); }
+	for (let at = 0; at < (models.length as int32); at++) {
+		build.modelOf.set(models[at].object, at);
+	}
 	for (const object of scene.objects) { noteAttribute(build, object); }
 	const leveled = levelsAmong(scene, models);
 	for (let at = 0; at < (models.length as int32); at++) {
