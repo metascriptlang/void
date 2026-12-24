@@ -27,7 +27,7 @@ function assignBinary(op: AssignOp): BinaryOp {
 		AssignOp.Mul => BinaryOp.Mul,
 		AssignOp.Div => BinaryOp.Div,
 		AssignOp.Mod => BinaryOp.Mod,
-		_ => BinaryOp.Add,
+		AssignOp.Set | AssignOp.Add | AssignOp.Increment => BinaryOp.Add,
 	};
 }
 
