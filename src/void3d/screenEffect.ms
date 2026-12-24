@@ -38,14 +38,26 @@ export struct ScreenEffect {
 	params: Vec<float32>;
 }
 
-// The mesh outline among an app's effects: those after it in the list are drawn over it. One not in
-// the list is drawn after them all and the Overlay phase. Drawn only while setOutlineBlend asks for it.
+// The renderer's own passes among an app's effects, drawn where the list has them and only while
+// setOutlineBlend or setBloom asks for them. Without a place in the list the outline is drawn after
+// every effect and the Overlay phase, and the bloom after every effect of its step.
 const OUTLINE_PROGRAM: int32 = -2;
+const BLOOM_PROGRAM: int32 = -3;
 export const OUTLINE_EFFECT: ScreenEffect =
 	{ program: OUTLINE_PROGRAM, step: EffectStep.AfterToneMap, params: [] };
+export const BLOOM_EFFECT: ScreenEffect =
+	{ program: BLOOM_PROGRAM, step: EffectStep.BeforeToneMap, params: [] };
 
 @inline export function isOutline(this effect: Readonly<ScreenEffect>): boolean {
 	return effect.program == OUTLINE_PROGRAM;
+}
+
+@inline export function isBloom(this effect: Readonly<ScreenEffect>): boolean {
+	return effect.program == BLOOM_PROGRAM;
+}
+
+@inline export function isOwnPass(this effect: Readonly<ScreenEffect>): boolean {
+	return effect.isOutline() || effect.isBloom();
 }
 
 const DEPTH_VIEW: uint32 = 2;

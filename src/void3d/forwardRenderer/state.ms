@@ -12,7 +12,7 @@ import { ScaledCopy } from "../screenFx";
 import { SkyPass } from "../sky";
 import { FxaaPass } from "../fxaa";
 import { AMBIENT_OCCLUSION_UNIFORM_LENGTH, AmbientOcclusion } from "../ambientOcclusion";
-import { EffectStep, FrameColours, ScreenEffect, isOutline } from "../screenEffect";
+import { EffectStep, FrameColours, ScreenEffect, isOwnPass } from "../screenEffect";
 import {
 	ForwardOutlineSettings,
 	ForwardOutlinePass,
@@ -205,7 +205,7 @@ export function fromCore(error: RendererError): ForwardError {
 
 export function effectsAt(this renderer: ForwardRenderer, step: EffectStep): int32 {
 	let count: int32 = 0;
-	for (const effect of renderer.effects) { if (effect.step == step && !effect.isOutline()) { count++; } }
+	for (const effect of renderer.effects) { if (effect.step == step && !effect.isOwnPass()) { count++; } }
 	return count;
 }
 

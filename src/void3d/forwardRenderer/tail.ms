@@ -11,7 +11,7 @@ import { ToneMapPass } from "../toneMap";
 import { Renderer, drawPhase, drawDecals, sceneDepthFormat } from "../renderer";
 import { ForwardOutlinePass } from "../forwardOutline";
 import {
-	EffectStep, FrameColours, drawEffect, handOn, isOutline, keptColors, nextColors,
+	EffectStep, FrameColours, drawEffect, handOn, isBloom, isOutline, keptColors, nextColors,
 } from "../screenEffect";
 import {
 	ForwardRenderer, FORWARD_LAYOUT, FORWARD_HDR_LAYOUT, SCREEN_CLEAR, litColours, screenTriangle,
@@ -98,6 +98,9 @@ export function drawTail(
 				drawEffects(renderer, EffectStep.BeforeToneMap, lit, depthView, null),
 			TailStage.ToneMap => {
 				if (toneMap === null) { unreachable; }
+				if (!renderer.effects.some((effect) => effect.isBloom())) {
+					toneMap.drawBloom(renderer.core, lit.at);
+				}
 				shown.colors[0] = shown.at.asColor(LoadAction.DontCare, SCREEN_CLEAR);
 				toneMap.draw(renderer.core, lit.at, shown.colors);
 			},
@@ -134,6 +137,11 @@ function drawEffects(
 		if (renderer.effects[i].step != step) { continue; }
 		if (renderer.effects[i].isOutline()) {
 			if (outline !== null) { mixOutline(renderer, outline); }
+			continue;
+		}
+		if (renderer.effects[i].isBloom()) {
+			const toneMap: ToneMapPass | null = renderer.toneMap;
+			if (toneMap !== null) { toneMap.drawBloom(renderer.core, frame.at); }
 			continue;
 		}
 		drawEffect(renderer.effects[i].program, renderer.effects[i].params, frame,

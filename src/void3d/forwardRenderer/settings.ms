@@ -5,7 +5,7 @@ import { SkyMode } from "../sky";
 import { FxaaPass } from "../fxaa";
 import { AMBIENT_OCCLUSION_BLOCKS, AmbientOcclusion } from "../ambientOcclusion";
 import { ScalableAoSettings, setSettings } from "../sao";
-import { EffectStep, ScreenEffect, effectRefusal, isOutline } from "../screenEffect";
+import { EffectStep, ScreenEffect, effectRefusal, isBloom, isOwnPass } from "../screenEffect";
 import { PixelFormat } from "../../gpu/door";
 import { RenderTarget } from "../../gpu/target";
 import {
@@ -100,9 +100,16 @@ function releaseSpares(renderer: ForwardRenderer): void {
 	}
 }
 
-function outlineRefusal(effect: Readonly<ScreenEffect>, outlined: boolean): string | null {
-	if (outlined) { return "is the outline, which the list holds already"; }
-	return effect.step == EffectStep.AfterToneMap ? null : "is the outline, which draws over the encoded colour";
+function ownPassRefusal(
+	renderer: ForwardRenderer, effect: Readonly<ScreenEffect>, before: Readonly<Span<ScreenEffect>>,
+): string | null {
+	const name: string = effect.isBloom() ? "is the bloom" : "is the outline";
+	for (const other of before) { if (other.program == effect.program) { return `${name}, which the list holds already`; } }
+	if (!effect.isBloom()) {
+		return effect.step == EffectStep.AfterToneMap ? null : `${name}, which draws over the encoded colour`;
+	}
+	if (renderer.toneMap === null) { return `${name}, which needs createHdr`; }
+	return effect.step == EffectStep.BeforeToneMap ? null : `${name}, which draws over the linear colour`;
 }
 
 function stopOnEffect(at: int32, why: string): void {
@@ -115,11 +122,9 @@ function stopOnEffect(at: int32, why: string): void {
 export function setEffects(renderer: ForwardRenderer, effects: Readonly<Span<ScreenEffect>>): void {
 	if (renderer.closed) { stopOnClosed("setEffects"); }
 	let kept: Vec<ScreenEffect> = [];
-	let outlined: boolean = false;
 	for (let i = 0; i < effects.length; i++) {
-		const why = effects[i].isOutline() ? outlineRefusal(effects[i], outlined)
+		const why = effects[i].isOwnPass() ? ownPassRefusal(renderer, effects[i], kept)
 			: effectRefusal(effects[i].program, effects[i].params.length as int32);
-		outlined = outlined || effects[i].isOutline();
 		if (why !== null) { stopOnEffect(i, why); }
 		kept.push({ ...effects[i], params: [...effects[i].params] });
 	}

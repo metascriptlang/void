@@ -14,7 +14,7 @@ import { Environment } from "../environment";
 import "../bloom";
 import { FxaaPass } from "../fxaa";
 import { AmbientOcclusion } from "../ambientOcclusion";
-import { EffectStep, isOutline, readsDepth } from "../screenEffect";
+import { EffectStep, isOwnPass, readsDepth } from "../screenEffect";
 import { ForwardOutlinePass } from "../forwardOutline";
 import { ToneMapPass, linearBackground, shownBackground } from "../toneMap";
 import {
@@ -257,7 +257,7 @@ function prepareTargets(
 
 function effectsReadDepth(renderer: ForwardRenderer): boolean {
 	for (let i = 0; i < renderer.effects.length; i++) {
-		if (!renderer.effects[i].isOutline() && readsDepth(renderer.effects[i].program)) { return true; }
+		if (!renderer.effects[i].isOwnPass() && readsDepth(renderer.effects[i].program)) { return true; }
 	}
 	return false;
 }

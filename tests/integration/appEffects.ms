@@ -18,11 +18,12 @@ import {
 import { Scene3D, Transform3D, addMeshNode, setAmbient, refresh, collectLights } from "../../src/void3d/scene";
 import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
-import { EffectStep, OUTLINE_EFFECT, ScreenEffect } from "../../src/void3d/screenEffect";
+import { BloomCompositeMode, BloomSettings } from "../../src/void3d/bloom";
+import { BLOOM_EFFECT, EffectStep, OUTLINE_EFFECT, ScreenEffect } from "../../src/void3d/screenEffect";
 import { ForwardOutlineSettings } from "../../src/void3d/forwardOutline";
 import {
 	ForwardRenderer, FORWARD_HDR_UNIFORM_LENGTH, FORWARD_OUTLINE_UNIFORM_LENGTH, closeForward,
-	renderFrame, setEffects, setFxaa, setOutlineBlend, setOutlineSettings, writeEffect,
+	renderFrame, setBloom, setEffects, setFxaa, setOutlineBlend, setOutlineSettings, writeEffect,
 } from "../../src/void3d/forwardRenderer";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
@@ -73,7 +74,7 @@ struct Stage {
 	fxaa: boolean;
 	outline: boolean;
 	object: string;
-	// The colour beside the object under a blue outline, "" for an outline too faint to look for.
+	// The colour beside the object, of a blue outline or of its bloom; "" when neither is looked for.
 	edge: string;
 }
 
@@ -114,7 +115,15 @@ const STAGES: Vec<Stage> = [
 	{ effects: [OUTLINE_EFFECT, AFTER], fxaa: false, outline: false, object: "green", edge: "" },
 	{ effects: [], fxaa: false, outline: false, object: "red", edge: "" },
 ];
+const PAINT_LIT: ScreenEffect = { ...PAINT, step: EffectStep.BeforeToneMap };
+// Drawn with bloom: what is painted after it leaves the glow of the red below.
+const BLOOM_STAGES: Vec<Stage> = [
+	{ effects: [PAINT_LIT], fxaa: false, outline: false, object: "cyan", edge: "cyan" },
+	{ effects: [PAINT_LIT, BLOOM_EFFECT], fxaa: true, outline: false, object: "cyan", edge: "cyan" },
+	{ effects: [BLOOM_EFFECT, PAINT_LIT], fxaa: false, outline: false, object: "cyan", edge: "red" },
+];
 const hdr: boolean = voidCaptureEnvInt("VOID_EFFECTS_HDR", 0) != 0;
+const stages: Vec<Stage> = hdr ? [...STAGES, ...BLOOM_STAGES] : STAGES;
 // 1 sets no effect, 2 keeps the first paint where the last stages write another.
 const control: int32 = voidCaptureEnvInt("VOID_EFFECTS_CONTROL", 0);
 const context: DrawContext = DrawContext.withUniformCapacity(
@@ -199,16 +208,22 @@ function colourAt(view: CameraView, point: Vec3, lit: int64 = LIT): string {
 function frame(): void {
 	const forward: ForwardRenderer | null = renderer;
 	if (forward === null) { unreachable; }
-	const asked: Stage = STAGES[stage];
+	const asked: Stage = stages[stage];
 	if (!rewritten) {
 		setEffects(forward, control == 1 ? [] : asked.effects);
+		if (hdr) {
+			setBloom(forward, stage < STAGES.length ? null : {
+				...BloomSettings.natural(), compositeMode: BloomCompositeMode.Additive, intensity: 0.4,
+			});
+		}
 		setFxaa(forward, asked.fxaa);
 		setOutlineBlend(forward, !asked.outline ? 0.0 : asked.edge == "" ? 0.01 : 0.4);
 		setOutlineSettings(forward, {
 			...ForwardOutlineSettings.defaults(), color: { x: 0.0, y: 0.0, z: 1.0, w: 1.0 }, pixelWidth: 8.0,
 		});
 	} else if (control != 2) {
-		writeEffect(forward, asked.effects.length - 1, [0.0, 0.0, 1.0, 1.0]);
+		const paint = asked.effects.findIndex((effect) => effect.program == paintProgram);
+		writeEffect(forward, paint as int32, [0.0, 0.0, 1.0, 1.0]);
 	}
 	if (refresh(scene, items) != 2) { fail("the scene lost a mesh"); }
 	if (!collectLights(scene, lights).ok) { unreachable; }
@@ -223,13 +238,13 @@ function frame(): void {
 	if (object != wanted) { fail(`the object is ${object}, not ${wanted}`); }
 	if (colourAt(view, vec3(0.0, 0.9, 0.0)) != "nothing") { fail("the background is not left alone"); }
 	const edge: string = colourAt(view, EDGE, OUTLINED);
-	if (asked.edge != "" && edge != asked.edge) { fail(`the edge is ${edge}, not ${asked.edge}`); }
+	if (asked.edge != "" && !rewritten && edge != asked.edge) { fail(`the edge is ${edge}, not ${asked.edge}`); }
 	if (overlay != "red") { fail(`the overlay is ${overlay}, not red`); }
 	console.log(`app effects: hdr ${hdr}, stage ${stage}, object ${object}, overlay ${overlay}`);
 	if (asked.object == "cyan" && !rewritten) { rewritten = true; return; }
 	rewritten = false;
 	stage++;
-	if (stage < STAGES.length) { return; }
+	if (stage < stages.length) { return; }
 	closeForward(forward);
 	console.log("PASS app effects: each in its step, over any number of passes, under the overlay");
 	voidCaptureExit(0);
