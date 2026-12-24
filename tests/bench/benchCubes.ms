@@ -23,15 +23,10 @@ import {
 	DOOR_STAT_UNIFORM_RING_BYTES, doorFrameStat,
 } from "../../src/gpu/doorGpu.ms";
 import { PresentMode, setPresentMode } from "../../src/host/window";
-import { RenderState } from "../../src/gpu/state";
-import { Material, Phase, pbrBlock } from "../../src/void3d/material";
-import { PbrResponseError } from "../../src/void3d/pbrResponse";
 import {
-	Program, ProgramKey, PBR_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	PBR_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
-import {
-	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMeshData, addMaterial,
-} from "../../src/void3d/draw";
+import { DrawContext, DrawItem, MeshId, MaterialId, addMeshData } from "../../src/void3d/draw";
 import { CameraView } from "../../src/void3d/camera";
 import { setCameraPosition } from "../../src/void3d/renderer";
 import {
@@ -46,9 +41,9 @@ import {
 } from "../../src/void3d/frameSteps";
 import { beginScreenPass } from "../../src/gpu/target";
 import { accepted } from "../harness/accepted";
-import { materialBlock } from "../harness/materialBlock";
 import { addSunToward } from "../harness/sun";
 import { median, windowMedian } from "./median";
+import { litMaterial, pbrMaterial } from "../harness/materials";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -155,19 +150,8 @@ function cuboid(half: Vec3): MeshId {
 
 // StandardMaterial::from(Color::WHITE): metallic 0, perceptual roughness 0.5.
 function whiteMaterial(): MaterialId {
-	const plain: boolean = env.get("BENCH_CUBES_MATERIAL") == "lit";
-	const key: ProgramKey = plain ? ProgramKey.of(Program.Lit) : ProgramKey.of(Program.Lit).withPbr();
-	const values: Result<Vec<float32>, PbrResponseError> = plain ?
-		Result.ok([4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]) :
-		pbrBlock(key, { metalness: 0.0, roughness: 0.5, occlusion: 1.0 });
-	if (!values.ok) { unreachable; }
-	const block = materialBlock(context, values.value);
-	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.keyed(key, RenderState.defaults(), Phase.Opaque),
-		uniforms: block,
-	});
-	if (added.ok) { return added.value; }
-	unreachable;
+	return env.get("BENCH_CUBES_MATERIAL") == "lit" ?
+		litMaterial(context) : pbrMaterial(context, 0.0, 0.5);
 }
 
 function addCube(mesh: MeshId, material: MaterialId, local: Transform3D): void {

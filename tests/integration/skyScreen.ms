@@ -1,18 +1,14 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec4, vec3, translation } from "../../src/math/math3d";
-import { RenderState, FilterMode } from "../../src/gpu/state";
+import { FilterMode } from "../../src/gpu/state";
 import { beginScreenPass } from "../../src/gpu/target";
 import { endPass, commit } from "../../src/gpu/door";
 import { Texture, TextureError } from "../../src/gpu/texture";
 import { MeshData, Rgba } from "../../src/void3d/meshData";
-import { Material, Phase, pbrBlock } from "../../src/void3d/material";
-import { PbrResponseError } from "../../src/void3d/pbrResponse";
 import {
-	Program, ProgramKey, PBR_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	PBR_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
-import {
-	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMeshData, addMaterial,
-} from "../../src/void3d/draw";
+import { DrawContext, DrawItem, MeshId, addMeshData } from "../../src/void3d/draw";
 import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
 import { attachEnvironment, markChanged, setCameraPosition } from "../../src/void3d/renderer";
 import { Environment, EnvironmentError } from "../../src/void3d/environment";
@@ -26,8 +22,8 @@ import {
 	voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
-import { materialBlock } from "../harness/materialBlock";
 import { addFacingSquare } from "../harness/squares";
+import { pbrMaterial } from "../harness/materials";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -66,20 +62,6 @@ function facingQuad(): MeshId {
 	return accepted(addMeshData(context, data), "a mesh");
 }
 
-function pbrMaterial(): MaterialId {
-	const key: ProgramKey = ProgramKey.of(Program.Lit).withPbr();
-	const values: Result<Vec<float32>, PbrResponseError> =
-		pbrBlock(key, { metalness: 0.0, roughness: 0.5, occlusion: 1.0 });
-	if (!values.ok) { unreachable; }
-	const block = materialBlock(context, values.value);
-	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.keyed(key, RenderState.defaults(), Phase.Opaque),
-		uniforms: block,
-	});
-	if (added.ok) { return added.value; }
-	unreachable;
-}
-
 function greyPanorama(): Texture {
 	const byte: uint32 = PANORAMA_BYTE as uint32;
 	const pixel: uint32 = 0xFF000000 | (byte << 16) | (byte << 8) | byte;
@@ -97,7 +79,8 @@ function init(): void {
 	}
 	gfxSetup();
 	items.push({
-		mesh: facingQuad(), material: pbrMaterial(), world: translation(0.0, 0.0, 0.0), order: 0,
+		mesh: facingQuad(), material: pbrMaterial(context, 0.0, 0.5),
+		world: translation(0.0, 0.0, 0.0), order: 0,
 	});
 	const made: Result<Environment, EnvironmentError> =
 		Environment.fromPanorama(greyPanorama(), 16, 32);

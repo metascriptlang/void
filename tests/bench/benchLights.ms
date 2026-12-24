@@ -22,18 +22,13 @@ import {
 } from "../../src/gpu/doorGpu.ms";
 import { startGpuPasses, readGpuPasses, printGpuPasses } from "./gpuPasses";
 import { PresentMode, setPresentMode } from "../../src/host/window";
-import { RenderState } from "../../src/gpu/state";
 import {
 	MeshData, MeshError, Rgba, addGeoSphere,
 } from "../../src/void3d/meshData";
-import { Material, Phase, pbrBlock } from "../../src/void3d/material";
-import { PbrResponseError } from "../../src/void3d/pbrResponse";
 import {
-	Program, ProgramKey, PBR_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	PBR_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
-import {
-	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMeshData, addMaterial,
-} from "../../src/void3d/draw";
+import { DrawContext, DrawItem, MeshId, MaterialId, addMeshData } from "../../src/void3d/draw";
 import { CameraView } from "../../src/void3d/camera";
 import { setCameraPosition, setCameraView } from "../../src/void3d/renderer";
 import { ClusterAssignment, ClusterError, assignLights } from "../../src/void3d/clusters";
@@ -50,8 +45,8 @@ import {
 } from "../../src/void3d/frameSteps";
 import { beginScreenPass } from "../../src/gpu/target";
 import { accepted } from "../harness/accepted";
-import { materialBlock } from "../harness/materialBlock";
 import { median, windowMedian } from "./median";
+import { pbrMaterial } from "../harness/materials";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -196,21 +191,6 @@ function upload(data: MeshData): MeshId {
 	return accepted(addMeshData(context, data), "a mesh");
 }
 
-// StandardMaterial: metallic 0, perceptual roughness 0.5; the base colour is the vertex colour.
-function standardMaterial(): MaterialId {
-	const key: ProgramKey = ProgramKey.of(Program.Lit).withPbr();
-	const values: Result<Vec<float32>, PbrResponseError> =
-		pbrBlock(key, { metalness: 0.0, roughness: 0.5, occlusion: 1.0 });
-	if (!values.ok) { unreachable; }
-	const block = materialBlock(context, values.value);
-	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.keyed(key, RenderState.defaults(), Phase.Opaque),
-		uniforms: block,
-	});
-	if (added.ok) { return added.value; }
-	unreachable;
-}
-
 function addMesh(mesh: MeshId, material: MaterialId, local: Transform3D): void {
 	const added: Result<NodeId3D, SceneError> =
 		addMeshNode(scene, scene.rootId(), local, mesh, material);
@@ -240,7 +220,8 @@ function lightPosition(i: int32): Vec3 {
 function init(): void {
 	gfxSetup();
 	if (GPU) { startGpuPasses("lights"); }
-	const material: MaterialId = standardMaterial();
+	// StandardMaterial: metallic 0, perceptual roughness 0.5; the base colour is the vertex colour.
+	const material: MaterialId = pbrMaterial(context, 0.0, 0.5);
 	addMesh(sphereMesh(), material, placed(vec3(0.0, 0.0, 0.0), identityQuat(), -1.0));
 	// StandardMaterial base_color DEEP_PINK, srgb (255, 20, 147).
 	const pink: Rgba = {
