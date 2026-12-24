@@ -1,3 +1,4 @@
+import { withDepth } from "../gpu/state";
 import { vec3 } from "../math/math3d";
 import { LowResView } from "../void3d/blit";
 import { Camera3D, CameraView, ProjectionKind } from "../void3d/camera";
@@ -5,7 +6,8 @@ import { DrawItem } from "../void3d/draw";
 import { Follow, FollowedPlace, defaults, followedPlace } from "../void3d/follower";
 import { MeshData, Rgba, addBox } from "../void3d/meshData";
 import {
-	NodeId3D, Scene3D, Transform3D, addGroup, addMeshNode, refresh, remove, rootId, setLocal, setVisible,
+	NodeId3D, Scene3D, Transform3D, addGroup, addMeshNode, refresh, remove, rootId, setLayers, setLocal,
+	setVisible,
 } from "../void3d/scene";
 import { contextOf, materialAt, meshAt } from "./drawHelpers";
 
@@ -43,7 +45,7 @@ function flatView(): CameraView {
 function placed(scene: Scene3D, node: NodeId3D, follow: Follow): FollowedPlace {
 	let items: Vec<DrawItem> = [];
 	const _synced = refresh(scene, items);
-	return scene.followedPlace(node, flatView(), BLIT, 40.0, 10.0, follow);
+	return scene.followedPlace(node, flatView(), BLIT, 1.0, 40.0, 10.0, follow);
 }
 
 function isAt(place: FollowedPlace, x: float32, y: float32): boolean {
@@ -60,11 +62,24 @@ test "a follower stands on the object, by the part of it the alignment names" {
 	assert isAt(above, 110.0, 30.0);
 }
 
-test "it snaps to whole pixels unless told not to" {
+test "a place is in the units of a 2D scene presented at another scale, and its size is too" {
+	const scene = boxScene();
+	const head = boxAt(scene, scene.rootId(), 3.0, 0.0);
+	const middle: Follow = { ...Follow.defaults(), alignX: 0.5, alignY: 1.0 };
+	const _seen = placed(scene, head, middle);
+	assert isAt(scene.followedPlace(head, flatView(), BLIT, 2.0, 40.0, 10.0, middle), 45.0, 15.0);
+}
+
+test "the point stands on a whole pixel, and the aligned node does unless told not to" {
 	const scene = boxScene();
 	const head = boxAt(scene, scene.rootId(), 3.04, 0.0);
-	assert isAt(placed(scene, head, Follow.defaults()), 130.0, 50.0);
-	assert isAt(placed(scene, head, { ...Follow.defaults(), pixelSnap: false }), 130.4, 50.0);
+	const middle: Follow = { ...Follow.defaults(), alignX: 0.5 };
+	const _seen = placed(scene, head, middle);
+	const odd = scene.followedPlace(head, flatView(), BLIT, 1.0, 41.0, 10.0, middle);
+	assert isAt(odd, 110.0, 50.0);
+	const loose = scene.followedPlace(
+		head, flatView(), BLIT, 1.0, 41.0, 10.0, { ...middle, pixelSnap: false });
+	assert isAt(loose, 109.5, 50.0);
 }
 
 test "it goes with an object past either plane, removed, or hidden when it follows that" {
@@ -81,6 +96,8 @@ test "it goes with an object past either plane, removed, or hidden when it follo
 		setLocal(scene, head, Transform3D.fromTranslation(vec3(0.0, 0.0, z as float32)));
 		assert !placed(scene, head, Follow.defaults()).shown;
 	}
+	setLocal(scene, head, Transform3D.fromTranslation(vec3(0.0, 0.0, -12.0)));
+	assert placed(scene, head, { ...Follow.defaults(), depthBias: 2.0 }).shown;
 	const _count = remove(scene, head);
 	assert !placed(scene, head, Follow.defaults()).shown;
 }
@@ -96,5 +113,19 @@ test "a mesh in front hides it, and neither the object itself nor one behind doe
 	assert !placed(scene, head, cut).shown && placed(scene, head, Follow.defaults()).shown;
 	assert placed(scene, head, { ...cut, depthBias: 6.0 }).shown;
 	setVisible(scene, wall, false);
+	assert placed(scene, head, cut).shown;
+}
+
+test "what writes no depth, or is not on the camera's layers, hides nothing" {
+	const scene = boxScene();
+	const head = boxAt(scene, scene.rootId(), 0.0, 0.0);
+	const wall = boxAt(scene, scene.rootId(), 0.0, 5.0);
+	const cut: Follow = { ...Follow.defaults(), hideBehind: true };
+	assert !placed(scene, head, cut).shown;
+	const solid = scene.context.materials[0].pass;
+	scene.context.materials[0].pass = solid.withDepth(false, solid.depthTest);
+	assert placed(scene, head, cut).shown;
+	scene.context.materials[0].pass = solid;
+	setLayers(scene, wall, 2);
 	assert placed(scene, head, cut).shown;
 }

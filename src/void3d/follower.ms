@@ -1,13 +1,14 @@
 // h2d.ObjectFollower: where a 2D node that follows a 3D one stands, such as a name over a head, and
 // whether it shows. The caller moves its own node there each frame, after the scene and the camera:
 //
-//     const at = scene.followedPlace(head, view, blit, name.width, name.height, follow);
+//     const at = scene.followedPlace(head, view, blit, dpiScale(), 80.0, 12.0, follow);
 //     name.setVisible(at.shown).setPosition(at.x, at.y);
 
 import { Vec3, vec3 } from "../math/math3d";
 import { LowResView } from "./blit";
 import { CameraView } from "./camera";
 import { NodeFlag, NodeId3D, Scene3D, isLive, worldOf } from "./scene";
+import { activeLayers } from "./scene/cameras";
 import { coveredBefore } from "./pick";
 import { Ray } from "./ray";
 
@@ -22,14 +23,16 @@ export struct Follow {
 	pixelSnap: boolean;
 	// Hidden when the object or a node above it is.
 	followVisibility: boolean;
-	// Hidden while a mesh that is no part of the object covers the point, `depthBias` world units
-	// nearer or more. The whole node goes, since a 2D frame has no depth to cut it by.
+	// Hidden while a mesh that writes depth and is no part of the object covers the point,
+	// `depthBias` world units nearer or more.
+	// PENDING3D: follower-hides-whole
 	hideBehind: boolean;
+	// Also how much nearer the point is taken to be where the near and far planes hide it.
 	depthBias: float32;
 }
 
 export struct FollowedPlace {
-	// Framebuffer pixels from the top left, the node's own top left corner.
+	// The node's own top left corner, in units of the 2D scene from its top left.
 	x: float32;
 	y: float32;
 	shown: boolean;
@@ -51,11 +54,12 @@ function visibleWithParents(scene: Scene3D, object: NodeId3D): boolean {
 	return true;
 }
 
-// `width` and `height` are the 2D node's own size, which the alignment needs. An object that was
-// removed shows nothing.
+// `width` and `height` are the 2D node's own size, which the alignment needs, and `pixelsPerUnit`
+// the scale its scene is presented at.
+// PENDING3D: follower-hides-removed
 export function followedPlace(
-	this scene: Scene3D, object: NodeId3D, view: CameraView, blit: LowResView, width: float32,
-	height: float32, follow: Follow,
+	this scene: Scene3D, object: NodeId3D, view: CameraView, blit: LowResView,
+	pixelsPerUnit: float32, width: float32, height: float32, follow: Follow,
 ): FollowedPlace {
 	if (!scene.isLive(object)) { return { x: 0.0, y: 0.0, shown: false }; }
 	const world = scene.worldOf(object);
@@ -65,18 +69,20 @@ export function followedPlace(
 		view.basis.right.scaled(follow.offset.x) + view.basis.up.scaled(follow.offset.y) +
 		view.basis.forward.scaled(follow.offset.z));
 	const pixel: Vec3 = view.project(point, blit, true);
-	const x: float32 = pixel.x - width * follow.alignX;
-	const y: float32 = pixel.y - height * follow.alignY;
-	let shown: boolean = pixel.z >= 0.0 && pixel.z <= 1.0 &&
+	const x: float64 = Math.round(pixel.x) - width * pixelsPerUnit * follow.alignX;
+	const y: float64 = Math.round(pixel.y) - height * pixelsPerUnit * follow.alignY;
+	const nearer: Vec3 = point + (view.eye - point).normalized().scaled(follow.depthBias);
+	const depth: float32 = view.project(nearer, blit, true).z;
+	let shown: boolean = depth >= 0.0 && depth <= 1.0 &&
 		(!follow.followVisibility || visibleWithParents(scene, object));
 	if (shown && follow.hideBehind) {
 		const ray: Ray = view.rayFromScreen(pixel.x, pixel.y, blit, true);
 		const reach: float32 = (point - ray.origin).length() - follow.depthBias;
-		const covered = coveredBefore(scene, ray, reach, object);
+		const covered = coveredBefore(scene, ray, reach, object, activeLayers(scene));
 		shown = !covered.ok || !covered.value;
 	}
 	return {
-		x: follow.pixelSnap ? Math.round(x) as float32 : x,
-		y: follow.pixelSnap ? Math.round(y) as float32 : y, shown,
+		x: ((follow.pixelSnap ? Math.round(x) : x) / pixelsPerUnit) as float32,
+		y: ((follow.pixelSnap ? Math.round(y) : y) / pixelsPerUnit) as float32, shown,
 	};
 }

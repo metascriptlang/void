@@ -122,10 +122,10 @@ export function pickEachOn(
 	return Result.ok(move hits);
 }
 
-// Whether a visible mesh, pickable or not, meets the ray before `reach`; `except` and what stands
-// under it do not count.
+// Whether a visible mesh that writes depth, pickable or not, meets the ray before `reach`; `except`
+// and what stands under it do not count.
 export function coveredBefore(
-	scene: Scene3D, ray: Ray, reach: float32, except: NodeId3D, layers: uint32 = DEFAULT_LAYERS,
+	scene: Scene3D, ray: Ray, reach: float32, except: NodeId3D, layers: uint32,
 ): Result<boolean, PickError> {
 	scene.requireOpen("coveredBefore");
 	const _synced: int32 = try syncForPick(scene);
@@ -136,13 +136,18 @@ export function coveredBefore(
 		const index: int32 = scene.stack[top];
 		if (index == except.index || !scene.flags[index].has(NodeFlag.Visible)) { continue; }
 		if (scene.nodes[index].kind == NodeKind.Mesh &&
-			layersTest(scene.nodes[index].layers, layers)) {
+			layersTest(scene.nodes[index].layers, layers) && writesDepth(scene, index)) {
 			const hit: MeshHit = try scene.nodeHit(index, ray);
 			if (hit.distance >= 0.0 && hit.distance < reach) { return Result.ok(true); }
 		}
 		top = scene.pushChildren(index, top);
 	}
 	return Result.ok(false);
+}
+
+function writesDepth(scene: Scene3D, index: int32): boolean {
+	const material = scene.meshes[scene.nodes[index].payload].material;
+	return scene.context.materials[material.index].pass.depthWrite;
 }
 
 function pickHitOf(this scene: Scene3D, owner: int32, mesh: int32, hit: MeshHit): PickHit {
