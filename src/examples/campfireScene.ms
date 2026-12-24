@@ -82,7 +82,6 @@ import {
 	Vec4,
 	vec3,
 	vec4,
-	Mat4,
 	eulerQuat,
 	quatBetween,
 	identity,
@@ -101,7 +100,6 @@ import {
 	Scene3D,
 	NodeId3D,
 	Transform3D,
-	SceneError,
 	LightError,
 	LightKind,
 	NodeKind,
@@ -149,11 +147,13 @@ import {
 	constant,
 	fromHeaps,
 	HEAPS_GRAVITY,
-	HeapsLoweringError,
 } from "../void3d/fromHeaps";
-import { ParticleSystem, ParticleSystemError, playSystem, updateSystem } from "../particles/system";
-import { ParticleSystemAsset } from "../particles/asset";
-import { ParticleWriter3D, ParticleWriteError, addParticleStream, writeParticleStream } from "../void3d/particleWriter";
+import { ParticleSystem, playSystem, updateSystem } from "../particles/system";
+import {
+	ParticleWriter3D,
+	addParticleStream,
+	writeParticleStream,
+} from "../void3d/particleWriter";
 
 const UNITS_ON_SHORT_SIDE: float32 = 20.0;
 const CAMERA_YAW: float32 = 0.785398;
@@ -267,6 +267,13 @@ struct Billboards {
 	meshes: Vec<MeshId>;
 }
 
+interface Emitter {
+	system: ParticleSystem;
+	height: float32;
+	node: NodeId3D;
+	stream: MeshId;
+}
+
 enum FrameShare {
 	Alone,
 	Shared,
@@ -324,14 +331,9 @@ let particlesWanted: boolean = false;
 let lookScheduleWanted: boolean = false;
 let groundSaturation: float32 = 0.0;
 let groundGreyOnCpu: boolean = false;
-let particleMaterial: MaterialId = NO_MATERIAL;
-let snow: ParticleSystem = systemOf(snowState(), SNOW_SEED);
-let embers: ParticleSystem = systemOf(emberState(), EMBER_SEED);
+const snow: Emitter = emitterOf(snowState(), SNOW_SEED, SNOW_HEIGHT);
+const embers: Emitter = emitterOf(emberState(), EMBER_SEED, EMBER_HEIGHT);
 let particleWriter: ParticleWriter3D = ParticleWriter3D.create();
-let snowNode: NodeId3D = NO_NODE_ID;
-let emberNode: NodeId3D = NO_NODE_ID;
-let snowMesh: MeshId = NO_MESH;
-let emberMesh: MeshId = NO_MESH;
 
 let grass: Billboards = Billboards.unmade();
 let flame: Billboards = Billboards.unmade();
@@ -397,15 +399,14 @@ function emberState(): EmitterState {
 	};
 }
 
-function systemOf(state: EmitterState, seed: uint32): ParticleSystem {
-	const asset: Result<ParticleSystemAsset, HeapsLoweringError> = fromHeaps(state);
+function emitterOf(state: EmitterState, seed: uint32, height: float32): Emitter {
+	const asset = fromHeaps(state);
 	if (!asset.ok) { unreachable; }
-	const made: Result<ParticleSystem, ParticleSystemError> =
-		ParticleSystem.create(asset.value, seed);
+	const made = ParticleSystem.create(asset.value, seed);
 	if (!made.ok) { unreachable; }
-	let sys: ParticleSystem = made.value;
-	sys.gravity = HEAPS_GRAVITY;
-	return sys;
+	let system: ParticleSystem = made.value;
+	system.gravity = HEAPS_GRAVITY;
+	return { system: system, height: height, node: NO_NODE_ID, stream: NO_MESH };
 }
 
 // The spike's look: outline and fog tuned on the campfire, palette off.
@@ -935,10 +936,9 @@ function setupDraws(): Result<int32, CampfireError> {
 	if (!flamePlaced.ok) { return Result.err(bailedAt("the flame node")); }
 	setName(tree, flamePlaced.value, "flame");
 	if (particlesWanted) {
-		const particles: Result<int32, ParticleSetupError> = setupParticles(root, state);
+		const particles = setupParticles(root, state);
 		if (!particles.ok) {
-			console.log("campfire: setupDraws bailed at the particles");
-			return Result.err(CampfireError.SetupRefused);
+			return Result.err(bailedAt(`the particles, ${particles.error.toString()}`));
 		}
 	}
 	const animated: Result<int32, AnimationError> = setupAnimations();
@@ -1000,59 +1000,65 @@ enum ParticleSetupError {
 	EmitterRefused,
 }
 
-function setupParticles(root: NodeId3D, state: RenderState): Result<int32, ParticleSetupError> {
-	const particleAdded: Result<MaterialId, MaterialError> =
-		addMaterial(context,
-			Material.keyed(ProgramKey.of(Program.Particle).withCutout(), state, Phase.Opaque));
-	if (!particleAdded.ok) { return Result.err(ParticleSetupError.MaterialRefused); }
-	particleMaterial = particleAdded.value;
-	const snowStream: Result<MeshId, ParticleWriteError> = addParticleStream(context, snow);
-	const emberStream: Result<MeshId, ParticleWriteError> = addParticleStream(context, embers);
-	if (!snowStream.ok || !emberStream.ok) { return Result.err(ParticleSetupError.StreamRefused); }
-	snowMesh = snowStream.value;
-	emberMesh = emberStream.value;
-	const snowPlaced: Result<NodeId3D, SceneError> = addMeshNode(
-		tree,
-		root,
-		Transform3D.fromTranslation(vec3(0.0, SNOW_HEIGHT, 0.0)),
-		snowMesh,
-		particleMaterial,
-	);
-	const emberPlaced: Result<NodeId3D, SceneError> = addMeshNode(
-		tree,
-		root,
-		Transform3D.fromTranslation(vec3(0.0, EMBER_HEIGHT, 0.0)),
-		emberMesh,
-		particleMaterial,
-	);
-	if (!snowPlaced.ok || !emberPlaced.ok) { return Result.err(ParticleSetupError.NodeRefused); }
-	snowNode = snowPlaced.value;
-	emberNode = emberPlaced.value;
-	const _synced: int32 = syncWorld(tree);
-	const snowWorld: Result<Mat4, SceneError> = tree.worldOf(snowNode);
-	const emberWorld: Result<Mat4, SceneError> = tree.worldOf(emberNode);
-	if (!snowWorld.ok || !emberWorld.ok) { return Result.err(ParticleSetupError.NodeRefused); }
-	playSystem(snow, snowWorld.value);
-	playSystem(embers, emberWorld.value);
-	for (let i = 0; i < PARTICLE_WARMUP_STEPS; i++) {
-		if (!advanceEmitter(snow, snowNode)) {
-			return Result.err(ParticleSetupError.EmitterRefused);
-		}
-		if (!advanceEmitter(embers, emberNode)) {
+function addStream(this emitter: Emitter): Result<void, ParticleSetupError> {
+	const added = addParticleStream(context, emitter.system);
+	if (!added.ok) { return Result.err(ParticleSetupError.StreamRefused); }
+	emitter.stream = added.value;
+	return Result.ok(null);
+}
+
+function place(
+	this emitter: Emitter,
+	root: NodeId3D,
+	material: MaterialId,
+): Result<void, ParticleSetupError> {
+	const at = Transform3D.fromTranslation(vec3(0.0, emitter.height, 0.0));
+	const placed = addMeshNode(tree, root, at, emitter.stream, material);
+	if (!placed.ok) { return Result.err(ParticleSetupError.NodeRefused); }
+	emitter.node = placed.value;
+	return Result.ok(null);
+}
+
+function play(this emitter: Emitter): Result<void, ParticleSetupError> {
+	const world = tree.worldOf(emitter.node);
+	if (!world.ok) { return Result.err(ParticleSetupError.NodeRefused); }
+	playSystem(emitter.system, world.value);
+	return Result.ok(null);
+}
+
+function advance(this emitter: Emitter): boolean {
+	const world = tree.worldOf(emitter.node);
+	return world.ok && updateSystem(emitter.system, PARTICLE_STEP, world.value).ok;
+}
+
+function draw(this emitter: Emitter): boolean {
+	return writeParticleStream(
+		context, emitter.stream, particleWriter, emitter.system,
+		vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0),
+	).ok;
+}
+
+function setupParticles(root: NodeId3D, state: RenderState): Result<void, ParticleSetupError> {
+	const key = ProgramKey.of(Program.Particle).withCutout();
+	const material = addMaterial(context, Material.keyed(key, state, Phase.Opaque));
+	if (!material.ok) { return Result.err(ParticleSetupError.MaterialRefused); }
+	try snow.addStream();
+	try embers.addStream();
+	try snow.place(root, material.value);
+	try embers.place(root, material.value);
+	const _synced = syncWorld(tree);
+	try snow.play();
+	try embers.play();
+	for (let step = 0; step < PARTICLE_WARMUP_STEPS; step++) {
+		if (!snow.advance() || !embers.advance()) {
 			return Result.err(ParticleSetupError.EmitterRefused);
 		}
 	}
-	return Result.ok(2);
+	return Result.ok(null);
 }
 
-function advanceEmitter(ref emitter: ParticleSystem, node: NodeId3D): boolean {
-	const world: Result<Mat4, SceneError> = tree.worldOf(node);
-	if (!world.ok) { return false; }
-	return updateSystem(emitter, PARTICLE_STEP, world.value).ok;
-}
-
-function drawEmitter(ref emitter: ParticleSystem, mesh: MeshId): boolean {
-	return writeParticleStream(context, mesh, particleWriter, emitter, vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0)).ok;
+function stepParticles(): boolean {
+	return snow.advance() && embers.advance() && snow.draw() && embers.draw();
 }
 
 function applyLookSchedule(): void {
@@ -1328,16 +1334,9 @@ function stepScene(): boolean {
 		console.log(`campfire: the lights were refused, ${lit.error.toString()}`);
 		return false;
 	}
-	if (particlesWanted) {
-		const stepped: boolean =
-			advanceEmitter(snow, snowNode) && advanceEmitter(embers, emberNode);
-		const drawn: boolean = stepped &&
-			drawEmitter(snow, snowMesh) &&
-			drawEmitter(embers, emberMesh);
-		if (!drawn) {
-			console.log("campfire: a particle emitter failed to step or draw");
-			return false;
-		}
+	if (particlesWanted && !stepParticles()) {
+		console.log("campfire: a particle emitter failed to step or draw");
+		return false;
 	}
 	return true;
 }
