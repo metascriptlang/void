@@ -9,7 +9,9 @@ import {
 import {
 	Program, ProgramKey, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 	MOVING_MATERIAL_UNIFORM_LENGTH, MOVING_DISSOLVE_THRESHOLD, movingBase, EMISSIVE_COLOR,
-	EMISSIVE_STRENGTH, MATERIAL_ALPHA_KILL, emissiveBase, withSkin,
+	EMISSIVE_STRENGTH, MATERIAL_ALPHA_KILL, MOVING_COLOR_KEY, MOVING_FLIPBOOK_COLUMNS,
+	MOVING_FLIPBOOK_FRAMES, MOVING_FLIPBOOK_LOOP, MOVING_FLIPBOOK_ROWS, MOVING_FLIPBOOK_START_FRAME,
+	emissiveBase, withSkin,
 } from "../../src/void3d/gpu3d";
 import {
 	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMeshData, addMaterial,
@@ -79,6 +81,13 @@ enum Case {
 	// An unlit textured ground that receives (Heaps' Shadow on an unlit pass); 17 at half opacity.
 	UnlitGround,
 	UnlitGroundHalf,
+	// A card showing frame 1 of a two-frame sheet, whose left texel is transparent, frame 0 being
+	// solid.
+	FlipbookCard,
+	LitFlipbookCard,
+	// A card with no cutout, whose left texel is its colour key.
+	KeyedCard,
+	LitKeyedCard,
 }
 
 const WIDTH: int32 = 320;
@@ -95,6 +104,7 @@ const TO_LIGHT: Vec3 = { x: 1.0, y: 2.0, z: 0.0 };
 const SHADOW_SIZE: int32 = 512;
 const FRAMES: int32 = 3;
 const CARD_RED: uint32 = 0xFF0000FF;
+const CARD_GREEN: uint32 = 0xFF00FF00;
 const pixelArt: boolean = voidCaptureEnvInt("VOID_DIR_SHADOW_PIXEL_ART", 0) != 0;
 const shadowCase: Case = voidCaptureEnvInt("VOID_DIR_SHADOW_CASE", 0) as Case;
 const perspective: boolean = voidCaptureEnvInt("VOID_DIR_SHADOW_PERSPECTIVE", 0) != 0;
@@ -169,6 +179,12 @@ function horizontal(
 	const _placed = placedMesh(scene, Transform3D.identity(), mesh, made);
 }
 
+function placeCard(made: MaterialId, color: Rgba): void {
+	let mesh: MeshData = MeshData.withUvs();
+	addFloorSquare(mesh, CASTER_HALF, CASTER_HEIGHT, color);
+	const _placed = placedMesh(scene, Transform3D.identity(), mesh, made);
+}
+
 // A LitTextured caster whose noise is low on its left half: a dissolve at 0.5 removes that half.
 function dissolvingCaster(): void {
 	const lit: ProgramKey = ProgramKey.of(Program.LitTextured);
@@ -198,9 +214,7 @@ function dissolvingCaster(): void {
 	});
 	if (!added.ok) { fail(`the caster was refused: ${added.error.toString()}`); }
 	if (!added.ok) { return; }
-	let mesh: MeshData = MeshData.withUvs();
-	addFloorSquare(mesh, CASTER_HALF, CASTER_HEIGHT, RED);
-	const _placed = placedMesh(scene, Transform3D.identity(), mesh, added.value);
+	placeCard(added.value, RED);
 }
 
 // An unlit premultiplied card, whose base texture is a raw view because a context texture is
@@ -233,9 +247,46 @@ function premultipliedCard(): void {
 	});
 	if (!added.ok) { fail(`the card was refused: ${added.error.toString()}`); }
 	if (!added.ok) { return; }
-	let mesh: MeshData = MeshData.withUvs();
-	addFloorSquare(mesh, CASTER_HALF, CASTER_HEIGHT, WHITE);
-	const _placed = placedMesh(scene, Transform3D.identity(), mesh, added.value);
+	placeCard(added.value, WHITE);
+}
+
+function isSheetCard(): boolean {
+	return shadowCase == Case.FlipbookCard || shadowCase == Case.LitFlipbookCard || isKeyedCard();
+}
+
+function isKeyedCard(): boolean {
+	return shadowCase == Case.KeyedCard || shadowCase == Case.LitKeyedCard;
+}
+
+function sheetCard(): void {
+	const lit: boolean = shadowCase == Case.LitFlipbookCard || shadowCase == Case.LitKeyedCard;
+	const moving: ProgramKey =
+		ProgramKey.of(lit ? Program.LitTextured : Program.UnlitTextured).withUvTransform();
+	const key: ProgramKey = isKeyedCard() ? moving : moving.withCutout();
+	let values: Vec<float32> = movingDefaults(key);
+	if (lit) { values[0] = 4.0; }
+	const base: int32 = movingBase(key);
+	if (isKeyedCard()) {
+		values[base + MOVING_COLOR_KEY + 1] = 1.0;
+		values[base + MOVING_COLOR_KEY + 3] = 1.0;
+	} else {
+		values[MATERIAL_ALPHA_KILL] = 0.5;
+		values[base + MOVING_FLIPBOOK_COLUMNS] = 2.0;
+		values[base + MOVING_FLIPBOOK_ROWS] = 1.0;
+		values[base + MOVING_FLIPBOOK_FRAMES] = 2.0;
+		values[base + MOVING_FLIPBOOK_START_FRAME] = 1.0;
+		values[base + MOVING_FLIPBOOK_LOOP] = 1.0;
+	}
+	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
+		...Material.keyed(key, RenderState.defaults(), Phase.Opaque)
+			.withShadows(ShadowCasting.On, false),
+		texture: texelRow(context, isKeyedCard() ?
+			[CARD_GREEN, CARD_RED] : [CARD_RED, CARD_RED, 0x00000000, CARD_RED]),
+		uniforms: materialBlock(context, values),
+	});
+	if (!added.ok) { fail(`the sheet card was refused: ${added.error.toString()}`); }
+	if (!added.ok) { return; }
+	placeCard(added.value, WHITE);
 }
 
 function isUnlitGround(): boolean {
@@ -343,6 +394,10 @@ function init(): void {
 		Case.SkinWide => ShadowCasting.On,
 		Case.UnlitGround => ShadowCasting.On,
 		Case.UnlitGroundHalf => ShadowCasting.On,
+		Case.FlipbookCard => ShadowCasting.On,
+		Case.LitFlipbookCard => ShadowCasting.On,
+		Case.KeyedCard => ShadowCasting.On,
+		Case.LitKeyedCard => ShadowCasting.On,
 	};
 	if (skinControl < 0 || skinControl > 2 || (!isSkin() && skinControl != 0)) {
 		fail("unknown skin control");
@@ -361,6 +416,8 @@ function init(): void {
 		dissolvingCaster();
 	} else if (isCard()) {
 		premultipliedCard();
+	} else if (isSheetCard()) {
+		sheetCard();
 	} else {
 		const culling: ShadowCulling =
 			shadowCase == Case.BackFaceBothSides ? ShadowCulling.None : ShadowCulling.Main;
@@ -439,7 +496,7 @@ function checkSkins(view: CameraView): void {
 function check(view: CameraView): void {
 	if (isSkin()) { checkSkins(view); return; }
 	if (shadowCase == Case.Dissolve || shadowCase == Case.DissolveControl ||
-		shadowCase == Case.DissolveEmissive || isCard()) {
+		shadowCase == Case.DissolveEmissive || isCard() || isSheetCard()) {
 		checkDissolve(view);
 		return;
 	}

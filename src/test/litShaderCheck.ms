@@ -30,6 +30,7 @@ import {
 	colorKeyed,
 	distanceFade,
 	flipbookBlend,
+	flipbookCells,
 	flipbookFrames,
 	flipbookUvs,
 	litVs,
@@ -387,6 +388,18 @@ test "a flipbook reads the frame its speed reached, row by row, and mixes in the
 	const wrapped = flipbookUvs(middle(), flipbookGrid(), looping, 2.25);
 	assert nearUv(wrapped.xy, vec2f(0.25, 0.25)) && nearUv(wrapped.zw, vec2f(0.75, 0.25)),
 		"frames wrap past the last frame";
+}
+
+test "a flipbook of 3 columns wraps at its last frame and counts back before its start" {
+	const grid = vec4f(3.0, 4.0, 12.0, 1.0);
+	const looping = vec4f(0.0, 0.0, 1.0, 0.0);
+	const cellAt = (time: float32): Vec4f => flipbookCells(grid, looping, time);
+	assert nearUv(cellAt(12.0).xy, vec2f(0.0, 0.0)) && nearUv(cellAt(11.0).zw, vec2f(0.0, 0.0)), "frame 12 is frame 0";
+	assert nearUv(cellAt(3.0).xy, vec2f(0.0, 0.25)) && nearUv(cellAt(2.0).zw, vec2f(0.0, 0.25)), "frame 3 opens row 1";
+	assert nearUv(cellAt(11.0).xy, vec2f(2.0 / 3.0, 0.75)), "frame 11 is the last cell";
+	assert nearUv(cellAt(-1.0).xy, vec2f(2.0 / 3.0, 0.75)) && nearUv(cellAt(-1.0).zw, vec2f(0.0, 0.0)),
+		"the frame before the start is the last one";
+	assert nearUv(cellAt(-12.0).xy, vec2f(0.0, 0.0)), "a whole loop before the start is frame 0";
 }
 
 test "a flipbook that does not loop holds its last frame, and starts at its start frame and time" {

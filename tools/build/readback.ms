@@ -119,7 +119,7 @@ function dirShadow(): Run[] {
 		runs.push(refused(["no shadow under the caster"], env(preset, "1", more)));
 	};
 	for (const preset of ["0", "1"]) {
-		for (const shadowCase of ["0", "2", "3", "4", "5", "6", "8", "9", "14", "15", "16", "17"]) {
+		for (const shadowCase of ["0", "2", "3", "4", "5", "6", "8", "9", "14", "15", "16", "17", "18", "19", "20", "21"]) {
 			casts(preset, shadowCase);
 		}
 		for (const skinned of ["14", "15"]) {

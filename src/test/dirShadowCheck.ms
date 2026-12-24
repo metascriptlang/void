@@ -24,6 +24,8 @@ import {
 	BILLBOARD_UNIFORM_SLOT,
 	BILLBOARD_UNIFORM_LENGTH,
 	MOVING_MATERIAL_UNIFORM_LENGTH,
+	MOVING_COLOR_KEY,
+	movingBase,
 	CLUSTER_SCENE_VIEWS,
 } from "../void3d/gpu3d";
 import { RenderState, Face } from "../gpu/state";
@@ -36,6 +38,7 @@ import {
 	UniformBlock,
 	withShadowCulling,
 	shadowFace,
+	movingDefaults,
 } from "../void3d/material";
 import {
 	DrawContext,
@@ -47,6 +50,7 @@ import {
 	addMaterial,
 	reserveUniforms,
 	releaseUniforms,
+	writeUniforms,
 } from "../void3d/draw";
 import { UniformError } from "../void3d/uniformPool";
 import { materialUniformFloats, uniformFloatsFor } from "../void3d/uniformBudget";
@@ -399,6 +403,26 @@ test "castsAll keys each material once, counts every caster, and rereads a chang
 	assert recounted.ok && recounted.value == 4;
 	assert map.value.cast.keys[lit.index] == castAs(textured);
 	assert map.value.cast.keys[later.index] == castAs(ProgramKey.of(Program.UnlitTextured));
+}
+
+test "a colour key cuts the shadow of a material that cuts no alpha" {
+	const context: DrawContext = DrawContext.withUniformCapacity(
+		DIR_SHADOW_UNIFORM_LENGTH + MOVING_MATERIAL_UNIFORM_LENGTH,
+	);
+	const map: Result<DirShadowMap, ShadowError> = DirShadowMap.create(context, 64);
+	const block: Result<UniformBlock, UniformError> =
+		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MOVING_MATERIAL_UNIFORM_LENGTH);
+	assert map.ok && block.ok;
+	if (!map.ok || !block.ok) { return; }
+	const moving: ProgramKey = ProgramKey.of(Program.LitTextured).withUvTransform();
+	const made: MaterialId = castingMaterial(context, moving, block.value);
+	const items: Vec<DrawItem> = [itemOf(context, made)];
+	let values: Vec<float32> = movingDefaults(moving);
+	assert writeUniforms(context, block.value, values).ok && map.value.castsAll(items).ok;
+	assert map.value.cast.keyFor(items[0]) == castAs(moving) && !castAs(moving).cutout;
+	values[movingBase(moving) + MOVING_COLOR_KEY + 3] = 1.0;
+	assert writeUniforms(context, block.value, values).ok && map.value.castsAll(items).ok;
+	assert map.value.cast.keyFor(items[0]) == castAs(moving.withCutout());
 }
 
 test "a frame with a shadow map refuses a caster with no shadow output before it writes" {
