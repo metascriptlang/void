@@ -1,3 +1,4 @@
+import { compileJobs } from "../webgpu/vulkan/warmPipelines.ms";
 import { exists, mkdir, writeFileBytes } from "std/fs";
 import {
 	KeptPipelines,
@@ -1452,6 +1453,22 @@ test "asked pipelines are all compiled while the drawing thread never turns its 
 	const started = performance.now();
 	while (device.renderPipelineWaits(last) && performance.now() - started < 10000) {}
 	assert !device.renderPipelineWaits(last);
+	assert validationErrorsAfterClose(device) == 0;
+}
+
+test "pipelines asked and polled one by one are compiled by one job at a time" {
+	const device = openDevice();
+	const shader = flatShader(device);
+	let last: int32 = 0;
+	let most: int32 = 0;
+	for (let i = 0; i < 8; i++) {
+		last = device.askRenderPipeline(flatDescriptor(shader, i % 2 == 0 ? 1 : 4));
+		const _waits: boolean = device.renderPipelineWaits(last);
+		most = Math.max(most, compileJobs()) as int32;
+	}
+	const started = performance.now();
+	while (device.renderPipelineWaits(last) && performance.now() - started < 10000) {}
+	assert !device.renderPipelineWaits(last) && most == 1;
 	assert validationErrorsAfterClose(device) == 0;
 }
 

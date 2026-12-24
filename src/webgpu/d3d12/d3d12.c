@@ -876,14 +876,19 @@ uint64_t dx12RenderPipelineWarm(uint32_t generation, uint64_t device, uint64_t s
 	const int32_t *elements, uint32_t elementCount, const int32_t *targets, uint32_t targetCount, const int32_t *words,
 	double depthBiasSlopeScale, double depthBiasClamp) {
 	ID3D12PipelineState *created = NULL;
-	atomic_fetch_add(&s_warming, 1);
 	if (atomic_load(&s_warmGeneration) == generation) {
 		HRESULT hr = renderPipelineMake(device, signature, vertex, vertexBytes, pixel, pixelBytes, elements, elementCount, targets, targetCount, words, depthBiasSlopeScale, depthBiasClamp, &created);
 		if (FAILED(hr)) created = NULL;
 	}
-	atomic_fetch_sub(&s_warming, 1);
 	return NATIVE(created);
 }
+
+int32_t dx12WarmBegin(void) {
+	uint32_t idle = 0;
+	return atomic_compare_exchange_strong(&s_warming, &idle, 1);
+}
+
+void dx12WarmEnd(void) { atomic_store(&s_warming, 0); }
 
 void dx12WarmStop(void) {
 	atomic_fetch_add(&s_warmGeneration, 1);

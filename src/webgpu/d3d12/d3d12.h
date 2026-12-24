@@ -77,7 +77,11 @@ uint32_t dx12WarmGeneration(void);
 // The pipeline dx12RenderPipelineCreate would make of the same words, on any thread: 0 when it
 // failed, or when dx12WarmStop came after `generation` was read.
 uint64_t dx12RenderPipelineWarm(uint32_t generation, uint64_t device, uint64_t signature, const uint8_t *vertex, uint64_t vertexBytes, const uint8_t *pixel, uint64_t pixelBytes, const int32_t *elements, uint32_t elementCount, const int32_t *targets, uint32_t targetCount, const int32_t *words, double depthBiasSlopeScale, double depthBiasClamp);
-// Returns once no thread is inside dx12RenderPipelineWarm; one that starts later makes nothing.
+// One job at a time compiles: dx12WarmBegin answers 0 while another has not reached its dx12WarmEnd.
+int32_t dx12WarmBegin(void);
+void dx12WarmEnd(void);
+// Returns once the job that compiles has ended, and so holds nothing of the device; what it had not
+// started yet it does not compile.
 void dx12WarmStop(void);
 int32_t dx12ComputePipelineCreate(uint64_t device, uint64_t signature, const uint8_t *compute, uint64_t computeBytes, uint64_t *pipeline);
 int32_t dx12RenderTargetView(uint64_t device, uint64_t resource, int32_t format, int32_t dimension, int32_t multisampled, uint32_t mip, uint32_t layer, uint64_t handle);

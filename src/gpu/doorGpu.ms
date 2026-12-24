@@ -2713,6 +2713,8 @@ import { frameEnd } from "./frameCommit";
 // The frame's end as the door's contract has it: submit, then the registered hooks and the present.
 export function doorCommit(): void {
 	doorSubmitFrame();
+	// What was asked while a job compiled, and nobody asks after.
+	device.startAskedPipelines();
 	frameEnd();
 }
 

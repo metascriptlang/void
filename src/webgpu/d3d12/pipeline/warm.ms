@@ -1,5 +1,7 @@
 import { Atomic } from "std/atomic";
-import { dx12Release, dx12RenderPipelineWarm, dx12WarmGeneration, dx12WarmStop } from "../d3d12.h";
+import {
+	dx12Release, dx12RenderPipelineWarm, dx12WarmBegin, dx12WarmEnd, dx12WarmGeneration, dx12WarmStop,
+} from "../d3d12.h";
 import { RenderWords } from "./create.ms";
 
 // What ID3D12Device::CreateGraphicsPipelineState reads, held by the thread that compiles it.
@@ -56,13 +58,14 @@ function warm(generation: uint32, ticket: int32, parts: Readonly<PipelineParts>)
 	if (dx12WarmGeneration() != generation) { dx12Release(slots[slot].made.exchange(0)); }
 }
 
-// One job for the batch, first asked first compiled (vulkan/warmPipelines.ms).
+// One job for the batch, first asked first compiled (vulkan/warmPipelines.ms), so tickets reach a slot in order.
 async function compileWaiting(): Promise<void> {
 	const generation = dx12WarmGeneration();
 	const batch = [...waiting];
 	waiting = [];
 	await spawn((): void => {
 		for (const asked of batch) { warm(generation, asked.ticket, asked.parts); }
+		dx12WarmEnd();
 	}, { move: [batch] });
 }
 
@@ -72,11 +75,12 @@ export function askPipeline(parts: PipelineParts): int32 {
 	return issued;
 }
 
+// While a job compiles, what waits is left for the next call.
 export function startAskedPipelines(): void {
-	if (waiting.length > 0) { compileWaiting(); }
+	if (waiting.length > 0 && dx12WarmBegin() != 0) { compileWaiting(); }
 }
 
-// Starts what nobody started yet, so a wait always ends.
+// Starts what nobody started yet, so a wait that asks again always ends.
 export function pipelineWaits(ticket: int32): boolean {
 	if (ticket <= givenUp) { return false; }
 	startAskedPipelines();
@@ -86,6 +90,12 @@ export function pipelineWaits(ticket: int32): boolean {
 // The pipeline `ticket` compiled, for the caller to own: 0 when there is none, or no longer.
 export function takePipeline(ticket: int32): uint64 {
 	if (ticket <= givenUp) { return 0; }
+	const queued = waiting.findIndex((asked) => asked.ticket == ticket);
+	if (queued >= 0) {
+		dx12Release(waiting[queued].parts.signature);
+		waiting.splice(queued, 1);
+		return 0;
+	}
 	const slot: int32 = ticket % TICKET_SLOTS;
 	if (slots[slot].newest.load() != ticket) { return 0; }
 	const made: uint64 = slots[slot].made.exchange(0);

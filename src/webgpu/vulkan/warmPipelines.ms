@@ -25,10 +25,13 @@ const TICKET_SLOTS: int32 = 256;
 
 struct TicketSlot { newest: Atomic<int32>; }
 
+struct CompileJobs { running: Atomic<int32>; }
+
 // The newest ticket compiled in each slot. One that a later ticket's slot covers reads as compiled, so its draw makes it in place.
 let compiled: TicketSlot[256];
 let givenUp: int32 = 0;
 let issued: int32 = 0;
+let jobs: CompileJobs;
 
 function warm(generation: uint32, words: Readonly<PipelineWords>): void {
 	vulkanRenderPipelineWarm(
@@ -69,6 +72,7 @@ async function compileWaiting(): Promise<void> {
 			warm(generation, asked.words);
 			compiled[asked.ticket % TICKET_SLOTS].newest.store(asked.ticket);
 		}
+		const _running: int32 = jobs.running.fetchSub(1);
 	}, { move: [batch] });
 }
 
@@ -78,11 +82,16 @@ export function askPipeline(words: PipelineWords): int32 {
 	return issued;
 }
 
+export function compileJobs(): int32 { return jobs.running.load(); }
+
+// While a job compiles, what waits is left for the next call, so tickets reach a slot in order.
 export function startAskedPipelines(): void {
-	if (waiting.length > 0) { compileWaiting(); }
+	if (waiting.length == 0 || compileJobs() > 0) { return; }
+	const _running: int32 = jobs.running.fetchAdd(1);
+	compileWaiting();
 }
 
-// Starts what nobody started yet, so a wait always ends.
+// Starts what nobody started yet, so a wait that asks again always ends.
 export function pipelineWaits(ticket: int32): boolean {
 	if (ticket <= givenUp) { return false; }
 	startAskedPipelines();
