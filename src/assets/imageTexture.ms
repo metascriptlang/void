@@ -238,8 +238,7 @@ export function textureOf(entry: ImageEntry, levels: ImageLevels): Result<Textur
 		if (!entry.hasContents()) { return Result.ok(null); }
 	}
 	texture.resize(entry.width, entry.height);
-	const filled = fill(entry, drawn.levels, texture);
-	if (!filled.ok) { return Result.err(filled.error); }
+	try fill(entry, drawn.levels, texture);
 	return Result.ok(drawn.clear ? null : texture);
 }
 

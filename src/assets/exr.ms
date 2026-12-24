@@ -165,9 +165,8 @@ export function decodeExr(bytes: Readonly<Span<uint8>>): Result<FloatPixels, str
 		const chunk = chunkOf(header, area);
 		if (chunk === null) { return Result.err("one of its blocks is larger than 1 GB"); }
 		if (chunk.words == 0) { continue; }
-		const words = unpacked(bytes[from..from + size], chunk, header.compression, curve);
-		if (!words.ok) { return Result.err(words.error); }
-		place(header, area, chunk, words.value, halves);
+		const words = try unpacked(bytes[from..from + size], chunk, header.compression, curve);
+		place(header, area, chunk, words, halves);
 	}
 	if (header.chroma) { unchroma(halves); }
 	if (header.grey) {
