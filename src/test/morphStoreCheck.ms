@@ -12,10 +12,13 @@ import { Program } from "../void3d/program";
 import { ProgramKey, withSkin } from "../void3d/gpu3d";
 import { PROGRAM_KEYS } from "../void3d/programTableData";
 import {
-	MorphDescriptor as ShaderDescriptor, MorphOffset, MorphWeight, MorphedVertex, VertexBindings,
-	morphVertex,
+	LitAttributes, LitKey, MorphDescriptor as ShaderDescriptor, MorphOffset, MorphWeight, MorphedVertex,
+	TexturedAttributes, VertexBindings, litTexturedVs, litVs, morphVertex, unlitTexturedVs,
 } from "../void3d/shader3d";
-import { Mat4x4f, Vec3f, Vec4f, mat4x4f, vec3f, vec4f } from "../shader/std";
+import {
+	pixelArtLitTexturedVs, pixelArtLitVs, pixelArtUnlitTexturedVs,
+} from "../void3d/pixelArt3d";
+import { Mat4x4f, Vec3f, Vec4f, length, mat4x4f, vec2f, vec3f, vec4f } from "../shader/std";
 
 function wave(seed: int32): float32 { return Math.sin((seed as float64) * 1.7) as float32; }
 
@@ -223,4 +226,42 @@ test "every mesh program has its morphed twin, so no stored morph is drawn at re
 		if (declared.has(bits | morphed)) { twins += 1; } else { missing.push(bits); }
 	}
 	assert missing.length == 0 && twins > 0;
+}
+
+test "every mesh vertex stage of both looks morphs, in the instance's place, and keeps its own colour" {
+	const data: MorphData = morphedStrip(6, 2, 3);
+	let store: MorphStore = MorphStore.empty();
+	const weights: Vec<float32> = [0.75, 0.5];
+	const at: int32 = described(store, data, stored(store, data).first, weights);
+	const b: VertexBindings = boundTo(store, 0);
+	const row = vec4f(1.0, 0.0, 0.0, 5.0);
+	const rows: Vec4f[] = [row, vec4f(0.0, 1.0, 0.0, 0.0), vec4f(0.0, 0.0, 1.0, 0.0)];
+	const colour = vec4f(0.25, 0.5, 0.75, 1.0);
+	const lit: LitAttributes = {
+		position: vec3f(1.0, 2.0, 3.0), normal: vec3f(0.0, 0.0, 1.0), color: colour, vertexIndex: 2 as uint32,
+		instanceRow0: rows[0], instanceRow1: rows[1], instanceRow2: rows[2],
+		instanceColor: vec4f(at as float32, 0.0, 0.0, 0.0),
+	};
+	const textured: TexturedAttributes = { ...lit, uv: vec2f(0.5, 0.5) };
+	const moved = morphVertex(b, at as float32, 2 as uint32,
+		{ position: lit.position, normal: lit.normal, tangent: vec3f(0.0) });
+	const placed = moved.position + vec3f(5.0, 0.0, 0.0);
+	assert length(moved.position - lit.position) > 0.01;
+	const still: LitKey = { pbr: false };
+	const key: LitKey = { morphed: true };
+	const stages = (k: LitKey): Vec3f[] => [
+		litVs(lit, b, k).worldPosition, litTexturedVs(textured, b, k).worldPosition,
+		unlitTexturedVs(textured, b, k).worldPosition, pixelArtLitVs(lit, b, k).worldPosition,
+		pixelArtLitTexturedVs(textured, b, k).worldPosition, pixelArtUnlitTexturedVs(textured, b, k).worldPosition,
+	];
+	for (const position of stages(key)) { assert length(position - placed) < 1e-4; }
+	for (const position of stages(still)) {
+		assert length(position - (lit.position + vec3f(5.0, 0.0, 0.0))) < 1e-4;
+	}
+	const colours: Vec4f[] = [
+		litVs(lit, b, key).baseColor, litTexturedVs(textured, b, key).baseColor,
+		unlitTexturedVs(textured, b, key).baseColor, pixelArtLitVs(lit, b, key).baseColor,
+		pixelArtLitTexturedVs(textured, b, key).baseColor, pixelArtUnlitTexturedVs(textured, b, key).baseColor,
+	];
+	for (const shown of colours) { assert shown.x == colour.x && shown.y == colour.y && shown.w == 1.0; }
 }

@@ -1115,7 +1115,7 @@ export struct VertexWorld {
 	normal: Vec3f;
 }
 
-function placedIn(matrix: Mat4x4f, shape: MorphedVertex): VertexWorld {
+export function placedIn(matrix: Mat4x4f, shape: MorphedVertex): VertexWorld {
 	return {
 		local: shape.position,
 		position: (matrix * vec4f(shape.position, 1.0)).xyz,

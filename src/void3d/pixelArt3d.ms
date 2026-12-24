@@ -94,6 +94,8 @@ import {
 	skinWorld,
 	handednessOf,
 	instanceWorld,
+	morphVertex,
+	placedIn,
 	litClusterOf,
 	litLightOf,
 	litTexelOf,
@@ -291,11 +293,16 @@ export function pixelArtLitVs(
 		matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
 		color = input.color;
 	}
-	const placed: VertexWorld = {
+	let placed: VertexWorld = {
 		local: input.position,
 		position: (matrix * vec4f(input.position, 1.0)).xyz,
 		normal: skinNormal(matrix, input.normal),
 	};
+	if (key.morphed) {
+		placed = placedIn(matrix, morphVertex(b, input.instanceColor.x, input.vertexIndex,
+			{ position: input.position, normal: input.normal, tangent: vec3f(0.0) }));
+		color = input.color;
+	}
 	const moved = hook(placed);
 	const clip = b.vertexParams.viewProj * vec4f(moved.position, 1.0);
 	return {
@@ -347,18 +354,27 @@ export function pixelArtLitTexturedVs(
 		matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
 		color = input.color;
 	}
-	const placed: VertexWorld = {
+	let tangent = vec3f(0.0);
+	if (key.normalMap) { tangent = input.tangent.xyz; }
+	let placed: VertexWorld = {
 		local: input.position,
 		position: (matrix * vec4f(input.position, 1.0)).xyz,
 		normal: skinNormal(matrix, input.normal),
 	};
+	if (key.morphed) {
+		const shape = morphVertex(b, input.instanceColor.x, input.vertexIndex,
+			{ position: input.position, normal: input.normal, tangent: tangent });
+		placed = placedIn(matrix, shape);
+		tangent = shape.tangent;
+		color = input.color;
+	}
 	const moved = hook(placed);
 	const clip = b.vertexParams.viewProj * vec4f(moved.position, 1.0);
 	return {
 		worldPosition: moved.position,
 		worldNormal: moved.normal,
 		worldTangent: vec4f(
-			upperLeft3x3(matrix) * input.tangent.xyz, input.tangent.w * handednessOf(matrix),
+			upperLeft3x3(matrix) * tangent, input.tangent.w * handednessOf(matrix),
 		),
 		surfaceUv: input.uv,
 		baseColor: color,
@@ -465,7 +481,23 @@ export function pixelArtUnlitTexturedVs(
 	b: VertexBindings,
 	key: LitKey,
 ): PixelArtUnlitTexturedVaryings {
-	if (key.skinned) {
+	if (key.morphed) {
+		let matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
+		if (key.skinned) {
+			matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
+		}
+		const placed = placedIn(matrix, morphVertex(b, input.instanceColor.x, input.vertexIndex,
+			{ position: input.position, normal: input.normal, tangent: vec3f(0.0) }));
+		const clip = b.vertexParams.viewProj * vec4f(placed.position, 1.0);
+		return {
+			worldNormal: placed.normal,
+			worldPosition: placed.position,
+			surfaceUv: input.uv,
+			baseColor: input.color,
+			depth01: clip.z,
+			clip: clip,
+		};
+	} else if (key.skinned) {
 		const matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
 		const world = matrix * vec4f(input.position, 1.0);
 		const clip = b.vertexParams.viewProj * world;
