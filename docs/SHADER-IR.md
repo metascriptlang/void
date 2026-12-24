@@ -94,7 +94,7 @@ program refuses one uniform declared at two bindings.
 
 - `DUMMY_SAMPLER_BINDING` (`-1`): GL has no fetch without a sampler, so a `textureLoad` texture
   that its stage samples through no sampler is paired with this binding, and the GL backend
-  binds a sampler of its own there (`src/webgpu/gl/backend.ms`). No other backend sees it.
+  binds a sampler of its own there (`src/webgpu/gl/applyBindings.ms`). No other backend sees it.
 - `NUM_WORKGROUPS_BINDING`: reserved, not yet in code. HLSL has no system value for
   `numWorkgroups` (`printHlsl` refuses it by name); when a compute program needs it on D3D11,
   the count arrives in a uniform at this binding, which the backend fills at dispatch (Tint's

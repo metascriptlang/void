@@ -280,7 +280,7 @@ array with `TypedArray.from({ length }, closure)`, one closure call per float (`
 - JS-WebGPU EditorTyping `present` fell from 19.86 to 5.99 ms.
 - JS-WebGPU goldens stayed equal to wasm, 123 of 123.
 
-WebGL2 already used `Float32Array.from(array)` (`typedOf`, `src/webgpu/gl/glCalls.jms`).
+WebGL2 already used `Float32Array.from(array)` (`typedOf`, `src/webgpu/gl/glCalls/bytes.jms`).
 
 **Where the remaining JS time goes.** Chrome's profiler sampled each page's first 4 s on the same tree,
 with identifiers kept (`VOID_JS_KEEP_NAMES=1 BENCH_PROFILE_MS=4000`). Shares are of busy time:
@@ -409,7 +409,7 @@ build, so that check read the wrong file. The earlier measurements keep their `f
   backend still emits that module whole; its top-level `process.argv` throws in a browser (compiler
   card `2026-10-22-js-comptime-only-import-emits-node-fs`). Every void3d page on JS needs that card
   before it runs in a browser. The WebGL2 run found one
-  Void bug: `oglTexSubImage` (`src/webgpu/gl/glCalls.jms`) handed `texSubImage2D` a `Uint8Array`
+  Void bug: `oglTexSubImage` (`src/webgpu/gl/glCalls/texture.jms`) handed `texSubImage2D` a `Uint8Array`
   for every pixel type, which WebGL2 refuses for `FLOAT` with `INVALID_OPERATION` (both
   `mixed/void3d*Target` scenes). It now takes the view emscripten's `heapObjectForWebGLType`
   (`src/lib/libwebgl.js`) picks for the wasm build.

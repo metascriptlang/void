@@ -326,7 +326,7 @@ Where it differs from Heaps, and why:
   closes. Buffers and textures take separate heaps, as Dawn's resource heap tier 1 kinds do
   (`GetResourceHeapKind` in `BufferD3D12.cpp` and `TextureD3D12.cpp`). Three differences:
   - The ranges inside a heap come from the offset allocator the Vulkan backend already has
-    (`OffsetAllocator` in `vulkan/memory.ms`), not a port of Dawn's `BuddyAllocator.cpp`, so a size
+    (`vulkan/memory/offsetAllocator.ms`), not a port of Dawn's `BuddyAllocator.cpp`, so a size
     is rounded to D3D12's 64 KB placement alignment and not to a power of two.
   - Dawn tracks which bytes of a resource were written and clears the rest at first use
     (`EnsureSubresourceContentInitialized` and `ClearTexture` in `TextureD3D12.cpp`). Void has no
@@ -731,7 +731,7 @@ from it (`~/metascript/.wt/traces/void-vulkan/vulkan-gpu-refs.md`):
   (`rendering_device.h:203-207`). At `getCurrentTexture` the frame's work so far is submitted with
   a fence and no wait; the caller's `submit` inside a frame rides the frame's last submit, made at
   present, which waits on the acquire, signals the present semaphore and the frame fence
-  (`src/webgpu/vulkan/queue.ms`). Mach submits once at present with no wait on the acquire.
+  (`src/webgpu/vulkan/queue/submit.ms`). Mach submits once at present with no wait on the acquire.
 - **Two of Dawn's workarounds for Qualcomm's drivers run on every device** (`PhysicalDeviceVk.cpp:1059-1074`
   @da6952f30), because they cost nothing where they are not needed and a device at hand can then test them: a compute
   pass behind a render pass gets a command buffer of its own (`queue.ms` `computeBuffer`), and a pass that draws

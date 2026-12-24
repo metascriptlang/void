@@ -875,7 +875,7 @@ For Windows, found by the audit and not the Mac's to change:
   message of `checkedDepthTexelCopy` (`types.ms`) instead of calling it.
 - Frame-path work that only a Windows probe can justify (`docs/GPU.md` "Beyond sokol on the frame
   path": each is built once a probe shows its cost): GL re-uploads every uniform block on every
-  dirty apply with no compare (`gl/backend.ms` `oglUniform4fv`); GL rebinds storage buffers and
+  dirty apply with no compare (`gl/applyBindings.ms` `oglUniform4fv`); GL rebinds storage buffers and
   images and detaches, re-attaches and checks its framebuffer on every pass, not only on a change;
   D3D11 compute clears and rebinds every view (`d3dCsClearViews`); D3D11 creates and releases 3D
   slice views every pass; D3D11 calls `ClearState` at every pass end.
@@ -1314,7 +1314,7 @@ in `tests/aborts/cases/webgpuDummyCases.ms` (`writeAfterRead`, `transientUnwritt
 The Mac verified Metal: `webgpuMetalCheck` passes, and every bench scene runs without a refusal.
 The gl and d3d11 edits are only type-checked on the Mac. Please run them on Windows:
 
-- gl (`gl/backend.ms` `writeBuffer`, `claimBufferCopy`): only a transient buffer, or a write from 0
+- gl (`gl/buffer.ms` `writeBuffer`, `claimBufferCopy`): only a transient buffer, or a write from 0
   over every byte ever written (`replacesWrittenBytes`), rotates the slot. Any other write is
   `glBufferSubData` in place, as Dawn's `QueueGL.cpp:99` writes it.
 - d3d11 (`createBuffer`, `writeBuffer`): a `COPY_DST` buffer that is not transient is now
@@ -1757,7 +1757,7 @@ Not done:
 - Textures stay committed (0.4 to 1.0 ms each at creation). Placing them needs a zero fill of each
   mip and layer of a reused range, and a placed render target needs a clear or discard first.
 - The Vulkan backend places buffers and textures in shared blocks (`vulkan/memory.ms`) and no code
-  there clears a reused range (read, `createBuffer` and `createImage` in `vulkan/resources.ms`; not
+  there clears a reused range (read, `vulkan/resources/buffer.ms` and `texture.ms`; not
   run), so a new Vulkan resource can show a destroyed one's bytes where D3D12 and Metal read zero.
 - An emptied heap is never released while the device lives; no measurement of an app that grows and
   shrinks. One GPU vendor. No memory measurement.
