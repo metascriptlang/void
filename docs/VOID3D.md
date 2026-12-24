@@ -6302,47 +6302,31 @@ Pinned by `saoCheck.ms` (the normal on every pixel of a tilted plane and beside 
 `litShaderCheck.ms` (the ambient takes it, the sun does not, the lower one holds) and on the GPU by
 `tests/integration/sao.ms`.
 
-### Screen-space reflections: what ports, traced (2026-10-31)
+### Screen-space reflections, as built (2026-12-24)
 
-Heaps' SSR (`h3d/shader/pbr/SSR.hx`, added with `h3d/shader/HZB.hx` in Heaps `5004e34e`, a port of
-Godot's) is three shaders the caller runs; the pbr `Renderer` only builds the depth pyramid
-(`Renderer.updateHZB`, `h3d/scene/pbr/Renderer.hx:267-310`) and never dispatches SSR, as it
-never runs SAO. The passes:
+`setSsr(renderer, settings)` (`src/void3d/ssr.ms`) is Heaps' `h3d.pass.SSR` (`h3d/pass/SSR.hx` and
+`h3d/shader/pbr/SSR.hx`, `h3d/shader/HZB.hx` at `61ac399b`, after Skyth's in Godot), drawn where its
+`end` runs, as the Forward step closes: over the lit colour and the decals, before the
+`BeforeToneMap` items. The field names, defaults and result are its own. A smooth surface shows
+the reflection in place of its colour, with no Fresnel term.
 
-1. `HZB`: a depth pyramid. Mip 0 is a copy of the depth; each further mip keeps the max (or min)
-   of the 2x2 texels under it, 3x3 at an odd edge, rendered one mip at a time into an R32F
-   target, ping-ponged through a copy because DX12 there cannot read one mip while writing
-   another.
-2. `SSR`: per pixel, rebuild the view position and the reflected ray from the depth, the normal
-   and the roughness targets, then march the ray through the pyramid (Hi-Z: step to the next cell
-   edge, go one mip down on a hit, one up on a miss, `stepCount` steps), reject a hit behind the
-   surface by `depthTolerance`, and weigh it by the hit normal facing the ray, a distance
-   confidence, a screen-edge margin and a fade on the ray length. It writes the HDR colour at
-   the hit and a mip level from the roughness cone (`roughness >= 0.7` writes nothing).
-3. `SSRFilter` blurs the reflection colour into its mips (a 7x7 Gaussian per mip, weighted by
-   the hit's validity), and `SSRResolve` reads that chain at the pixel's mip level.
+What differs in the making, and why the picture does not:
 
-What it reads, against what exists here:
+- **Fragment stages for its compute shader.** Every store of `SSR.main` but its debug drawing is to
+  the invocation's own pixel, so a pass with two colour outputs writes the same texels, and WebGL2
+  has no compute.
+- **The surfaces are drawn once more** (`mirrorSurfaces.ms`), where Heaps reads its G-buffer: the
+  pbr items smoother than 0.7, over the scene's depth, into an Rgba16f target of normals with the
+  roughness in `w`. Hide's own SSR draws its mask so (`hrt/prefab/rfx/SSR.hx` `drawMask` at
+  `691af124`), and Heaps' forward renderer its normals (`h3d/scene/fwd/Renderer.hx` `NormalPass`).
+  The other way was a second colour target in the lit pass, as the outline has: no pbr key has one,
+  so each of the pbr rows of `programKeys.txt` would have been printed twice, for every app.
+  In 8 bits a floor's normal is 0.32 degrees off, 10 pixels of a 1080 high frame in a mirror.
+- **Only an app that imports `ssr.ms` carries it**: the programs are linked on the stock rows as an
+  `appMaterial` family is, and the renderer asks through `reflectionHook.ms`.
 
-| Input | Heaps | Here |
-|---|---|---|
-| Depth | the scene depth | the stored, sampled depth of the decal pass |
-| Normal | the pbr G-buffer normal, world space | the outline MRT's world normal (`n * 0.5 + 0.5`), as SAO reads it |
-| Roughness | the pbr G-buffer's `.y` | not written per pixel; it would be one more MRT channel out of `shader3d/lit.ms` `litFs`, which the shader arc owns |
-| HDR colour | the lit frame | the HDR target |
-| Depth pyramid | R32F, rendered per mip | the door renders into one mip of a cube target only (`doorMakeCubeAttachmentView`); a 2D target has one mip. Float render targets stop on GLES (`webgpu/gl/texture.ms` refuses them until `EXT_color_buffer_float` is queried) |
-| Blurred colour chain read at a fractional mip | `getLod` with a mip-linear sampler | the sampled-mip path is the held mip decision |
-
-Heaps runs SSR as compute (`setLayout(8, 8, 1)`, two `RWTexture2D` stores). Every invocation
-stores only its own pixel outside the `DEBUG` drawing, so a fragment shader with two outputs
-gives the same result, and runs on WebGL2, which has no compute: a different emitted shape,
-not a different mechanism. Bevy's SSR is no reference for the pass shape: it needs deferred
-rendering and is unsupported on WebGL2 (`bevy_pbr/src/ssr/mod.rs:54,75` at `84e2d2c`).
-
-So SSR is a port, not a G-buffer rewrite like `DecalPBR`, but it waits on three things outside
-this arc's files: the roughness channel (shader arc), a mipped 2D target in the door and float
-render targets on GLES (gpu-ms), and the sampled-mip decision (the person). The CPU math (the cell stepping, the hit test, the
-validity terms and the cone mip level) can be ported and pinned first, as SAO's step 1 was.
+Bevy's SSR (`bevy_pbr/src/ssr` at `451aa55b1`) was read and not taken: it needs the deferred
+G-buffer's base colour and metalness and a TAA to hide its noise, and is off on WebGL2.
 
 ### Cascaded sun shadows, as built so far (2026-10-24)
 
