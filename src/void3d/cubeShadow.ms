@@ -1,9 +1,8 @@
 // The six light-space cameras of h3d.pass.CubeShadowMap (CubeShadowMap.hx draw, Camera.hx
-// setCubeMap) from the casting record in collectLights' span, a point, rectangle or capsule as
-// PointShadowMap, RectangleShadowMap and CapsuleShadowMap all extend it: fovY 90, square, near the
-// kind's, far the range, one per face in sokol's order, around the light's position. The pass
-// draws each face into one layer of the cube map (dirShadowMap.ms createCube), and shader3d.ms
-// cubeShadowAt picks the face by the largest axis.
+// setCubeMap) from the casting record in collectLights' span, a point, rectangle or capsule: fovY
+// 90, square, near the kind's, far the range, one per face in sokol's order, around the light's
+// position. The pass draws each face into one layer of the cube map (dirShadowMap.ms createCube),
+// and shader3d.ms cubeShadowAt picks the face by the largest axis.
 import {
 	LIGHT_RECORD_COLOR,
 	LIGHT_KIND_SPOT,
@@ -24,7 +23,7 @@ export enum CubeShadowError {
 
 // h3d.scene.pbr.PointLight.zNear and CapsuleLight.zNear.
 export const POINT_SHADOW_NEAR: float32 = 0.02;
-// RectangleShadowMap.updateLightCameraNearFar.
+// PENDING3D: rectangle-shadow-six-faces
 export const RECTANGLE_SHADOW_NEAR: float32 = 0.01;
 
 // The records that cast the cube map, the k-th into the six layers from 6k.
