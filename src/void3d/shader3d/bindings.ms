@@ -30,7 +30,6 @@ import {
 	UnlitMaterialParams,
 } from "./materialBlocks";
 
-// The blocks at one binding are the layouts a program key chooses between.
 export struct SkinParams {
 	skinRows: Vec4f[192];
 }
@@ -77,6 +76,7 @@ export struct VertexBindings {
 	@binding(18) @access(read) morphDescriptors: MorphDescriptor[];
 }
 
+// The blocks at one binding are the layouts a program key chooses between.
 export struct LitBindings {
 	@binding(3) materialParams: MaterialParams;
 	@binding(3) movingMaterialParams: MovingMaterialParams;

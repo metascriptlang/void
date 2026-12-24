@@ -20,10 +20,6 @@ import {
 } from "../cascadeShadow";
 import { LitBindings, LitKey, UnlitBindings } from "./bindings";
 
-// h3d.shader.ShadowSampling.sampleShadow with SAMPLING_NONE, on the maps dirShadowMap.ms draws. A
-// spot's matrix is perspective, so the product is divided by w (ShadowSampling.hx:49-53); a
-// position behind the spot (w <= 0), like a half of the block nobody wrote, reads lit.
-// PENDING3D: spot-shadow-behind-lit
 export function dirShadowAt(position: Vec3f, normal: Vec3f, b: LitBindings, key: LitKey): float32 {
 	const depth = cascadeDepthOf(position, b.frameParams.cameraPosition.xyz,
 		b.shadowParams.cascadeView);

@@ -19,13 +19,6 @@ export function pointLightAt(position: Vec3f, normal: Vec3f, at: Vec4f, tint: Ve
 	return srgbToLinear(tint.rgb) * (lightWindow(distance, tint.a) * facing * at.w);
 }
 
-// One light slot's shape, in shapeA.w: 0 point, 1 spot, 2 rectangle, 3 capsule. A shaped light
-// keeps the point light's window, (1 - d / range)^2 with d to the point the shape stands for
-// (a spot's position, a rectangle's or capsule's closest point), and multiplies its own angular
-// term in; pbr/Light.hx's pointLightIntensity is the 1 / (d^2 + 1) curve the point light here
-// already replaces. The sample is xyz toward the light, w the window times the cone, and a ray
-// or segment the shape cannot place (a surface seen edge on, a receiver on the light) gives w 0
-// where Heaps divides by zero.
 // A negative range is that of a light with `inverseSquare` (scene.ms LightInstance): three 61de141
 // lights_pars_begin.glsl.js getDistanceAttenuation at its decay of 2.
 export function lightWindow(distance: float32, range: float32): float32 {
@@ -158,6 +151,13 @@ export function capsuleSpecularDir(
 	return normalize(closest + centerToRay * clamp(b.y / offset, 0.0, 1.0));
 }
 
+// One light slot's shape, in shapeA.w: 0 point, 1 spot, 2 rectangle, 3 capsule. A shaped light
+// keeps the point light's window, (1 - d / range)^2 with d to the point the shape stands for
+// (a spot's position, a rectangle's or capsule's closest point), and multiplies its own angular
+// term in; pbr/Light.hx's pointLightIntensity is the 1 / (d^2 + 1) curve the point light here
+// already replaces. The sample is xyz toward the light, w the window times the cone, and a ray
+// or segment the shape cannot place (a surface seen edge on, a receiver on the light) gives w 0
+// where Heaps divides by zero.
 export function shapedSample(
 	position: Vec3f, at: Vec4f, tint: Vec4f, a: Vec4f, b: Vec4f, c: Vec4f, d: Vec4f,
 ): Vec4f {

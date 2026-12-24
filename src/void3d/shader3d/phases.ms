@@ -40,12 +40,6 @@ export struct VertexWorld {
 	normal: Vec3f;
 }
 
-// The lit surface under the PBR path: the material's albedo (linear, saturated as the material
-// says) under the same ambient, directional and point lights litShade reads, from the camera
-// frame.cameraPosition names. The sun is shadowed, as Heaps' `shadow` scales every light of a
-// pass; a positioned light's own is recordShadowAt's. `specular` is the
-// material's specular tint and reflectance, its tint times the texel under Heaps' SpecularTexture
-// (h3d/shader/SpecularTexture.hx:11), as Bevy carries one specular_tint (pbr_fragment.wgsl:300-325).
 // The hook site an app segment shapes a surface at (appMaterial.ms), Godot's fragment(), once
 // per fragment before any light: `albedo` is the linear surface colour every light is multiplied
 // by, `alpha` its coverage, and `emission` is linear light added after the lights, not times the
@@ -59,8 +53,6 @@ export struct SurfaceIncoming {
 	emission: Vec3f;
 }
 
-// The lit surface: its colour (the vertex colour, times the texel when textured) under the
-// ambient, directional and point lights, saturated as the material says.
 // The hook site an app segment lights a surface at (appMaterial.ms), Godot's light(), once for the
 // sun and once per light record: `direction` points toward the light, `color` is linear and
 // carries the light's power, `attenuation` is the shadow factor, `albedo` is the linear surface

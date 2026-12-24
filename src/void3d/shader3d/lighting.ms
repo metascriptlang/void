@@ -112,6 +112,8 @@ export function ambientLight(n: Vec3f, position: Vec3f, albedo: Vec3f, light: Ve
 	return hook(incoming).light;
 }
 
+// The lit surface: its colour (the vertex colour, times the texel when textured) under the
+// ambient, directional and point lights, saturated as the material says.
 export function litShade(
 	surface: SurfaceIncoming,
 	surfaceNormal: Vec3f,

@@ -36,6 +36,12 @@ export function pbrMapped(b: LitBindings, key: LitKey, uv: Vec2f, occlusionUv: V
 	);
 }
 
+// The lit surface under the PBR path: the material's albedo (linear, saturated as the material
+// says) under the same ambient, directional and point lights litShade reads, from the camera
+// frame.cameraPosition names. The sun is shadowed, as Heaps' `shadow` scales every light of a
+// pass; a positioned light's own is recordShadowAt's. `specular` is the
+// material's specular tint and reflectance, its tint times the texel under Heaps' SpecularTexture
+// (h3d/shader/SpecularTexture.hx:11), as Bevy carries one specular_tint (pbr_fragment.wgsl:300-325).
 export function pbrShade(
 	surface: SurfaceIncoming,
 	surfaceNormal: Vec3f,
