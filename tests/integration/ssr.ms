@@ -51,6 +51,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { depthAsAsked } from "../harness/reverseDepth";
 import { voidRunConfigured } from "../harness/window";
 
 struct Stage {
@@ -225,7 +226,7 @@ function init(): void {
 	if (!made.ok) {
 		unreachable;
 	}
-	forward = made.value;
+	forward = depthAsAsked(made.value);
 	const floor = floorMaterial();
 	const wall = wallMaterial();
 	quad(

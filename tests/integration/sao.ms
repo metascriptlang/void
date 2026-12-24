@@ -26,6 +26,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { depthAsAsked } from "../harness/reverseDepth";
 import { voidRunConfigured } from "../harness/window";
 
 enum Stage {
@@ -45,7 +46,7 @@ const off: boolean = voidCaptureEnvInt("VOID_SAO_OFF", 0) != 0;
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + AMBIENT_OCCLUSION_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH,
 );
-const forward = accepted(ForwardRenderer.create(context, GREY), "the forward preset");
+const forward = depthAsAsked(accepted(ForwardRenderer.create(context, GREY), "the forward preset"));
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);

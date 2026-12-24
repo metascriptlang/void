@@ -24,6 +24,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { addFacingSquare } from "../harness/squares";
 import { pbrMaterial } from "../harness/materials";
+import { depthAsAsked } from "../harness/reverseDepth";
 import { voidRunConfigured } from "../harness/window";
 
 const WIDTH: int32 = 160;
@@ -40,7 +41,7 @@ const HALF: int32 = 2;
 const KEPT: int32 = 3;
 const context: DrawContext =
 	DrawContext.withUniformCapacity(FORWARD_UNIFORM_LENGTH + PBR_MATERIAL_UNIFORM_LENGTH);
-const forward = accepted(ForwardRenderer.create(context, BLACK), "the forward preset");
+const forward = depthAsAsked(accepted(ForwardRenderer.create(context, BLACK), "the forward preset"));
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);

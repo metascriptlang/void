@@ -315,6 +315,7 @@ import "./pickCheck";
 import "./interactiveCheck";
 import "./layersCheck";
 import "./renderOrderCheck";
+import "./reverseDepthCheck";
 import "./passListSortCheck";
 import "./residentRowsCheck";
 import "./particleFadeCheck";

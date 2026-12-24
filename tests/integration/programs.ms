@@ -74,6 +74,7 @@ async function run(name: string): Promise<void> {
 		"preparedScenes" => await import("./preparedScenes"),
 		"renderOrder" => await import("./renderOrder"),
 		"retainedReplay" => await import("./retainedReplay"),
+		"reverseDepth" => await import("./reverseDepth"),
 		"runUniformGuard" => await import("./runUniformGuard"),
 		"sao" => await import("./sao"),
 		"sceneLifetime" => await import("./sceneLifetime"),

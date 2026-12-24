@@ -41,6 +41,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { capturedAt } from "../capture3d/viewPixels";
 import { addFacingSquare } from "../harness/squares";
+import { REVERSE_DEPTH, depthAsAsked } from "../harness/reverseDepth";
 import { voidRunConfigured } from "../harness/window";
 
 const WIDTH: int32 = 320;
@@ -152,8 +153,8 @@ function init(): void {
 		const made = preset == Preset.Hdr ? ForwardRenderer.createHdr(context, GREY, STENCIL) :
 			ForwardRenderer.create(context, GREY, STENCIL);
 		if (made.ok) {
-			renderers.push(made.value);
-			if (preset == Preset.Outlined) { setOutlineBlend(made.value, OUTLINED_UNSEEN); }
+			renderers.push(depthAsAsked(made.value));
+			if (preset == Preset.Outlined && !REVERSE_DEPTH) { setOutlineBlend(made.value, OUTLINED_UNSEEN); }
 			continue;
 		}
 		if (preset != Preset.Hdr || made.error != ForwardError.HdrUnsupported) {

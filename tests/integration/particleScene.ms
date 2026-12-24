@@ -39,6 +39,7 @@ import { ForwardRenderer, renderFrame } from "../../src/void3d/forwardRenderer";
 import {
 	voidCaptureBackend, voidCaptureEnvInt, voidCaptureExit, voidCaptureGrab, voidCapturePixel, voidCaptureWritePng,
 } from "../capture/capture.h";
+import { depthAsAsked } from "../harness/reverseDepth";
 import { voidRunConfigured } from "../harness/window";
 
 const WIDTH: int32 = 320;
@@ -304,7 +305,7 @@ function init(): void {
 	gfxSetup();
 	const made = ForwardRenderer.create(context, GREY);
 	if (!made.ok) { fail("forward preset refused"); unreachable; }
-	forward = made.value;
+	forward = depthAsAsked(made.value);
 	const white = addTexture(context, { pixels: [0xFFFFFFFF], width: 1, height: 1, filter: FilterMode.Nearest, wrap: Wrap.Clamp });
 	const looks = reserveUniforms(context, BILLBOARD_UNIFORM_SLOT, BILLBOARD_UNIFORM_LENGTH);
 	const fire = reserveUniforms(context, BILLBOARD_UNIFORM_SLOT, BILLBOARD_UNIFORM_LENGTH);

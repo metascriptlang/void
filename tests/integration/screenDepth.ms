@@ -36,6 +36,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { depthAsAsked } from "../harness/reverseDepth";
 import { voidRunConfigured } from "../harness/window";
 
 export struct LabelParams {
@@ -88,7 +89,7 @@ const FRAMES: int32 = 3;
 const off: boolean = voidCaptureEnvInt("VOID_SCREEN_DEPTH_OFF", 0) != 0;
 const context: DrawContext = DrawContext.withUniformCapacity(FORWARD_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH);
 const scene: Scene3D = Scene3D.create(context);
-const forward = accepted(ForwardRenderer.create(context, GREY), "the forward preset");
+const forward = depthAsAsked(accepted(ForwardRenderer.create(context, GREY), "the forward preset"));
 const head: NodeId3D = addGroup(scene, scene.rootId(), Transform3D.identity());
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);

@@ -26,6 +26,7 @@ import { accepted } from "../harness/accepted";
 import { materialBlock } from "../harness/materialBlock";
 import { texelRow } from "../harness/texels";
 import { addFacingSquare } from "../harness/squares";
+import { depthAsAsked } from "../harness/reverseDepth";
 import { voidRunConfigured } from "../harness/window";
 
 const WIDTH: int32 = 320;
@@ -123,7 +124,7 @@ const context: DrawContext = DrawContext.withUniformCapacity(
 		(2 + toneStages()) * UNLIT_MATERIAL_UNIFORM_LENGTH +
 		(STAGES.length as int32) * DECAL_UNIFORM_LENGTH,
 );
-const forward = accepted(ForwardRenderer.create(context, GREY, STENCIL), "the forward preset");
+const forward = depthAsAsked(accepted(ForwardRenderer.create(context, GREY, STENCIL), "the forward preset"));
 let hdrForward: ForwardRenderer | null = null;
 let decals: Vec<MaterialId> = [];
 let items: Vec<DrawItem> = [];
@@ -227,7 +228,7 @@ function decal(texture: TextureId, at: Stage): MaterialId {
 function makeHdr(): void {
 	const made: Result<ForwardRenderer, ForwardError> = ForwardRenderer.createHdr(context, GREY, STENCIL);
 	if (made.ok) {
-		hdrForward = made.value;
+		hdrForward = depthAsAsked(made.value);
 		return;
 	}
 	if (made.error != ForwardError.HdrUnsupported) {

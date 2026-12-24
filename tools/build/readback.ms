@@ -8,6 +8,9 @@ function bothPresets(name: string, more: string[] = []): string[][] {
 	return ["0", "1"].map((preset: string): string[] => [`${name}=${preset}`, ...more]);
 }
 
+// The scene drawn again with its depth turned (tests/harness/reverseDepth.ms).
+const REVERSE_DEPTH: string[] = ["VOID_REVERSE_DEPTH=1"];
+
 const PIXEL_ART_FEATURES = [
 	"did not map the quad",
 	"did not move with the time",
@@ -507,10 +510,17 @@ const CHECKS: Check[] = [
 		name: "bloom",
 		runs: passes("bloom: ", bothPresets("VOID_BLOOM_PIXEL_ART")),
 	},
-	{ name: "decal", runs: passes("decal: ", [[], ["VOID_DECAL_STENCIL=1"]]) },
-	{ name: "sao", runs: passes("sao: ", [[], ["VOID_SAO_OFF=1"]]) },
+	{ name: "decal", runs: passes("decal: ", [[], ["VOID_DECAL_STENCIL=1"], REVERSE_DEPTH]) },
+	{ name: "sao", runs: passes("sao: ", [[], ["VOID_SAO_OFF=1"], REVERSE_DEPTH]) },
 	{ name: "fog", runs: passes("fog: ", [[], ["VOID_FOG_OFF=1"]]) },
-	{ name: "ssr", runs: oneControl("ssr", ["the floor does not show the wall where its mirror does"], "VOID_SSR_OFF") },
+	{
+		name: "ssr",
+		runs: [
+			...passes("ssr: ", [[], REVERSE_DEPTH]),
+			refused(["the floor does not show the wall where its mirror does"], ["VOID_SSR_OFF=1"], "1"),
+		],
+	},
+	{ name: "reverseDepth", runs: passes("reverse depth: ") },
 	{
 		name: "outlinePbr",
 		runs: [
@@ -530,7 +540,7 @@ const CHECKS: Check[] = [
 	{
 		name: "screenDepth",
 		runs: [
-			...passes("screen depth: "),
+			...passes("screen depth: ", [[], REVERSE_DEPTH]),
 			refused(["the wall did not cut the label behind it"], ["VOID_SCREEN_DEPTH_OFF=1"], "1"),
 		],
 	},
@@ -540,7 +550,7 @@ const CHECKS: Check[] = [
 	{
 		name: "particleScene",
 		runs: [
-			...passes("particle scene:"),
+			...passes("particle scene:", [[], REVERSE_DEPTH]),
 			refused(["the puffs between the targets differ"], ["VOID_PARTICLE_SCENE_CONTROL=1"]),
 			refused(["fell through the floor"], ["VOID_PARTICLE_SCENE_CONTROL=2"]),
 			refused(["the GPU's torch and its picture differ"], ["VOID_PARTICLE_SCENE_CONTROL=3"]),
@@ -548,7 +558,7 @@ const CHECKS: Check[] = [
 	},
 	{
 		name: "softParticle",
-		runs: passes("soft particle:", [["VOID_SOFT_STENCIL=0"], ["VOID_SOFT_STENCIL=1"]]),
+		runs: passes("soft particle:", [["VOID_SOFT_STENCIL=0"], ["VOID_SOFT_STENCIL=1"], REVERSE_DEPTH]),
 	},
 	{
 		name: "particleMesh",
@@ -653,7 +663,7 @@ const CHECKS: Check[] = [
 	{
 		name: "skyScreen",
 		runs: [
-			...passes("skyScreen:"),
+			...passes("skyScreen:", [[], REVERSE_DEPTH]),
 			refused(["^FAIL skyScreen: stage"], ["VOID_SKY_SCREEN_UNSCALED=1"]),
 			refused(["recompose refused the kept frame"], ["VOID_SKY_SCREEN_MARK=1"]),
 		],
