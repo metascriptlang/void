@@ -65,6 +65,7 @@ import {
 import { GltfPose, GltfPoseError, bind, samplePose } from "../../src/void3d/gltfPose";
 import { accepted } from "../harness/accepted";
 import { addSun } from "../harness/sun";
+import { median, windowMedian } from "./median";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -141,18 +142,6 @@ const STEP_NAMES: Vec<string> = [
 function stop(message: string): void {
 	console.log(`benchFoxes: ${message}`);
 	unreachable;
-}
-
-function median(ref samples: Vec<float64>): float64 {
-	samples.sortBy((a: float64, b: float64): number => a - b);
-	return samples[(samples.length as int32) / 2];
-}
-
-function windowMedian(samples: Readonly<Span<float64>>, from: int32): float64 {
-	let window: Vec<float64> = [];
-	for (let i = from; i < (samples.length as int32); i++) { window.push(samples[i]); }
-	if (window.length == 0) { return 0.0; }
-	return median(window);
 }
 
 function foxesInView(view: CameraView): int32 {

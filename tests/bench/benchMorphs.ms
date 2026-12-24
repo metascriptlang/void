@@ -39,6 +39,7 @@ import {
 } from "../../src/void3d/gltfScene";
 import { accepted } from "../harness/accepted";
 import { addSun } from "../harness/sun";
+import { median } from "./median";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -80,13 +81,6 @@ let phaseMs: Vec<Vec<float64>> = [];
 function stop(message: string): void {
 	console.log(`benchMorphs: ${message}`);
 	unreachable;
-}
-
-function median(samples: Readonly<Span<float64>>): float64 {
-	let sorted: Vec<float64> = [];
-	for (const sample of samples) { sorted.push(sample); }
-	sorted.sortBy((a: float64, b: float64): number => a - b);
-	return sorted[(sorted.length as int32) / 2];
 }
 
 function loadModel(): GltfData {

@@ -15,6 +15,7 @@ import { rgba, whiteTile } from "../../src/void2d/types";
 import { RenderTarget } from "../../src/gpu/target";
 import { PixelFormat, doorSetup, doorSubmitFrame } from "../../src/gpu/doorGpu.ms";
 import { void2dFrameEnd } from "../../src/void2d/batcher";
+import { windowMedian } from "./median";
 
 const WIDTH: int32 = 1800;
 const HEIGHT: int32 = 1080;
@@ -103,10 +104,5 @@ for (let frames: int32 = 1; frames <= total; frames++) {
 	prepareTimes.push(t2 - tp);
 	drawTimes.push(t3 - t2);
 }
-function median(all: Vec<float64>): float64 {
-	let kept: Vec<float64> = [];
-	for (let k: int32 = 30; k < all.length; k++) { kept.push(all[k]); }
-	kept.sortBy((a: float64, b: float64): number => a - b);
-	return kept[(kept.length as int32) / 2];
-}
+function median(all: Vec<float64>): float64 { return windowMedian(all, 30); }
 console.log(`SPRITES count=${count} frames=${times.length - 30} medianMs=${median(times)} moveMs=${median(moveTimes)} paintMs=${median(paintTimes)} uploadMs=${median(prepareTimes)} drawMs=${median(drawTimes)} patches=${scene.patches} splices=${scene.splices} retiled=${scene.retiled}`);

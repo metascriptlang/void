@@ -51,6 +51,7 @@ import {
 import { beginScreenPass } from "../../src/gpu/target";
 import { accepted } from "../harness/accepted";
 import { materialBlock } from "../harness/materialBlock";
+import { median, windowMedian } from "./median";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -101,18 +102,6 @@ const STEP_NAMES: Vec<string> = [
 	"pickMeshLods", "checkItems", "frameBlocks", "collectVisible", "sortByMaterial",
 	"sortOthers", "stageCut", "stageRows", "appendRows", "drawLoop",
 ];
-
-function median(ref samples: Vec<float64>): float64 {
-	samples.sortBy((a: float64, b: float64): number => a - b);
-	return samples[(samples.length as int32) / 2];
-}
-
-function windowMedian(samples: Readonly<Span<float64>>, from: int32): float64 {
-	let window: Vec<float64> = [];
-	for (let i = from; i < (samples.length as int32); i++) { window.push(samples[i]); }
-	if (window.length == 0) { return 0.0; }
-	return median(window);
-}
 
 // The lights some cluster of the current view lists, which is what Bevy's "Visible Lights" counts
 // once its frustum and cluster culling have run: the camera has turned since, so a light's

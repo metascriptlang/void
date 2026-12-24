@@ -53,6 +53,7 @@ import {
 import { beginComputePass, endComputePass } from "../../src/gpu/doorCompute.ms";
 import { getAdapterInfo } from "../../src/webgpu/device.ms";
 import { openTargetDoor } from "../../src/test/targetDoor";
+import { median } from "./median";
 
 const STEP: float32 = 1.0 / 60.0;
 const ROW_FLOATS: int32 = 36;
@@ -211,12 +212,6 @@ struct GpuArm {
 
 const CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
 const tiles: Vec<AtlasTile> = sheetTiles({ u: 0.0, v: 0.0, u2: 1.0, v2: 1.0 }, MODULES ? 4 : 1, MODULES ? 4 : 1);
-
-function median(values: Vec<float64>): float64 {
-	let sorted = values;
-	sorted.sort();
-	return sorted[Math.floor((sorted.length / 2) as float64) as int32];
-}
 
 let targets: Vec<RenderTarget> = [];
 let streamPipeline: uint32 = 0;

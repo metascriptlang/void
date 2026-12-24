@@ -13,14 +13,10 @@ import { pickNearest } from "../../src/void3d/pick";
 import { DrawContext, GpuMesh, addMaterial } from "../../src/void3d/draw";
 import { added, writeTables } from "../../src/test/drawHelpers";
 import { positiveEnv } from "./frameTimeLog";
+import { median } from "./median";
 
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 const SPACING: float32 = 3.0;
-
-function median(ref samples: Vec<float64>): float64 {
-	samples.sortBy((a: float64, b: float64): number => a - b);
-	return samples[(samples.length as int32) / 2];
-}
 
 function main(): void {
 	const count: int32 = positiveEnv("BENCH_PICK_COUNT", 10000);

@@ -6,18 +6,13 @@ import {
 	doorGpuTimerPassMs,
 } from "../../src/gpu/doorGpu.ms";
 import { GPU_TIMER_ON } from "../../src/gpu/gpuTimer.ms";
+import { median } from "./median";
 
 const PASSES: int32 = 16;
 let lastFrame: int64 = -1;
 let labels: Vec<string> = [];
 let passMs: Vec<Vec<float64>> = [];
 let totalMs: Vec<float64> = [];
-
-function median(samples: Readonly<Span<float64>>): float64 {
-	let sorted: Vec<float64> = [...samples];
-	sorted.sortBy((a: float64, b: float64): number => a - b);
-	return sorted[(sorted.length as int32) / 2];
-}
 
 export function startGpuPasses(bench: string): void {
 	if (doorEnableGpuTimer(PASSES) != GPU_TIMER_ON) {

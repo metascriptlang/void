@@ -55,6 +55,7 @@ import { SPHERE_RADIUS, cubesCamera, placed, spherePlacement } from "./cubesLayo
 import { accepted } from "../harness/accepted";
 import { materialBlock } from "../harness/materialBlock";
 import { addSunToward } from "../harness/sun";
+import { median } from "./median";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -88,11 +89,6 @@ function whiteMaterial(): MaterialId {
 	});
 	if (made.ok) { return made.value; }
 	unreachable;
-}
-
-function median(ref samples: Vec<float64>): float64 {
-	samples.sort();
-	return samples[(samples.length as int32) / 2];
 }
 
 const CAMERA_POSITION: Vec3 = vec3(0.0, 0.0, 0.0);
