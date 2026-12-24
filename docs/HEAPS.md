@@ -193,7 +193,7 @@ Textures: PNG, JPEG, WebP ✅ (`src/assets/image.ms`)
 Models: None yet — cube is hand-authored in MetaScript. OBJ (simplest) → glTF later.
 ~~Fonts: BDF, bitmap fonts~~ ← Replaced by fontstash (TTF, `src/assets/` ships a real TTF)
 ~~Audio: WAV, OGG~~ ← Later
-~~Tiled maps: TMX~~ ← Later, if 2D needed
+~~Tiled maps: TMX, packed atlases~~ ← An app's own reader over `setTiles` and `tile.sub` ("Disposition" below)
 
 ## Input System
 
@@ -342,6 +342,7 @@ Disposition under VOID2D.md "The rule" (2026-12-04; the person asked the arc to 
 - Cut, reachable today: (1) capture, through `beginTarget`/`drawTarget` and the door's `doorReadTexture`; (5) text drop shadow, a second label (its shape is shared by the cross-label cache); (4) the five filters, an app filter shader (`shaderFilter`), which draws past its box with `withReach` and reads the unfiltered picture through `sourceParam`; (7, the convenience half) `Tile.split`/`grid`, over `tile.sub`; (8) named layers, `zIndex`.
 - Neon's (N): (6) markup text with inline images.
 - Built after the audit of 2026-12-23: `setHitShape`, a polygon `hitTest` answers by (`Interactive.shape`), and rounded boxes and Masks hit by their corners; `setGridRepeat`, nine-slice edges and middle that repeat (`ScaleGrid.tileBorders`, `tileCenter`); `setParticleBlend`, a blend per system of a 2D effect (`Particles.hx` `blendMode`); `wordSegments`, UAX #29 word boundaries.
+- Outside Void, 2026-12-24: a packed-atlas reader and a Tiled map reader, each about ten lines over `tile.sub` and `setTiles` (Heaps' `hxd/res/Atlas.hx` reads libGDX's text alone, `TiledMap.hx` no tileset); polygon union, hull, offset and simplify (`h2d/col/IPolygon.hx`), which no drawing code of Heaps calls and raylib and PixiJS leave out too. What drawing needs of polygons, being hit by one, is `setHitShape`.
 
 ### Do not copy from h2d
 
