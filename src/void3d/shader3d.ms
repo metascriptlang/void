@@ -72,7 +72,6 @@ import {
 } from "./shader3d/phases";
 import {
 	LitAttributes,
-	LitResidentAttributes,
 	TexturedAttributes,
 	handednessOf,
 	instanceWorld,
@@ -281,6 +280,14 @@ export {
 	pbrEnvironmentLight,
 } from "./shader3d/pbrIndirect";
 export { pbrMapped, pbrShade } from "./shader3d/pbrShade";
+export {
+	LitVaryings,
+	LitFragmentInput,
+	litVs,
+	litResidentVs,
+	litFs,
+	shadowLitFs,
+} from "./shader3d/lit";
 
 export const PARTICLE_CORNERS: Vec2f[6] = [
 	vec2f(-0.5, -0.5), vec2f(0.5, -0.5), vec2f(0.5, 0.5),
@@ -325,21 +332,6 @@ export struct ParticleVisualPixelArtVaryings {
 	instanceColor: Vec4f;
 	depth01: float32;
 	@builtin(position) clip: Vec4f;
-}
-
-export struct LitVaryings {
-	worldPosition: Vec3f;
-	worldNormal: Vec3f;
-	baseColor: Vec4f;
-	@builtin(position) clip: Vec4f;
-}
-
-export struct LitFragmentInput {
-	worldPosition: Vec3f;
-	worldNormal: Vec3f;
-	baseColor: Vec4f;
-	@builtin(frontFacing) frontFacing: boolean;
-	@builtin(position) fragCoord: Vec4f;
 }
 
 export struct LitTexturedVaryings {
@@ -765,45 +757,6 @@ export function softParticleFs(
 	return pixel;
 }
 
-export function litVs(input: LitAttributes, b: VertexBindings, key: LitKey): LitVaryings {
-	let matrix = instanceWorld(input.instanceRow0, input.instanceRow1, input.instanceRow2);
-	let color = input.color * input.instanceColor;
-	if (key.skinned) {
-		matrix = skinWorld(b, key, input.instanceRow0, input.skinJoints, input.skinWeights);
-		color = input.color;
-	}
-	let placed: VertexWorld = {
-		local: input.position,
-		position: (matrix * vec4f(input.position, 1.0)).xyz,
-		normal: skinNormal(matrix, input.normal),
-	};
-	if (key.morphed) {
-		const shape = morphVertex(b, input.instanceColor.x, input.vertexIndex,
-			{ position: input.position, normal: input.normal, tangent: vec3f(0.0) });
-		placed = placedIn(matrix, shape);
-		color = input.color;
-	}
-	const moved = hook(placed);
-	return {
-		worldPosition: moved.position,
-		worldNormal: moved.normal,
-		baseColor: color,
-		clip: b.vertexParams.viewProj * vec4f(moved.position, 1.0),
-	};
-}
-
-export function litResidentVs(input: LitResidentAttributes, b: VertexBindings): LitVaryings {
-	const row = b.keptRows[input.rowSlot];
-	const matrix = instanceWorld(row.row0, row.row1, row.row2);
-	const world = matrix * vec4f(input.position, 1.0);
-	return {
-		worldPosition: world.xyz,
-		worldNormal: skinNormal(matrix, input.normal),
-		baseColor: input.color * row.color,
-		clip: b.vertexParams.viewProj * world,
-	};
-}
-
 export function litTexturedVs(
 	input: TexturedAttributes, b: VertexBindings, key: LitKey,
 ): LitTexturedVaryings {
@@ -1047,47 +1000,6 @@ export function billboardLightOf(b: BillboardBindings, cluster: Vec4i, k: int32)
 
 export function billboardTexelOf(b: BillboardBindings, light: int32, texel: int32): Vec4f {
 	return textureLoad(b.lightRecords, recordTexelOf(light, texel), 0);
-}
-
-// PENDING3D: material-saturation-only
-export function litFs(input: LitFragmentInput, b: LitBindings, key: LitKey): LitOutput {
-	const params = materialOf(b, key);
-	const n = facingNormal(normalize(input.worldNormal), params.z, input.frontFacing);
-	const surfaceNormal = n;
-	let surfaceColor = tintedSurface(b, key, input.baseColor);
-	if (key.cubeMap) {
-		surfaceColor = cubeMapped(b, key, surfaceColor, n, input.worldPosition);
-	}
-	if (key.colorTransform) {
-		surfaceColor = colorTransformed(surfaceColor, colorMatrixOf(b, key), colorAddOf(b, key));
-	}
-	const shaped = surfaceOf(n, input.worldPosition, surfaceColor, b, key);
-	let shaded = vec4f(0.0);
-	if (key.pbr) {
-		const pbrValues = pbrOf(b, key).xyz;
-		shaded = pbrShade(shaped, surfaceNormal, input.fragCoord.xy, b, key, pbrValues,
-			specularOf(b, key));
-	} else {
-		shaded = litShade(shaped, surfaceNormal, input.fragCoord.xy, b, key);
-	}
-	if (key.cutout) {
-		if (shaded.a < params.w) {
-			discard();
-		}
-	}
-	const rgb = fogged(shaded.rgb, input.worldPosition, params.z, b, key);
-	return {
-		color: vec4f(toneMapped(rgb, b.frameParams.frame), writtenAlpha(params.z, shaded.a)),
-		normal: vec4f(shaped.normal * 0.5 + 0.5, 1.0),
-	};
-}
-
-export function shadowLitFs(input: LitFragmentInput, b: LitBindings, key: LitKey): void {
-	if (key.cutout) {
-		if (input.baseColor.a * materialColorOf(b, key).a < materialOf(b, key).w) {
-			discard();
-		}
-	}
 }
 
 // PENDING3D: material-saturation-only
