@@ -1,14 +1,6 @@
-import { Vec2, Color, Tile, Transform2D, Bounds2D, rgba, inverse2d, trs2d, vec2 } from "./types";
+import { Vec2, Color, Tile, Transform2D, Bounds2D, inverse2d, trs2d, vec2 } from "./types";
 import { FlexStyle, LayoutMeasure, YGNode, freeLayoutTreeAt } from "../../../yoga/src/index";
-import {
-	BoxStyle,
-	CornerRadii,
-	NO_BOX_STYLE,
-	allocateBoxStyle,
-	checkFill,
-	updateBoxStyle,
-	releaseBoxStyle,
-} from "./boxStyle";
+import { CornerRadii, NO_BOX_STYLE, releaseBoxStyle } from "./boxStyle";
 import {
 	LabelText,
 	labelTexts,
@@ -55,7 +47,6 @@ import {
 import { NO_NODE_2D, NO_PAYLOAD, View2D, Scene2D } from "./node/store";
 import { NodeRef, refOf, liveRow, markChanged, requireKind, setPosition } from "./node/nodeRef";
 import { defaultPaint, noLayout, newRow, sized } from "./node/rows";
-import { putPaint } from "./node/paint";
 import { setSize } from "./node/content";
 import { dropPictureMask } from "./node/graphics";
 
@@ -147,6 +138,7 @@ export {
 } from "./node/content";
 export { setTile, tileGroup, setTiles, appendTiles, setRange, count } from "./node/tiles";
 export { dropPictureMask, graphics, clear } from "./node/graphics";
+export { rect, setBoxStyle, setBackground, clearBackground } from "./node/box";
 export { TextHighlight } from "./labelText";
 
 const LAST_GENERATION: int32 = 2147483647;
@@ -363,12 +355,6 @@ export function layoutSetFrame(
 	h: float32,
 ): void {
 	n.setPosition(x, y).setSize(w, h);
-}
-
-export function rect(this s: Scene2D, w: float32, h: float32, color: Color): NodeRef {
-	const i: int32 = s.sized(DrawKind.Rect, NO_BOX_STYLE, w, h);
-	s.paints[i] = { ...s.paints[i], color: color };
-	return s.refOf(i);
 }
 
 export function sprite(this s: Scene2D, t: Tile): NodeRef {
@@ -654,62 +640,6 @@ export function setPaused(this n: NodeRef, paused: boolean): NodeRef {
 	requireKind(n, i, DrawKind.Anim, "setPaused", "frames");
 	const s: Scene2D = n.scene;
 	s.anims[s.payloads[i]] = { ...s.anims[s.payloads[i]], paused: paused };
-	return n;
-}
-
-export function setBoxStyle(this n: NodeRef, style: BoxStyle): NodeRef {
-	const i: int32 = n.liveRow("setBoxStyle");
-	checkFill(style.fill);
-	takePaintable(n, i, "setBoxStyle");
-	const s: Scene2D = n.scene;
-	if (s.payloads[i] == NO_BOX_STYLE) {
-		s.payloads[i] = allocateBoxStyle(style);
-	} else {
-		updateBoxStyle(s.payloads[i], style);
-	}
-	s.markChanged(i, Changed.Content);
-	return n;
-}
-
-function stopOnUnpaintable(call: string, actual: DrawKind): void {
-	console.log(`void2d: ${call} asked of a ${actual.toString()} node; ` +
-		"only a Group or a Rect can take a background");
-	unreachable;
-}
-
-function takePaintable(n: NodeRef, i: int32, call: string): void {
-	const actual: DrawKind = n.scene.kinds[i];
-	if (actual === DrawKind.Rect) { return; }
-	if (actual !== DrawKind.Group) { stopOnUnpaintable(call, actual); }
-	n.scene.kinds[i] = DrawKind.Rect;
-	n.scene.putPaint(i, { ...n.scene.paints[i], color: rgba(0.0, 0.0, 0.0, 0.0) });
-	n.scene.markChanged(i, Changed.Content);
-}
-
-export function setBackground(this n: NodeRef, c: Color): NodeRef {
-	const i: int32 = n.liveRow("setBackground");
-	takePaintable(n, i, "setBackground");
-	n.scene.putPaint(i, { ...n.scene.paints[i], color: c });
-	return n;
-}
-
-export function clearBackground(this n: NodeRef): NodeRef {
-	const i: int32 = n.liveRow("clearBackground");
-	const s: Scene2D = n.scene;
-	const actual: DrawKind = s.kinds[i];
-	if (actual !== DrawKind.Rect && actual !== DrawKind.Group) {
-		stopOnUnpaintable("clearBackground", actual);
-	}
-	if (actual === DrawKind.Rect) {
-		const payload: int32 = s.payloads[i];
-		if (payload != NO_BOX_STYLE) {
-			releaseBoxStyle(payload);
-			s.payloads[i] = NO_PAYLOAD;
-		}
-		s.kinds[i] = DrawKind.Group;
-		s.putPaint(i, { ...s.paints[i], color: rgba(0.0, 0.0, 0.0, 0.0) });
-	}
-	s.markChanged(i, Changed.Content);
 	return n;
 }
 
