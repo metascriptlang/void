@@ -7,8 +7,8 @@ import { pinMaterial } from "../draw/materials";
 import { pinMesh } from "../draw/meshHolders";
 import { Bounds3D } from "../bounds";
 import { NodeKind, Transform3D, NodeId3D } from "./node";
-import { ItemWrite, MeshInstance } from "./tables";
-import { SceneError, Scene3D, meshError, materialError, kindRow, requireOpen } from "./state";
+import { ItemWrite } from "./tables";
+import { SceneError, Scene3D, meshError, materialError, requireOpen } from "./state";
 import { validateSkinMesh } from "./skinCheck";
 import { newSlot, parentRow, linkChild } from "./tree";
 
