@@ -1,9 +1,11 @@
 // Heaps' surface effects over a pbr card (surfaceEffects.ms), each beside a stock card that shows the
 // same: a sheet's second frame beside that frame, a keyed and a dissolved half beside half a card,
-// colour and shadow. VOID_PBR_EFFECTS_CONTROL=1 leaves every effect off.
+// colour and shadow. Then a card an app's segments light: each of its lights and the ambient replaced by
+// a colour of theirs. VOID_PBR_EFFECTS_CONTROL=1 leaves every effect off and the lights Void's.
 import { gfxSetup } from "../../src/host/gpu";
-import { Vec4f, vec4f } from "../../src/shader/std";
-import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
+import { Vec4f, mix, vec4f } from "../../src/shader/std";
+import { AmbientIncoming, PbrLightIncoming } from "../../src/void3d/shader3d";
+import { Vec3, Vec4, linearToSrgb, vec3 } from "../../src/math/math3d";
 import {
 	Material, MaterialKind, ShadowCasting, pbrBlock, withSegments, withSegmentTextures,
 } from "../../src/void3d/material";
@@ -22,7 +24,7 @@ import {
 	DrawContext, DrawItem, MaterialId, addMaterial, reserveBlock, writeBlock,
 } from "../../src/void3d/draw";
 import {
-	Scene3D, Transform3D, NodeId3D, setAmbient, setVisible, refresh, collectLights,
+	Scene3D, Transform3D, NodeId3D, NO_NODE_ID, setAmbient, setVisible, refresh, collectLights,
 } from "../../src/void3d/scene";
 import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
@@ -33,7 +35,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureSlotsDiffer, voidCaptureEnvInt,
 	voidCaptureExit,
 } from "../capture/capture.h";
-import { channelOf, rgbOf } from "../capture/pixels";
+import { channelOf, channelsWithin, rgbOf } from "../capture/pixels";
 import { accepted } from "../harness/accepted";
 import { materialBlock } from "../harness/materialBlock";
 import { placedMesh } from "../harness/placedMesh";
@@ -47,6 +49,32 @@ appMaterial(effectFamily, [
 	"litTexturedPbrShadowed", "litTexturedPbrCutoutShadowed", "litTexturedPbr", "shadowLitTextured",
 	"shadowLitTexturedPbrCutout",
 ], [playFlipbook, keyOutColor, dissolveSurface, colorDissolveEdge, fadeWithDistance]);
+
+struct GlowBlock {
+	lightGlow: Vec4f;
+	ambientGlow: Vec4f;
+}
+
+struct GlowBindings {
+	glowParams: GlowBlock;
+}
+
+function flatLight(light: PbrLightIncoming, b: GlowBindings): PbrLightIncoming {
+	return {
+		normal: light.normal, position: light.position, albedo: light.albedo, metalness: light.metalness,
+		roughness: light.roughness, view: light.view, direction: light.direction, radiance: light.radiance,
+		attenuation: light.attenuation, light: mix(light.light, b.glowParams.lightGlow.rgb, b.glowParams.lightGlow.a),
+	};
+}
+
+function flatAmbient(ambient: AmbientIncoming, b: GlowBindings): AmbientIncoming {
+	return {
+		normal: ambient.normal, position: ambient.position, albedo: ambient.albedo,
+		light: mix(ambient.light, b.glowParams.ambientGlow.rgb, b.glowParams.ambientGlow.a),
+	};
+}
+
+appMaterial(glowFamily, ["litTexturedPbrShadowed", "litTexturedPbr", "shadowLitTextured"], [flatLight, flatAmbient]);
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -69,13 +97,14 @@ const KEYED: int32 = 3;
 const DISSOLVED: int32 = 4;
 const EDGED: int32 = 5;
 const FADED: int32 = 6;
+const GLOWING: int32 = 7;
 const NAMES: Vec<string> =
-	["whole", "flipbook", "half", "keyed", "dissolved", "edged", "faded"];
+	["whole", "flipbook", "half", "keyed", "dissolved", "edged", "faded", "glowing"];
 
 const control: boolean = voidCaptureEnvInt("VOID_PBR_EFFECTS_CONTROL", 0) != 0;
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + DIR_SHADOW_UNIFORM_LENGTH + MATERIAL_UNIFORM_LENGTH +
-	7 * PBR_MATERIAL_UNIFORM_LENGTH + 5 * 24,
+	8 * PBR_MATERIAL_UNIFORM_LENGTH + 5 * 24 + 8,
 );
 const scene: Scene3D = Scene3D.create(context);
 const forward: ForwardRenderer = accepted(ForwardRenderer.create(context, GREY), "the renderer");
@@ -86,6 +115,7 @@ let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 let stage: int32 = 0;
 let failures: int32 = 0;
+let fill: NodeId3D = NO_NODE_ID;
 let ground: uint32 = 0;
 let card: uint32 = 0;
 
@@ -110,6 +140,16 @@ function effected(material: Material, effects: SurfaceEffects, noise: TextureId)
 	const _written = accepted(writeBlock<SurfaceEffects>(context, block, shown), "the effects");
 	return accepted(addMaterial(context,
 		material.withSegments(effectFamily, block.block).withSegmentTextures([noise])), "a card");
+}
+
+// The sun gives linear green 0.25 and the second sun as much again, over an ambient of none.
+function glowing(material: Material): MaterialId {
+	const block = accepted(reserveBlock<GlowBlock>(context, glowFamily.blockSlot()), "the glow's block");
+	const taken: float32 = control ? 0.0 : 1.0;
+	const _written = accepted(writeBlock<GlowBlock>(context, block, {
+		lightGlow: vec4f(0.0, 0.25, 0.0, taken), ambientGlow: vec4f(0.0, 0.0, 0.0, taken),
+	}), "the glow");
+	return accepted(addMaterial(context, material.withSegments(glowFamily, block.block)), "a card");
 }
 
 function addCard(from: float32, material: MaterialId): void {
@@ -145,8 +185,11 @@ function init(): void {
 	}, noise));
 	addCard(-1.2, effected(pbrCard(MaterialKind.Alpha, green).withShadows(ShadowCasting.Off, false),
 		{ ...none, distanceFade: fadeRange }, noise));
+	addCard(-1.2, glowing(pbrCard(opaque, green)));
 	const _sun: NodeId3D = addSunToward(scene, vec3(-1.0, -2.0, 0.0).normalized(), 1.0);
 	setAmbient(scene, vec3(0.3, 0.3, 0.3));
+	fill = addSunToward(scene, vec3(1.0, -2.0, 0.0).normalized(), 0.5);
+	setVisible(scene, fill, false);
 	attachShadow(forward.core, accepted(DirShadowMap.create(context, 512), "the shadow map"));
 	setCameraPosition(forward.core, EYE);
 	setElapsedTime(forward.core, 1.0);
@@ -187,6 +230,10 @@ function check(view: CameraView): void {
 			if (kept != EDGE_BLUE) { fail(`the edge drew ${kept}, not its blue`); }
 			if (cut != ground) { fail(`the dissolved side drew ${cut}, not the ground's ${ground}`); }
 		},
+		GLOWING => {
+			const want: float32 = Math.round(linearToSrgb(0.5) * 255.0) as float32;
+			if (!channelsWithin(kept, 0, want as int64, 0, 1)) { fail(`its two lights gave ${kept}, not green ${want}`); }
+		},
 		_ => {
 			const off: float64 = offHalf(kept, ground, card);
 			if (off > 3.0) { fail(`half way through the fade drew ${kept}, ${off} off the mix`); }
@@ -196,6 +243,7 @@ function check(view: CameraView): void {
 
 function frame(): void {
 	for (let i = 0; i < cards.length; i++) { setVisible(scene, cards[i], i == stage); }
+	setVisible(scene, fill, stage == GLOWING);
 	if (refresh(scene, items) != 2) { fail("the scene does not draw its ground and a card"); }
 	if (!collectLights(scene, lights).ok) { unreachable; }
 	const view: CameraView = tiltedView(EYE, 0.02, WIDTH, HEIGHT);
@@ -206,7 +254,7 @@ function frame(): void {
 	stage = stage + 1;
 	if (stage < (NAMES.length as int32)) { return; }
 	if (failures > 0) { voidCaptureExit(1); }
-	console.log("PASS pbr effects: each effect over a pbr card is the stock card that shows the same");
+	console.log("PASS pbr effects: each effect over a pbr card is the stock card that shows the same, and an app lights one");
 	voidCaptureExit(0);
 }
 

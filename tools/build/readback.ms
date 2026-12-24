@@ -378,6 +378,7 @@ const CHECKS: Check[] = [
 				"dissolved: .* pixels differ",
 				"not its blue",
 				"off the mix",
+				"its two lights gave",
 			],
 			"VOID_PBR_EFFECTS_CONTROL",
 		),
