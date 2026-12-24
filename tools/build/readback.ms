@@ -613,6 +613,14 @@ const CHECKS: Check[] = [
 		],
 	},
 	{ name: "levelChurn", runs: levelChurn() },
+	{
+		name: "textureBudget",
+		runs: oneControl(
+			"texture budget",
+			["shows level 0, not the ones it kept"],
+			"VOID_TEXTURE_BUDGET_CONTROL",
+		),
+	},
 	{ name: "appMaterialTextures", runs: passes("appMaterial textures:") },
 	{ name: "blockFrame", runs: passes("compressed blocks:") },
 	{ name: "copyAlpha", runs: passes("copy alpha:") },

@@ -95,6 +95,7 @@ async function run(name: string): Promise<void> {
 		"targetOwner" => await import("./targetOwner"),
 		"targetPresetEpoch" => await import("./targetPresetEpoch"),
 		"targetTexture" => await import("./targetTexture"),
+		"textureBudget" => await import("./textureBudget"),
 		"trailDraw" => await import("./trailDraw"),
 		"twoViews" => await import("./twoViews"),
 		"viewPaint" => await import("./viewPaint"),
