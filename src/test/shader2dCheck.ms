@@ -7,11 +7,15 @@ import * as sdf from "../void2d/sdf";
 import { dither4x4 } from "../void2d/gradient";
 import { correctCoverage, gammaRatios } from "../void2d/textGamma";
 import * as textSdf from "../void2d/textSdf";
+import { blurredPixelCoverage } from "../../tests/oracle/coverage";
 import {
 	applyContrastAndGamma,
 	BatchEffect,
 	bayer4,
 	blurFs,
+	cardBlur,
+	cardBlurCoverage,
+	cardBlurShare,
 	cornerRadius,
 	coverageFromDistance,
 	dashedBorderAlpha,
@@ -25,6 +29,7 @@ import {
 	sdfCoverage,
 	shadowCoverage,
 	spriteFs,
+	UiAttributes,
 	UiBindings,
 	UiInput,
 	UiVaryings,
@@ -72,6 +77,54 @@ test "a shadow's coverage agrees with sdf.ms, hard and blurred" {
 			assert Math.abs(actual - expected) < 1.0e-4;
 		}
 	}
+}
+
+// Points over one quarter of a box and three sigma past it; the other three mirror it.
+function quarterPoints(half: Vec2f, sigma: float32): Vec2f[] {
+	let points: Vec2f[] = [];
+	for (let i = 0; i < 9; i++) {
+		for (let k = 0; k < 9; k++) {
+			points.push(vec2f(
+				(half.x + 3.0 * sigma) * (i as float32) / 8.0,
+				(half.y + 3.0 * sigma) * (k as float32) / 8.0,
+			));
+		}
+	}
+	return points;
+}
+
+test "the closed form of a card's shadow is within 0.02 of the exact blur wherever it draws alone" {
+	const sigma = 2.0;
+	let worst: float32 = 0.0;
+	let drawn: int32 = 0;
+	for (const short of [10.0, 12.0, 20.0, 40.0]) {
+		for (const ratio of [1.0, 1.5, 4.0]) {
+			for (const radius of [0.0, 3.0, 4.0, 8.0, 18.0]) {
+				const size = vec2f((short * ratio) as float32, short as float32);
+				const r = radius as float32;
+				if (r > size.y * 0.5 || cardBlurShare(size, r, sigma) < 1.0) { continue; }
+				drawn += 1;
+				const blur = cardBlur(size, r, sigma);
+				for (const p of quarterPoints(size * 0.5, sigma)) {
+					const exact =
+						blurredPixelCoverage(p.x, p.y, size.x * 0.5, size.y * 0.5, r, 0.0, 0.0, sigma);
+					const off = Math.abs(cardBlurCoverage(p, size, blur, sigma) - exact) as float32;
+					if (off > worst) { worst = off; }
+				}
+			}
+		}
+	}
+	console.log(`a card's shadow, worst error ${worst} over ${drawn} shapes`);
+	assert worst <= 0.02;
+	assert drawn == 42;
+}
+
+test "a pill, a circle, a wide blur and a hard shadow keep the integral" {
+	assert cardBlurShare(vec2f(120.0, 32.0), 16.0, 4.0) == 0.0;
+	assert cardBlurShare(vec2f(64.0, 64.0), 32.0, 6.0) == 0.0;
+	assert cardBlurShare(vec2f(48.0, 48.0), 12.0, 16.0) == 0.0;
+	assert cardBlurShare(vec2f(48.0, 48.0), 12.0, 0.0) == 0.0;
+	assert cardBlurShare(vec2f(20.0, 12.0), 4.0, 2.0) == 1.0;
 }
 
 test "text gamma and SDF coverage agree with their T0 copies" {
@@ -453,7 +506,7 @@ test "a Graphics stripe as wide as its spacing leaves no seam, and one of no wid
 }
 
 function boxVaryings(radii: Vec4f, borders: Vec4f, params0: Vec4f, extra: Vec4f): UiVaryings {
-	return uiVs({
+	return uiVaryings({
 		corner: vec2f(0.0, 0.0),
 		iAffine: vec4f(1.5, 0.0, 0.0, 1.5),
 		iOriginSize: vec4f(10.0, 20.0, 9.0, 5.0),
@@ -465,7 +518,11 @@ function boxVaryings(radii: Vec4f, borders: Vec4f, params0: Vec4f, extra: Vec4f)
 		iColorBorder: vec4f(0.9, 0.1, 0.3, 1.0),
 		iColorExtra: extra,
 		iClipRect: vec4f(0.0, 0.0, 100.0, 100.0),
-	}, {
+	});
+}
+
+function uiVaryings(input: UiAttributes): UiVaryings {
+	return uiVs(input, {
 		ui_params: {
 			viewport: vec4f(100.0, 100.0, 0.0, 1.0),
 			clipU: vec4f(0.0),
@@ -589,6 +646,66 @@ test "a box and its drop shadow in one instance shade as the box over the shadow
 				assert near(boxColor(both, p), over + under * (1.0 - over.w));
 			}
 		}
+	}
+}
+
+// A 40x24 shape's instance and what casts its shadow: a card whose quad holds it, or a shadow alone.
+function castInstance(alone: boolean, inset: boolean, radii: Vec4f, spread: float32): UiAttributes {
+	const sigma = 3.0;
+	const margin = inset ? vec2f(0.0) : vec2f(3.0 * sigma + 2.0, 3.0 * sigma + 1.0);
+	const flag: float32 = inset ? 1.0 : 0.0;
+	const mode: float32 = alone ? 1.0 : 0.0;
+	return {
+		corner: vec2f(0.0),
+		iAffine: vec4f(1.0, 0.0, 0.0, 1.0),
+		iOriginSize: vec4f(vec2f(0.0), vec2f(40.0, 24.0) + 2.0 * margin),
+		iUvRadii: radii,
+		iBorders: alone ? vec4f(20.0, 12.0, sigma, flag) : vec4f(0.0),
+		iParams0: vec4f(mode, 0.0, 0.0, 0.0),
+		iParams1: alone ? vec4f(2.0, -1.0, spread, 0.0) : vec4f(2.0, -1.0, sigma, 2.0 * flag),
+		iColorFill: vec4f(0.0),
+		iColorBorder: vec4f(0.0),
+		iColorExtra: vec4f(1.0),
+		iClipRect: vec4f(0.0, 0.0, 200.0, 200.0),
+	};
+}
+
+test "a card and a shadow alone draw the closed form, dropped or inset, spread or not" {
+	for (const alone of [false, true]) {
+		for (const inset of [false, true]) {
+			for (const spread of [0.0, 1.0, -1.0]) {
+				const grown: float32 = alone ? (inset ? -spread : spread) as float32 : 0.0;
+				const size = vec2f(40.0 + 2.0 * grown, 24.0 + 2.0 * grown);
+				const blur = cardBlur(size, inset ? 4.0 + grown : 4.0, 3.0);
+				const v = uiVaryings(castInstance(alone, inset, vec4f(4.0), spread as float32));
+				for (const p of quarterPoints(vec2f(20.0, 12.0), 3.0)) {
+					const outer = coverageFromDistance(
+						roundedRectDistance(p, vec2f(20.0, 12.0), 4.0), v.vUvAa.z);
+					const cast = cardBlurCoverage(p - vec2f(2.0, -1.0), size, blur, 3.0);
+					assert near(boxColor(v, p).w, inset ? (1.0 - cast) * outer : cast);
+				}
+			}
+		}
+	}
+}
+
+test "a shadow under corners of several radii keeps the integral" {
+	const radii = vec4f(4.0, 4.0, 4.0, 1.0);
+	const v = uiVaryings(castInstance(false, false, radii, 0.0));
+	for (const p of quarterPoints(vec2f(20.0, 12.0), 3.0)) {
+		const cast = shadowCoverage(p, vec2f(20.0, 12.0), radii, vec2f(2.0, -1.0), 3.0, v.vUvAa.z);
+		assert near(boxColor(v, p).w, cast);
+	}
+}
+
+test "a card that rounds into a pill moves no pixel of its shadow at once" {
+	let before: float32[] = [];
+	const points = quarterPoints(vec2f(20.0, 12.0), 3.0);
+	for (let radius: float32 = 6.0; radius <= 12.0; radius += 0.125) {
+		const v = uiVaryings(castInstance(false, false, vec4f(radius), 0.0));
+		const now: float32[] = points.map((p) => boxColor(v, p).w);
+		for (let i = 0; i < before.length; i++) { assert Math.abs(now[i] - before[i]) < 0.02; }
+		before = now;
 	}
 }
 
