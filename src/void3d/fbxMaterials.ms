@@ -95,43 +95,43 @@ function isOff(material: FbxObject, property: string): boolean {
 	return false;
 }
 
-function mimeOf(bytes: Readonly<Span<uint8>>): string {
+function mimeOf(bytes: Readonly<Span<uint8>>): string | null {
 	const format = imageFormatOf(bytes);
-	if (!format.ok) { return ""; }
+	if (!format.ok) { return null; }
 	return match (format.value) {
 		ImageFormat.Png => "image/png",
 		ImageFormat.Jpeg => "image/jpeg",
 		ImageFormat.Webp => "image/webp",
-		_ => "",
+		_ => null,
 	};
 }
 
 // Base64 spells a file's first bytes, which name its format.
-function mimeOfBase64(text: string): string {
+function mimeOfBase64(text: string): string | null {
 	if (text.startsWith("iVBORw0KGgo")) { return "image/png"; }
 	if (text.startsWith("/9j/")) { return "image/jpeg"; }
-	return text.startsWith("UklGR") ? "image/webp" : "";
+	return text.startsWith("UklGR") ? "image/webp" : null;
 }
 
 function unreadImage(name: string): string {
 	return `the image "${name}" inside the file, which is no PNG, JPEG or WebP`;
 }
 
-// The image inside the file, "" when there is none.
+// The image inside the file.
 function embeddedUri(
 	bytes: Readonly<Span<uint8>>,
 	node: FbxNode,
 	name: string,
 	document: ModelDocument,
-): string {
+): string | null {
 	const content = childOf(node, "Content");
-	if (content === null || content.values.length == 0) { return ""; }
+	if (content === null || content.values.length == 0) { return null; }
 	const first = content.values[0];
 	if (first.kind == FbxKind.Raw && first.length > 0) {
 		const mime = mimeOf(bytes[first.from..first.from + first.length]);
-		if (mime == "") {
+		if (mime === null) {
 			document.leaveOut(unreadImage(name));
-			return "";
+			return null;
 		}
 		for (let i = 0; i < (document.embedded.length as int32); i++) {
 			if (document.embedded[i].offset == first.from) { return EMBEDDED + `${i}`; }
@@ -145,12 +145,12 @@ function embeddedUri(
 			parts.push(textOf(bytes, value.from, value.from + value.length));
 		}
 	}
-	if (parts.length == 0) { return ""; }
+	if (parts.length == 0) { return null; }
 	const text = parts.join("");
 	const mime = mimeOfBase64(text);
-	if (mime == "") {
+	if (mime === null) {
 		document.leaveOut(unreadImage(name));
-		return "";
+		return null;
 	}
 	return `data:${mime};base64,${text}`;
 }
@@ -160,7 +160,7 @@ function uriOf(
 	scene: FbxScene,
 	texture: FbxObject,
 	document: ModelDocument,
-): string {
+): string | null {
 	const holders: FbxObject[] = [];
 	for (const link of texture.sources) {
 		if (scene.objects[link.object].kind == "Video") {
@@ -170,7 +170,7 @@ function uriOf(
 	holders.push(texture);
 	for (const holder of holders) {
 		const inside = embeddedUri(bytes, holder.node, holder.name, document);
-		if (inside != "") { return inside; }
+		if (inside !== null) { return inside; }
 	}
 	for (const child of ["RelativeFilename", "FileName", "Filename"]) {
 		for (const holder of holders) {
@@ -178,7 +178,7 @@ function uriOf(
 			if (path != "") { return path; }
 		}
 	}
-	return "";
+	return null;
 }
 
 function placeOf(scene: FbxScene, texture: FbxObject, document: ModelDocument): UvPlace {
@@ -236,7 +236,7 @@ function textureOf(
 	}
 	if (texture.kind != "Texture") { return null; }
 	const uri = uriOf(bytes, scene, texture, document);
-	if (uri == "") {
+	if (uri === null) {
 		document.leaveOut(
 			`${material.name}: ${link.property} from "${texture.name}", which names no image`,
 		);
