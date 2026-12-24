@@ -1,6 +1,5 @@
 import { writeTexture } from "../../webgpu/device.ms";
 import { GPUTextureUsage, alignedToBlock, textureFormatFacts } from "../../webgpu/types.ms";
-import { device } from "./device";
 import { writeQueue } from "./frame";
 import { makeTexture, texture2dSize } from "./images";
 import { PixelFormat, textureFormatOf } from "./pixelFormat";
@@ -55,7 +54,7 @@ export function doorMakeHalfImage(
 		mipLevelCount: levels,
 	}, false);
 	if (texture.id == 0) { return 0; }
-	device.queue.writeTexture(
+	writeQueue().writeTexture(
 		{ texture },
 		halves,
 		{ offset: 0, bytesPerRow: width * HALF_TEXEL_BYTES, rowsPerImage: height },
