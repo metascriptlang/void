@@ -8,7 +8,7 @@ function stopOnForeignShadow(): void {
 	unreachable;
 }
 
-export function stopOnClosedShadow(call: string): void {
+function stopOnClosedShadow(call: string): void {
 	console.log(`void3d: ${call} with a shadow map that was closed`);
 	unreachable;
 }
@@ -23,6 +23,16 @@ function stopOnWrongShadow(call: string, found: ShadowKind): void {
 // material's UV shaders with the scene's global time.
 function castWithFrame(renderer: Renderer, shadow: DirShadowMap | null): void {
 	if (shadow !== null) { shadow.globals = [shadow.cameraBlock, renderer.frameBlock]; }
+}
+
+function requireOpenShadow(shadow: DirShadowMap | null, call: string): void {
+	if (shadow !== null && shadow.isClosed()) { stopOnClosedShadow(call); }
+}
+
+export function requireOpenShadows(renderer: Renderer, call: string): void {
+	requireOpenShadow(renderer.shadow, call);
+	requireOpenShadow(renderer.spotShadow, call);
+	requireOpenShadow(renderer.cubeShadow, call);
 }
 
 export function attachShadow(renderer: Renderer, shadow: DirShadowMap | null): void {

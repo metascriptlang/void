@@ -1,14 +1,8 @@
 import {
 	Program,
 	ProgramKey,
-	Preset,
-	ProgramError,
 	LIGHT_UNIFORM_LENGTH,
-	LIGHT_RECORD_LENGTH,
-	LIGHT_RECORD_SHAPE,
-	LIGHT_COOKIE,
 	LIGHT_COOKIE_MATRIX,
-	LIGHT_KIND_SPOT,
 	FRAME_UNIFORM_LENGTH,
 	FRAME_TIME,
 	FRAME_EXPOSURE,
@@ -19,7 +13,7 @@ import {
 	forFrameLights,
 	storesMorphs,
 } from "../gpu3d";
-import { TextureId, NO_TEXTURE } from "../texture";
+import { NO_TEXTURE } from "../texture";
 import { drawPendingMips } from "../mipGeneration";
 import { Vec3, Mat4, writeTo } from "../../math/math3d";
 import { contextGeneration } from "../../gpu/door";
@@ -35,7 +29,6 @@ import {
 	uploadDirtyMeshes,
 	writeUniforms,
 	hasMesh,
-	hasTexture,
 	hasNothingToDraw,
 } from "../draw";
 import { UniformError } from "../uniformPool";
@@ -64,31 +57,15 @@ import {
 	stepClock,
 	endStep,
 } from "../frameSteps";
-import { DirShadowMap, castsAll, isClosed } from "../dirShadowMap";
-import {
-	SpotShadowError,
-	NOT_A_RECORD,
-	spotCasters,
-	spotShadowView,
-	casterRecord,
-	recordKind,
-} from "../spotShadow";
-import { CubeShadowError, cubeCasters, cubeShadowViews } from "../cubeShadow";
 import { CameraView } from "../camera";
 import { ClusterAssignment } from "../clusters";
-import {
-	ClusterFrameError,
-	assignFrame,
-	holdsShapedLight,
-	recordCountOf,
-	uploadFrame,
-} from "../clusterFrame";
+import { ClusterFrameError, assignFrame, holdsShapedLight, uploadFrame } from "../clusterFrame";
 import { writeFog } from "../fog";
-import { RendererError, meshError, castError } from "./errors";
+import { RendererError, meshError } from "./errors";
 import { ToneMode, Renderer, stopOnClosed } from "./state";
-import { stopOnClosedShadow } from "./shadows";
-import { ItemsChecked, checkItems } from "./itemChecks";
-import { cookieMapOf, viewMatches } from "./lightChecks";
+import { requireOpenShadows } from "./shadows";
+import { ItemsChecked, checkItems, castersRefusal } from "./itemChecks";
+import { viewMatches, CookieMap, LightsAsked, checkLights } from "./lightChecks";
 import { frameTime, exposureMultiplier, writeEnvironment } from "./frameBlocks";
 import { makeStandIns } from "./standIns";
 
@@ -117,84 +94,23 @@ export function beginFrame(
 	if (!context.hasMesh(renderer.screenMesh)) {
 		return Result.err(meshError(context, renderer.screenMesh));
 	}
-	const shadow: DirShadowMap | null = renderer.shadow;
-	const spotShadow: DirShadowMap | null = renderer.spotShadow;
-	const cubeShadow: DirShadowMap | null = renderer.cubeShadow;
-	if (shadow !== null && shadow.isClosed()) { stopOnClosedShadow("beginFrame"); }
-	if (spotShadow !== null && spotShadow.isClosed()) { stopOnClosedShadow("beginFrame"); }
-	if (cubeShadow !== null && cubeShadow.isClosed()) { stopOnClosedShadow("beginFrame"); }
+	requireOpenShadows(renderer, "beginFrame");
 	let stepStart: float64 = stepClock();
 	const checked: ItemsChecked = try checkItems(renderer, items, culls);
 	stepStart = endStep(STEP_CHECK_ITEMS, stepStart);
-	if (shadow !== null) {
-		const cast: Result<int32, ProgramError> = shadow.castsAll(items);
-		if (!cast.ok) { return Result.err(castError(cast.error)); }
-	}
-	if (spotShadow !== null) {
-		const cast: Result<int32, ProgramError> = spotShadow.castsAll(items);
-		if (!cast.ok) { return Result.err(castError(cast.error)); }
-	}
-	if (cubeShadow !== null) {
-		const cast: Result<int32, ProgramError> = cubeShadow.castsAll(items);
-		if (!cast.ok) { return Result.err(castError(cast.error)); }
-	}
+	const uncast: RendererError | null = castersRefusal(renderer, items);
+	if (uncast !== null) { return Result.err(uncast); }
 	if ((camera.length as int32) != renderer.cameraBlock.length) {
 		return Result.err(RendererError.CameraBlockLength);
 	}
 	if (renderer.fog !== null && renderer.cameraPosition === null) {
 		return Result.err(RendererError.CameraPosition);
 	}
-	const counted: Result<int32, ClusterFrameError> = recordCountOf(lights);
-	if (!counted.ok) { return Result.err(RendererError.LightBlockLength); }
-	const records: int32 = counted.value;
-	if (renderer.preset == Preset.PixelArt) {
-		for (let i = 0; i < records; i++) {
-			const record: int32 = LIGHT_UNIFORM_LENGTH + i * LIGHT_RECORD_LENGTH;
-			const kind: int32 = record + LIGHT_RECORD_SHAPE + 3;
-			if (lights[kind] != 0.0) { return Result.err(RendererError.ShapedLightPreset); }
-		}
-	}
-	const spotCast: Result<Vec<int32>, SpotShadowError> = spotCasters(lights);
-	if (!spotCast.ok) { return Result.err(RendererError.BadShadowSpot); }
-	const spotsShadowed: boolean = spotCast.value.length > 0;
-	for (const light of spotCast.value) {
-		if (!spotShadowView(lights, light).ok) { return Result.err(RendererError.BadShadowSpot); }
-	}
-	if (spotsShadowed && spotShadow === null) {
-		return Result.err(RendererError.SpotShadowUnattached);
-	}
-	const cubeCast: Result<Vec<int32>, CubeShadowError> = cubeCasters(lights);
-	if (!cubeCast.ok) { return Result.err(RendererError.BadCubeShadow); }
-	const cubesShadowed: boolean = cubeCast.value.length > 0;
-	for (const light of cubeCast.value) {
-		if (!cubeShadowViews(lights, light).ok) { return Result.err(RendererError.BadCubeShadow); }
-	}
-	if (cubesShadowed && cubeShadow === null) {
-		return Result.err(RendererError.CubeShadowUnattached);
-	}
-	const cookieSpot: int32 = casterRecord(lights, LIGHT_COOKIE);
-	if (cookieSpot == NOT_A_RECORD ||
-		(cookieSpot >= 0 && recordKind(lights, cookieSpot) != LIGHT_KIND_SPOT)) {
-		return Result.err(RendererError.BadCookieSpot);
-	}
-	let cookie: TextureId = NO_TEXTURE;
-	let cookieMatrix: Mat4 | null = null;
-	if (cookieSpot >= 0) {
-		const placed: Result<CameraView, SpotShadowError> = spotShadowView(lights, cookieSpot);
-		if (!placed.ok) { return Result.err(RendererError.BadCookieSpot); }
-		cookieMatrix = cookieMapOf(placed.value);
-		cookie = {
-			store: lights[LIGHT_COOKIE + 1] as int32,
-			index: lights[LIGHT_COOKIE + 2] as int32,
-			generation: lights[LIGHT_COOKIE + 3] as int32,
-		};
-		if (!context.hasTexture(cookie)) { return Result.err(RendererError.StaleCookie); }
-	}
+	const asked: LightsAsked = try checkLights(renderer, lights);
 	const view: CameraView | null = renderer.cameraView;
-	const viewed: boolean = records > 0 || renderer.occluded;
-	if (viewed && view === null) { return Result.err(RendererError.ClusterViewUnset); }
-	if (viewed && view !== null && !viewMatches(view, camera)) {
-		return Result.err(RendererError.ClusterViewStale);
+	if (asked.records > 0 || renderer.occluded) {
+		if (view === null) { return Result.err(RendererError.ClusterViewUnset); }
+		if (!viewMatches(view, camera)) { return Result.err(RendererError.ClusterViewStale); }
 	}
 	const cameraWritten: Result<int32, UniformError> =
 		writeUniforms(context, renderer.cameraBlock, camera);
@@ -202,12 +118,13 @@ export function beginFrame(
 	for (let i = 0; i < LIGHT_UNIFORM_LENGTH; i++) { renderer.lightValues[i] = lights[i]; }
 	const matrixPart: Span<float32> =
 		renderer.lightValues[LIGHT_COOKIE_MATRIX..LIGHT_COOKIE_MATRIX + 16];
-	if (cookieMatrix !== null) {
-		cookieMatrix.writeTo(matrixPart, 0);
+	const cookie: CookieMap | null = asked.cookie;
+	if (cookie !== null) {
+		cookie.matrix.writeTo(matrixPart, 0);
 	} else {
 		for (let i = 0; i < 16; i++) { matrixPart[i] = 0.0; }
 	}
-	renderer.cookie = cookie;
+	renderer.cookie = cookie === null ? NO_TEXTURE : cookie.texture;
 	const assigned: Result<ClusterAssignment, ClusterFrameError> = renderer.clusters.assignFrame(
 		lights, view, renderer.lightValues);
 	if (!assigned.ok) { return Result.err(RendererError.ClusterAssign); }
@@ -243,12 +160,11 @@ export function beginFrame(
 	while ((renderer.drawn.length as int32) < (renderer.pairs.length as int32)) {
 		renderer.drawn.push(ProgramKey.of(Program.Lit));
 	}
-	const recordMaps: boolean = spotsShadowed || cubesShadowed || cookieSpot >= 0;
 	const shaped: boolean = holdsShapedLight(lights);
 	for (let i = 0; i < (renderer.pairs.length as int32); i++) {
 		const key: ProgramKey = renderer.pairs[i];
 		const family: boolean = context.materials[i].appFamily != 0;
-		renderer.drawn[i] = family ? key : forFrameLights(key, recordMaps, shaped);
+		renderer.drawn[i] = family ? key : forFrameLights(key, asked.recordMaps, shaped);
 	}
 	renderer.readsTime = checked.readsTime;
 	const generation: int32 = contextGeneration();

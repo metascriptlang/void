@@ -74,9 +74,9 @@ import {
 	hasMesh,
 	logicalElementCount,
 } from "../draw";
-import { DirShadowMap, ShadowSamplingKind } from "../dirShadowMap";
+import { DirShadowMap, ShadowSamplingKind, castsAll } from "../dirShadowMap";
 import { ItemCulls } from "../itemCull";
-import { RendererError, materialError, meshError } from "./errors";
+import { RendererError, materialError, meshError, castError } from "./errors";
 import { Renderer } from "./state";
 import { shadowOwner } from "./shadows";
 
@@ -170,6 +170,23 @@ export function checkItems(
 		return Result.err(RendererError.TonePhasePreset);
 	}
 	return Result.ok({ readsTime: readsTime, softParticles: soft });
+}
+
+function castRefusal(
+	shadow: DirShadowMap | null,
+	items: Readonly<Span<DrawItem>>,
+): RendererError | null {
+	if (shadow === null) { return null; }
+	const cast: Result<int32, ProgramError> = shadow.castsAll(items);
+	return cast.ok ? null : castError(cast.error);
+}
+
+export function castersRefusal(
+	renderer: Renderer,
+	items: Readonly<Span<DrawItem>>,
+): RendererError | null {
+	return castRefusal(renderer.shadow, items) ?? castRefusal(renderer.spotShadow, items) ??
+		castRefusal(renderer.cubeShadow, items);
 }
 
 // The program `material` draws `mesh` with this frame, once the pair passes every check
