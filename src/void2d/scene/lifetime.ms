@@ -2,6 +2,7 @@ import { Scene2D, View2D, NodeRef, DrawKind, NO_NODE_2D } from "../node";
 import { closeContextTargets } from "../render/targetPool";
 import { DrawContext2D, NO_REPAINT, retireContext } from "../displayList";
 import { void2dReleaseList } from "../batcher";
+import { stop } from "../stop";
 import { Color, ScaleMode, Vec2, camera, emptyBounds, identity2d, vec2 } from "../types";
 
 export function create(this typeof View2D, primary: boolean): View2D {
@@ -69,10 +70,7 @@ export function releaseGpu(this s: Scene2D): void {
 
 function releaseViewGpu(v: View2D): void {
 	const l: DrawContext2D = v.context;
-	if (l.prepared) {
-		console.log(`void2d: releaseGpu Scene2D context ${l.id} between prepare and drawScreen`);
-		unreachable;
-	}
+	if (l.prepared) { stop(`releaseGpu Scene2D context ${l.id} between prepare and drawScreen`); }
 	closeContextTargets(l.id);
 	void2dReleaseList(l.id);
 	l.painted = false;

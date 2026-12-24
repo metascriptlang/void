@@ -2,6 +2,7 @@ import { Vec2, Color, Transform2D, Bounds2D, FilterChain, Camera, ScaleMode } fr
 import { Homography2D } from "../homography";
 import { Mat4 } from "../../math/math3d";
 import { DrawContext2D, PaintIndex } from "../displayList";
+import { stop } from "../stop";
 import {
 	DrawKind,
 	Changed,
@@ -171,9 +172,7 @@ export function holdsView(this s: Scene2D, v: View2D): boolean {
 }
 
 export function requireOpen(this s: Scene2D, call: string): void {
-	if (!s.closed) { return; }
-	console.log(`void2d: ${call} on a closed scene`);
-	unreachable;
+	if (s.closed) { stop(`${call} on a closed scene`); }
 }
 
 export function nodeCount(this s: Scene2D): int32 {

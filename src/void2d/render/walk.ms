@@ -8,6 +8,7 @@ import {
 import { Bounds2D, FilterKind, emptyBounds } from "../types";
 import { BlendMode } from "../../gpu/state";
 import { FilterPlan, planFilter } from "../filterPlan";
+import { stop, stopIn } from "../stop";
 import { RenderTarget } from "../../gpu/target";
 import { transparent } from "./colours";
 import { filteredUnseen } from "./unseen";
@@ -30,9 +31,8 @@ function drawRow(s: Scene2D, i: int32, a: float32, vw: float32, vh: float32): vo
 	const depth: float32 = s.depths[i];
 	if (depth != NO_DEPTH) {
 		if (targetDepth() > 0) {
-			console.log(`void2d: node ${i} has a depth inside a node drawn through a target, which has ` +
-				"no scene behind it; set the depth on that node");
-			unreachable;
+			stop(`node ${i} has a depth inside a node drawn through a target, which has no scene ` +
+				"behind it; set the depth on that node");
 		}
 		enterDepth(i, depth);
 	}
@@ -175,11 +175,6 @@ function runStep(
 	return filterStage(s, i, k, src, beside, plan.width, plan.height, plan.scale);
 }
 
-function maskStopOn(what: string): void {
-	console.log(`void2d filter: ${what}`);
-	unreachable;
-}
-
 // The mask subtree of a Mask step, recorded into a target of its own over the same device rect
 // as the filtered subtree, so one uv reads both and the mask matrix h2d builds
 // (`h2d/filter/AbstractMask.hx:getMaskTexture`) is the identity. The same rules h2d states
@@ -192,25 +187,25 @@ function maskTarget(
 	const m: int32 = s.filters[i].steps[k].mask;
 	const rows: int32 = s.generations.length as int32;
 	if (m < 0 || m >= rows || s.generations[m] != s.filters[i].steps[k].maskGeneration) {
-		maskStopOn(`the mask node of node ${i} (row ${m}) is gone`);
+		stopIn("filter", `the mask node of node ${i} (row ${m}) is gone`);
 	}
-	if (s.slots[m] == NO_SLOT) { maskStopOn(`the mask node of node ${i} is not in the tree`); }
+	if (s.slots[m] == NO_SLOT) { stopIn("filter", `the mask node of node ${i} is not in the tree`); }
 	if (s.orders[m].visible) {
-		maskStopOn(`the mask node of node ${i} is visible; hide it with visible false, ` +
+		stopIn("filter", `the mask node of node ${i} is visible; hide it with visible false, ` +
 			`it draws only through the mask`);
 	}
 	if (throughTarget(s, m)) {
-		maskStopOn(`the mask node of node ${i} has a filter or a 3D transform of its own`);
+		stopIn("filter", `the mask node of node ${i} has a filter or a 3D transform of its own`);
 	}
 	for (let up: int32 = s.parents[i]; up != NO_NODE_2D; up = s.parents[up]) {
-		if (up == m) { maskStopOn(`the mask node of node ${i} is one of its ancestors`); }
+		if (up == m) { stopIn("filter", `the mask node of node ${i} is one of its ancestors`); }
 	}
 	if (s.slots[m] > s.slots[i]) {
-		maskStopOn(`the mask node of node ${i} comes after it in the tree; ` +
+		stopIn("filter", `the mask node of node ${i} comes after it in the tree; ` +
 			`the mask must precede the node it masks`);
 	}
 	if (inScope()) {
-		maskStopOn(`node ${i} is masked inside a scroll scope; a Mask filter outside one only`);
+		stopIn("filter", `node ${i} is masked inside a scroll scope; a Mask filter outside one only`);
 	}
 	markRows(s, s.slots[m], s.orderEnd[s.slots[m]], PaintState.InTarget);
 	const rtW: int32 = plan.width;

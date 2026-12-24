@@ -8,6 +8,7 @@ import {
 	enterDepth, leaveDepth,
 } from "../draw";
 import { Filter, FilterKind } from "../types";
+import { stop } from "../stop";
 import { drawOwn } from "./row";
 import { pushMask, enterScopeOf } from "./scopes";
 import { holdTargets, releaseHold } from "./targetPool";
@@ -120,8 +121,7 @@ function scanOrder(s: Scene2D, vw: float32, vh: float32, old: DrawContext2D | nu
 			s.alphas[i] = na;
 			if (s.orders[i].layerSlot) {
 				if ((s.lanes.length as int32) > 0) {
-					console.log(`void2d: layer slot on node ${i} inside a noOverlap subtree`);
-					unreachable;
+					stop(`layer slot on node ${i} inside a noOverlap subtree`);
 				}
 				splitRun();
 			}
