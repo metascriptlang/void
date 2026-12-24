@@ -117,15 +117,19 @@ export function anim(this s: Scene2D, frames: Tile[], fps: float32): NodeRef {
 	return s.refOf(s.sized(DrawKind.Anim, payload, w, h));
 }
 
+function animRow(this n: NodeRef, call: string): int32 {
+	const i: int32 = n.liveRow(call);
+	requireKind(n, i, DrawKind.Anim, call, "frames");
+	return i;
+}
+
 export function animFrames(this n: NodeRef): AnimFrames {
-	const i: int32 = n.liveRow("animFrames");
-	requireKind(n, i, DrawKind.Anim, "animFrames", "frames");
+	const i: int32 = n.animRow("animFrames");
 	return n.scene.anims[n.scene.payloads[i]];
 }
 
 export function setFrame(this n: NodeRef, index: int32): NodeRef {
-	const i: int32 = n.liveRow("setFrame");
-	requireKind(n, i, DrawKind.Anim, "setFrame", "frames");
+	const i: int32 = n.animRow("setFrame");
 	const s: Scene2D = n.scene;
 	const row: AnimFrames = s.anims[s.payloads[i]];
 	const len: int32 = row.frames.length as int32;
@@ -140,8 +144,7 @@ export function setFrame(this n: NodeRef, index: int32): NodeRef {
 }
 
 export function setFrameDelays(this n: NodeRef, delaysMs: Vec<int32>): NodeRef {
-	const i: int32 = n.liveRow("setFrameDelays");
-	requireKind(n, i, DrawKind.Anim, "setFrameDelays", "frames");
+	const i: int32 = n.animRow("setFrameDelays");
 	const s: Scene2D = n.scene;
 	const row: AnimFrames = s.anims[s.payloads[i]];
 	const count: int32 = delaysMs.length as int32;
@@ -161,8 +164,7 @@ export function setFrameDelays(this n: NodeRef, delaysMs: Vec<int32>): NodeRef {
 }
 
 export function setFrames(this n: NodeRef, frames: Tile[]): NodeRef {
-	const i: int32 = n.liveRow("setFrames");
-	requireKind(n, i, DrawKind.Anim, "setFrames", "frames");
+	const i: int32 = n.animRow("setFrames");
 	const s: Scene2D = n.scene;
 	const row: AnimFrames = s.anims[s.payloads[i]];
 	const delays: int32 = row.delaysMs.length as int32;
@@ -177,8 +179,7 @@ export function setFrames(this n: NodeRef, frames: Tile[]): NodeRef {
 }
 
 export function setFps(this n: NodeRef, fps: float32): NodeRef {
-	const i: int32 = n.liveRow("setFps");
-	requireKind(n, i, DrawKind.Anim, "setFps", "frames");
+	const i: int32 = n.animRow("setFps");
 	if (!(fps >= 0.0)) {
 		console.log(`void2d: setFps(${fps}) on an Anim; a frame rate is 0 or more`);
 		unreachable;
@@ -189,8 +190,7 @@ export function setFps(this n: NodeRef, fps: float32): NodeRef {
 }
 
 export function setSpeed(this n: NodeRef, speed: float32): NodeRef {
-	const i: int32 = n.liveRow("setSpeed");
-	requireKind(n, i, DrawKind.Anim, "setSpeed", "frames");
+	const i: int32 = n.animRow("setSpeed");
 	if (speed < 0.0) {
 		console.log(`void2d: setSpeed(${speed}) on an Anim; a speed is 0 or more`);
 		unreachable;
@@ -201,16 +201,14 @@ export function setSpeed(this n: NodeRef, speed: float32): NodeRef {
 }
 
 export function setLooping(this n: NodeRef, looping: boolean): NodeRef {
-	const i: int32 = n.liveRow("setLooping");
-	requireKind(n, i, DrawKind.Anim, "setLooping", "frames");
+	const i: int32 = n.animRow("setLooping");
 	const s: Scene2D = n.scene;
 	s.anims[s.payloads[i]] = { ...s.anims[s.payloads[i]], looping: looping, ended: false };
 	return n;
 }
 
 export function setPaused(this n: NodeRef, paused: boolean): NodeRef {
-	const i: int32 = n.liveRow("setPaused");
-	requireKind(n, i, DrawKind.Anim, "setPaused", "frames");
+	const i: int32 = n.animRow("setPaused");
 	const s: Scene2D = n.scene;
 	s.anims[s.payloads[i]] = { ...s.anims[s.payloads[i]], paused: paused };
 	return n;
