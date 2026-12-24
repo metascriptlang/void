@@ -23,13 +23,14 @@ import {
 	setBloom as bloomForward,
 } from "../../src/void3d/forwardRenderer";
 import {
-	PixelArtRenderer, PixelArtError, PixelArtSettings, PixelArtLook, PIXEL_ART_HDR_UNIFORM_LENGTH,
-	renderFrame as renderPixelArt, setBloom as bloomPixelArt,
+	PixelArtRenderer, PixelArtError, PIXEL_ART_HDR_UNIFORM_LENGTH, renderFrame as renderPixelArt,
+	setBloom as bloomPixelArt,
 } from "../../src/void3d/pixelArtRenderer";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 	voidCaptureSlotsDiffer,
 } from "../capture/capture.h";
+import { nativeSettings, plainLook } from "../harness/pixelArt";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -82,27 +83,15 @@ function fail(message: string): void {
 	voidCaptureExit(1);
 }
 
-function lookOn(background: Vec4): PixelArtLook {
-	return {
-		background: background,
-		outline: {
-			depthThreshold: 0.006, normalThreshold: 0.6, depthShade: 0.55, normalShade: 1.35,
-		},
-		fog: { start: 0.0, end: 1.0, strength: 0.0, color: BLACK },
-		saturation: 0.0,
-	};
-}
-
 function makePresets(): void {
-	const settings: PixelArtSettings = {
-		...PixelArtSettings.full(), lowResShortSide: HEIGHT, postPass: false,
-	};
 	const made: Result<PixelArtRenderer, PixelArtError> =
-		PixelArtRenderer.createHdr(context, settings, lookOn(BLACK));
+		PixelArtRenderer.createHdr(context, nativeSettings(HEIGHT), plainLook(BLACK));
 	if (!made.ok) { fail(`createHdr refused: ${made.error.toString()}`); }
 	if (made.ok) { preset = made.value; }
 	const clear: Result<PixelArtRenderer, PixelArtError> =
-		PixelArtRenderer.createHdr(context, settings, lookOn(CLEAR));
+		PixelArtRenderer.createHdr(
+			context, nativeSettings(HEIGHT), { ...plainLook(BLACK), background: CLEAR },
+		);
 	if (clear.ok) { edgePreset = clear.value; }
 }
 

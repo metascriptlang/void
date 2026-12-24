@@ -23,12 +23,12 @@ import {
 	ForwardRenderer, ForwardError, FORWARD_HDR_UNIFORM_LENGTH, renderFrame as renderForward,
 } from "../../src/void3d/forwardRenderer";
 import {
-	PixelArtRenderer, PixelArtError, PixelArtSettings, PixelArtLook, PIXEL_ART_HDR_UNIFORM_LENGTH,
-	renderFrame as renderPixelArt,
+	PixelArtRenderer, PixelArtError, PIXEL_ART_HDR_UNIFORM_LENGTH, renderFrame as renderPixelArt,
 } from "../../src/void3d/pixelArtRenderer";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
+import { nativeSettings, plainLook } from "../harness/pixelArt";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -81,23 +81,14 @@ function fail(message: string): void {
 
 // postPass off: the blit reads the tone mapped colour target as it is.
 function makePreset(): void {
-	const settings: PixelArtSettings = {
-		...PixelArtSettings.full(), lowResShortSide: HEIGHT, postPass: false,
-	};
-	const look: PixelArtLook = {
-		background: GREY,
-		outline: {
-			depthThreshold: 0.006, normalThreshold: 0.6, depthShade: 0.55, normalShade: 1.35,
-		},
-		fog: { start: 0.0, end: 1.0, strength: 0.0, color: GREY },
-		saturation: 0.0,
-	};
 	const made: Result<PixelArtRenderer, PixelArtError> =
-		PixelArtRenderer.createHdr(context, settings, look);
+		PixelArtRenderer.createHdr(context, nativeSettings(HEIGHT), plainLook(GREY));
 	if (!made.ok) { fail(`createHdr refused: ${made.error.toString()}`); }
 	if (made.ok) { preset = made.value; }
 	const edge: Result<PixelArtRenderer, PixelArtError> =
-		PixelArtRenderer.createHdr(context, settings, { ...look, background: CLEAR });
+		PixelArtRenderer.createHdr(
+			context, nativeSettings(HEIGHT), { ...plainLook(GREY), background: CLEAR },
+		);
 	if (edge.ok) { edgePreset = edge.value; }
 }
 

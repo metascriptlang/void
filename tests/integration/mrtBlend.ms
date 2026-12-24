@@ -27,12 +27,13 @@ import { LowResView } from "../../src/void3d/blit";
 import { RendererError, openScreen, drawScreen } from "../../src/void3d/renderer";
 import { screenState } from "../../src/void3d/screenFx";
 import {
-	PixelArtRenderer, PixelArtError, PixelArtSettings, PixelArtLook, PIXEL_ART_UNIFORM_LENGTH,
-	prepareFrame,
+	PixelArtRenderer, PixelArtError, PIXEL_ART_UNIFORM_LENGTH, prepareFrame,
 } from "../../src/void3d/pixelArtRenderer";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
+import { nativeSettings, plainLook } from "../harness/pixelArt";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -69,7 +70,10 @@ const context: DrawContext = DrawContext.withUniformCapacity(
 	PIXEL_ART_UNIFORM_LENGTH + 5 * UNLIT_MATERIAL_UNIFORM_LENGTH,
 );
 const scene: Scene3D = Scene3D.create(context);
-const preset: PixelArtRenderer = makePreset();
+const preset = accepted(
+	PixelArtRenderer.create(context, nativeSettings(HEIGHT), plainLook(BLACK)),
+	"the pixel-art preset",
+);
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
@@ -82,24 +86,6 @@ let stage: int32 = 0;
 function fail(message: string): void {
 	console.log(`FAIL mrt blend: stage ${stage}: ${message}`);
 	voidCaptureExit(1);
-}
-
-function makePreset(): PixelArtRenderer {
-	const settings: PixelArtSettings = {
-		...PixelArtSettings.full(), lowResShortSide: HEIGHT, postPass: false,
-	};
-	const look: PixelArtLook = {
-		background: BLACK,
-		outline: {
-			depthThreshold: 0.006, normalThreshold: 0.6, depthShade: 0.55, normalShade: 1.35,
-		},
-		fog: { start: 0.0, end: 1.0, strength: 0.0, color: BLACK },
-		saturation: 0.0,
-	};
-	const made: Result<PixelArtRenderer, PixelArtError> =
-		PixelArtRenderer.create(context, settings, look);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function texel(rgba: uint32): TextureId {

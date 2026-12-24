@@ -59,7 +59,6 @@ import {
 import {
 	PixelArtRenderer,
 	PixelArtSettings,
-	PixelArtLook,
 	PixelArtError,
 	PIXEL_ART_UNIFORM_LENGTH,
 	renderFrame as renderPixelArt,
@@ -72,6 +71,7 @@ import {
 	voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { plainLook } from "../harness/pixelArt";
 
 const FIXTURE: string = "tests/fixtures/gltf/texturedScene.glb";
 const WIDTH: int32 = 320;
@@ -91,7 +91,12 @@ const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + PIXEL_ART_UNIFORM_LENGTH + 5 * MATERIAL_UNIFORM_LENGTH,
 );
 const forward = accepted(ForwardRenderer.create(context, BACKGROUND), "the forward preset");
-const preset: PixelArtRenderer = createPreset();
+const preset = accepted(
+	PixelArtRenderer.create(
+		context, { ...PixelArtSettings.full(), postPass: false }, plainLook(BACKGROUND),
+	),
+	"the pixel-art preset",
+);
 const scene: Scene3D = Scene3D.create(context);
 let items: Vec<DrawItem> = [];
 let model: NodeId3D = NO_NODE_ID;
@@ -111,25 +116,6 @@ let viewsBefore: int32 = 0;
 let buffersLoaded: int32 = 0;
 let imagesLoaded: int32 = 0;
 let viewsLoaded: int32 = 0;
-
-function createPreset(): PixelArtRenderer {
-	const settings: PixelArtSettings = { ...PixelArtSettings.full(), postPass: false };
-	const look: PixelArtLook = {
-		background: BACKGROUND,
-		outline: {
-			depthThreshold: 0.006,
-			normalThreshold: 0.6,
-			depthShade: 0.55,
-			normalShade: 1.35,
-		},
-		fog: { start: 0.0, end: 1.0, strength: 0.0, color: BACKGROUND },
-		saturation: 0.0,
-	};
-	const created: Result<PixelArtRenderer, PixelArtError> =
-		PixelArtRenderer.create(context, settings, look);
-	if (created.ok) { return created.value; }
-	unreachable;
-}
 
 function fail(message: string): void {
 	console.log(`FAIL gltf frame: ${message}`);

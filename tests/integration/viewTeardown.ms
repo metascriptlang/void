@@ -53,7 +53,6 @@ import {
 import {
 	PixelArtRenderer,
 	PixelArtSettings,
-	PixelArtLook,
 	PixelArtError,
 	PIXEL_ART_UNIFORM_LENGTH,
 	prepareFrame as preparePixelArt,
@@ -66,6 +65,7 @@ import {
 	voidCapturePixel,
 	voidCaptureExit,
 } from "../capture/capture.h";
+import { plainLook } from "../harness/pixelArt";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -139,19 +139,8 @@ function forwardOf(context: DrawContext, background: Vec4): ForwardRenderer {
 
 function pixelArtOf(context: DrawContext): PixelArtRenderer {
 	const settings: PixelArtSettings = { ...PixelArtSettings.full(), postPass: false };
-	const look: PixelArtLook = {
-		background: BACKGROUND,
-		outline: {
-			depthThreshold: 0.006,
-			normalThreshold: 0.6,
-			depthShade: 0.55,
-			normalShade: 1.35,
-		},
-		fog: { start: 0.0, end: 1.0, strength: 0.0, color: BACKGROUND },
-		saturation: 0.0,
-	};
 	const made: Result<PixelArtRenderer, PixelArtError> =
-		PixelArtRenderer.create(context, settings, look);
+		PixelArtRenderer.create(context, settings, plainLook(BACKGROUND));
 	if (made.ok) { return made.value; }
 	console.log("UNEXPECTED view teardown: the pixel-art preset was refused");
 	unreachable;

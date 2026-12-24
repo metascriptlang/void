@@ -33,8 +33,7 @@ import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame as renderForward,
 } from "../../src/void3d/forwardRenderer";
 import {
-	PixelArtRenderer, PixelArtError, PixelArtSettings, PixelArtLook, PIXEL_ART_UNIFORM_LENGTH,
-	renderFrame as renderPixelArt,
+	PixelArtRenderer, PixelArtError, PIXEL_ART_UNIFORM_LENGTH, renderFrame as renderPixelArt,
 } from "../../src/void3d/pixelArtRenderer";
 import {
 	WorldLabel, WorldLabelStyle, WorldLabelError, LABEL_PAD, facingRotation, faceCamera,
@@ -45,6 +44,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { nativeSettings, plainLook } from "../harness/pixelArt";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -83,7 +83,10 @@ const context: DrawContext = DrawContext.withUniformCapacity(
 );
 const scene: Scene3D = Scene3D.create(context);
 const forward = accepted(ForwardRenderer.create(context, BLACK), "the forward preset");
-const preset: PixelArtRenderer = makePreset();
+const preset = accepted(
+	PixelArtRenderer.create(context, nativeSettings(HEIGHT), plainLook(BLACK)),
+	"the pixel-art preset",
+);
 let label: WorldLabel | null = null;
 let backdropNode: NodeId3D = NO_NODE;
 let backdropMesh: MeshId = { store: 0, index: 0, generation: 0 };
@@ -105,24 +108,6 @@ let stage: int32 = 0;
 function fail(message: string): void {
 	console.log(`FAIL world label: stage ${stage}: ${message}`);
 	voidCaptureExit(1);
-}
-
-function makePreset(): PixelArtRenderer {
-	const settings: PixelArtSettings = {
-		...PixelArtSettings.full(), lowResShortSide: HEIGHT, postPass: false,
-	};
-	const look: PixelArtLook = {
-		background: BLACK,
-		outline: {
-			depthThreshold: 0.006, normalThreshold: 0.6, depthShade: 0.55, normalShade: 1.35,
-		},
-		fog: { start: 0.0, end: 1.0, strength: 0.0, color: BLACK },
-		saturation: 0.0,
-	};
-	const made: Result<PixelArtRenderer, PixelArtError> =
-		PixelArtRenderer.create(context, settings, look);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function cameraOf(stageNumber: int32): Camera3D {

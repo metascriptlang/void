@@ -26,13 +26,14 @@ import {
 	renderFrame as renderForward, closeForward,
 } from "../../src/void3d/forwardRenderer";
 import {
-	PixelArtRenderer, PixelArtError, PixelArtSettings, PixelArtLook, PIXEL_ART_UNIFORM_LENGTH,
-	renderFrame as renderPixelArt, closePixelArt,
+	PixelArtRenderer, PixelArtError, PIXEL_ART_UNIFORM_LENGTH, renderFrame as renderPixelArt,
+	closePixelArt,
 } from "../../src/void3d/pixelArtRenderer";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureSlotsDiffer,
 	voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
+import { nativeSettings, plainLook } from "../harness/pixelArt";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -75,18 +76,8 @@ function madeForward(): ForwardRenderer {
 }
 
 function madePreset(): PixelArtRenderer {
-	const settings: PixelArtSettings = {
-		...PixelArtSettings.full(), lowResShortSide: HEIGHT, margin: 0, postPass: false,
-	};
-	const look: PixelArtLook = {
-		background: BACKGROUND,
-		outline: {
-			depthThreshold: 0.006, normalThreshold: 0.6, depthShade: 0.55, normalShade: 1.35,
-		},
-		fog: { start: 0.0, end: 1.0, strength: 0.0, color: BACKGROUND }, saturation: 0.0,
-	};
 	const made: Result<PixelArtRenderer, PixelArtError> =
-		PixelArtRenderer.create(context, settings, look);
+		PixelArtRenderer.create(context, nativeSettings(HEIGHT), plainLook(BACKGROUND));
 	if (made.ok) { return made.value; }
 	fail(`create pixel-art renderer: ${made.error.toString()}`);
 	unreachable;

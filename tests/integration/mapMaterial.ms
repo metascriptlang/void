@@ -26,13 +26,13 @@ import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame as renderForward,
 } from "../../src/void3d/forwardRenderer";
 import {
-	PixelArtRenderer, PixelArtError, PixelArtSettings, PixelArtLook, PIXEL_ART_UNIFORM_LENGTH,
-	renderFrame as renderPixelArt,
+	PixelArtRenderer, PixelArtError, PIXEL_ART_UNIFORM_LENGTH, renderFrame as renderPixelArt,
 } from "../../src/void3d/pixelArtRenderer";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { nativeSettings, plainLook } from "../harness/pixelArt";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -77,7 +77,10 @@ const context: DrawContext = DrawContext.withUniformCapacity(
 );
 const scene: Scene3D = Scene3D.create(context);
 const forward = accepted(ForwardRenderer.create(context, BACKGROUND), "the forward preset");
-const preset: PixelArtRenderer = makePreset();
+const preset = accepted(
+	PixelArtRenderer.create(context, nativeSettings(HEIGHT), plainLook(BACKGROUND)),
+	"the pixel-art preset",
+);
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
@@ -89,24 +92,6 @@ function fail(message: string): void {
 	const presetName: string = pixelArt ? "pixel-art" : "forward";
 	console.log(`FAIL map material: ${presetName}: ${message}`);
 	failures = failures + 1;
-}
-
-function makePreset(): PixelArtRenderer {
-	const settings: PixelArtSettings = {
-		...PixelArtSettings.full(), lowResShortSide: HEIGHT, postPass: false,
-	};
-	const look: PixelArtLook = {
-		background: BACKGROUND,
-		outline: {
-			depthThreshold: 0.006, normalThreshold: 0.6, depthShade: 0.55, normalShade: 1.35,
-		},
-		fog: { start: 0.0, end: 1.0, strength: 0.0, color: BACKGROUND },
-		saturation: 0.0,
-	};
-	const made: Result<PixelArtRenderer, PixelArtError> =
-		PixelArtRenderer.create(context, settings, look);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 function texture(pixels: uint32[]): TextureId {

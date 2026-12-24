@@ -25,13 +25,13 @@ import {
 	ForwardRenderer, FORWARD_UNIFORM_LENGTH, closeForward, renderFrame as renderForward,
 } from "../../src/void3d/forwardRenderer";
 import {
-	PixelArtRenderer, PixelArtSettings, PixelArtLook, PIXEL_ART_UNIFORM_LENGTH,
-	closePixelArt, renderFrame as renderPixelArt,
+	PixelArtRenderer, PIXEL_ART_UNIFORM_LENGTH, closePixelArt, renderFrame as renderPixelArt,
 } from "../../src/void3d/pixelArtRenderer";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 	voidCaptureWritePng,
 } from "../capture/capture.h";
+import { nativeSettings, plainLook } from "../harness/pixelArt";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -122,17 +122,7 @@ function init(): void {
 	if (voidCaptureBackend() == 0) { voidCaptureExit(3); }
 	gfxSetup();
 	if (pixelArt) {
-		const settings: PixelArtSettings = {
-			...PixelArtSettings.full(), lowResShortSide: HEIGHT, postPass: false,
-		};
-		const look: PixelArtLook = {
-			background: GREY,
-			outline: {
-				depthThreshold: 0.006, normalThreshold: 0.6, depthShade: 0.55, normalShade: 1.35,
-			},
-			fog: { start: 0, end: 1, strength: 0, color: GREY }, saturation: 0,
-		};
-		const made = PixelArtRenderer.create(context, settings, look);
+		const made = PixelArtRenderer.create(context, nativeSettings(HEIGHT), plainLook(GREY));
 		if (!made.ok) { fail("pixel-art renderer refused"); }
 		if (made.ok) { pixel = made.value; }
 	} else {

@@ -22,12 +22,13 @@ import {
 	renderFrame as renderForward,
 } from "../../src/void3d/forwardRenderer";
 import {
-	PixelArtRenderer, PixelArtError, PixelArtSettings, PixelArtLook, DepthSource,
-	PIXEL_ART_HDR_UNIFORM_LENGTH, renderFrame as renderPixelArt,
+	PixelArtRenderer, PixelArtError, PixelArtSettings, DepthSource, PIXEL_ART_HDR_UNIFORM_LENGTH,
+	renderFrame as renderPixelArt,
 } from "../../src/void3d/pixelArtRenderer";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
+import { plainLook } from "../harness/pixelArt";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -98,16 +99,10 @@ function init(): void {
 	if (voidCaptureBackend() == 0) { voidCaptureExit(3); }
 	gfxSetup();
 	if (pixelArt) {
+		const look = plainLook(GREY);
 		const settings: PixelArtSettings = {
 			...PixelArtSettings.full(), lowResShortSide: HEIGHT, postPass: post != 0,
 			palette: post == 2, depthSource: DepthSource.DepthTexture,
-		};
-		const look: PixelArtLook = {
-			background: GREY,
-			outline: {
-				depthThreshold: 0.006, normalThreshold: 0.6, depthShade: 0.55, normalShade: 1.35,
-			},
-			fog: { start: 0.0, end: 1.0, strength: 0.0, color: GREY }, saturation: 0.0,
 		};
 		const made: Result<PixelArtRenderer, PixelArtError> = hdr ?
 			PixelArtRenderer.createHdr(context, settings, look) :

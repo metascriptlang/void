@@ -23,14 +23,14 @@ import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame as renderForward,
 } from "../../src/void3d/forwardRenderer";
 import {
-	PixelArtRenderer, PixelArtSettings, PixelArtLook, PixelArtError, PIXEL_ART_UNIFORM_LENGTH,
-	renderFrame as renderPixelArt,
+	PixelArtRenderer, PixelArtError, PIXEL_ART_UNIFORM_LENGTH, renderFrame as renderPixelArt,
 } from "../../src/void3d/pixelArtRenderer";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureSlotsDiffer,
 	voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { nativeSettings, plainLook } from "../harness/pixelArt";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -40,7 +40,10 @@ const context: DrawContext = DrawContext.withUniformCapacity(
 );
 const scene: Scene3D = Scene3D.create(context);
 const forward = accepted(ForwardRenderer.create(context, BACKGROUND), "the forward preset");
-const preset: PixelArtRenderer = makePreset();
+const preset = accepted(
+	PixelArtRenderer.create(context, nativeSettings(HEIGHT), plainLook(BACKGROUND)),
+	"the pixel-art preset",
+);
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
@@ -54,23 +57,6 @@ let matched: int32 = 0;
 function fail(message: string): void {
 	console.log(`FAIL camera rig: ${message}`);
 	voidCaptureExit(1);
-}
-
-function makePreset(): PixelArtRenderer {
-	const settings: PixelArtSettings = {
-		...PixelArtSettings.full(), lowResShortSide: HEIGHT, margin: 0, postPass: false,
-	};
-	const look: PixelArtLook = {
-		background: BACKGROUND,
-		outline: {
-			depthThreshold: 0.006, normalThreshold: 0.6, depthShade: 0.55, normalShade: 1.35,
-		},
-		fog: { start: 0.0, end: 1.0, strength: 0.0, color: BACKGROUND }, saturation: 0.0,
-	};
-	const made: Result<PixelArtRenderer, PixelArtError> =
-		PixelArtRenderer.create(context, settings, look);
-	if (made.ok) { return made.value; }
-	unreachable;
 }
 
 export function configureCameraRig(throughPixelArt: boolean): void {
