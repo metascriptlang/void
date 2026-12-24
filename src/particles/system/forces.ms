@@ -1,4 +1,5 @@
-// What changes the velocity a particle keeps, a batch at a time.
+// What changes the velocity a particle keeps, a batch at a time. A step is inlined where the batch
+// is cut, which proves its indices; alone it would check each one.
 
 import { Vec3, vec3 } from "../../math/math3d";
 import { LimitVelocityOverLifetimeModule } from "../asset";
@@ -19,7 +20,7 @@ import { MotionBatch, MotionStep, intoSimulation, outOfSimulation } from "./moti
 import { ParticleSystem } from "./state";
 import { forBlock, ofBlock, saturate } from "./values";
 
-export function forceOverLifetime(
+@inline export function forceOverLifetime(
 	sys: Borrow<ParticleSystem>, s: Borrow<MotionStep>, b: Borrow<MotionBatch>, m: int32,
 	ref v: AxesBatch,
 ): void {
@@ -40,7 +41,7 @@ export function forceOverLifetime(
 	}
 }
 
-export function drawFalls(
+@inline export function drawFalls(
 	sys: Borrow<ParticleSystem>, emitterN: float32, ref b: MotionBatch, m: int32,
 ): void {
 	for (let k = 0; k < m; k++) {
@@ -50,7 +51,7 @@ export function drawFalls(
 	}
 }
 
-export function accelerate(
+@inline export function accelerate(
 	sys: Borrow<ParticleSystem>, s: Borrow<MotionStep>, b: Borrow<MotionBatch>,
 	p: Borrow<AxesBatch>, m: int32, ref v: AxesBatch,
 ): void {
@@ -81,7 +82,7 @@ function accelerationAt(
 	));
 }
 
-export function throughForceFields(
+@inline export function throughForceFields(
 	sys: Borrow<ParticleSystem>, s: Borrow<MotionStep>, b: Borrow<MotionBatch>,
 	p: Borrow<AxesBatch>, m: int32, ref v: AxesBatch,
 ): void {
@@ -101,7 +102,7 @@ export function throughForceFields(
 	}
 }
 
-export function followVectorField(
+@inline export function followVectorField(
 	sys: Borrow<ParticleSystem>, s: Borrow<MotionStep>, b: Borrow<MotionBatch>,
 	p: Borrow<AxesBatch>, m: int32, ref v: AxesBatch,
 ): void {
@@ -118,7 +119,7 @@ export function followVectorField(
 	}
 }
 
-export function drawToSphere(
+@inline export function drawToSphere(
 	s: Borrow<MotionStep>, b: Borrow<MotionBatch>, p: Borrow<AxesBatch>, m: int32, ref v: AxesBatch,
 ): void {
 	for (let k = 0; k < m; k++) {
@@ -132,7 +133,7 @@ export function drawToSphere(
 	}
 }
 
-export function drawToSdf(
+@inline export function drawToSdf(
 	sys: Borrow<ParticleSystem>, s: Borrow<MotionStep>, b: Borrow<MotionBatch>,
 	p: Borrow<AxesBatch>, m: int32, ref v: AxesBatch,
 ): void {
@@ -148,7 +149,7 @@ export function drawToSdf(
 	}
 }
 
-export function drag(
+@inline export function drag(
 	sys: Borrow<ParticleSystem>, b: Borrow<MotionBatch>, m: int32, ref v: AxesBatch,
 ): void {
 	const limit: Borrow<LimitVelocityOverLifetimeModule> = sys.asset.limitVelocityOverLifetime;
@@ -166,7 +167,7 @@ export function drag(
 }
 
 // Godot's turbulence: the velocities turned toward the directions `toward` by its influence.
-export function steer(
+@inline export function steer(
 	sys: Borrow<ParticleSystem>, b: Borrow<MotionBatch>, toward: Borrow<AxesBatch>, m: int32,
 	ref v: AxesBatch, ref a: AxesBatch,
 ): void {
@@ -193,7 +194,7 @@ function steered(v: Vec3, toward: Vec3, k: float32): Vec3 {
 	return v.scaled(1.0 - k) + toward.scaled(speed * k);
 }
 
-export function limitVelocity(
+@inline export function limitVelocity(
 	sys: Borrow<ParticleSystem>, s: Borrow<MotionStep>, b: Borrow<MotionBatch>,
 	a: Borrow<AxesBatch>, m: int32, ref v: AxesBatch,
 ): void {

@@ -1,7 +1,7 @@
 // A share of the noise a step reads: the field at the start positions of a range of particles,
 // which is all of a step a thread can work out alone (noiseFanOut.cms).
 
-import { AxesBatch, axesBatch, batchSize, readAxes, writeAxes } from "./columnBatch";
+import { AxesBatch, batchSize, readAxes, writeAxes } from "./columnBatch";
 import { POS_X } from "./columns";
 import { BATCH } from "./curve";
 import { NoiseDrift, noiseDirections, noiseFields } from "./noise";
@@ -49,8 +49,8 @@ export function noisePositions(
 export function noiseRange(positions: Borrow<Vec<float32>>, read: NoiseRead): Vec<float32> {
 	const n: int32 = (positions.length as int32) / 3;
 	let out: Vec<float32> = new Array(n * 3);
-	let p: AxesBatch = axesBatch();
-	let v: AxesBatch = axesBatch();
+	let p: AxesBatch = { x: [0.0], y: [0.0], z: [0.0] };
+	let v: AxesBatch = { x: [0.0], y: [0.0], z: [0.0] };
 	for (let at = 0; at < n; at += BATCH) {
 		const m: int32 = batchSize(n, at);
 		readAxes(positions, n, 0, at, m, p);

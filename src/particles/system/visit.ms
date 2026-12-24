@@ -72,7 +72,7 @@ struct Mover {
 	age: float32;
 }
 
-function moverAt(sys: Borrow<ParticleSystem>, i: int32, h: float32): Mover {
+@inline function moverAt(sys: Borrow<ParticleSystem>, i: int32, h: float32): Mover {
 	const stride: int32 = sys.stride;
 	const pending: float32 = get(sys, PENDING, i);
 	const dt: float32 = pending >= 0.0 ? pending : h;

@@ -1,5 +1,6 @@
 // A batch of particles' values, read from the columns into arrays of a fixed size and written back:
-// the loops over them vectorize, and what a step computes stays in the first cache.
+// the loops over them vectorize, and what a step computes stays in the first cache. Each loop takes
+// slices of `m` first, so that its indices are proven once.
 
 import { BATCH } from "./curve";
 
@@ -7,10 +8,6 @@ export struct AxesBatch {
 	x: float32[BATCH];
 	y: float32[BATCH];
 	z: float32[BATCH];
-}
-
-export function axesBatch(): AxesBatch {
-	return { x: [0.0], y: [0.0], z: [0.0] };
 }
 
 @inline export function batchSize(live: int32, at: int32): int32 {
@@ -23,7 +20,8 @@ export function axesBatch(): AxesBatch {
 	ref to: float32[BATCH],
 ): void {
 	const from = columns[c * stride + at..c * stride + at + m];
-	for (let k = 0; k < m; k++) { to[k] = from[k]; }
+	let batch = to[0..m];
+	for (let k = 0; k < m; k++) { batch[k] = from[k]; }
 }
 
 @inline export function writeColumn(
@@ -31,7 +29,8 @@ export function axesBatch(): AxesBatch {
 	from: Borrow<float32[BATCH]>,
 ): void {
 	let to = columns[c * stride + at..c * stride + at + m];
-	for (let k = 0; k < m; k++) { to[k] = from[k]; }
+	const batch = from[0..m];
+	for (let k = 0; k < m; k++) { to[k] = batch[k]; }
 }
 
 // The three columns from `c` on, one an axis.
@@ -50,4 +49,20 @@ export function axesBatch(): AxesBatch {
 	writeColumn(columns, stride, c, at, m, from.x);
 	writeColumn(columns, stride, c + 1, at, m, from.y);
 	writeColumn(columns, stride, c + 2, at, m, from.z);
+}
+
+@inline export function addBatch(
+	ref to: float32[BATCH], more: Borrow<float32[BATCH]>, m: int32,
+): void {
+	let sums = to[0..m];
+	const from = more[0..m];
+	for (let k = 0; k < m; k++) { sums[k] = sums[k] + from[k]; }
+}
+
+@inline export function scaleBatch(
+	ref to: float32[BATCH], by: Borrow<float32[BATCH]>, m: int32,
+): void {
+	let scaled = to[0..m];
+	const from = by[0..m];
+	for (let k = 0; k < m; k++) { scaled[k] = scaled[k] * from[k]; }
 }

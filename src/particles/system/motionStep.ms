@@ -108,10 +108,3 @@ export struct MotionBatch {
 	falls: float32[BATCH];
 	scales: float32[BATCH];
 }
-
-export function motionBatch(): MotionBatch {
-	return {
-		seeds: [0], dts: [0.0], tNs: [0.0], lifetimes: [0.0], sizes: [0.0], falls: [0.0],
-		scales: [0.0],
-	};
-}

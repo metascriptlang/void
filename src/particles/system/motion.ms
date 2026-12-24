@@ -5,16 +5,16 @@ import { Vec3 } from "../../math/math3d";
 import { InheritVelocityMode } from "../asset";
 import { BATCH, CompiledMinMaxCurve, CurveMode } from "../curve";
 import {
-	AxesBatch, axesBatch, batchSize, readAxes, readColumn, writeAxes, writeColumn,
+	AxesBatch, addBatch, batchSize, readAxes, readColumn, writeAxes, writeColumn,
 } from "../columnBatch";
 import { noiseRanges } from "../noiseFanOut";
 import { AGE, LIFETIME, MOVE_X, PENDING, POS_X, SIZE_X, VEL_X } from "../columns";
 import { ParticleSystem } from "./state";
 import { saturate } from "./values";
 import { requireVolumes } from "./placed";
-import { MotionBatch, MotionStep, motionBatch, motionStep } from "./motionStep";
+import { MotionBatch, MotionStep, motionStep } from "./motionStep";
 import {
-	NoiseLooks, flowOverLifetime, inheritCurrent, noiseLooks, noisePushes, readNoise,
+	NoiseLooks, flowOverLifetime, inheritCurrent, noisePushes, readNoise,
 } from "./animated";
 import {
 	accelerate, drag, drawFalls, drawToSdf, drawToSphere, followVectorField, forceOverLifetime,
@@ -64,13 +64,18 @@ function moveBatches(
 	const fields: Vec<float32>[] = noises ? noiseRanges(sys.data, stride, aged, s.field) : none;
 	const directions: Vec<float32>[] = steers
 		? noiseRanges(sys.data, stride, aged, s.turbulence) : none;
-	let b: MotionBatch = motionBatch();
-	let p: AxesBatch = axesBatch();
-	let v: AxesBatch = axesBatch();
+	let b: MotionBatch = {
+		seeds: [0], dts: [0.0], tNs: [0.0], lifetimes: [0.0], sizes: [0.0], falls: [0.0],
+		scales: [0.0],
+	};
+	let p: AxesBatch = { x: [0.0], y: [0.0], z: [0.0] };
+	let v: AxesBatch = { x: [0.0], y: [0.0], z: [0.0] };
 	// The velocity set anew each step, never integrated into `v`.
-	let a: AxesBatch = axesBatch();
-	let noise: AxesBatch = axesBatch();
-	let looks: NoiseLooks = noiseLooks();
+	let a: AxesBatch = { x: [0.0], y: [0.0], z: [0.0] };
+	let noise: AxesBatch = { x: [0.0], y: [0.0], z: [0.0] };
+	// What a step without noise keeps: no spin, and sizes as they are.
+	let looks: NoiseLooks = { spins: [0.0], swells: [0.0] };
+	for (let k = 0; k < BATCH; k++) { looks.swells[k] = 1.0; }
 	for (let at = 0; at < aged; at += BATCH) {
 		const m: int32 = batchSize(aged, at);
 		readAxes(sys.data, stride, POS_X, at, m, p);
@@ -141,11 +146,9 @@ function moveBatches(
 }
 
 @inline function addAxes(more: Borrow<AxesBatch>, m: int32, ref a: AxesBatch): void {
-	for (let k = 0; k < m; k++) {
-		a.x[k] = a.x[k] + more.x[k];
-		a.y[k] = a.y[k] + more.y[k];
-		a.z[k] = a.z[k] + more.z[k];
-	}
+	addBatch(a.x, more.x, m);
+	addBatch(a.y, more.y, m);
+	addBatch(a.z, more.z, m);
 }
 
 @inline function flatten(m: int32, ref a: AxesBatch, ref v: AxesBatch): void {

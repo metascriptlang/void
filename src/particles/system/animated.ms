@@ -8,7 +8,7 @@ import {
 } from "../simBlocks";
 import { BATCH, evaluateBatch, unitDraw } from "../curve";
 import { CompiledCurves } from "../compiled";
-import { AxesBatch, axesBatch, readAxes } from "../columnBatch";
+import { AxesBatch, readAxes } from "../columnBatch";
 import { NOISE_RANGE } from "../noiseFanOut";
 import { NoiseRead, noiseBatch } from "../noiseRange";
 import { Vec3f, vec3f } from "../../shader/std";
@@ -16,7 +16,7 @@ import { MotionBatch, MotionStep, intoSimulation } from "./motionStep";
 import { ParticleSystem } from "./state";
 import { forBlock, ofBlock } from "./values";
 
-export function flowOverLifetime(
+@inline export function flowOverLifetime(
 	sys: Borrow<ParticleSystem>, s: Borrow<MotionStep>, ref b: MotionBatch, p: Borrow<AxesBatch>,
 	m: int32, ref a: AxesBatch,
 ): void {
@@ -48,7 +48,7 @@ export function flowOverLifetime(
 	}
 }
 
-export function inheritCurrent(
+@inline export function inheritCurrent(
 	sys: Borrow<ParticleSystem>, b: Borrow<MotionBatch>, m: int32, ref a: AxesBatch,
 ): void {
 	for (let k = 0; k < m; k++) {
@@ -63,7 +63,7 @@ export function inheritCurrent(
 
 // The noise at the start places of the batch at `at`: from the ranges the threads read, or read
 // here when one walk is as fast.
-export function readNoise(
+@inline export function readNoise(
 	ranges: Borrow<Vec<float32>[]>, read: Borrow<NoiseRead>, p: Borrow<AxesBatch>, at: int32,
 	m: int32, ref out: AxesBatch,
 ): void {
@@ -81,12 +81,6 @@ export struct NoiseLooks {
 	swells: float32[BATCH];
 }
 
-export function noiseLooks(): NoiseLooks {
-	let looks: NoiseLooks = { spins: [0.0], swells: [0.0] };
-	for (let k = 0; k < BATCH; k++) { looks.swells[k] = 1.0; }
-	return looks;
-}
-
 // What the Noise module gives a batch where its field reads `v`, remapped by its curves when they
 // are on: the velocity in place of the field, the spin and the factor of the size.
 export function noisePushes(
@@ -97,7 +91,7 @@ export function noisePushes(
 	const c: Borrow<CompiledCurves> = sys.curves;
 	let rs: float32[BATCH] = [0.0];
 	let places: float32[BATCH] = [0.0];
-	let strength: AxesBatch = axesBatch();
+	let strength: AxesBatch = { x: [0.0], y: [0.0], z: [0.0] };
 	for (let k = 0; k < m; k++) { rs[k] = unitDraw(b.seeds[k], DRAW_NOISE); }
 	if (n.remapEnabled) {
 		let at: float32[BATCH] = [0.0];
