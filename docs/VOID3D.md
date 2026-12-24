@@ -2294,6 +2294,11 @@ rows and refuses rows that disagree on a layout's attribute slots or a shared bl
 slot (`tools/irPrograms.ms` `agree`); its `--check` covers both files. A row whose stages never
 read its declared feature is refused rather than compiling a plain shader under that key.
 
+It also prints every stage of `programStages.ms` as IR text into `programStageTexts.ms`, which the web
+arms, an app material family and a frame without record maps link their programs from, so the build
+of an app lowers no stage of void3d. A stage edited without `regen-shaders.sh` therefore draws the old
+shader on every backend, WebGPU included; `--check`, the gate's `shaders`, names the stale file.
+
 **One source per base and preset.** The shader sources use sokol-shdc's `--defines` and
 `--module`, not a separate shader language. A per-key input includes only its two stages:
 sokol-shdc otherwise embeds every stage it receives. The earlier stage-source comparison
