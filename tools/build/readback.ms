@@ -251,6 +251,9 @@ function staticShadow(): Run[] {
 		...passes("static shadow: ", [
 			["VOID_STATIC_SHADOW_MIXED=0"],
 			["VOID_STATIC_SHADOW_MIXED=1"],
+			["VOID_STATIC_SHADOW_MIXED=1", "VOID_STATIC_SHADOW_LAMP=1"],
+			["VOID_STATIC_SHADOW_MIXED=0", "VOID_STATIC_SHADOW_LAMP=2"],
+			["VOID_STATIC_SHADOW_MIXED=1", "VOID_STATIC_SHADOW_LAMP=2"],
 		]),
 		refused(
 			[...stays, "a dynamic caster shadowed a Static map"],

@@ -1,5 +1,5 @@
-// Static and mixed sun shadows: which casters each pass draws, when the cached map is drawn
-// again, the cached map's light box, and the modes a map refuses to cache.
+// Static and mixed shadows: which casters each pass draws, when the cached map is drawn again and
+// which of its layers, and the sun's cached light box.
 
 import { Vec3, vec3, identity } from "../math/math3d";
 import { RenderState } from "../gpu/state";
@@ -18,6 +18,77 @@ import { PassList, CasterSet, collectCasters } from "../void3d/passList";
 import { Bounds3D } from "../void3d/bounds";
 import { CameraBasis, Camera3D, CameraView, CameraError, ProjectionKind } from "../void3d/camera";
 import { added, litShape } from "./drawHelpers";
+when (voidDummy) {
+	import { commit } from "../gpu/door";
+	import { DOOR_STAT_PASSES, doorFrameStat, doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
+	import { identityQuat } from "../math/math3d";
+	import { VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH } from "../void3d/gpu3d";
+	import { castsAll, drawShadows } from "../void3d/dirShadowMap";
+	import {
+		LightKind, NodeId3D, Scene3D, Transform3D, addLightNode, collectLights, setLocal, setLightShadows,
+	} from "../void3d/scene";
+
+
+	function lampAt(scene: Scene3D, kind: LightKind, x: float32): NodeId3D {
+		return addLightNode(scene, scene.rootId(), Transform3D.fromTranslation(vec3(x, 4.0, 0.0)), {
+			kind, color: vec3(1.0, 1.0, 1.0), radius: 8.0, power: 1.0, priority: 0, shadows: true,
+			shape: {
+				angle: 1.0, verticalAngle: 1.0, falloff: 0.0, width: 1.0, height: 1.0, length: 1.0, capsuleRadius: 0.2,
+			},
+		});
+	}
+
+	// The passes one frame's shadows took.
+	function passesOf(map: DirShadowMap, scene: Scene3D, items: Vec<DrawItem>): int64 {
+		let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
+		if (!collectLights(scene, lights).ok || !map.castsAll(items).ok) { unreachable; }
+		const camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
+		const _drawn: int32 = drawShadows(map, items, camera, lights);
+		commit();
+		return doorFrameStat(DOOR_STAT_PASSES);
+	}
+
+	test "a cached spot or cube map draws a light's layers again only when that light moves" {
+		for (const kind of [LightKind.Spot, LightKind.Point]) {
+			doorSetup(null, null, 2, 0, 1);
+			defer doorShutdown();
+			const context: DrawContext = castingContext();
+			const made: Result<DirShadowMap, ShadowError> = kind == LightKind.Spot
+				? DirShadowMap.createSpot(context, 64) : DirShadowMap.createCube(context, 64);
+			if (!made.ok) { unreachable; }
+			const map: DirShadowMap = made.value;
+			const each: int64 = kind == LightKind.Spot ? 1 : 6;
+			const items: Vec<DrawItem> = [itemOf(context, 0), itemOf(context, 1)];
+			const scene: Scene3D = Scene3D.create(context);
+			const first: NodeId3D = lampAt(scene, kind, 0.0);
+			const second: NodeId3D = lampAt(scene, kind, 1.0);
+			assert passesOf(map, scene, items) == 2 * each;
+			assert passesOf(map, scene, items) == 2 * each;
+			map.setShadowMode(ShadowMode.Static);
+			assert passesOf(map, scene, items) == 2 * each;
+			assert passesOf(map, scene, items) == 0;
+			setLocal(scene, second, Transform3D.fromTranslation(vec3(2.0, 4.0, 0.0)));
+			assert passesOf(map, scene, items) == each;
+			assert passesOf(map, scene, items) == 0;
+			const third: NodeId3D = lampAt(scene, kind, 3.0);
+			assert passesOf(map, scene, items) == 3 * each;
+			assert passesOf(map, scene, items) == 0;
+			map.invalidateStatic();
+			assert passesOf(map, scene, items) == 3 * each;
+			map.setShadowMode(ShadowMode.Mixed);
+			assert passesOf(map, scene, items) == 6 * each;
+			assert passesOf(map, scene, items) == 3 * each;
+			for (const lamp of [first, second, third]) { setLightShadows(scene, lamp, false); }
+			map.setShadowMode(ShadowMode.Static);
+			assert passesOf(map, scene, items) == each;
+			setLightShadows(scene, first, true);
+			assert passesOf(map, scene, items) == each;
+			assert passesOf(map, scene, items) == 0;
+			setLightShadows(scene, first, false);
+			assert passesOf(map, scene, items) == 0;
+		}
+	}
+}
 
 // Materials 0 static, 1 dynamic, 2 static but not casting.
 function castingContext(): DrawContext {

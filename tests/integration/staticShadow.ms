@@ -17,7 +17,9 @@ import {
 } from "../../src/void3d/scene";
 import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
-import { attachShadow } from "../../src/void3d/renderer";
+import {
+	attachCubeShadow, attachShadow, attachSpotShadow, setCameraView,
+} from "../../src/void3d/renderer";
 import {
 	DirShadowMap, ShadowError, ShadowMode, DIR_SHADOW_UNIFORM_LENGTH,
 } from "../../src/void3d/dirShadowMap";
@@ -48,6 +50,8 @@ const CASTER_HALF: float32 = 0.4;
 const CASTER_HEIGHT: float32 = 1.0;
 const TO_LIGHT: Vec3 = { x: 1.0, y: 2.0, z: 0.0 };
 const SHIFT: float32 = 0.5;
+// Where a spot or a point light stands, toward TO_LIGHT from the ground's middle.
+const LAMP: Vec3 = { x: 4.0, y: 8.0, z: 0.0 };
 const STATIC_FIRST: float32 = -1.5;
 const STATIC_MOVED: float32 = -0.5;
 const DYNAMIC_FIRST: float32 = 1.0;
@@ -55,6 +59,7 @@ const DYNAMIC_MOVED: float32 = 1.8;
 const SHADOW_SIZE: int32 = 512;
 const FRAMES: int32 = 3;
 const mixed: boolean = voidCaptureEnvInt("VOID_STATIC_SHADOW_MIXED", 0) != 0;
+const lamp: LightKind = lampKind(voidCaptureEnvInt("VOID_STATIC_SHADOW_LAMP", 0));
 const control: boolean = voidCaptureEnvInt("VOID_STATIC_SHADOW_CONTROL", 0) != 0;
 const context: DrawContext = DrawContext.withUniformCapacity(
 	FORWARD_UNIFORM_LENGTH + DIR_SHADOW_UNIFORM_LENGTH + 3 * MATERIAL_UNIFORM_LENGTH,
@@ -70,8 +75,13 @@ let dynamicCaster: NodeId3D = scene.rootId();
 let stage: int32 = 0;
 let failures: int32 = 0;
 
+// 0 the sun, 1 a spot, 2 a point light.
+function lampKind(which: int32): LightKind {
+	return which == 1 ? LightKind.Spot : which == 2 ? LightKind.Point : LightKind.Directional;
+}
+
 function modeName(): string {
-	return mixed ? "mixed" : "static";
+	return `${lamp.toString()} ${mixed ? "mixed" : "static"}`;
 }
 
 function fail(message: string): void {
@@ -86,7 +96,10 @@ function makeForward(): ForwardRenderer {
 }
 
 function makeShadow(): DirShadowMap {
-	const made: Result<DirShadowMap, ShadowError> = DirShadowMap.create(context, SHADOW_SIZE);
+	const made: Result<DirShadowMap, ShadowError> = lamp == LightKind.Spot
+		? DirShadowMap.createSpot(context, SHADOW_SIZE)
+		: lamp == LightKind.Point ? DirShadowMap.createCube(context, SHADOW_SIZE)
+		: DirShadowMap.create(context, SHADOW_SIZE);
 	if (made.ok) { return made.value; }
 	unreachable;
 }
@@ -131,19 +144,29 @@ function init(): void {
 		horizontal(vec3(STATIC_FIRST, 0.0, 0.0), CASTER_HEIGHT, CASTER_HALF, RED, cached);
 	dynamicCaster =
 		horizontal(vec3(DYNAMIC_FIRST, 0.0, 0.0), CASTER_HEIGHT, CASTER_HALF, RED, material(false));
-	const sun: LightInstance = {
-		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0),
-		radius: 0.0, power: 1.0, priority: 0,
+	const sun: boolean = lamp == LightKind.Directional;
+	const light: LightInstance = {
+		kind: lamp, color: vec3(1.0, 1.0, 1.0), radius: sun ? 0.0 : 30.0, power: sun ? 1.0 : 400.0, priority: 0,
+		shadows: !sun,
+		shape: {
+			angle: 1.4, verticalAngle: 1.4, falloff: 0.0, width: 0.0, height: 0.0, length: 0.0, capsuleRadius: 0.0,
+		},
 	};
 	const front: Vec3 = vec3(0.0, 0.0, 0.0) - TO_LIGHT.normalized();
-	const _sun: NodeId3D = addLightNode(scene, scene.rootId(), {
-		...Transform3D.identity(), rotation: quatBetween(vec3(0.0, 0.0, 1.0), front),
-	}, sun);
+	const _light: NodeId3D = addLightNode(scene, scene.rootId(), {
+		...Transform3D.fromTranslation(LAMP), rotation: quatBetween(vec3(0.0, 0.0, 1.0), front),
+	}, light);
 	setAmbient(scene, vec3(0.3, 0.3, 0.3));
 	const mode: ShadowMode =
 		control ? ShadowMode.Dynamic : mixed ? ShadowMode.Mixed : ShadowMode.Static;
 	shadow.setShadowMode(mode);
-	attachShadow(forward.core, shadow);
+	if (lamp == LightKind.Spot) {
+		attachSpotShadow(forward.core, shadow);
+	} else if (lamp == LightKind.Point) {
+		attachCubeShadow(forward.core, shadow);
+	} else {
+		attachShadow(forward.core, shadow);
+	}
 }
 
 function viewOf(): CameraView {
@@ -160,7 +183,9 @@ function viewOf(): CameraView {
 }
 
 function greenUnder(view: CameraView, casterX: float32): int64 {
-	const at: Vec3 = view.project(vec3(casterX - SHIFT * CASTER_HEIGHT, 0.0, 0.0), SCREEN, true);
+	const under: float32 = lamp == LightKind.Directional ? casterX - SHIFT * CASTER_HEIGHT
+		: LAMP.x + (casterX - LAMP.x) * LAMP.y / (LAMP.y - CASTER_HEIGHT);
+	const at: Vec3 = view.project(vec3(under, 0.0, 0.0), SCREEN);
 	return (voidCapturePixel(0, at.x as int32, at.y as int32) >> 16) & 0xFF;
 }
 
@@ -225,6 +250,7 @@ function frame(): void {
 	if (!collected.ok) { unreachable; }
 	const view: CameraView = viewOf();
 	view.writeCameraBlock(cameraValues);
+	setCameraView(forward.core, view);
 	const drawn: Result<int32, ForwardError> =
 		renderForward(forward, items, cameraValues, lights, WIDTH, HEIGHT);
 	if (!drawn.ok) { fail(`forward refused: ${drawn.error.toString()}`); }
