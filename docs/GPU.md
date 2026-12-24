@@ -448,17 +448,18 @@ What they agree on, and where Void stands:
   at start, Flutter on workers; Dawn's `CreateRenderPipelineAsync`, Godot and Filament compile on a
   worker pool. Void
   makes a PSO at `createRenderPipeline` on the calling thread, inside the first frame that asks,
-  unless `askRenderPipeline` came before it. What that starts differs by backend, and
+  unless `askRenderPipeline` came before it and its compile has ended. What that starts differs by backend, and
   `renderPipelineWaits` says when it is done:
-  - Vulkan compiles the pipeline into the device's `VkPipelineCache` on a pool thread and drops it, one job
+  - Vulkan compiles the pipeline into the device's `VkPipelineCache` on a pool thread and drops it, one job at a time
     for what was asked so far, in that order (Filament's one compiler thread,
-    `VulkanPipelineCache.cpp:219-232, 346-385` @0c00399); `createRenderPipeline` then hits the cache.
+    `VulkanPipelineCache.cpp:219-232, 346-385` @0c00399); `createRenderPipeline` then hits the cache. What is asked while a
+    job runs starts with the next poll or the next frame's end.
   - D3D12 runs the same job and keeps the pipeline, as Dawn's worker does, because D3D12 promises no
     cache: `createRenderPipeline` takes it by the ticket in its descriptor (`asked`).
-  - Metal compiles on threads of its own (`newRenderPipelineStateWithDescriptor:completionHandler:`)
-    and keeps the binaries.
-  - WebGPU asks the browser (`createRenderPipelineAsync`), at most 4 to 32 at once by the processor count, and
-    takes the pipeline by its ticket (PlayCanvas `webgpu-render-pipeline.js:177-188, 601-646` @e8346e7).
+  - Metal compiles on threads of its own (`newRenderPipelineStateWithDescriptor:completionHandler:`), and the state it answers with
+    is kept for the ticket (Dawn `metal/RenderPipelineMTL.mm:481-482` @da6952f30).
+  - WebGPU asks the browser (`createRenderPipelineAsync`), at most 4 to 32 at once by the processor count, each that
+    ends starting the next, and takes the pipeline by its ticket (PlayCanvas `webgpu-render-pipeline.js:177-188, 601-646` @e8346e7).
   - GL compiles and links without asking for the result where the driver has
     `KHR_parallel_shader_compile`, and finishes the program when a pipeline is made of it (PlayCanvas
     `webgl-shader.js:316-466`); a program that does not link stops the app there and no longer at
@@ -466,7 +467,7 @@ What they agree on, and where Void stands:
 
   void3d's `precompileFrame` is the caller and holds a draw until its pipeline is ready. UnderRealm's
   longest launch frame with no kept file, on the Seeker: 2018 ms before, 1038 to 1063 ms after in four
-  launches, 1038 with the file (2026-12-23, void tree of b3509efeb). The thread
+  launches, 1038 with the file (2026-12-23, void tree of b3509efeb, before one job took what waited). The thread
   sanitizer reports no access of Void's on Mesa's lavapipe (2026-12-23), only the driver's own between two
   `vkCreateGraphicsPipelines` at once; NVIDIA's driver crashes under it with or without the worker.
 - **void2d asks for its own pipelines at start**, the plain programs first (`draw.ms` `preparePipelines`), as
