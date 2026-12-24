@@ -21,7 +21,7 @@ import {
 	textureReady,
 	viewOf,
 } from "../draw";
-import { PassList, drawPassList } from "../passList";
+import { ListPart, PassList, drawPassList } from "../passList";
 import { screenItem } from "../screenFx";
 import { DirShadowMap, sceneTexture } from "../dirShadowMap";
 import { ClusterFrame, clusterSampler, clustersView, recordsView } from "../clusterFrame";
@@ -114,13 +114,15 @@ function stopOnColourSpace(renderer: Renderer, targets: TargetLayout): void {
 // and Overlay into the tone-mapped one, which is encoded, never Rgba16f; each with the scene depth
 // attached, which they test and write as a mesh drawn into the pass does (the targets carry the
 // depth the scene pass stored). `depthView` is the opaque scene's depth, a texture the pass does
-// not attach, which Alpha and Additive need in a frame with `softParticles`.
+// not attach, which Alpha and Additive need in a frame with `softParticles`. `part` draws those
+// items of the list alone.
 export function drawPhase(
 	renderer: Renderer,
 	phase: Phase,
 	items: Readonly<Span<DrawItem>>,
 	targets: TargetLayout,
 	depthView: uint32 = 0,
+	part: ListPart | null = null,
 ): void {
 	if (renderer.closed) { stopOnClosed("drawPhase"); }
 	if (isDecalPhase(phase)) { stopOnDecalPhase(phase); }
@@ -141,10 +143,13 @@ export function drawPhase(
 	}
 	let scene: SceneTexture = { ...sceneTextureOf(renderer), depthView: depthView };
 	if (renderer.occluded && phase == Phase.Opaque) { scene.occlusion = renderer.occlusion; }
-	const count: int32 = renderer.phaseCount(phase);
+	const count: int32 = part !== null ? part.order.length as int32 : renderer.phaseCount(phase);
+	const order: Span<int32> =
+		part !== null ? part.order[0..count] : renderer.listOf(phase).indices[0..count];
+	const bins: Span<int32> =
+		part !== null ? part.bins[0..count] : renderer.listOf(phase).bins[0..count];
 	drawPassList(
-		renderer.context, renderer.listOf(phase).indices[0..count],
-		renderer.listOf(phase).bins[0..count], items,
+		renderer.context, order, bins, items,
 		renderer.drawn, targets, late ? renderer.lateGlobals : renderer.sceneGlobals,
 		scene, renderer.frameCulls, renderer.resident,
 	);

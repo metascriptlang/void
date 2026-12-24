@@ -186,6 +186,7 @@ export function prepareFrame(
 	renderer.core.occluded = occlusion !== null;
 	renderer.core.reflected = reflections !== null;
 	renderer.core.normalMrt = outline !== null;
+	renderer.core.normalsApart = outline === null ? null : outline.drawsApart;
 	if (!renderer.core.cameraViewFits(width, height)) {
 		return Result.err(ForwardError.ClusterViewSize);
 	}

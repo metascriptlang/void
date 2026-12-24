@@ -141,8 +141,8 @@ export function drawsNormals(key: ProgramKey, morphed: boolean): boolean {
 	return key.pbr && normalsFamily().programFor(programRow(normalsKey(key, morphed))) >= 0;
 }
 
-// Another program may round the same vertex to a depth a few steps further. No slope in it: one pixel
-// of slope puts a floor's normal over the foot of what stands on it.
+// Another program may round the same vertex to a depth a few steps further. No slope in it: one
+// pixel of slope puts a floor's normal over the foot of what stands on it.
 const DEPTH_NUDGE: int32 = -4;
 
 // The items at `order` into the current pass, whose depth is what the scene left.

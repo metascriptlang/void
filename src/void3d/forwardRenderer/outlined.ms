@@ -38,7 +38,6 @@ export function outlinePhases(
 	return null;
 }
 
-// PENDING3D: outline-refuses-pbr
 export function drawOutlined(
 	renderer: ForwardRenderer,
 	outline: ForwardOutlinePass,
@@ -61,14 +60,23 @@ export function drawOutlined(
 		outline.sceneColors[0] = renderer.sceneColors[0];
 		outline.translucentColors[0] = renderer.shown.at.asColor(LoadAction.Load, SCREEN_CLEAR);
 	}
+	const layout: TargetLayout = hdr ? FORWARD_HDR_LAYOUT : FORWARD_LAYOUT;
+	outline.splitOpaque(core, items);
 	beginPass(outline.sceneColors, outline.sceneDepth, "scene");
-	drawPhase(core, Phase.Opaque, items, opaqueLayout);
+	drawPhase(core, Phase.Opaque, items, opaqueLayout, 0, outline.together);
 	endPass();
+	if (outline.apart.order.length > 0) {
+		beginPass(outline.translucentColors, outline.translucentDepth, "scene without normals");
+		drawPhase(core, Phase.Opaque, items, layout, 0, outline.apart);
+		endPass();
+		beginPass(outline.normalColors, outline.translucentDepth, "normals");
+		outline.drawApart(core, items, outline.apart.order[0..outline.apart.order.length]);
+		endPass();
+	}
 	if (core.phaseCount(Phase.Alpha) + core.phaseCount(Phase.Additive) > 0 ||
 		renderer.sky.shows()) {
 		const depthView: uint32 = core.softParticles ? copySoftDepth(renderer, outline.depth) : 0;
 		beginPass(outline.translucentColors, outline.translucentDepth, "blended");
-		const layout: TargetLayout = hdr ? FORWARD_HDR_LAYOUT : FORWARD_LAYOUT;
 		drawSkyPass(renderer, layout);
 		if (looksThrough(core, items)) {
 			endPass();

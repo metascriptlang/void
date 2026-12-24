@@ -9,13 +9,15 @@ import {
 	RenderTarget, Sampler, ColorAttachment, DepthAttachment, TargetLayout, NO_DEPTH,
 	beginPass,
 } from "../gpu/target";
-import { Program } from "./gpu3d";
+import { Program, ProgramKey } from "./gpu3d";
 import { TypedBlock } from "./material";
-import { DrawContext, MaterialId, writeBlock } from "./draw";
+import { DrawContext, DrawItem, MaterialId, writeBlock } from "./draw";
 import { OutlineMaskParams, OutlineMixParams, OutlineWidthParams } from "./post3d";
 import { stopOnFailedWrite } from "./uniformPool";
 import { uniformSize } from "../shader/uniform";
+import { ListPart } from "./passList";
 import { Renderer, RendererError } from "./renderer";
+import { drawNormals, drawsNormals } from "./surfaceNormals";
 import {
 	screenState,
 	addScreenMaterial,
@@ -148,6 +150,9 @@ export const OUTLINE_SCREEN_LAYOUT: TargetLayout = {
 	color2: PixelFormat.None, color3: PixelFormat.None,
 	depth: PixelFormat.None, sampleCount: 1,
 };
+const OUTLINE_NORMALS_LAYOUT: TargetLayout = {
+	...OUTLINE_SCREEN_LAYOUT, depth: PixelFormat.Depth,
+};
 const NORMAL_CLEAR: Vec4 = { x: 0.5, y: 0.5, z: 0.5, w: 0.0 };
 
 export interface ForwardOutlinePass {
@@ -168,6 +173,25 @@ export interface ForwardOutlinePass {
 	widthColors: Vec<ColorAttachment>;
 	sceneDepth: DepthAttachment;
 	translucentDepth: DepthAttachment;
+	// The opaque items whose program writes its normal beside its colour, and the others.
+	together: ListPart;
+	apart: ListPart;
+	normalColors: Vec<ColorAttachment>;
+	drawsApart: (key: ProgramKey) => boolean;
+	drawApart: (
+		core: Renderer, items: Readonly<Span<DrawItem>>, order: Readonly<Span<int32>>,
+	) => void;
+}
+
+// A pbr program would write its normal in twice its rows, so its items draw theirs once more, as
+// Heaps' NormalPass does those of every material (h3d/scene/fwd/Renderer.hx).
+function normalsOf(key: ProgramKey): boolean { return key.pbr && drawsNormals(key, false); }
+
+function drawNormalsApart(
+	core: Renderer, items: Readonly<Span<DrawItem>>, order: Readonly<Span<int32>>,
+): void {
+	drawNormals(core.context, items, order, OUTLINE_NORMALS_LAYOUT,
+		[core.cameraBlock, core.frameBlock]);
 }
 
 export function reserve(this typeof ForwardOutlinePass, context: DrawContext): ForwardOutlinePass {
@@ -194,6 +218,8 @@ export function reserve(this typeof ForwardOutlinePass, context: DrawContext): F
 		sceneColors: new Array(2), translucentColors: new Array(1), maskColors: new Array(1),
 		widthColors: new Array(1),
 		sceneDepth: NO_DEPTH, translucentDepth: NO_DEPTH,
+		together: { order: [], bins: [] }, apart: { order: [], bins: [] },
+		normalColors: new Array(1), drawApart: drawNormalsApart, drawsApart: normalsOf,
 	};
 }
 
@@ -215,9 +241,27 @@ export function resize(
 		pass.widthColors[0] = pass.width.asColor(LoadAction.DontCare, NO_CLEAR);
 	}
 	pass.sceneColors[1] = pass.normal.asColor(LoadAction.Clear, NORMAL_CLEAR);
+	pass.normalColors[0] = pass.normal.asColor(LoadAction.Load, NORMAL_CLEAR);
 	pass.maskColors[0] = pass.mask.asColor(LoadAction.DontCare, NO_CLEAR);
 	pass.sceneDepth = pass.depth.asDepth(LoadAction.Clear, 1.0, StoreAction.Store);
 	pass.translucentDepth = pass.depth.asDepth(LoadAction.Load, 1.0, StoreAction.Store);
+}
+
+// Splits the opaque list beginFrame left in `core` by where its normals are drawn.
+export function splitOpaque(
+	this pass: ForwardOutlinePass, core: Renderer, items: Readonly<Span<DrawItem>>,
+): void {
+	for (const part of [pass.together, pass.apart]) {
+		part.order.shrink(0);
+		part.bins.shrink(0);
+	}
+	for (let i = 0; i < core.opaque.count; i++) {
+		const at: int32 = core.opaque.indices[i];
+		const part: ListPart =
+			core.drawn[items[at].material.index].normalMrt ? pass.together : pass.apart;
+		part.order.push(at);
+		part.bins.push(core.opaque.bins[i]);
+	}
 }
 
 export function writeSettings(

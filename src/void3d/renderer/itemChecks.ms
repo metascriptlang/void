@@ -204,8 +204,11 @@ function pairProgram(
 		return Result.err(RendererError.StencilTarget);
 	}
 	const sun: DirShadowMap | null = renderer.shadow;
+	const apart = renderer.normalsApart;
+	const withNormals: boolean = renderer.normalMrt && material.phase == Phase.Opaque &&
+		!(apart !== null && apart(material.program));
 	const drawn: Result<ProgramKey, ProgramError> = drawnIn(material.program, renderer.preset,
-		shadowed, renderer.normalMrt && material.phase == Phase.Opaque,
+		shadowed, withNormals,
 		sun !== null && sun.samplingKind == ShadowSamplingKind.Pcf5);
 	if (!drawn.ok) { return Result.err(RendererError.ProgramNotDrawn); }
 	const key: ProgramKey = drawn.value.withStoredJoints(material.appFamily);

@@ -497,6 +497,13 @@ const CHECKS: Check[] = [
 	{ name: "sao", runs: passes("sao: ", [[], ["VOID_SAO_OFF=1"]]) },
 	{ name: "fog", runs: passes("fog: ", [[], ["VOID_FOG_OFF=1"]]) },
 	{ name: "ssr", runs: oneControl("ssr", ["the floor does not show the wall where its mirror does"], "VOID_SSR_OFF") },
+	{
+		name: "outlinePbr",
+		runs: [
+			...passes("outline over pbr: ", [[], ["VOID_OUTLINE_PBR_HDR=1"]]),
+			refused(["the lines are missing"], ["VOID_OUTLINE_PBR_OFF=1"], "1"),
+		],
+	},
 	{ name: "screenColour", runs: passes("screen colour: ") },
 	{
 		name: "screenDepth",

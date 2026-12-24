@@ -32,9 +32,12 @@ blocks in `DrawContext.withUniformCapacity`. HDR callers add
   smaller dot product identifies a crease. Tune against consumer's actual camera and normals.
 - Invalid settings/blend/budget/closed setters stop by name. Enabled outlines refuse blended
   opaque materials, opaque materials without Less/LessEqual depth writes, and translucent
-  depth writes before frame GPU work. Opaque programs lacking declared normal MRT variants
-  answer `ProgramNotDrawn`; supplied variants cover all shipped opaque Lit/LitTextured/
-  UnlitTextured feature combinations, including cutout, normal/emission maps and shadows.
+  depth writes before frame GPU work. An opaque program that writes no normal beside its colour
+  answers `ProgramNotDrawn`: every shipped Lit, LitTextured and UnlitTextured combination writes it,
+  cutouts, normal and emission maps and shadows among them, but for `FORWARD_SPECULAR`.
+- A pbr material writes none either, and is drawn in a pass of its own whose normals a second one
+  draws over the scene's depth (`src/void3d/surfaceNormals.ms`), as Heaps' `NormalPass` does every
+  material's. So a frame with one costs two passes and its pbr meshes a second draw.
 
 One-layer frame use, after configuring line settings and creating scene:
 

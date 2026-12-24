@@ -94,6 +94,7 @@ export function createDrawing(
 		fog: null,
 		linearOutput: false,
 		normalMrt: false,
+		normalsApart: null,
 		reflected: false,
 		frameValues: new Array(FRAME_UNIFORM_LENGTH),
 		cameraPosition: null,

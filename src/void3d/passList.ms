@@ -10,7 +10,7 @@
 // change), so a frame allocates nothing.
 
 export { stageBinnedRows, cutBinnedRows, cutBinnedIndices, drawPassList } from "./passList/draw";
-export { PassList, forPhase } from "./passList/list";
+export { ListPart, PassList, forPhase } from "./passList/list";
 export {
 	CasterSet,
 	collectCasters,

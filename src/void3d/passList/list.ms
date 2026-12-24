@@ -32,6 +32,12 @@ export struct PassList {
 	groupEnds: Vec<int32>;
 }
 
+// Items of a list, in its order: what a preset draws of it in a pass of their own.
+export interface ListPart {
+	order: Vec<int32>;
+	bins: Vec<int32>;
+}
+
 function noRanks(): Ranks {
 	return { keys: [], numbers: [], mask: 0, count: 0 };
 }

@@ -55,6 +55,7 @@ async function run(name: string): Promise<void> {
 		"mixedFrame" => await import("./mixedFrame"),
 		"movingMaterial" => await import("./movingMaterial"),
 		"mrtBlend" => await import("./mrtBlend"),
+		"outlinePbr" => await import("./outlinePbr"),
 		"paintedSlots" => await import("./paintedSlots"),
 		"parallaxFrame" => await import("./parallaxFrame"),
 		"particleFade" => await import("./particleFade"),
