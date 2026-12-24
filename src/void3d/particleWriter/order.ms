@@ -97,7 +97,8 @@ export function drawOrder(
 	const sign: float32 = match (mode) {
 		ParticleSortMode.Distance | ParticleSortMode.Depth |
 			ParticleSortMode.YoungestInFront => -1.0,
-		_ => 1.0,
+		ParticleSortMode.None | ParticleSortMode.OldestInFront |
+			ParticleSortMode.DistanceReverse | ParticleSortMode.DepthReverse => 1.0,
 	};
 	const bits = w.bits[0..count];
 	if (mode == ParticleSortMode.OldestInFront || mode == ParticleSortMode.YoungestInFront) {
