@@ -55,7 +55,9 @@ function releaseGlyphs(this s: Scene2D, top: int32): void {
 			DrawKind.Graphics => {
 				if (payload != NO_PAYLOAD) { dropPictureMask(s.meshes[payload]); }
 			},
-			_ => {},
+			DrawKind.Group | DrawKind.Rect | DrawKind.Sprite | DrawKind.Anim => {},
+			DrawKind.Mask | DrawKind.ScaleGrid | DrawKind.TileGroup => {},
+			DrawKind.Underline | DrawKind.Selection => {},
 		}
 		for (let k: int32 = 0; k < (s.children[i].length as int32); k++) {
 			s.stack.push(s.children[i][k]);
