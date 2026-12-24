@@ -87,8 +87,8 @@ when (voidDummy) {
 	// where the CPU deforms.
 	function onBothPaths(check: (stored: boolean) => void): void {
 		for (const stored of [true, false]) {
-			openTestDevice();
 			limitVertexStorage(stored ? 8 : 0);
+			openTestDevice();
 			check(stored);
 			limitVertexStorage(8);
 			closeTestDevice();

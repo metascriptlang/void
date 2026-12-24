@@ -69,7 +69,7 @@ export function adapterInfo(): GPUAdapterInfo {
 
 let vertexStorage: int32 = MAX_STAGE_STORAGE_BUFFERS;
 
-// The storage buffers a vertex stage reads from now on: 0 as on GLES 3.0 and WebGL2.
+// The storage buffers a vertex stage of the next device reads: 0 as on GLES 3.0 and WebGL2.
 export function limitVertexStorage(count: int32): void { vertexStorage = count; }
 
 export function limits(): GPUSupportedLimits {

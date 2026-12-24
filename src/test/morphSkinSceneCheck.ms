@@ -200,8 +200,8 @@ when (voidDummy) {
 	// where the CPU deforms.
 	function onBothPaths(check: (stored: boolean) => void): void {
 		for (const stored of [true, false]) {
-			openTestDevice();
 			limitVertexStorage(stored ? 8 : 0);
+			openTestDevice();
 			check(stored);
 			limitVertexStorage(8);
 			closeTestDevice();
@@ -293,8 +293,8 @@ when (voidDummy) {
 	}
 
 	test "the mesh the CPU morphs under a skin keeps its joints and weights" {
-		openTestDevice();
 		limitVertexStorage(0);
+		openTestDevice();
 		const f = fixture();
 		assert place(f, skinMorph([1, 1])).ok;
 		let items: Vec<DrawItem> = [];
