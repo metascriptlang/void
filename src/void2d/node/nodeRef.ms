@@ -7,6 +7,8 @@ when (voidProfiler) {
 import { DrawKind, Changed, Local2D } from "./records";
 import { NO_NODE_2D, NodeId2D, Scene2D } from "./store";
 
+// msc emits the copy of a NodeRef into this module's C file, and --release links without LTO: the
+// setters an animation runs each frame stay here, where clang can inline the handle they return.
 export struct NodeRef {
 	scene: Scene2D;
 	id: NodeId2D;
