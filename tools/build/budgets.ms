@@ -4,7 +4,9 @@ import {
 	Arg,
 	BuildNode,
 	Command,
+	Executable,
 	LazyPath,
+	LtoMode,
 	Optimize,
 	addArgs,
 	addArtifactArg,
@@ -49,15 +51,18 @@ function counters(more: string[], what: string, inputs: LazyPath[], screen: Scre
 	});
 	const _dir = run.addPrefixedOutputDirectoryArg("", "benches");
 	run.addArtifactArg(executable({ entry: path("../../tests/bench/check.ms") }));
+	const built = (entry: string, defines: string[]): Executable =>
+		executable({
+			entry: path(`../../tests/bench/${entry}.ms`),
+			defines: [...defines, ...more],
+			optimize: Optimize.ReleaseSafe,
+			// The counters are the same without it, and it is two thirds of a build.
+			lto: LtoMode.None,
+		});
+	const together = built("benches", []);
 	for (const [scene, defines] of BENCHES) {
 		run.addArgs([scene]);
-		run.addArtifactArg(
-			executable({
-				entry: path(`../../tests/bench/bench${scene}.ms`),
-				defines: [...defines, ...more],
-				optimize: Optimize.ReleaseSafe,
-			}),
-		);
+		run.addArtifactArg(defines.length == 0 ? together : built(`bench${scene}`, defines));
 	}
 	for (const node of screen.needs) {
 		run.deps.push(node);

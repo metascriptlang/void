@@ -18,10 +18,9 @@ const BASELINE_PATH: string = "tests/bench/baseline.json";
 
 const DIR: string = env.get("BENCH_DIR");
 
-function binary(scene: string): string { return `${DIR}/bench${scene}.exe`; }
-
-function runBench(binary: string): BenchRow[] {
-	const result = execFileCapture(binary, []);
+function runBench(scene: string): BenchRow[] {
+	const binary = `${DIR}/bench${scene}.exe`;
+	const result = execFileCapture(binary, [scene]);
 	if (!result.ok) {
 		console.log(`FAIL ${binary} did not run: ${result.error.message}`);
 		console.log(result.error.errorOutput);
@@ -111,7 +110,7 @@ function checkScene(
 	counters: JsonValue,
 	milliseconds: JsonValue,
 ): int32 {
-	const rows = runBench(binary(entry));
+	const rows = runBench(entry);
 	if ((rows.length as int32) == 0) { return 1; }
 	const recorded = counters.getDynamicField(scene);
 	let failed: int32 = 0;
@@ -155,11 +154,11 @@ function runCheck(): int32 {
 	const counters = baseline.counters;
 	const milliseconds = baseline.milliseconds;
 
-	const uiRows = runBench(binary("Ui"));
-	const spriteRows = runBench(binary("Sprites"));
-	const textRows = runBench(binary("Text"));
-	const editorRows = runBench(binary("Editor"));
-	const scrollRows = runBench(binary("Scroll"));
+	const uiRows = runBench("Ui");
+	const spriteRows = runBench("Sprites");
+	const textRows = runBench("Text");
+	const editorRows = runBench("Editor");
+	const scrollRows = runBench("Scroll");
 	const empty: boolean = (uiRows.length as int32) == 0 || (spriteRows.length as int32) == 0
 		|| (textRows.length as int32) == 0 || (editorRows.length as int32) == 0
 		|| (scrollRows.length as int32) == 0;
@@ -202,7 +201,7 @@ function runCheck(): int32 {
 	failed = failed + checkScene("EditorBlink", "editorBlink", metrics, counters, milliseconds);
 	failed = failed + checkScene("EditorChrome", "editorChrome", metrics, counters, milliseconds);
 	failed = failed + checkScene("MaskRows", "maskRows", metrics, counters, milliseconds);
-	const emojiRows = runBench(binary("TextEmoji"));
+	const emojiRows = runBench("TextEmoji");
 	if ((emojiRows.length as int32) == 0) {
 		failed = failed + 1;
 	} else {
@@ -220,7 +219,7 @@ function runCheck(): int32 {
 			failed = failed + 1;
 		}
 	}
-	const sdfRows = runBench(binary("TextSdf"));
+	const sdfRows = runBench("TextSdf");
 	if ((sdfRows.length as int32) == 0) {
 		failed = failed + 1;
 	} else {
@@ -239,7 +238,7 @@ function runCheck(): int32 {
 			failed = failed + 1;
 		}
 	}
-	const outlineRows = runBench(binary("TextOutline"));
+	const outlineRows = runBench("TextOutline");
 	if ((outlineRows.length as int32) == 0) {
 		failed = failed + 1;
 	} else {
