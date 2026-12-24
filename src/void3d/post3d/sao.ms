@@ -30,7 +30,6 @@ import {
 	textureSample,
 	vec2f,
 	vec2i,
-	vec3f,
 	vec4f,
 } from "../../shader/std";
 import { FullscreenAttributes } from "./fullscreen";
