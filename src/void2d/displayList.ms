@@ -1713,14 +1713,6 @@ export function recordBlur(view: uint32, dirX: float32, dirY: float32): void {
 	wantPipelineSlot(pipelineSlot(Program2D.Blur as int32, 1, BlendMode.None as int32));
 }
 
-const RUN_FIELDS: int32[] = [
-	CMD_PIPELINE, CMD_VIEW, CMD_VIEW_HIGH, CMD_BLEND, CMD_SAMPLER, CMD_EFFECT, CMD_CLIP_X,
-	CMD_CLIP_Y, CMD_CLIP_W, CMD_CLIP_H, CMD_RT_MODE, CMD_CLIP_U_X, CMD_CLIP_U_Y, CMD_CLIP_U_MIN,
-	CMD_CLIP_U_MAX, CMD_CLIP_V_X, CMD_CLIP_V_Y, CMD_CLIP_V_MIN, CMD_CLIP_V_MAX, CMD_SCOPE,
-	CMD_CLIP_ROUND_U, CMD_CLIP_ROUND_U + 1, CMD_CLIP_ROUND_U + 2, CMD_CLIP_ROUND_U + 3,
-	CMD_CLIP_ROUND_V, CMD_CLIP_ROUND_V + 1, CMD_CLIP_ROUND_V + 2, CMD_CLIP_ROUND_V + 3,
-	CMD_CLIP_RADII, CMD_CLIP_RADII + 1, CMD_CLIP_RADII + 2, CMD_CLIP_RADII + 3,
-];
 const PLACE_FIELDS: int32[] = [
 	CMD_CLIP_X, CMD_CLIP_Y, CMD_CLIP_W, CMD_CLIP_H, CMD_RT_MODE, CMD_CLIP_U_X, CMD_CLIP_U_Y,
 	CMD_CLIP_U_MIN, CMD_CLIP_U_MAX, CMD_CLIP_V_X, CMD_CLIP_V_Y, CMD_CLIP_V_MIN, CMD_CLIP_V_MAX,
@@ -1755,14 +1747,28 @@ export function runCount(cmds: Readonly<Span<float32>>, base: int32): int32 {
 	return cmds[base + countField(cmds, base)] as int32;
 }
 
+// Two draws can be one when nothing but why they started, which records they draw and which row
+// holds equal shader parameters tells them apart, so a field added to the command counts.
 function sameRun(
 	a: Readonly<Span<float32>>, ab: int32, b: Readonly<Span<float32>>, bb: int32,
 ): boolean {
-	if (!isDraw(a, ab) || !isDraw(b, bb)) { return false; }
-	for (const f of RUN_FIELDS) {
-		if (a[ab + f] != b[bb + f]) { return false; }
-	}
-	return true;
+	return isDraw(a, ab) && isDraw(b, bb) &&
+		fieldsMatch(a, ab, b, bb, CMD_VIEW, CMD_SHADER_BLOCK) &&
+		fieldsMatch(a, ab, b, bb, CMD_SHADER_BLOCK + 1, CMD_INSTANCE_OFFSET) &&
+		fieldsMatch(a, ab, b, bb, CMD_INSTANCE_COUNT + 1, COMMAND_FLOATS) &&
+		sameBlockRow(a[ab + CMD_SHADER_BLOCK] as int32, b[bb + CMD_SHADER_BLOCK] as int32);
+}
+
+function fieldsMatch(
+	a: Readonly<Span<float32>>, ab: int32, b: Readonly<Span<float32>>, bb: int32, from: int32,
+	to: int32,
+): boolean {
+	return floatsMatch(a, ab + from, b, bb + from, to - from);
+}
+
+function sameBlockRow(a: int32, b: int32): boolean {
+	return a == b || floatsMatch(activeContext.blocks, a * SHADER_BLOCK_FLOATS,
+		activeContext.blocks, b * SHADER_BLOCK_FLOATS, SHADER_BLOCK_FLOATS);
 }
 
 function breakBetween(
@@ -1781,6 +1787,13 @@ function breakBetween(
 	if (prev[pb + CMD_SAMPLER] != next[nb + CMD_SAMPLER]) {
 		return (BreakReason.Sampler as int32) as float32;
 	}
+	if (!fieldsMatch(prev, pb, next, nb, CMD_SHADER, CMD_SHADER_BLOCK) ||
+			!sameBlockRow(prev[pb + CMD_SHADER_BLOCK] as int32, next[nb + CMD_SHADER_BLOCK] as int32)) {
+		return (BreakReason.Shader as int32) as float32;
+	}
+	if (!fieldsMatch(prev, pb, next, nb, CMD_HOMOGRAPHY, COMMAND_FLOATS)) {
+		return (BreakReason.Projection as int32) as float32;
+	}
 	return next[nb + CMD_BREAK];
 }
 
@@ -1797,15 +1810,11 @@ export function spriteRunsJoin(cmds: Readonly<Span<float32>>, a: int32, b: int32
 	if (cmds[a + CMD_INSTANCE_OFFSET] + cmds[a + CMD_INSTANCE_COUNT] != cmds[b + CMD_INSTANCE_OFFSET]) {
 		return false;
 	}
-	return fieldsEqual(cmds, a, b, CMD_KIND, CMD_BREAK) &&
-		fieldsEqual(cmds, a, b, CMD_BREAK + 1, CMD_VIEW) &&
-		fieldsEqual(cmds, a, b, CMD_VIEW + 1, CMD_INSTANCE_OFFSET) &&
-		fieldsEqual(cmds, a, b, CMD_INSTANCE_COUNT + 1, CMD_VIEW_HIGH) &&
-		fieldsEqual(cmds, a, b, CMD_VIEW_HIGH + 1, COMMAND_FLOATS);
-}
-
-function fieldsEqual(cmds: Readonly<Span<float32>>, a: int32, b: int32, from: int32, to: int32): boolean {
-	return floatsMatch(cmds, a + from, cmds, b + from, to - from);
+	return fieldsMatch(cmds, a, cmds, b, CMD_KIND, CMD_BREAK) &&
+		fieldsMatch(cmds, a, cmds, b, CMD_BREAK + 1, CMD_VIEW) &&
+		fieldsMatch(cmds, a, cmds, b, CMD_VIEW + 1, CMD_INSTANCE_OFFSET) &&
+		fieldsMatch(cmds, a, cmds, b, CMD_INSTANCE_COUNT + 1, CMD_VIEW_HIGH) &&
+		fieldsMatch(cmds, a, cmds, b, CMD_VIEW_HIGH + 1, COMMAND_FLOATS);
 }
 
 // Wants the spriteMulti pipeline of every joined pair, on its recorded target or on `target`

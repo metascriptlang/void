@@ -9,7 +9,7 @@ import {
 	Program2D, PROGRAMS_2D, PIPELINE_SLOTS, commandField, commandCount, drawCommandCount,
 	breakReasonName, shaderBlockCount, shaderBlockField, shaderPipelineSlot, pipelineWanted,
 	CMD_SHADER, CMD_SHADER_BLOCK, CMD_BREAK, CMD_VERTEX_COUNT, COMMAND_FLOATS, NO_SHADER,
-	CMD_KIND, CMD_EFFECT, CommandKind, EFFECT_FLOATS, NO_EFFECT, effectField,
+	CMD_INSTANCE_COUNT, CMD_KIND, CMD_EFFECT, CommandKind, EFFECT_FLOATS, NO_EFFECT, effectField,
 	useDefaultContext, AppTexture, shaderRowView, shaderRowSampler,
 	SHADER_BLOCK_FLOATS,
 } from "../void2d/displayList";
@@ -204,6 +204,33 @@ test "a shaded draw wants its shader's pipeline and not void2d's own" {
 	const slot: int32 = shaderPipelineSlot(appTint.index, Program2D.VertexPlain as int32, 0,
 		BlendMode.Alpha as int32);
 	assert slot >= PIPELINE_SLOTS && pipelineWanted(slot);
+}
+
+// Rows of a shaded box and a plain one, listed so that every row's first draw comes before any second.
+function shadedRows(reds: Readonly<Span<float32>>): string {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const list = s.add(s.group());
+	for (let k: int32 = 0; k < (reds.length as int32); k++) {
+		const row = s.rect(10.0, 10.0, WHITE).at(0.0, (k as float32) * 12.0);
+		list.addChild(row.setShader(appTint, tintBlock(reds[k], 1.0)));
+		row.addChild(s.rect(4.0, 4.0, WHITE).at(20.0, 0.0));
+	}
+	list.setNoOverlap(true);
+	s.paint(200.0, 100.0, 1.0);
+	let out: string = "";
+	for (let c: int32 = 0; c < commandCount(); c++) {
+		const count: int32 = commandField(c, CMD_INSTANCE_COUNT) as int32;
+		out += shaderOf(c) == NO_SHADER ? `${count} plain, `
+			: `${count} red ${shaderBlockField(blockOf(c), 0)} ${reasonOf(c)}, `;
+	}
+	frameEnd();
+	return out;
+}
+
+test "rows promised not to overlap keep their own shader parameters and join equal ones" {
+	assert shadedRows([0.25, 0.75, 0.25]) ==
+		"1 red 0.25 shader, 1 red 0.75 shader, 1 red 0.25 shader, 3 plain, ";
+	assert shadedRows([0.5, 0.5, 0.5]) == "3 red 0.5 shader, 3 plain, ";
 }
 
 test "a node's shader reaches the draws of its own content" {

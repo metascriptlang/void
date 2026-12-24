@@ -43,7 +43,9 @@ import {
 	roundClipOf,
 } from "../../src/void2d/draw";
 import { scissorRectOf, scopeAt, ScissorRect } from "../../src/void2d/coverage";
-import { COMMAND_FLOATS, SCOPE_FLOATS } from "../../src/void2d/commandFields";
+import {
+	CMD_HOMOGRAPHY, CMD_SHADER, CMD_SHADER_BLOCK, COMMAND_FLOATS, SCOPE_FLOATS,
+} from "../../src/void2d/commandFields";
 import {
 	commandCount, targetCommandCount, effectCount, vertexCount, drawCommandCount,
 	commandField, targetCommandField, effectField, vertexField, commandView,
@@ -181,6 +183,14 @@ function formatStream(): string {
 		if (roundedAt(i)) {
 			out = out + ` round:${floats(i, CMD_CLIP_ROUND_U)} ${floats(i, CMD_CLIP_ROUND_V)}`;
 			out = out + ` radii:${floats(i, CMD_CLIP_RADII)}`;
+		}
+		if (commandField(i, CMD_SHADER) != 0.0) {
+			out = out + ` shader:${commandField(i, CMD_SHADER) as int32}`
+				+ ` block:${commandField(i, CMD_SHADER_BLOCK) as int32}`;
+		}
+		if (commandField(i, CMD_HOMOGRAPHY + 6) != 0.0 || commandField(i, CMD_HOMOGRAPHY + 7) != 0.0) {
+			out = out + ` plane:${floats(i, CMD_HOMOGRAPHY)} ${floats(i, CMD_HOMOGRAPHY + 4)}`
+				+ ` ${f2(commandField(i, CMD_HOMOGRAPHY + 8))}`;
 		}
 		out = out + "\n";
 	}
