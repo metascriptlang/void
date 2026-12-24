@@ -107,7 +107,7 @@ function material(): MaterialId {
 	const block: Result<UniformBlock, UniformError> =
 		reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
 	if (!block.ok) { unreachable; }
-	const values: Vec<float32> = [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+	const values: Vec<float32> = [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
 	if (!writeUniforms(context, block.value, values).ok) { unreachable; }
 	const added: Result<MaterialId, MaterialError> =
 		addMaterial(context, { ...Material.ofKind(Program.Lit, MaterialKind.Opaque), uniforms: block.value });
