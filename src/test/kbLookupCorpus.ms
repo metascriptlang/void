@@ -16,7 +16,7 @@ import {
 	kbZeroGlyph,
 } from "../void2d/kb/glyph";
 import { kbGlyphIncludedInLookupSubtable, kbPlaceScratch } from "../void2d/kb/scratch";
-import { KbDriveConfig, kbDrive, kbMatrixBit, kbUint32Bits } from "./kbLookupDrive";
+import { KbDriveConfig, kbDigestStep, kbDrive, kbMatrixBit } from "./kbLookupDrive";
 
 export class KbRng {
 	state: uint32;
@@ -243,15 +243,6 @@ export function kbDriveOrUb(
 	}
 }
 
-export function kbLookupDigestStep(h: uint32, dump: int32[]): uint32 {
-	let result = h;
-	result = (result ^ (dump.length as uint32)) * 16777619;
-	for (let i: int32 = 0; i < dump.length; i++) {
-		result = (result ^ kbUint32Bits(dump[i])) * 16777619;
-	}
-	return result;
-}
-
 export function kbLookupWordCodepoints(word: string): int32[] {
 	let out: int32[] = [];
 	for (let i: int32 = 0; i < (word.length as int32); i++) { out.push(word.charCodeAt(i)); }
@@ -285,14 +276,14 @@ export function kbLookupDigestOf(
 					ids.push(-1);
 					advances.push(rng.below(800));
 				}
-				h = kbLookupDigestStep(h, kbDriveOrUb(font, config, codepoints, ids, advances));
+				h = kbDigestStep(h, kbDriveOrUb(font, config, codepoints, ids, advances));
 			}
 			for (let q: int32 = 0; q < perSeed; q++) {
 				let codepoints: int32[] = [];
 				let ids: int32[] = [];
 				let advances: int32[] = [];
 				kbLookupSequence(rng, corpus, glyphCount, codepoints, ids, advances);
-				h = kbLookupDigestStep(h, kbDriveOrUb(font, config, codepoints, ids, advances));
+				h = kbDigestStep(h, kbDriveOrUb(font, config, codepoints, ids, advances));
 			}
 		}
 	}

@@ -37,7 +37,7 @@ import {
 	KB_SCRIPT_THAI,
 } from "../void2d/kb/shapeTables";
 import { KbRng } from "./kbLookupCorpus";
-import { kbUint32Bits } from "./kbLookupDrive";
+import { kbDigestStep } from "./kbLookupDrive";
 
 export const KB_CONFIG_SCRIPTS: uint32[] = [
 	KB_SCRIPT_DONT_KNOW, KB_SCRIPT_DEFAULT, KB_SCRIPT_LATIN, KB_SCRIPT_ARABIC, KB_SCRIPT_SYRIAC,
@@ -136,7 +136,7 @@ export function kbConfigVectors(font: KbFont): float32[][] {
 	return vectors;
 }
 
-function wrap32(value: int64): int32 {
+export function wrap32(value: int64): int32 {
 	return (((value & 0xFFFFFFFF) ^ 0x80000000) - 0x80000000) as int32;
 }
 
@@ -275,15 +275,6 @@ export function kbConfigAxisDump(font: KbFont, axis: int32): int32[] {
 	];
 }
 
-export function kbConfigDigestStep(h: uint32, dump: int32[]): uint32 {
-	let result = h;
-	result = (result ^ (dump.length as uint32)) * 16777619;
-	for (let i: int32 = 0; i < dump.length; i++) {
-		result = (result ^ kbUint32Bits(dump[i])) * 16777619;
-	}
-	return result;
-}
-
 export function kbConfigMatrixDigest(h: uint32, config: KbShapeConfig): uint32 {
 	let result = h;
 	for (const word of config.idSequentialLookupMatrix) {
@@ -313,14 +304,14 @@ export function kbConfigDigestOf(
 ): uint32 {
 	let h: uint32 = 2166136261;
 	const axisCount = kbGetVariationInfo(font).axisCount;
-	h = kbConfigDigestStep(h, [axisCount, kbGetVariationInfo(font).instanceCount]);
+	h = kbDigestStep(h, [axisCount, kbGetVariationInfo(font).instanceCount]);
 	for (let axis: int32 = 0; axis < axisCount && axis < 64; axis++) {
-		h = kbConfigDigestStep(h, kbConfigAxisDump(font, axis));
+		h = kbDigestStep(h, kbConfigAxisDump(font, axis));
 	}
 	let vectors = kbConfigVectors(font);
 	for (const vector of extraVectors) { vectors.push(vector); }
 	for (const vector of vectors) {
-		h = kbConfigDigestStep(h, kbConfigNormalized(font, vector));
+		h = kbDigestStep(h, kbConfigNormalized(font, vector));
 	}
 
 	const sets = kbConfigOverrideSets();
@@ -328,15 +319,15 @@ export function kbConfigDigestOf(
 		const vector: float32[] | null = item.vector < 0 ? null : vectors[item.vector];
 		const config = kbConfigPlaceOrUb(font, item.script, item.language, vector);
 		if (config === null) {
-			h = kbConfigDigestStep(h, [-1]);
+			h = kbDigestStep(h, [-1]);
 			continue;
 		}
 		let dump = kbConfigDump(config);
 		dump[0] = 0;
-		h = kbConfigDigestStep(h, dump);
+		h = kbDigestStep(h, dump);
 		h = kbConfigMatrixDigest(h, config);
 		for (const overrides of sets) {
-			h = kbConfigDigestStep(h, kbGlyphConfigDump(kbPlaceGlyphConfig(config, overrides)));
+			h = kbDigestStep(h, kbGlyphConfigDump(kbPlaceGlyphConfig(config, overrides)));
 		}
 	}
 	return h;

@@ -43,6 +43,15 @@ export function kbUint32Bits(value: int32): uint32 {
 	return (value < 0 ? (value as int64) + 4294967296 : (value as int64)) as uint32;
 }
 
+export function kbDigestStep(h: uint32, dump: int32[]): uint32 {
+	let result = h;
+	result = (result ^ (dump.length as uint32)) * 16777619;
+	for (let i: int32 = 0; i < dump.length; i++) {
+		result = (result ^ kbUint32Bits(dump[i])) * 16777619;
+	}
+	return result;
+}
+
 export function kbMatrixBit(flat: int64): uint32 {
 	return (1 as uint32) << ((flat % 32) as uint32);
 }

@@ -1,3 +1,5 @@
+import { pinnedIn } from "./pins";
+
 export const KB_ENGINE_PINS: string[] = [
 	"configFixture 3328569625",
 	"lookupFixture 890237247",
@@ -33,9 +35,5 @@ export const KB_ENGINE_PINS: string[] = [
 ];
 
 export function kbEnginePinned(name: string): string {
-	for (const pin of KB_ENGINE_PINS) {
-		const parts = pin.split(" ");
-		if (parts[0] == name) { return parts[1]; }
-	}
-	return "unpinned";
+	return pinnedIn(KB_ENGINE_PINS, name);
 }

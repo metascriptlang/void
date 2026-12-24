@@ -6,33 +6,15 @@ import { KB_LOOKUP_FIXTURE_HEX } from "./kbLookupFixtures";
 import { shaperPortDigest } from "./shaperPortCorpus";
 import { SHAPER_PORT_COLOUR_PINS, SHAPER_PORT_PINS } from "./shaperPortPins";
 import { hexBytes } from "./hexText";
+import { pinnedIn } from "./pins";
+import { fontFilesIn } from "./fontFolder";
 
 const PER_POOL: int32 = 4;
 
-function pinnedIn(pins: string[], label: string): string {
-	for (const pin of pins) {
-		const parts = pin.split("|");
-		if (parts[0] == label) { return parts[1]; }
-	}
-	return "unpinned";
-}
-
 function pinned(label: string): string {
-	const found = pinnedIn(SHAPER_PORT_PINS, label);
+	const found = pinnedIn(SHAPER_PORT_PINS, label, "|");
 	if (found != "unpinned" || !colourBuilt()) { return found; }
-	return pinnedIn(SHAPER_PORT_COLOUR_PINS, label);
-}
-
-function fontFiles(dir: string): string[] {
-	let files: string[] = [];
-	let names: string[] = readDir(dir);
-	names.sort();
-	for (const name of names) {
-		if (name.endsWith(".ttf") || name.endsWith(".otf") || name.endsWith(".ttc")) {
-			files.push(dir + name);
-		}
-	}
-	return files;
+	return pinnedIn(SHAPER_PORT_COLOUR_PINS, label, "|");
 }
 
 class Count {

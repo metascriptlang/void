@@ -1,3 +1,5 @@
+import { pinnedIn } from "./pins";
+
 export const KB_LOOKUP_PINS: string[] = [
 	"fixture 2146993524",
 	"assets/font.ttf 3795695653",
@@ -12,9 +14,5 @@ export const KB_LOOKUP_PINS: string[] = [
 ];
 
 export function kbLookupPinned(name: string): string {
-	for (const pin of KB_LOOKUP_PINS) {
-		const parts = pin.split(" ");
-		if (parts[0] == name) { return parts[1]; }
-	}
-	return "unpinned";
+	return pinnedIn(KB_LOOKUP_PINS, name);
 }

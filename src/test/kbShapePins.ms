@@ -1,3 +1,5 @@
+import { pinnedIn } from "./pins";
+
 export const KB_SHAPE_PINS: string[] = [
 	"configFixture 595588359",
 	"lookupFixture 76474454",
@@ -33,9 +35,5 @@ export const KB_SHAPE_PINS: string[] = [
 ];
 
 export function kbShapePinned(name: string): string {
-	for (const pin of KB_SHAPE_PINS) {
-		const parts = pin.split(" ");
-		if (parts[0] == name) { return parts[1]; }
-	}
-	return "unpinned";
+	return pinnedIn(KB_SHAPE_PINS, name);
 }

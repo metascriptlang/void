@@ -21,8 +21,10 @@ import { KbFont } from "../void2d/kb/font";
 import { KbGlyph, kbZeroGlyph } from "../void2d/kb/glyph";
 import { kbGetVariationAxisInfo } from "../void2d/kb/shapeConfig";
 import { KB_BREAK_FLAG_SCRIPT, KB_DIRECTION_LTR, KB_DIRECTION_RTL } from "../void2d/kb/shapeTables";
-import { kbConfigDigestStep } from "./kbConfigCorpus";
-import { KbEngineCase, kbEngineFontCases, kbEngineVariedVector } from "./kbEngineCorpus";
+import {
+	KbEngineCase, joinCodepoints, kbEngineFontCases, kbEngineVariedVector,
+} from "./kbEngineCorpus";
+import { kbDigestStep } from "./kbLookupDrive";
 
 // One context's life as ops, replayed alike by the C reference and the port: 1 begin dir lang,
 // 2 push feature tag value, 3 pop feature tag, 4 codepoint cp userId, 5 manual break, 6 begin manual
@@ -88,15 +90,6 @@ function pushForced(ops: int32[], codepoints: int32[], direction: uint32, breakA
 	ops.push(8);
 }
 
-function join(parts: int32[][], separators: int32[]): int32[] {
-	let result: int32[] = [];
-	for (let p: int32 = 0; p < parts.length; p++) {
-		if (p > 0) { result.push(separators[(p - 1) % (separators.length as int32)]); }
-		for (const codepoint of parts[p]) { result.push(codepoint); }
-	}
-	return result;
-}
-
 function longText(items: KbEngineCase[], atLeast: int32): int32[] {
 	let parts: int32[][] = [];
 	let length: int32 = 0;
@@ -106,7 +99,7 @@ function longText(items: KbEngineCase[], atLeast: int32): int32[] {
 		length += (items[k].codepoints.length as int32) + 1;
 		k += 3;
 	}
-	let text = join(parts, [0x20, 0x0A, 0x20, 0x2029]);
+	let text = joinCodepoints(parts, [0x20, 0x0A, 0x20, 0x2029]);
 	const count = text.length as int32;
 	if ((count & (count - 1)) == 0) { text.push(0x20); }
 	return text;
@@ -155,7 +148,7 @@ export function kbShapeCases(font: KbFont, perPool: int32): KbShapeCase[] {
 			emit(ops, [3, SMCP]);
 		} else {
 			emit(ops, [1, 0, 0]);
-			pushText(ops, join([item.codepoints, other, next], [0x0A, 0x20]), 2);
+			pushText(ops, joinCodepoints([item.codepoints, other, next], [0x0A, 0x20]), 2);
 			ops.push(9);
 			emit(ops, [1, KB_DIRECTION_RTL as int32, 0]);
 			pushText(ops, other, 5);
@@ -327,7 +320,8 @@ export function kbShapeDigestOf(font: KbFont, fallback: KbFont | null, perPool: 
 	let shaperRuns: int32[] = [0, 0, 0, 0, 0, 0, 0, 0, 0];
 	let h: uint32 = 2166136261;
 	for (const item of kbShapeCases(font, perPool)) {
-		h = kbConfigDigestStep(h, kbShapePortRun(font, item.fallback ? fallback : null, item.varied ? vector : null,
+		h = kbDigestStep(h, kbShapePortRun(font, item.fallback ? fallback : null,
+			item.varied ? vector : null,
 			item.ops, shaperRuns));
 	}
 	return h;

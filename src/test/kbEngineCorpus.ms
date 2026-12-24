@@ -45,8 +45,9 @@ import {
 	KB_SCRIPT_THAI,
 	KB_SCRIPT_TIBETAN,
 } from "../void2d/kb/shapeTables";
-import { kbConfigDigestStep, kbConfigNormalized, kbConfigPlaceOrUb, kbConfigVectors } from "./kbConfigCorpus";
+import { kbConfigNormalized, kbConfigPlaceOrUb, kbConfigVectors, wrap32 } from "./kbConfigCorpus";
 import { KbRng } from "./kbLookupCorpus";
+import { kbDigestStep } from "./kbLookupDrive";
 
 export struct KbEngineCase {
 	script: uint32;
@@ -54,6 +55,15 @@ export struct KbEngineCase {
 	direction: uint32;
 	varied: boolean;
 	codepoints: int32[];
+}
+
+export function joinCodepoints(parts: int32[][], separators: int32[]): int32[] {
+	let result: int32[] = [];
+	for (let p: int32 = 0; p < parts.length; p++) {
+		if (p > 0) { result.push(separators[(p - 1) % (separators.length as int32)]); }
+		for (const codepoint of parts[p]) { result.push(codepoint); }
+	}
+	return result;
 }
 
 // One text family: the script it is shaped under, the ranges its random texts draw from, and the
@@ -287,10 +297,6 @@ export function kbEngineVariedVector(font: KbFont): float32[] | null {
 	return kbConfigVectors(font)[2];
 }
 
-function wrap32(value: int64): int32 {
-	return (((value & 0xFFFFFFFF) ^ 0x80000000) - 0x80000000) as int32;
-}
-
 // Mirrors the dump of out/tmp/kbEngineRef.c (tag zeroed): the scratch state, then the glyph list in order.
 function dumpStep(out: int32[], s: KbScratch): void {
 	const glyphs = s.storage.glyphs;
@@ -398,16 +404,16 @@ export function kbEngineDigestOf(font: KbFont, perPool: int32): uint32 {
 		if (item.varied && vector === null) { continue; }
 		const config = kbConfigPlaceOrUb(font, item.script, item.language, item.varied ? vector : null);
 		if (config === null) {
-			h = kbConfigDigestStep(h, [-1]);
+			h = kbDigestStep(h, [-1]);
 			continue;
 		}
 		const m: Span<uint8> = font.blob[0..font.blob.length];
 		try {
-			h = kbConfigDigestStep(h, kbEnginePortRun(m, config, item.codepoints, item.direction,
+			h = kbDigestStep(h, kbEnginePortRun(m, config, item.codepoints, item.direction,
 				item.varied ? normalizedVaried : null));
 		} catch (e) {
 			if (e instanceof KbFontBoundsError) {
-				h = kbConfigDigestStep(h, [-1]);
+				h = kbDigestStep(h, [-1]);
 			} else {
 				throw e;
 			}
