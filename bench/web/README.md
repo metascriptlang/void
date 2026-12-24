@@ -77,8 +77,9 @@ version and the msc build.
   A page says on the console when a phase ends, and the result has a row for each. Its CPU is the time the page
   itself gives for a frame, as the native pair compares it: GPUI's mutation, draw and present, Void's total. The
   callbacks alone miss GPUI's drawing (0.05 ms whatever the phase, 2026-12-24).
-- Chrome keeps its frame limit for this pair. Without it Void draws a frame every 0.3 ms and GPUI one every 19, and
-  a core that rests between frames runs them slower.
+- Chrome keeps its frame limit for this pair, and `BENCH_VOID_EVERY=4` has Void draw in every fourth display frame,
+  because GPUI's measured frames come 33 ms apart at 120 Hz (2026-12-24) and a core that rests between frames runs
+  them slower. The interval in the result is the one between a page's own frames, so it says whether the two agree.
 
 ## What is measured, and how to read it
 
