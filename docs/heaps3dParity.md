@@ -140,7 +140,7 @@ is an id here, not an object, so each member is a function of `Scene3D` and the 
 | `Pass.culling`, `depth`, `depthClamp`, `blend`, `blendOp`, `wireframe`, `setColorMask`, `stencil`, `layer` | `RenderState.with*`, `Material.withWireframe`, `Material.layer` | |
 | `Pass.enableLights`, `isStatic`, `dynamicParameters` | a lit or unlit `Program`, `withStaticShadows`, `writeUniforms` | |
 | `allocPass(name)`, `getPass` | `Material.phase` names the one list a material draws in; a second pass is a second node (`addOutlineNode`) | A pass name the renderer does not know draws nothing in Heaps; here it is not a value of `Phase` |
-| `Pass.addShader`, `removeShader`, `getShader` | `appMaterial(name, rows, effects)` and `Material.withSegments` ([SHADER.md](SHADER.md)) | The family is linked when the app is built, so a shader is chosen by material, not added to a live pass |
+| `Pass.addShader`, `removeShader`, `getShader` | `appMaterial(name, rows, effects)` and `Material.withSegments` ([SHADER.md](SHADER.md)) | The family is linked when the app is built, so a shader is chosen by material, not added to a live pass. `surfaceEffects.ms` has Heaps' flipbook, colour key, dissolve and distance fade ready for any lit row |
 
 ### One concrete semantic trap
 

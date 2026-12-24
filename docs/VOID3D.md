@@ -7714,8 +7714,8 @@ needs no new program key:
   transform is the identity.
 - Normal and emissive maps keep the moved UV, as Heaps' other shaders keep `calculatedUV`.
 
-A pbr key has no flipbook: its block carries its own UV transform, and a pbr material with a UV
-transform is refused.
+A pbr key has no flipbook of its own: its block carries its own UV transform, and a pbr material
+with a UV transform is refused. "Surface effects over pbr" below links one.
 
 Pinned on the CPU in `litShaderCheck.ms` (frame walk, wrap, hold, start frame and time, blend,
 and the split lit flipbook equal to the inline one within 1e-4)
@@ -7760,6 +7760,31 @@ in the lit, unlit and pixel-art programs:
 Pinned in `litShaderCheck.ms` (the threshold, alpha, the zero key). `movingMaterial.ms` keys the
 red half of a red and green texture away in both presets, GPU-green on D3D11; the featureless
 control draws the red half.
+
+### Surface effects over pbr (2026-12-24)
+
+Heaps adds `AnimatedTexture`, `ColorKey`, `DistanceFade` or `AlphaMap` with `KillAlpha` to any pass
+(`h3d/mat/Pass.hx:173`), a pbr one too. The stock pbr keys have none of them, since each feature is
+printed for every app. `surfaceEffects.ms` holds them as segments an app links onto the rows it
+draws, so only an app that names them carries them:
+
+```ts
+appMaterial(dissolvingPbr, [
+	"litTexturedPbrMaps", "litTexturedPbrMapsShadowed", "shadowLitTextured",
+], [dissolveSurface, colorDissolveEdge]);
+const block = reserveBlock<SurfaceEffects>(context, dissolvingPbr.blockSlot());
+material.withSegments(dissolvingPbr, block.value.block).withSegmentTextures([noise]);
+```
+
+- One block, `SurfaceEffects`, serves them all, laid out as `MOVING_*`; `noSurfaceEffects()` is all
+  off. The math is the stock effects' own (`shader3d/effects.ms`, `shader3d/surfaceUv.ms`).
+- A family that names its caster row casts what a dissolve or a colour key leaves. A caster reads the
+  base texture only where its key is cut, so a keyed surface that casts takes a cutout key.
+- The renderer does not see an app's block: a program that draws on demand calls `markChanged` while
+  a flipbook plays.
+- `surfaceEffectsCheck.ms` pins the frame, the fade and the slots. `tests/integration/pbrEffects.ms`
+  holds a flipbook, a keyed card and a dissolved card, colour and shadow, to stock pbr cards that show
+  the same, pixel for pixel, and reads the dissolve's edge and the fade's half way.
 
 ### Sine wave: Heaps' SinusDeform, as built (2026-10-29)
 
