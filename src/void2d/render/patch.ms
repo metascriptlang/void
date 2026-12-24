@@ -10,7 +10,6 @@ import { NO_LABEL_TEXT, labelTexts } from "../labelText";
 import { Vec2, Color, Tile, Transform2D, Bounds2D, vec2, rgba, STALE_VIEW } from "../types";
 import { NO_IMAGE_STYLE } from "../imageStyle";
 import { fmin4, fmax4 } from "./corners";
-import { faded } from "./colours";
 import { drawnEnd, retileRow } from "./tiles";
 import { localBounds } from "./extents";
 import { rowUnseen } from "./unseen";

@@ -21,7 +21,6 @@ import { BlendMode } from "../../gpu/state";
 import { axisAligned, snapStroke } from "../snap";
 import { faded } from "./colours";
 import { segmentBox, emitRunBox, emitDecorations, emitHighlights } from "./marks";
-import { lineBoxAt } from "./textQueries";
 
 export const deviceGrid: Transform2D = trs2d(0.0, 0.0, 0.0, 1.0, 1.0);
 
