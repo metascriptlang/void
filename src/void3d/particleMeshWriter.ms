@@ -59,9 +59,7 @@ export function writeMeshParticles(
 		return Result.err(ParticleWriteError.ShortInstances);
 	}
 	const stride: int32 = PARTICLE_MESH_INSTANCE_STRIDE;
-	const ordered = drawOrder(w, sys, eye, forward, stride, out.length as int32);
-	if (!ordered.ok) { return Result.err(ordered.error); }
-	const count: int32 = ordered.value;
+	const count: int32 = try drawOrder(w, sys, eye, forward, stride, out.length as int32);
 	const cap: int32 = sys.stride;
 	const rows: MeshRows = meshRows(renderer, sys.world, eye, forward, up);
 	let counts: int32[4] = [0, 0, 0, 0];

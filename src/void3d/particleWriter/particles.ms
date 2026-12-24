@@ -70,16 +70,13 @@ export function writeParticles(
 	ref w: ParticleWriter3D, sys: ParticleSystem, frames: Readonly<Span<AtlasTile>>, eye: Vec3,
 	forward: Vec3, cameraVelocity: Vec3, out: Span<float32>,
 ): Result<int32, ParticleWriteError> {
-	const visible = drawn(sys, true);
-	if (!visible.ok) { return Result.err(visible.error); }
-	if (!visible.value) { return Result.ok(0); }
+	const visible: boolean = try drawn(sys, true);
+	if (!visible) { return Result.ok(0); }
 	const sheet: Borrow<TextureSheetAnimationModule> = sys.asset.textureSheetAnimation;
 	const wanted: int32 = sheet.enabled ? sheet.numTilesX * sheet.numTilesY : 1;
 	if ((frames.length as int32) != wanted) { return Result.err(ParticleWriteError.FrameCount); }
 	const stride: int32 = PARTICLE_VISUAL_INSTANCE_STRIDE;
-	const ordered = drawOrder(w, sys, eye, forward, stride, out.length as int32);
-	if (!ordered.ok) { return Result.err(ordered.error); }
-	const count: int32 = ordered.value;
+	const count: int32 = try drawOrder(w, sys, eye, forward, stride, out.length as int32);
 	const cap: int32 = sys.stride;
 	const last: int32 = wanted - 1;
 	const local: boolean = sys.asset.main.simulationSpace == SimulationSpace.Local;
@@ -169,13 +166,10 @@ export function writeParticles(
 export function writeParticlePoints(
 	ref w: ParticleWriter3D, sys: ParticleSystem, eye: Vec3, forward: Vec3, out: Span<float32>,
 ): Result<int32, ParticleWriteError> {
-	const visible = drawn(sys, false);
-	if (!visible.ok) { return Result.err(visible.error); }
-	if (!visible.value) { return Result.ok(0); }
+	const visible: boolean = try drawn(sys, false);
+	if (!visible) { return Result.ok(0); }
 	const stride: int32 = PARTICLE_INSTANCE_STRIDE;
-	const ordered = drawOrder(w, sys, eye, forward, stride, out.length as int32);
-	if (!ordered.ok) { return Result.err(ordered.error); }
-	const count: int32 = ordered.value;
+	const count: int32 = try drawOrder(w, sys, eye, forward, stride, out.length as int32);
 	const cap: int32 = sys.stride;
 	const local: boolean = sys.asset.main.simulationSpace == SimulationSpace.Local;
 	const world: Mat4 = sys.world;

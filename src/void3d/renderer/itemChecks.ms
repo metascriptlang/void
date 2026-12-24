@@ -120,17 +120,15 @@ export function checkItems(
 			const mesh: MeshId = culls.pairs[p].mesh;
 			const material: MaterialId = culls.pairs[p].material;
 			if (!context.hasMesh(mesh)) { return Result.err(meshError(context, mesh)); }
-			const pair: Result<ProgramKey, RendererError> =
-				pairProgram(renderer, mesh, material, shadowed);
-			if (!pair.ok) { return Result.err(pair.error); }
-			renderer.pairs[material.index] = pair.value;
-			readsTime = readsTime || readsFrameTime(context, material.index, pair.value);
+			const pair: ProgramKey = try pairProgram(renderer, mesh, material, shadowed);
+			renderer.pairs[material.index] = pair;
+			readsTime = readsTime || readsFrameTime(context, material.index, pair);
 			const phase: Phase = context.materials[material.index].phase;
 			decal = decal || phase == Phase.Decal;
 			decalAfterToneMap = decalAfterToneMap || phase == Phase.DecalAfterToneMap;
 			tonePhase = tonePhase || isTonePhase(phase);
-			soft = soft || pair.value.program == Program.SoftParticle;
-			if (pair.value.skinned) { return Result.err(RendererError.SkinPose); }
+			soft = soft || pair.program == Program.SoftParticle;
+			if (pair.skinned) { return Result.err(RendererError.SkinPose); }
 		}
 	}
 	const checkedItems: int32 = byPair ? 0 : items.length as int32;
@@ -144,10 +142,7 @@ export function checkItems(
 		}
 		if (!items[i].validRange(checkedTotal)) { return Result.err(RendererError.DrawRange); }
 		if (!known) {
-			const pair: Result<ProgramKey, RendererError> =
-				pairProgram(renderer, mesh, material, shadowed);
-			if (!pair.ok) { return Result.err(pair.error); }
-			checked = pair.value;
+			checked = try pairProgram(renderer, mesh, material, shadowed);
 			checkedMesh = mesh;
 			checkedMaterial = material;
 			renderer.pairs[material.index] = checked;

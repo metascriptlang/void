@@ -255,9 +255,7 @@ export function assignFrame(
 	block: Span<float32>,
 ): Result<ClusterAssignment, ClusterFrameError> {
 	if (frame.closed) { stopOnClosed("assignFrame"); }
-	const counted: Result<int32, ClusterFrameError> = recordCountOf(lights);
-	if (!counted.ok) { return Result.err(counted.error); }
-	const count: int32 = counted.value;
+	const count: int32 = try recordCountOf(lights);
 	if (count == 0) {
 		frame.keptRecords.shrink(0);
 		writeQuad(block, LIGHT_CLUSTER_GRID, 1.0, 1.0, 1.0, EMPTY_GRID_SLICES_LINEARLY);

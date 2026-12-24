@@ -165,8 +165,7 @@ export function stageTrsChildInto(
 			return Result.err(GltfPoseError.Target);
 		}
 	}
-	const bound = pose.boundTrackTargets(targets);
-	if (!bound.ok) { return Result.err(bound.error); }
+	try pose.boundTrackTargets(targets);
 	for (let i = 0; i < targets.length; i++) {
 		const seed: AnimationTrsSample = {
 			sourceNode: targets[i].sourceNode,

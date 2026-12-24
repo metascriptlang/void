@@ -23,15 +23,13 @@ export function pickMeshLods(
 	if (culls !== null) {
 		for (const i of culls.lods) {
 			if (i >= (items.length as int32) || items[i].lod === null) { continue; }
-			const done: Result<void, RendererError> = pickMeshLod(renderer, items, i, eye, camera);
-			if (!done.ok) { return done; }
+			try pickMeshLod(renderer, items, i, eye, camera);
 		}
 		return Result.ok(null);
 	}
 	for (let i = 0; i < (items.length as int32); i++) {
 		if (items[i].lod === null) { continue; }
-		const done: Result<void, RendererError> = pickMeshLod(renderer, items, i, eye, camera);
-		if (!done.ok) { return done; }
+		try pickMeshLod(renderer, items, i, eye, camera);
 	}
 	return Result.ok(null);
 }
