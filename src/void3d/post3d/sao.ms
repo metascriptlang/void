@@ -121,8 +121,9 @@ function saoViewDepthOf(b: SaoBindings, at: Vec3f): float32 {
 }
 
 // How the surface at `pixel` runs from it to the next pixel along `step`, whose NDC is `ndcStep`
-// farther: toward the neighbour whose depth and the next one's behind it foretell this pixel's best,
-// so an edge between two surfaces is not taken for a slope. Off the screen there is no neighbour.
+// farther: toward the neighbour whose depth and the next one's behind it foretell this pixel's
+// best, so an edge between two surfaces is not taken for a slope. Off the screen there is no
+// neighbour.
 function saoSlope(
 	b: SaoBindings, pixel: Vec2i, step: Vec2i, ndc: Vec2f, ndcStep: Vec2f,
 ): Vec3f {
@@ -134,7 +135,8 @@ function saoSlope(
 	const aheadDepth = textureLoad(b.saoDepth, clamp(ahead, vec2i(0, 0), last), 0).x;
 	const farBack = textureLoad(b.saoDepth, clamp(back - step, vec2i(0, 0), last), 0).x;
 	const farAhead = textureLoad(b.saoDepth, clamp(ahead + step, vec2i(0, 0), last), 0).x;
-	let backward = abs(2.0 * backDepth - farBack - depth) < abs(2.0 * aheadDepth - farAhead - depth);
+	let backward = abs(2.0 * backDepth - farBack - depth) <
+		abs(2.0 * aheadDepth - farAhead - depth);
 	if (back.x < 0 || back.y < 0) {
 		backward = false;
 	} else if (ahead.x > last.x || ahead.y > last.y) {

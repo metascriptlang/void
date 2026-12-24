@@ -54,7 +54,8 @@ function postNormalAt(b: PostBindings, p: Vec2i, size: Vec2i): Vec4f {
 	return textureLoad(b.normalTexture, clamp(p, vec2i(0, 0), size - vec2i(1, 1)), 0);
 }
 
-// features.z picks the depth: the scene's depth attachment, or the 8-bit copy they pack into the normal target's alpha.
+// features.z picks the depth: the scene's depth attachment, or the 8-bit copy they pack into the
+// normal target's alpha.
 function postDepthAt(b: PostBindings, normal: Vec4f, p: Vec2i, size: Vec2i): float32 {
 	let depth = normal.w;
 	if (b.postParams.features.z > 0.5) {

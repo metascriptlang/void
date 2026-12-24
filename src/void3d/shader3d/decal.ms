@@ -173,6 +173,7 @@ export function decalFs(input: DecalFragmentInput, b: DecalBindings): Vec4f {
 	if (mode.w != 1.0) {
 		return shaded;
 	}
-	const at = input.boxWorld0 * local.x + input.boxWorld1 * local.y + input.boxWorld2 * local.z + input.boxWorld3;
+	const at = input.boxWorld0 * local.x + input.boxWorld1 * local.y + input.boxWorld2 * local.z +
+		input.boxWorld3;
 	return vec4f(toneMapped(fogged(shaded.rgb, at.xyz, b), b.frameParams.frame), shaded.a);
 }

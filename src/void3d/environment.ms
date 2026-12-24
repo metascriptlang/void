@@ -76,8 +76,8 @@ export interface Environment {
 	// equiToCube's fake HDR: a panorama texel brighter than `threshold` is multiplied by `scale`.
 	threshold: float32;
 	scale: float32;
-	// The panorama stores sRGB-encoded colour, as an 8-bit image does. One whose texture is in linear
-	// light (assets/imageTexture.ms panoramaTexture) is taken as it is.
+	// The panorama stores sRGB-encoded colour, as an 8-bit image does. One whose texture is in
+	// linear light (assets/imageTexture.ms panoramaTexture) is taken as it is.
 	srgb: boolean;
 	// Renderer.hx:715-723: the light's multiplier and its turn about the up axis, in radians.
 	power: float32;

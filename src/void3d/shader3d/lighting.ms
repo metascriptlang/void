@@ -77,7 +77,9 @@ export function recordDiffuse(
 }
 
 // The directional lights after the sun, each through the light hook as the sun is, unshadowed.
-export function fillLight(n: Vec3f, position: Vec3f, albedo: Vec3f, b: LitBindings, key: LitKey): Vec3f {
+export function fillLight(
+	n: Vec3f, position: Vec3f, albedo: Vec3f, b: LitBindings, key: LitKey,
+): Vec3f {
 	let light = vec3f(0.0);
 	for (let k = 0; k < (b.lightParams.dirCount.x as int32); k++) {
 		const fill = b.lightParams.fillLights[k];
@@ -108,7 +110,9 @@ export function sunDiffuse(
 }
 
 export function ambientLight(n: Vec3f, position: Vec3f, albedo: Vec3f, light: Vec3f): Vec3f {
-	const incoming: AmbientIncoming = { normal: n, position: position, albedo: albedo, light: light };
+	const incoming: AmbientIncoming = {
+		normal: n, position: position, albedo: albedo, light: light,
+	};
 	return hook(incoming).light;
 }
 

@@ -76,8 +76,8 @@ export function lineVs(input: TexturedAttributes, b: LineVertexBindings): LineVa
 	const world = root.xyz + direction * (input.uv.x * shape.y);
 	const clip = b.vertexParams.viewProj * vec4f(world, 1.0);
 	let offset = vec2f(0.0, 0.0);
-	// A block with no pixel size is a glTF primitive's (gltfLines.ms): it takes the view's, and a point,
-	// which has no way to go, is a square of the line's width.
+	// A block with no pixel size is a glTF primitive's (gltfLines.ms): it takes the view's, and a
+	// point, which has no way to go, is a square of the line's width.
 	if (shape.z == 0.0) {
 		const rows = b.lightParams.clusterScreen.y;
 		const pixel = vec2f(b.vertexParams.cameraRight.w / b.vertexParams.cameraUp.w, 1.0) *

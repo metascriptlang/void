@@ -34,7 +34,9 @@ export function fogGlowOf(ray: Vec3f, toward: Vec4f, color: Vec4f, exponent: flo
 
 // bevy_pbr pbr_functions.wesl apply_fog (:868) at 451aa55b1, before the tone map. The sun's glow is
 // shadowed where the fragment is.
-export function fogged(rgb: Vec3f, position: Vec3f, flags: float32, b: LitBindings, key: LitKey): Vec3f {
+export function fogged(
+	rgb: Vec3f, position: Vec3f, flags: float32, b: LitBindings, key: LitKey,
+): Vec3f {
 	const range = b.frameParams.fogRange;
 	if (range.w == 0.0 || unfogged(flags)) {
 		return rgb;
@@ -50,14 +52,17 @@ export function fogged(rgb: Vec3f, position: Vec3f, flags: float32, b: LitBindin
 			glow = glow * dirShadowAt(position, -ray, b, key);
 		}
 		for (let k = 0; k < (b.lightParams.dirCount.x as int32); k++) {
-			glow = glow + fogGlowOf(ray, b.lightParams.fillLights[k], b.lightParams.fillColors[k], tint.w);
+			glow = glow +
+				fogGlowOf(ray, b.lightParams.fillLights[k], b.lightParams.fillColors[k], tint.w);
 		}
 	}
-	return linearToSrgb(fogOver(srgbToLinear(rgb), distance, b.frameParams.fogColor, glow * tint.rgb,
-		range, b.frameParams.fogInscattering.xyz));
+	return linearToSrgb(fogOver(srgbToLinear(rgb), distance, b.frameParams.fogColor,
+		glow * tint.rgb, range, b.frameParams.fogInscattering.xyz));
 }
 
-export function fogged(rgb: Vec3f, position: Vec3f, flags: float32, b: UnlitBindings, key: LitKey): Vec3f {
+export function fogged(
+	rgb: Vec3f, position: Vec3f, flags: float32, b: UnlitBindings, key: LitKey,
+): Vec3f {
 	const range = b.frameParams.fogRange;
 	if (range.w == 0.0 || unfogged(flags)) {
 		return rgb;
@@ -73,11 +78,12 @@ export function fogged(rgb: Vec3f, position: Vec3f, flags: float32, b: UnlitBind
 			glow = glow * dirShadowAt(position, -ray, b, key);
 		}
 		for (let k = 0; k < (b.lightParams.dirCount.x as int32); k++) {
-			glow = glow + fogGlowOf(ray, b.lightParams.fillLights[k], b.lightParams.fillColors[k], tint.w);
+			glow = glow +
+				fogGlowOf(ray, b.lightParams.fillLights[k], b.lightParams.fillColors[k], tint.w);
 		}
 	}
-	return linearToSrgb(fogOver(srgbToLinear(rgb), distance, b.frameParams.fogColor, glow * tint.rgb,
-		range, b.frameParams.fogInscattering.xyz));
+	return linearToSrgb(fogOver(srgbToLinear(rgb), distance, b.frameParams.fogColor,
+		glow * tint.rgb, range, b.frameParams.fogInscattering.xyz));
 }
 
 // A decal reads no shadow map, so the sun's glow over one is not shadowed.
@@ -94,9 +100,10 @@ export function fogged(rgb: Vec3f, position: Vec3f, b: DecalBindings): Vec3f {
 		const ray = away / max(distance, 0.0001);
 		glow = fogGlowOf(ray, b.lightParams.dirLight, b.lightParams.dirColor, tint.w);
 		for (let k = 0; k < (b.lightParams.dirCount.x as int32); k++) {
-			glow = glow + fogGlowOf(ray, b.lightParams.fillLights[k], b.lightParams.fillColors[k], tint.w);
+			glow = glow +
+				fogGlowOf(ray, b.lightParams.fillLights[k], b.lightParams.fillColors[k], tint.w);
 		}
 	}
-	return linearToSrgb(fogOver(srgbToLinear(rgb), distance, b.frameParams.fogColor, glow * tint.rgb,
-		range, b.frameParams.fogInscattering.xyz));
+	return linearToSrgb(fogOver(srgbToLinear(rgb), distance, b.frameParams.fogColor,
+		glow * tint.rgb, range, b.frameParams.fogInscattering.xyz));
 }

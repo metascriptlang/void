@@ -26,7 +26,9 @@ import { LitBindings, LitKey } from "./bindings";
 // spot's matrix is perspective, so the product is divided by w (ShadowSampling.hx:49-53); a
 // position behind the spot (w <= 0), like a half of the block nobody wrote, reads lit.
 // PENDING3D: spot-shadow-behind-lit
-export function spotShadowAt(position: Vec3f, normal: Vec3f, b: LitBindings, caster: int32): float32 {
+export function spotShadowAt(
+	position: Vec3f, normal: Vec3f, b: LitBindings, caster: int32,
+): float32 {
 	const receiver = b.shadowParams.spotReceivers[caster];
 	const biased = position + normal * (receiver.x * length(position - receiver.yzw));
 	const p = mapCoord(biased, b.shadowParams.spotMatrices[caster]);
@@ -103,7 +105,9 @@ function cubeTapAt(position: Vec3f, b: LitBindings, caster: int32): float32 {
 
 // cubeShadowPcf's taps turn the light-to-receiver direction and keep its distance, each read
 // from the face it then points into.
-export function cubeShadowAt(position: Vec3f, normal: Vec3f, b: LitBindings, caster: int32): float32 {
+export function cubeShadowAt(
+	position: Vec3f, normal: Vec3f, b: LitBindings, caster: int32,
+): float32 {
 	const scale = b.shadowParams.cubeShadow.w / b.shadowParams.cubeShadow.z;
 	const light = b.shadowParams.cubeLights[caster].xyz;
 	const at = position + normal * (b.shadowParams.cubeRanges[caster].y * length(position - light));

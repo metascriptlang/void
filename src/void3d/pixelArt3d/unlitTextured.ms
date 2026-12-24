@@ -190,7 +190,9 @@ export function pixelArtUnlitTexturedFs(
 		const fade = distanceFade(length(input.worldPosition - eye), range);
 		shaded = vec4f(shaded.rgb, shaded.a * fade);
 	}
-	let color = vec4f(toneMapped(shaded.rgb, b.frameParams.frame), writtenAlpha(params.z, shaded.a));
+	let color = vec4f(
+		toneMapped(shaded.rgb, b.frameParams.frame), writtenAlpha(params.z, shaded.a),
+	);
 	if (key.premultiplied) {
 		color = vec4f(color.rgb * color.a, color.a);
 	}

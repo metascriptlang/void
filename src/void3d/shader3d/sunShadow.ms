@@ -24,7 +24,8 @@ export function dirShadowAt(position: Vec3f, normal: Vec3f, b: LitBindings, key:
 	const depth = cascadeDepthOf(position, b.frameParams.cameraPosition.xyz,
 		b.shadowParams.cascadeView);
 	const count = cascadeCountOf(b.shadowParams.cascadeInfo);
-	// A cascade known when the shader compiles: indexing the matrices by a value costs a Mali-G615 0.6 ms a frame.
+	// A cascade known when the shader compiles: indexing the matrices by a value costs a Mali-G615
+	// 0.6 ms a frame.
 	if (count == 1) {
 		if (depth >= b.shadowParams.cascadeFar.x) {
 			return 1.0;
@@ -100,11 +101,14 @@ export function cascadePcf5At(at: Vec4f, b: LitBindings, cascade: int32): float3
 	return mix(1.0, lit / 5.0, b.shadowParams.cascadeInfo.w);
 }
 
-export function dirShadowAt(position: Vec3f, normal: Vec3f, b: UnlitBindings, key: LitKey): float32 {
+export function dirShadowAt(
+	position: Vec3f, normal: Vec3f, b: UnlitBindings, key: LitKey,
+): float32 {
 	const depth = cascadeDepthOf(position, b.frameParams.cameraPosition.xyz,
 		b.shadowParams.cascadeView);
 	const count = cascadeCountOf(b.shadowParams.cascadeInfo);
-	// A cascade known when the shader compiles: indexing the matrices by a value costs a Mali-G615 0.6 ms a frame.
+	// A cascade known when the shader compiles: indexing the matrices by a value costs a Mali-G615
+	// 0.6 ms a frame.
 	if (count == 1) {
 		if (depth >= b.shadowParams.cascadeFar.x) {
 			return 1.0;

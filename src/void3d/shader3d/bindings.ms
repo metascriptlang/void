@@ -116,8 +116,9 @@ export struct LitBindings {
 	@binding(15) reflectionTexture: TextureCube;
 	@binding(15) specularTexture: Texture2d;
 	@binding(8) reflectionSampler: Sampler;
-	// physicalShader.ms alone reads these: its block, and a sampler for each of its maps 2 to 7, which
-	// lie in the slots of the pbr maps, the emissive, normal and specular textures, and in slot 14.
+	// physicalShader.ms alone reads these: its block, and a sampler for each of its maps 2 to 7,
+	// which lie in the slots of the pbr maps, the emissive, normal and specular textures, and in
+	// slot 14.
 	@binding(4) physicalParams: PhysicalParams;
 	@binding(1) mapSampler2: Sampler;
 	@binding(7) mapSampler3: Sampler;

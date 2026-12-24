@@ -59,13 +59,19 @@ function skinRow(b: VertexBindings, joints: Vec4f, weights: Vec4f, column: int32
 		b.skinParams.skinRows[(joints.w as int32) * 3 + column] * weights.w;
 }
 
-function jointStoredRow(b: VertexBindings, base: int32, joints: Vec4f, weights: Vec4f, column: int32): Vec4f {
+function jointStoredRow(
+	b: VertexBindings, base: int32, joints: Vec4f, weights: Vec4f, column: int32,
+): Vec4f {
 	const x = b.jointRows[base + (joints.x as int32)];
 	const y = b.jointRows[base + (joints.y as int32)];
 	const z = b.jointRows[base + (joints.z as int32)];
 	const w = b.jointRows[base + (joints.w as int32)];
-	if (column == 0) { return x.row0 * weights.x + y.row0 * weights.y + z.row0 * weights.z + w.row0 * weights.w; }
-	if (column == 1) { return x.row1 * weights.x + y.row1 * weights.y + z.row1 * weights.z + w.row1 * weights.w; }
+	if (column == 0) {
+		return x.row0 * weights.x + y.row0 * weights.y + z.row0 * weights.z + w.row0 * weights.w;
+	}
+	if (column == 1) {
+		return x.row1 * weights.x + y.row1 * weights.y + z.row1 * weights.z + w.row1 * weights.w;
+	}
 	return x.row2 * weights.x + y.row2 * weights.y + z.row2 * weights.z + w.row2 * weights.w;
 }
 
@@ -77,8 +83,10 @@ export function skinWorld(
 	if (key.jointStorage) {
 		const base = row0.x as int32;
 		return transpose(mat4x4f(
-			jointStoredRow(b, base, joints, weights, 0), jointStoredRow(b, base, joints, weights, 1),
-			jointStoredRow(b, base, joints, weights, 2), vec4f(0.0, 0.0, 0.0, 1.0),
+			jointStoredRow(b, base, joints, weights, 0),
+			jointStoredRow(b, base, joints, weights, 1),
+			jointStoredRow(b, base, joints, weights, 2),
+			vec4f(0.0, 0.0, 0.0, 1.0),
 		));
 	}
 	return transpose(mat4x4f(
@@ -87,9 +95,9 @@ export function skinWorld(
 	));
 }
 
-// The vectors of a vertex a morph moves, each target's offset times its weight added before the skin
-// (Bevy's mesh.wesl morph_vertex). A morphed instance names its descriptor in the x of its row's
-// colour, which is white for every other instance of a node.
+// The vectors of a vertex a morph moves, each target's offset times its weight added before the
+// skin (Bevy's mesh.wesl morph_vertex). A morphed instance names its descriptor in the x of its
+// row's colour, which is white for every other instance of a node.
 export struct MorphedVertex {
 	position: Vec3f;
 	normal: Vec3f;

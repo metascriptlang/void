@@ -92,7 +92,9 @@ export function unlitTexturedVs(
 }
 
 // The unlit surface: the vertex colour times the material colour times the texel, in linear light.
-export function unlitShade(texel: Vec4f, baseColor: Vec4f, materialColor: Vec4f, shadow: float32): Vec4f {
+export function unlitShade(
+	texel: Vec4f, baseColor: Vec4f, materialColor: Vec4f, shadow: float32,
+): Vec4f {
 	let surface = srgbToLinear(baseColor.rgb) * srgbToLinear(materialColor.rgb);
 	surface = surface * srgbToLinear(texel.rgb) * shadow;
 	return vec4f(linearToSrgb(surface), baseColor.a * materialColor.a * texel.a);

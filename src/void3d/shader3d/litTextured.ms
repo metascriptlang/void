@@ -192,8 +192,10 @@ export function litTexturedFs(
 		}
 		let specular = specularOf(b, key);
 		if (key.specularTexture) {
-			specular = vec4f(specular.rgb * textureSample(b.specularTexture, b.reflectionSampler, uv).rgb,
-				specular.w);
+			specular = vec4f(
+				specular.rgb * textureSample(b.specularTexture, b.reflectionSampler, uv).rgb,
+				specular.w,
+			);
 		}
 		shaded = pbrShade(shaped, surfaceNormal, input.fragCoord.xy, b, key, pbrValues,
 			specular);
@@ -228,7 +230,8 @@ export function shadowLitTexturedFs(
 	if (key.cutout) {
 		let uv = input.surfaceUv;
 		if (key.uvTransform || key.pbr) {
-			uv = movedUv(input.surfaceUv, uvMatrixOf(b, key), uvMotionOf(b, key), b.frameParams.frame.x);
+			uv = movedUv(input.surfaceUv, uvMatrixOf(b, key), uvMotionOf(b, key),
+				b.frameParams.frame.x);
 			if (key.uvTransform) {
 				uv = sinusUv(uv, b.movingMaterialParams.sinusDeform, b.frameParams.frame.x);
 			}
