@@ -40,8 +40,6 @@ import {
 	MaterialId,
 	NO_MESH,
 	NO_MATERIAL,
-	MaterialError,
-	MeshUploadError,
 	addMesh,
 	addMeshData,
 	addMaterial,
@@ -49,7 +47,6 @@ import {
 	reserveUniforms,
 	writeUniforms,
 } from "../void3d/draw";
-import { UniformError } from "../void3d/uniformPool";
 import { LowResView, ViewError } from "../void3d/blit";
 import { setCameraView } from "../void3d/renderer";
 import { Bounds3D } from "../void3d/bounds";
@@ -193,6 +190,12 @@ const GRASS: Rgba = { red: 0.2, green: 0.26, blue: 0.5, alpha: 1.0 };
 const UNTINTED: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 const LOG_WOOD: Rgba = { red: 0.3, green: 0.18, blue: 0.14, alpha: 1.0 };
 
+// Lit geometry, grass and one flame, all opaque (the billboards discard their transparent
+// texels). The spike draws unculled, depth-tested with LessEqual.
+const UNCULLED: RenderState = RenderState.defaults()
+	.withCulling(Face.None)
+	.withDepth(true, Compare.LessEqual);
+
 let lightParams: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 let cameraParams: Vec<float32> = new Array(CAMERA_BLOCK_LENGTH);
 
@@ -263,6 +266,7 @@ struct Billboards {
 	buffers: Vec<uint32>;
 	image: uint32;
 	view: uint32;
+	block: UniformBlock;
 	material: MaterialId;
 	meshes: Vec<MeshId>;
 }
@@ -339,10 +343,6 @@ let grass: Billboards = Billboards.unmade();
 let flame: Billboards = Billboards.unmade();
 let frameIndex: int32 = 0;
 let randomState: uint64 = 88172645463325252;
-let fireOffsetX: float32 = 0.0;
-let fireOffsetY: float32 = 0.0;
-let fireOffsetZ: float32 = 0.0;
-let fireFlicker: float32 = 1.0;
 let shownView: CameraView = {
 	eye: vec3(0.0, 0.0, 0.0),
 	basis: {
@@ -615,6 +615,7 @@ function unmade(this typeof Billboards): Billboards {
 		buffers: [],
 		image: 0,
 		view: 0,
+		block: NO_UNIFORMS,
 		material: NO_MATERIAL,
 		meshes: [],
 	};
@@ -660,11 +661,31 @@ function rebind(this quads: Billboards): void {
 	}
 }
 
-function addMeshes(this ref quads: Billboards): Result<void, MeshUploadError> {
-	for (const buffer of quads.buffers) {
-		quads.meshes.push(try addMesh(context, GpuMesh.billboards(buffer, quads.perMesh)));
-	}
+function addOwnMaterial(this ref quads: Billboards): Result<void, CampfireError> {
+	const key = ProgramKey.of(Program.Billboard).withCutout();
+	const added = addMaterial(context, {
+		...Material.keyed(key, UNCULLED, Phase.Opaque),
+		texture0: quads.view,
+		sampler0: pointSampler.asHandle(),
+		uniforms: quads.block,
+	});
+	if (!added.ok) { return Result.err(bailedAt("the billboard materials")); }
+	quads.material = added.value;
 	return Result.ok(null);
+}
+
+// The billboard programs ignore the model matrix — their roots are already world-space
+// instance data — so the node sits at the identity and only carries draw order.
+function place(this ref quads: Billboards, root: NodeId3D): Result<NodeId3D, CampfireError> {
+	for (const buffer of quads.buffers) {
+		const added = addMesh(context, GpuMesh.billboards(buffer, quads.perMesh));
+		if (!added.ok) { return Result.err(bailedAt("a billboard mesh")); }
+		quads.meshes.push(added.value);
+	}
+	const at = Transform3D.identity();
+	const placed = addMeshNode(tree, root, at, quads.meshes[0], quads.material);
+	if (!placed.ok) { return Result.err(bailedAt("a billboard node")); }
+	return Result.ok(placed.value);
 }
 
 function grassInstances(): Result<Vec<float32>, AtlasTileError> {
@@ -782,12 +803,18 @@ function flameInstances(): Result<Vec<float32>, AtlasTileError> {
 	return Result.ok(instances);
 }
 
-function makeBillboards(): Result<void, AtlasTileError> {
-	const tufts = try grassInstances();
-	const tuftCount: int32 = (tufts.length as int32) / BILLBOARD_INSTANCE_STRIDE;
-	grass = Billboards.create(tufts, tuftCount, tuftAtlas());
-	const frames = try flameInstances();
-	flame = Billboards.create(frames, 1, flameAtlas());
+function makeBillboards(): Result<void, CampfireError> {
+	const tufts = grassInstances();
+	if (!tufts.ok) {
+		return Result.err(bailedAt(`the tuft atlas, ${tufts.error.toString()}`));
+	}
+	const tuftCount: int32 = (tufts.value.length as int32) / BILLBOARD_INSTANCE_STRIDE;
+	grass = Billboards.create(tufts.value, tuftCount, tuftAtlas());
+	const frames = flameInstances();
+	if (!frames.ok) {
+		return Result.err(bailedAt(`the flame atlas, ${frames.error.toString()}`));
+	}
+	flame = Billboards.create(frames.value, 1, flameAtlas());
 	return Result.ok(null);
 }
 
@@ -803,95 +830,37 @@ function billboardValues(color: Rgba, lit: boolean): Vec<float32> {
 	return values;
 }
 
-function updateFlicker(): void {
-	if (frameIndex % FLICKER_FRAMES != 0) { return; }
-	fireOffsetX = (nextRandom() - 0.5) * 0.16;
-	fireOffsetY = (nextRandom() - 0.5) * 0.12;
-	fireOffsetZ = (nextRandom() - 0.5) * 0.16;
-	fireFlicker = 1.0 + (nextRandom() - 0.5) * 0.14;
-	setLocal(
-		tree,
-		fireLight,
-		Transform3D.fromTranslation(vec3(fireOffsetX, FIRE_HEIGHT + fireOffsetY, fireOffsetZ)),
-	);
-	setLightPower(tree, fireLight, FIRE_INTENSITY * fireFlicker);
+function reserveBillboardBlocks(): Result<void, CampfireError> {
+	grass.block = try toonBlock(BILLBOARD_UNIFORM_SLOT, billboardValues(GRASS, true));
+	flame.block = try toonBlock(BILLBOARD_UNIFORM_SLOT, billboardValues(UNTINTED, false));
+	return Result.ok(null);
 }
 
-
-// Materials, meshes and items: lit geometry, grass and one flame, all opaque (the billboards
-// discard their transparent texels). The spike draws unculled, depth-tested with LessEqual.
-function setupDraws(): Result<int32, CampfireError> {
+function addBillboardMaterials(): Result<void, CampfireError> {
 	pointSampler = Sampler.create(FilterMode.Nearest, Wrap.Clamp);
-	const state: RenderState = RenderState.defaults()
-		.withCulling(Face.None)
-		.withDepth(true, Compare.LessEqual);
-	const litToon: Vec<float32> = [LIGHT_LEVELS, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	const grassValues: Vec<float32> = billboardValues(GRASS, true);
-	const flameValues: Vec<float32> = billboardValues(UNTINTED, false);
-	const litBlock: UniformBlock = try reserveUniforms(
-		context,
-		MATERIAL_UNIFORM_SLOT,
-		MATERIAL_UNIFORM_LENGTH,
-	) catch NO_UNIFORMS;
-	const grassBlock: UniformBlock = try reserveUniforms(
-		context,
-		BILLBOARD_UNIFORM_SLOT,
-		BILLBOARD_UNIFORM_LENGTH,
-	) catch NO_UNIFORMS;
-	const flameBlock: UniformBlock = try reserveUniforms(
-		context,
-		BILLBOARD_UNIFORM_SLOT,
-		BILLBOARD_UNIFORM_LENGTH,
-	) catch NO_UNIFORMS;
-	const litWritten: Result<int32, UniformError> = writeUniforms(context, litBlock, litToon);
-	const grassWritten: Result<int32, UniformError> =
-		writeUniforms(context, grassBlock, grassValues);
-	const flameWritten: Result<int32, UniformError> =
-		writeUniforms(context, flameBlock, flameValues);
-	if (!litWritten.ok || !grassWritten.ok || !flameWritten.ok) {
-		console.log("campfire: setupDraws bailed at the toon blocks");
-		return Result.err(CampfireError.SetupRefused);
-	}
-	const litAdded: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.plain(Program.Lit, state, Phase.Opaque),
-		uniforms: litBlock,
-	});
-	if (!litAdded.ok) {
-		console.log("campfire: setupDraws bailed at the lit material");
-		return Result.err(CampfireError.SetupRefused);
-	}
-	const litMaterial: MaterialId = litAdded.value;
-	const groundMaterial: Result<MaterialId, UniformError> = groundMaterialFor(state, litMaterial);
-	if (!groundMaterial.ok) {
-		console.log("campfire: setupDraws bailed at the ground material");
-		return Result.err(CampfireError.SetupRefused);
-	}
-	const grassAdded: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.keyed(ProgramKey.of(Program.Billboard).withCutout(), state, Phase.Opaque),
-		texture0: grass.view,
-		sampler0: pointSampler.asHandle(),
-		uniforms: grassBlock,
-	});
-	const flameAdded: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.keyed(ProgramKey.of(Program.Billboard).withCutout(), state, Phase.Opaque),
-		texture0: flame.view,
-		sampler0: pointSampler.asHandle(),
-		uniforms: flameBlock,
-	});
-	if (!grassAdded.ok || !flameAdded.ok) {
-		console.log("campfire: setupDraws bailed at the billboard materials");
-		return Result.err(CampfireError.SetupRefused);
-	}
-	grass.material = grassAdded.value;
-	flame.material = flameAdded.value;
-	const root: NodeId3D = tree.rootId();
-	const group: NodeId3D = addGroup(tree, root, Transform3D.identity());
-	setName(tree, group, "logs");
-	// The moon as h3d.scene.fwd.DirLight: its direction is the node's front vector, and the
-	// shader wants the vector at the light, so the node faces away from it. Priority 100, the
-	// value Heaps' DirLight sorts at.
+	try grass.addOwnMaterial();
+	return flame.addOwnMaterial();
+}
+
+function placeBillboards(root: NodeId3D): Result<void, CampfireError> {
+	const _grass = try grass.place(root);
+	const flameNode = try flame.place(root);
+	setName(tree, flameNode, "flame");
+	return Result.ok(null);
+}
+
+function addLogGroup(root: NodeId3D): void {
+	logGroup = addGroup(tree, root, Transform3D.identity());
+	setName(tree, logGroup, "logs");
+	setPickable(tree, logGroup, true);
+}
+
+// The moon as h3d.scene.fwd.DirLight: its direction is the node's front vector, and the
+// shader wants the vector at the light, so the node faces away from it. Priority 100, the
+// value Heaps' DirLight sorts at.
+function addMoon(root: NodeId3D): void {
 	const moonToward: Vec3 = vec3(0.35, 0.9, 0.25).normalized();
-	const moon: NodeId3D = addLightNode(
+	const _moon = addLightNode(
 		tree,
 		root,
 		{
@@ -906,9 +875,12 @@ function setupDraws(): Result<int32, CampfireError> {
 			priority: 100,
 		},
 	);
-	// The fire as h3d.scene.fwd.PointLight: its position is the node's world translation, and
-	// the flicker below moves both that and its power.
-	const fire: NodeId3D = addLightNode(
+}
+
+// The fire as h3d.scene.fwd.PointLight: its position is the node's world translation, and
+// `flicker` moves both that and its power.
+function addFire(root: NodeId3D): void {
+	fireLight = addLightNode(
 		tree,
 		root,
 		Transform3D.fromTranslation(vec3(0.0, FIRE_HEIGHT, 0.0)),
@@ -920,51 +892,80 @@ function setupDraws(): Result<int32, CampfireError> {
 			priority: 0,
 		},
 	);
-	fireLight = fire;
-	logGroup = group;
-	setPickable(tree, logGroup, true);
-	try placePieces(root, litMaterial, groundMaterial.value);
-	if (!grass.addMeshes().ok) { return Result.err(bailedAt("the grass mesh")); }
-	const grassPlaced =
-		addMeshNode(tree, root, Transform3D.identity(), grass.meshes[0], grass.material);
-	if (!grassPlaced.ok) { return Result.err(bailedAt("the grass node")); }
-	if (!flame.addMeshes().ok) { return Result.err(bailedAt("a flame mesh")); }
-	// The billboard programs ignore the model matrix — their roots are already world-space
-	// instance data — so these two nodes sit at the identity and only carry draw order.
-	const flamePlaced =
-		addMeshNode(tree, root, Transform3D.identity(), flame.meshes[0], flame.material);
-	if (!flamePlaced.ok) { return Result.err(bailedAt("the flame node")); }
-	setName(tree, flamePlaced.value, "flame");
-	if (particlesWanted) {
-		const particles = setupParticles(root, state);
-		if (!particles.ok) {
-			return Result.err(bailedAt(`the particles, ${particles.error.toString()}`));
-		}
-	}
-	const animated: Result<int32, AnimationError> = setupAnimations();
-	if (!animated.ok) {
-		console.log("campfire: setupDraws bailed at the animations");
-		return Result.err(CampfireError.SetupRefused);
-	}
-	return Result.ok(0);
 }
 
-function groundMaterialFor(
-	state: RenderState,
-	litMaterial: MaterialId,
-): Result<MaterialId, UniformError> {
-	if (groundSaturation == 0.0 || groundGreyOnCpu) { return Result.ok(litMaterial); }
-	const block: UniformBlock =
-		try reserveUniforms(context, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH);
-	let toon: Vec<float32> = [LIGHT_LEVELS, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-	toon[MATERIAL_SATURATION] = groundSaturation;
-	const _written: int32 = try writeUniforms(context, block, toon);
-	const ground: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.plain(Program.Lit, state, Phase.Opaque),
+function addLights(root: NodeId3D): void {
+	setAmbient(tree, vec3(0.33, 0.36, 0.6));
+	addMoon(root);
+	addFire(root);
+}
+
+function flicker(frame: int32): void {
+	if (frame % FLICKER_FRAMES != 0) { return; }
+	const offsetX: float32 = (nextRandom() - 0.5) * 0.16;
+	const offsetY: float32 = (nextRandom() - 0.5) * 0.12;
+	const offsetZ: float32 = (nextRandom() - 0.5) * 0.16;
+	const strength: float32 = 1.0 + (nextRandom() - 0.5) * 0.14;
+	setLocal(
+		tree,
+		fireLight,
+		Transform3D.fromTranslation(vec3(offsetX, FIRE_HEIGHT + offsetY, offsetZ)),
+	);
+	setLightPower(tree, fireLight, FIRE_INTENSITY * strength);
+}
+
+function toonBlock(
+	slot: int32,
+	values: Readonly<Span<float32>>,
+): Result<UniformBlock, CampfireError> {
+	const reserved = reserveUniforms(context, slot, values.length as int32);
+	if (!reserved.ok || !writeUniforms(context, reserved.value, values).ok) {
+		return Result.err(bailedAt("the toon blocks"));
+	}
+	return Result.ok(reserved.value);
+}
+
+function litValues(saturation: float32): Vec<float32> {
+	let values: Vec<float32> = [LIGHT_LEVELS, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+	values[MATERIAL_SATURATION] = saturation;
+	return values;
+}
+
+function litMaterial(block: UniformBlock): Result<MaterialId, CampfireError> {
+	const added = addMaterial(context, {
+		...Material.plain(Program.Lit, UNCULLED, Phase.Opaque),
 		uniforms: block,
 	});
-	if (!ground.ok) { unreachable; }
-	return Result.ok(ground.value);
+	if (!added.ok) { return Result.err(bailedAt("a lit material")); }
+	return Result.ok(added.value);
+}
+
+function groundMaterial(lit: MaterialId): Result<MaterialId, CampfireError> {
+	if (groundSaturation == 0.0 || groundGreyOnCpu) { return Result.ok(lit); }
+	return litMaterial(try toonBlock(MATERIAL_UNIFORM_SLOT, litValues(groundSaturation)));
+}
+
+function setupDraws(): Result<void, CampfireError> {
+	try makeBillboards();
+	const litBlock = try toonBlock(MATERIAL_UNIFORM_SLOT, litValues(0.0));
+	try reserveBillboardBlocks();
+	const lit = try litMaterial(litBlock);
+	const ground = try groundMaterial(lit);
+	try addBillboardMaterials();
+	const root = tree.rootId();
+	addLogGroup(root);
+	addLights(root);
+	try placePieces(root, lit, ground);
+	try placeBillboards(root);
+	const particles = setupParticles(root);
+	if (!particles.ok) {
+		return Result.err(bailedAt(`the particles, ${particles.error.toString()}`));
+	}
+	const animated = setupAnimations();
+	if (!animated.ok) {
+		return Result.err(bailedAt(`the animations, ${animated.error.toString()}`));
+	}
+	return Result.ok(null);
 }
 
 function groundColor(): Rgba {
@@ -1038,9 +1039,10 @@ function draw(this emitter: Emitter): boolean {
 	).ok;
 }
 
-function setupParticles(root: NodeId3D, state: RenderState): Result<void, ParticleSetupError> {
+function setupParticles(root: NodeId3D): Result<void, ParticleSetupError> {
+	if (!particlesWanted) { return Result.ok(null); }
 	const key = ProgramKey.of(Program.Particle).withCutout();
-	const material = addMaterial(context, Material.keyed(key, state, Phase.Opaque));
+	const material = addMaterial(context, Material.keyed(key, UNCULLED, Phase.Opaque));
 	if (!material.ok) { return Result.err(ParticleSetupError.MaterialRefused); }
 	try snow.addStream();
 	try embers.addStream();
@@ -1058,6 +1060,7 @@ function setupParticles(root: NodeId3D, state: RenderState): Result<void, Partic
 }
 
 function stepParticles(): boolean {
+	if (!particlesWanted) { return true; }
 	return snow.advance() && embers.advance() && snow.draw() && embers.draw();
 }
 
@@ -1284,12 +1287,7 @@ export function campfireTap(hostX: float32, hostY: float32): Result<PickHit, Pic
 
 export function initCampfire(): void {
 	gfxSetup();
-	const billboards = makeBillboards();
-	if (!billboards.ok) {
-		console.log(`campfire: an atlas does not split, ${billboards.error.toString()}`);
-	}
-	campfireReady = billboards.ok && setupDraws().ok;
-	setAmbient(tree, vec3(0.33, 0.36, 0.6));
+	campfireReady = setupDraws().ok;
 	setSettings(renderer, settingsWanted);
 	if (paletteWanted) {
 		const filled: Result<int32, PaletteError> = setPalette(renderer, CAMPFIRE_PALETTE);
@@ -1301,8 +1299,7 @@ export function initCampfire(): void {
 
 // Everything a frame moves in the scene before it is drawn, whichever preset draws it.
 function stepScene(): boolean {
-	updateFlicker();
-
+	flicker(frameIndex);
 	if (logSpinPerFrame != 0.0) {
 		const spun: Result<int32, AnimationError> = syncPose(logSpin, tree);
 		if (!spun.ok) {
@@ -1334,7 +1331,7 @@ function stepScene(): boolean {
 		console.log(`campfire: the lights were refused, ${lit.error.toString()}`);
 		return false;
 	}
-	if (particlesWanted && !stepParticles()) {
+	if (!stepParticles()) {
 		console.log("campfire: a particle emitter failed to step or draw");
 		return false;
 	}
