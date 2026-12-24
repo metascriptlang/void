@@ -106,6 +106,8 @@ export struct PaintIndex {
 	scope: int32;
 }
 
+export const NO_DEPTH: float32 = -1.0e30;
+
 export struct ScopeRecord {
 	row: int32;
 	parent: int32;
@@ -116,6 +118,10 @@ export struct ScopeRecord {
 	y: float32;
 	w: float32;
 	h: float32;
+	// The depth of the node `row`, or NO_DEPTH for a scroll's or a camera's scope.
+	depth: float32;
+	// Whether this scope or one it stands in has a depth.
+	deep: boolean;
 }
 
 export const NO_PAINT: PaintIndex = {

@@ -1,6 +1,6 @@
 import { void2dSetPipeline } from "../batcher";
 import {
-	Program2D, BLEND_MODES, PIPELINE_SLOTS, pipelineWanted, pipelineSlot, wantPipelineSlot,
+	Program2D, BLEND_MODES, DEEP_SCREEN, PIPELINE_SLOTS, PIPELINE_TARGETS, pipelineWanted, pipelineSlot, wantPipelineSlot,
 	wantedPipelineSlots,
 } from "../displayList";
 import { zeroFlags } from "../zeros";
@@ -69,13 +69,15 @@ struct SlotPipeline {
 }
 
 function slotPipeline(slot: int32): SlotPipeline {
-	const program: int32 = (slot % PIPELINE_SLOTS) / (BLEND_MODES * 2);
+	const program: int32 = (slot % PIPELINE_SLOTS) / (BLEND_MODES * PIPELINE_TARGETS);
+	const target: int32 = (slot / BLEND_MODES) % PIPELINE_TARGETS;
+	const flat: RenderState = premultipliedBlend((slot % BLEND_MODES) as BlendMode);
 	return {
 		program: shaderProgramBase(slot / PIPELINE_SLOTS) + program,
 		layout: layoutBase + program,
 		indices: indexTypeOf(program as Program2D),
-		state: premultipliedBlend((slot % BLEND_MODES) as BlendMode),
-		targets: (slot / BLEND_MODES) % 2 == 1 ? OFFSCREEN_LAYOUT : SWAPCHAIN_LAYOUT,
+		state: target == DEEP_SCREEN ? flat.withDepth(true, Compare.LessEqual) : flat,
+		targets: target == 1 ? OFFSCREEN_LAYOUT : SWAPCHAIN_LAYOUT,
 	};
 }
 

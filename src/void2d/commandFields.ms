@@ -55,6 +55,9 @@ export const CMD_CLIP_RADII: int32 = 40;
 export const CMD_HOMOGRAPHY: int32 = 44;
 export const HOMOGRAPHY_FLOATS: int32 = 9;
 export const SCOPE_FLOATS: int32 = 8;
+// After a scope's shift and rect: whether its draws stand at a depth, and which.
+export const SCOPE_DEEP: int32 = 6;
+export const SCOPE_DEPTH: int32 = 7;
 export const NO_SCOPE: int32 = -1;
 
 export function commandViewOf(cmd: Readonly<Span<float32>>): uint32 {

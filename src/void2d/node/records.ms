@@ -28,6 +28,7 @@ export enum Changed {
 	Order,
 	Tree,
 	Scroll,
+	Depth,
 }
 
 export const NO_COLOR_MATRIX_ROW: int32 = -1;

@@ -25,6 +25,7 @@ export enum BreakReason {
 	Pipeline,
 	Shader,
 	Projection,
+	Depth,
 }
 
 export enum Pipeline {
@@ -45,6 +46,7 @@ export function breakReasonName(reason: int32): string {
 		BreakReason.Pipeline => "pipeline",
 		BreakReason.Shader => "shader",
 		BreakReason.Projection => "projection",
+		BreakReason.Depth => "depth",
 	};
 }
 

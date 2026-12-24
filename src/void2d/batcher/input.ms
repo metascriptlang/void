@@ -57,6 +57,7 @@ export struct ReplayPass {
 	width: float32;
 	height: float32;
 	target: boolean;
+	deep: boolean;
 }
 
 export function runScope(cmd: Readonly<Span<float32>>, data: RecordedFrame): int32 {

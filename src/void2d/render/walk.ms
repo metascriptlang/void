@@ -1,9 +1,9 @@
 import { Scene2D, NodeRef, DrawKind, NO_SLOT, NO_NODE_2D } from "../node";
 import { Homography2D, clippedBounds, identityHomography } from "../homography";
-import { PaintState, markPaintState } from "../displayList";
+import { NO_DEPTH, PaintState, markPaintState, targetDepth } from "../displayList";
 import {
 	setHomography, clearHomography, popClip, beginTarget, endTarget, currentRenderScale, leaveScope,
-	inScope,
+	inScope, enterDepth, leaveDepth,
 } from "../draw";
 import { Bounds2D, FilterKind, emptyBounds } from "../types";
 import { BlendMode } from "../../gpu/state";
@@ -27,11 +27,21 @@ export function markRows(s: Scene2D, from: int32, to: int32, state: PaintState):
 
 function drawRow(s: Scene2D, i: int32, a: float32, vw: float32, vh: float32): void {
 	if (!s.orders[i].visible) { return; }
+	const depth: float32 = s.depths[i];
+	if (depth != NO_DEPTH) {
+		if (targetDepth() > 0) {
+			console.log(`void2d: node ${i} has a depth inside a node drawn through a target, which has ` +
+				"no scene behind it; set the depth on that node");
+			unreachable;
+		}
+		enterDepth(i, depth);
+	}
 	if (throughTarget(s, i)) {
 		drawFiltered(s, i, a, vw, vh);
-		return;
+	} else {
+		drawContent(s, i, a, s.paints[i].alpha, vw, vh);
 	}
-	drawContent(s, i, a, s.paints[i].alpha, vw, vh);
+	if (depth != NO_DEPTH) { leaveDepth(); }
 }
 
 export function draw(this n: NodeRef, a: float32, vw: float32, vh: float32): void {

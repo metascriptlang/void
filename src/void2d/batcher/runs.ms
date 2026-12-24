@@ -1,10 +1,10 @@
 import {
-	PassState, doorApplyPipeline, doorApplyUniformsOf, doorBeginColorPass, doorDraw, doorEndPass,
+	PassState, doorApplyDepthRange, doorApplyPipeline, doorApplyUniformsOf, doorBeginColorPass, doorDraw, doorEndPass,
 	doorPassState,
 } from "../../gpu/doorGpu.ms";
 import {
 	CMD_ARG0, CMD_ARG1, CMD_BLEND, CMD_CLEAR_R, CMD_KIND, CMD_PIPELINE, CMD_SCOPE, COMMAND_FLOATS,
-	NO_SCOPE, NO_SHADER, commandViewOf,
+	NO_SCOPE, NO_SHADER, SCOPE_DEEP, SCOPE_DEPTH, commandViewOf,
 } from "../commandFields";
 import { CommandKind, Pipeline, Program2D, samplerIndex } from "../displayList";
 import { zeroFloats } from "../zeros";
@@ -13,7 +13,7 @@ import { uniformSize, writeUniform } from "../../shader/uniform";
 import { BlurParams } from "../shader2d";
 import { fail, field } from "./command";
 import { device, pipelineAt } from "./deviceResources";
-import { JoinPlan, RecordedFrame, ReplayPass } from "./input";
+import { JoinPlan, RecordedFrame, ReplayPass, runScope } from "./input";
 import { replayView } from "./joins";
 import {
 	PARAMS_SLOT, applyBindings, applyScissor, bindSource, forgetScissor, resetBound, startBindings,
@@ -78,12 +78,24 @@ function drawCommand(
 	return i;
 }
 
+function standAtDepth(
+	cmd: Readonly<Span<float32>>, data: RecordedFrame, wasDeep: boolean,
+): boolean {
+	const at: int32 = runScope(cmd, data);
+	if (at >= 0 && data.scopes[at + SCOPE_DEEP] != 0.0) {
+		doorApplyDepthRange(data.scopes[at + SCOPE_DEPTH], data.scopes[at + SCOPE_DEPTH]);
+		return true;
+	}
+	if (wasDeep) { doorApplyDepthRange(0.0, 1.0); }
+	return false;
+}
+
 export function runCommands(
 	commands: Readonly<Span<float32>>, commandCount: int32, plan: JoinPlan, first: int32,
 	data: RecordedFrame, width: float32, height: float32, opening: int32,
 ): void {
 	const target: boolean = doorPassState() == (PassState.Target as int32);
-	let pass: ReplayPass = { width, height, target };
+	let pass: ReplayPass = { width, height, target, deep: false };
 	let sizeStack: float32[16] = [
 		0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
 	];
@@ -91,6 +103,7 @@ export function runCommands(
 	when (voidProfiler) { coverPass(pass); }
 	resetBound();
 	let lastScope: int32 = NO_SCOPE;
+	let drawnScope: int32 = NO_SCOPE;
 	for (let i: int32 = 0; i < commandCount; i++) {
 		const cmd: Readonly<Span<float32>> = commands[i * COMMAND_FLOATS..(i + 1) * COMMAND_FLOATS];
 		const scope: int32 = field(cmd, CMD_SCOPE);
@@ -100,6 +113,10 @@ export function runCommands(
 		}
 		match (field(cmd, CMD_KIND) as CommandKind) {
 			CommandKind.Draw => {
+				if (scope != drawnScope) {
+					drawnScope = scope;
+					pass.deep = standAtDepth(cmd, data, pass.deep);
+				}
 				i = drawCommand(commands, i, commandCount, plan, first, pass, data, opening);
 			},
 			CommandKind.Scissor => { applyScissor(cmd, pass, data); },
@@ -134,4 +151,5 @@ export function runCommands(
 			},
 		}
 	}
+	if (pass.deep) { doorApplyDepthRange(0.0, 1.0); }
 }

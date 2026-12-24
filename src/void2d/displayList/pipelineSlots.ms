@@ -1,8 +1,11 @@
 import { Homography2D, identityHomography } from "../homography";
 import { BlendMode } from "../../gpu/state";
 import { zeroFlags } from "../zeros";
-import { CMD_BLEND, CMD_SHADER, CMD_CLIP_RADII, CMD_HOMOGRAPHY } from "../commandFields";
+import {
+	CMD_BLEND, CMD_SHADER, CMD_CLIP_RADII, CMD_HOMOGRAPHY, CMD_RT_MODE, CMD_SCOPE,
+} from "../commandFields";
 import { activeContext } from "./context";
+import { scopeDeep } from "./scopes";
 
 export enum Program2D {
 	Vertex,
@@ -19,12 +22,15 @@ export enum Program2D {
 
 export const PROGRAMS_2D: int32 = (Program2D.VertexProjective as int32) + 1;
 export const BLEND_MODES: int32 = (BlendMode.Min as int32) + 1;
-export const PIPELINE_SLOTS: int32 = PROGRAMS_2D * 2 * BLEND_MODES;
+// A draw goes to the screen, to a render target, or to the screen at a node's depth.
+export const PIPELINE_TARGETS: int32 = 3;
+export const DEEP_SCREEN: int32 = 2;
+export const PIPELINE_SLOTS: int32 = PROGRAMS_2D * PIPELINE_TARGETS * BLEND_MODES;
 
 export let wantedPipelines: Vec<boolean> = zeroFlags(PIPELINE_SLOTS);
 
 export function pipelineSlot(program: int32, target: int32, blend: int32): int32 {
-	return (program * 2 + target) * BLEND_MODES + blend;
+	return (program * PIPELINE_TARGETS + target) * BLEND_MODES + blend;
 }
 
 export function shaderPipelineSlot(
@@ -49,8 +55,13 @@ export function wantPipelineSlot(slot: int32): void {
 	wantedPipelines[slot] = true;
 }
 
+export function commandTarget(cmds: Readonly<Span<float32>>, base: int32): int32 {
+	if (cmds[base + CMD_RT_MODE] != 0.0) { return 1; }
+	return scopeDeep(cmds[base + CMD_SCOPE] as int32) ? DEEP_SCREEN : 0;
+}
+
 export function wantPipeline(program: Program2D, base: int32): void {
-	const target: int32 = activeContext.renderTargetScale != 0.0 ? 1 : 0;
+	const target: int32 = commandTarget(activeContext.commands, base);
 	wantPipelineSlot(commandPipelineSlot(program as int32, activeContext.commands, base, target));
 }
 

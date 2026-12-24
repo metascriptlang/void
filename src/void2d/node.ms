@@ -70,6 +70,7 @@ export {
 	setTileWrap,
 } from "./node/paint";
 export { setShader, clearShader, shaderOf, shaderTexturesAt, shaderBlockAt } from "./node/shader";
+export { setDepth, clearDepth } from "./node/depth";
 export { filterChain, setFilter, asMaskFilter, shaderFilter, setFilters } from "./node/filters";
 export {
 	content,

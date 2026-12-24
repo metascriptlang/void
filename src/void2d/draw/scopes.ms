@@ -1,6 +1,6 @@
 import {
 	BreakReason, DrawContext2D, currentContext, recordClip, NO_CLIP, MaskClip, ScopeRecord,
-	NO_SCOPE, pushScope,
+	NO_SCOPE, NO_DEPTH, pushScope, scopeDeep,
 } from "../displayList";
 import { Vec2 } from "../types";
 import { closeRun, openRun } from "./run";
@@ -8,9 +8,33 @@ import { currentRenderScale } from "./targets";
 import { minFour, maxFour } from "./extent";
 import { clipping, applyClip } from "./clip";
 
+// Far past any window, so a node's depth leaves the clip around it as it was.
+const OPEN_EDGE: float32 = 100000000.0;
+
+// Whether a shift can move what is recorded here with no repaint; a node's depth has none.
 export function inScope(): boolean {
 	const l: DrawContext2D = currentContext();
-	return l.scopeNow != NO_SCOPE && l.scopeNow != l.cameraScope;
+	let scope: int32 = l.scopeNow;
+	while (scope != NO_SCOPE && l.scopes[scope].depth != NO_DEPTH) { scope = l.scopes[scope].parent; }
+	return scope != NO_SCOPE && scope != l.cameraScope;
+}
+
+export function enterDepth(row: int32, depth: float32): void {
+	const l: DrawContext2D = currentContext();
+	closeRun();
+	l.scopeNow = pushScope({
+		row: row, parent: l.scopeNow, scale: currentRenderScale(), dx: 0.0, dy: 0.0,
+		x: -OPEN_EDGE, y: -OPEN_EDGE, w: 2.0 * OPEN_EDGE, h: 2.0 * OPEN_EDGE,
+		depth: depth, deep: true,
+	});
+	openRun(BreakReason.Depth);
+}
+
+export function leaveDepth(): void {
+	const l: DrawContext2D = currentContext();
+	closeRun();
+	l.scopeNow = l.scopes[l.scopeNow].parent;
+	openRun(BreakReason.Depth);
 }
 
 export function enterCamera(row: int32, dx: float32, dy: float32): void {
@@ -25,6 +49,8 @@ export function enterCamera(row: int32, dx: float32, dy: float32): void {
 		y: 0.0,
 		w: ctx.fbW,
 		h: ctx.fbH,
+		depth: NO_DEPTH,
+		deep: false,
 	};
 	ctx.scopeNow = pushScope(record);
 	ctx.cameraScope = ctx.scopeNow;
@@ -64,6 +90,8 @@ export function enterScope(
 		y: y0 - ctx.originY,
 		w: x1 > x0 ? x1 - x0 : 0.0,
 		h: y1 > y0 ? y1 - y0 : 0.0,
+		depth: NO_DEPTH,
+		deep: scopeDeep(l.scopeNow),
 	};
 	l.scopeNow = pushScope(record);
 	ctx.scopeDepths.push(ctx.clipDepth);

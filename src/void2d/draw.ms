@@ -21,7 +21,7 @@ export {
 export { currentRenderScale, beginTarget, endTarget, blurPass } from "./draw/targets";
 export { roundClipOf } from "./draw/roundClip";
 export { clipIntersectsQuad, pushClip, pushRoundedClip, popClip } from "./draw/clip";
-export { inScope, enterCamera, clipCamera, enterScope, leaveScope } from "./draw/scopes";
+export { inScope, enterCamera, clipCamera, enterScope, leaveScope, enterDepth, leaveDepth } from "./draw/scopes";
 export {
 	paintIndex, resumePaint, continuesLike, carried, continueAfter, reopenLast, endPatch,
 } from "./draw/resume";

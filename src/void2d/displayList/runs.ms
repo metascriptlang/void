@@ -1,13 +1,15 @@
 import {
 	COMMAND_FLOATS, CMD_KIND, CMD_BREAK, CMD_VERTEX_OFFSET, CMD_VERTEX_COUNT, CMD_VIEW, CMD_BLEND,
-	CMD_SAMPLER, CMD_SHADER, CMD_SHADER_BLOCK, CMD_RT_MODE, CMD_PIPELINE, CMD_INSTANCE_OFFSET,
-	CMD_INSTANCE_COUNT, CMD_VIEW_HIGH, CMD_HOMOGRAPHY,
+	CMD_SAMPLER, CMD_SHADER, CMD_SHADER_BLOCK, CMD_PIPELINE, CMD_INSTANCE_OFFSET, CMD_INSTANCE_COUNT,
+	CMD_VIEW_HIGH, CMD_HOMOGRAPHY,
 } from "../commandFields";
 import { floatsMatch } from "../wordCopy";
 import { CommandKind, BreakReason, Pipeline } from "./kinds";
 import { SHADER_BLOCK_FLOATS } from "./rowFields";
 import { activeContext } from "./context";
-import { Program2D, wantedPipelines, commandPipelineSlot, wantPipelineSlot } from "./pipelineSlots";
+import {
+	Program2D, wantedPipelines, commandPipelineSlot, commandTarget, wantPipelineSlot,
+} from "./pipelineSlots";
 
 let noJoinShaders: Vec<boolean> = [];
 
@@ -120,7 +122,7 @@ export function wantJoinedSprites(
 	for (let i: int32 = 1; i < count; i++) {
 		const base: int32 = i * COMMAND_FLOATS;
 		if (!isDraw(cmds, base) || pipelineAt(cmds, base) != Pipeline.Sprite) { continue; }
-		const on: int32 = target >= 0 ? target : (cmds[base + CMD_RT_MODE] != 0.0 ? 1 : 0);
+		const on: int32 = target >= 0 ? target : commandTarget(cmds, base);
 		const slot: int32 = commandPipelineSlot(Program2D.SpriteMulti as int32, cmds, base, on);
 		const wanted: boolean = slot < (wantedPipelines.length as int32) && wantedPipelines[slot];
 		if (wanted || !spriteRunsJoin(cmds, base - COMMAND_FLOATS, base)) { continue; }

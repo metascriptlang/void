@@ -36,7 +36,7 @@ export {
 } from "./displayList/rowFields";
 export {
 	RoundClip, NO_ROUND_CLIP, Clip, NO_CLIP, EMPTY_CLIP, MaskClip, NO_MASK_CLIP, NO_MASK,
-	PaintState, PaintIndex, ScopeRecord, NO_PAINT,
+	PaintState, PaintIndex, ScopeRecord, NO_DEPTH, NO_PAINT,
 } from "./displayList/records";
 export {
 	SAVED_RUN_FLOATS, DrawContext2D, setContextIssuedHook, contextCount, create, twin, useContext,
@@ -49,7 +49,7 @@ export {
 	uiInstanceWord, uiInstanceField, uiInstanceChannel, spriteInstanceField, instanceUploadBytes,
 	uiModeCount, drawCommandCount,
 } from "./displayList/streamReads";
-export { pushScope, resolveScopes, scopeRow, pushMaskClip, maskClipAt } from "./displayList/scopes";
+export { pushScope, resolveScopes, scopeRow, scopeDeep, pushMaskClip, maskClipAt } from "./displayList/scopes";
 export {
 	limitWrites, unlimitWrites, writesLimited, refuseWrites, writesRefused, uiWritesSpilled,
 	uploaded, saveRange, beginSegments, endSegments, noteRange, skipUiInstances, shareEffectRow,
@@ -70,7 +70,7 @@ export {
 	shaderRowView, shaderRowSampler, pushShaderBlock,
 } from "./displayList/shaderBlocks";
 export {
-	Program2D, PROGRAMS_2D, BLEND_MODES, PIPELINE_SLOTS, pipelineSlot, shaderPipelineSlot,
+	Program2D, PROGRAMS_2D, BLEND_MODES, PIPELINE_TARGETS, DEEP_SCREEN, commandTarget, PIPELINE_SLOTS, pipelineSlot, shaderPipelineSlot,
 	commandPipelineSlot, wantedPipelineSlots, pipelineWanted, wantPipelineSlot, commandProgram,
 	commandProjective, commandHomography,
 } from "./displayList/pipelineSlots";

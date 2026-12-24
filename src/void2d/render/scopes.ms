@@ -1,5 +1,5 @@
 import { Scene2D, Scroll2D } from "../node";
-import { DrawContext2D, RoundClip, NO_ROUND_CLIP } from "../displayList";
+import { DrawContext2D, NO_DEPTH, RoundClip, NO_ROUND_CLIP } from "../displayList";
 import { pushRoundedClip, roundClipOf, currentRenderScale, enterScope } from "../draw";
 import { Vec2, Transform2D, vec2 } from "../types";
 import { localBounds } from "./extents";
@@ -51,6 +51,10 @@ export function refreshScopes(this s: Scene2D): void {
 	const l: DrawContext2D = s.view.context;
 	for (let k: int32 = 0; k < l.scopeTotal; k++) {
 		const r = l.scopes[k];
+		if (r.depth != NO_DEPTH) {
+			l.scopes[k] = { ...r, depth: s.depths[r.row] };
+			continue;
+		}
 		const by: Vec2 = k == l.cameraScope ? s.view.viewShift : localShift(s, r.row, r.scale);
 		l.scopes[k] = { ...r, dx: by.x, dy: by.y };
 	}

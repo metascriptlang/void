@@ -1,7 +1,7 @@
 import {
 	CMD_BLEND, CMD_CLIP_RADII, CMD_CLIP_U_X, CMD_CLIP_U_Y, CMD_CLIP_V_X, CMD_CLIP_V_Y, CMD_EFFECT,
 	CMD_INSTANCE_COUNT, CMD_INSTANCE_OFFSET, CMD_KIND, CMD_PIPELINE, CMD_RT_MODE, CMD_SHADER,
-	NO_SHADER,
+	NO_SHADER, SCOPE_DEEP,
 } from "./commandFields";
 import { CommandKind, NO_EFFECT, Pipeline } from "./displayList";
 import { ScissorRect, scissorRectOf, scopeAt } from "./coverage";
@@ -93,6 +93,7 @@ export function openingFill(
 	let fill: OpeningFill = { instances: 0, color: clear };
 	if (commandCount == 0 || !plainRun(commands)) { return fill; }
 	const scope: int32 = scopeAt(commands, scopeCount, scopes.length > 0);
+	if (scope >= 0 && scopes[scope + SCOPE_DEEP] != 0.0) { return fill; }
 	const seen: ScissorRect = scissorRectOf(
 		commands, scopes, scope, size.dpi, (size.width as float32) / size.dpi,
 		(size.height as float32) / size.dpi,

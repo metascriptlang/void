@@ -88,6 +88,7 @@ function descend(s: Scene2D, d: int32, overlapping: boolean, vw: float32, vh: fl
 	const top: int32 = s.slots[d];
 	if (top == NO_SLOT) { return; }
 	const bits: BitSet<Changed> = s.changed[d];
+	if (bits == (0 as BitSet<Changed>).incl(Changed.Depth)) { return; }
 	if (bits == (0 as BitSet<Changed>).incl(Changed.Scroll) && s.scrollScope(d)) { return; }
 	if (bits.has(Changed.Tree) || bits.has(Changed.Order) || bits.has(Changed.Filter)) {
 		s.scanNeeded = true;

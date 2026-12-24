@@ -3,7 +3,9 @@ import {
 	doorMakeTextureView, doorMakeSampler,
 } from "../../gpu/doorGpu.ms";
 import { CMD_BLEND, CMD_RT_MODE, CMD_SHADER, SAMPLER_COUNT } from "../commandFields";
-import { PROGRAMS_2D, BLEND_MODES, shaderPipelineSlot } from "../displayList";
+import {
+	PROGRAMS_2D, BLEND_MODES, DEEP_SCREEN, PIPELINE_SLOTS, PIPELINE_TARGETS, shaderPipelineSlot,
+} from "../displayList";
 import { zeroWords } from "../zeros";
 import { Vec2f } from "../../shader/std";
 import { SPRITE_CORNERS } from "../shader2d";
@@ -44,7 +46,7 @@ class DeviceResources {
 	fsQuad: uint32 = 0;
 	whiteView: uint32 = 0;
 	samplers: uint32[] = zeroWords(SAMPLER_COUNT);
-	pipelines: uint32[] = zeroWords(PROGRAMS_2D * 2 * BLEND_MODES);
+	pipelines: uint32[] = zeroWords(PIPELINE_SLOTS);
 }
 
 export const device: DeviceResources = new DeviceResources();
@@ -59,14 +61,14 @@ export function void2dSetPipeline(slot: int32, pipeline: uint32): void {
 
 export function pipelineAt(shader: int32, program: int32, target: int32, blend: int32): uint32 {
 	const inRange: boolean = shader >= 0 && program >= 0 && program < PROGRAMS_2D &&
-		target >= 0 && target <= 1 && blend >= 0 && blend < BLEND_MODES;
+		target >= 0 && target < PIPELINE_TARGETS && blend >= 0 && blend < BLEND_MODES;
 	const slot: int32 = inRange ? shaderPipelineSlot(shader, program, target, blend) : -1;
 	const made: boolean = inRange && slot < (device.pipelines.length as int32);
 	const id: uint32 = made ? device.pipelines[slot] : 0;
 	if (id == 0) {
 		fail(
 			`void2d: replay reached shader ${shader} program ${program}, ` +
-			`${target != 0 ? "offscreen" : "screen"} target, blend ${blend}, which flushTargets ` +
+			`${["screen", "offscreen", "deep screen"][target]} target, blend ${blend}, which flushTargets ` +
 			"did not prepare",
 		);
 	}
@@ -76,8 +78,8 @@ export function pipelineAt(shader: int32, program: int32, target: int32, blend: 
 export function commandPipeline(
 	cmd: Readonly<Span<float32>>, program: int32, pass: ReplayPass,
 ): uint32 {
-	const target: boolean = pass.target || cmd[CMD_RT_MODE] != 0.0;
-	return pipelineAt(field(cmd, CMD_SHADER), program, target ? 1 : 0, field(cmd, CMD_BLEND));
+	const target: int32 = pass.target || cmd[CMD_RT_MODE] != 0.0 ? 1 : pass.deep ? DEEP_SCREEN : 0;
+	return pipelineAt(field(cmd, CMD_SHADER), program, target, field(cmd, CMD_BLEND));
 }
 
 export function makeDeviceResources(): void {

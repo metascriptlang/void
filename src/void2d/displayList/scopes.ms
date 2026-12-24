@@ -1,5 +1,5 @@
-import { SCOPE_FLOATS, NO_SCOPE } from "../commandFields";
-import { MaskClip, ScopeRecord } from "./records";
+import { SCOPE_DEEP, SCOPE_DEPTH, SCOPE_FLOATS, NO_SCOPE } from "../commandFields";
+import { MaskClip, NO_DEPTH, ScopeRecord } from "./records";
 import { DrawContext2D, activeContext } from "./context";
 
 export function pushScope(record: ScopeRecord): int32 {
@@ -11,6 +11,10 @@ export function pushScope(record: ScopeRecord): int32 {
 	}
 	activeContext.scopeTotal = at + 1;
 	return at;
+}
+
+export function scopeDeep(scope: int32): boolean {
+	return scope != NO_SCOPE && activeContext.scopes[scope].deep;
 }
 
 export function resolveScopes(): void {
@@ -27,6 +31,7 @@ export function resolveScopes(): void {
 		let bottom: float32 = r.y + r.h;
 		let sx: float32 = r.dx;
 		let sy: float32 = r.dy;
+		let depth: float32 = r.depth;
 		if (r.parent != NO_SCOPE) {
 			const up: int32 = r.parent * SCOPE_FLOATS;
 			const px: float32 = activeContext.scopeValues[up];
@@ -47,13 +52,17 @@ export function resolveScopes(): void {
 			}
 			sx = sx + px;
 			sy = sy + py;
+			if (depth == NO_DEPTH) { depth = activeContext.scopeValues[up + SCOPE_DEPTH]; }
 		}
+		const hidden: boolean = r.deep && !(depth >= 0.0 && depth <= 1.0);
 		activeContext.scopeValues[base] = sx;
 		activeContext.scopeValues[base + 1] = sy;
 		activeContext.scopeValues[base + 2] = x;
 		activeContext.scopeValues[base + 3] = y;
-		activeContext.scopeValues[base + 4] = right > x ? right - x : 0.0;
-		activeContext.scopeValues[base + 5] = bottom > y ? bottom - y : 0.0;
+		activeContext.scopeValues[base + 4] = right > x && !hidden ? right - x : 0.0;
+		activeContext.scopeValues[base + 5] = bottom > y && !hidden ? bottom - y : 0.0;
+		activeContext.scopeValues[base + SCOPE_DEEP] = r.deep ? 1.0 : 0.0;
+		activeContext.scopeValues[base + SCOPE_DEPTH] = hidden ? 0.0 : depth;
 	}
 }
 

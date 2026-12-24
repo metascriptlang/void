@@ -29,6 +29,7 @@ export struct NodeId2D {
 export enum Enclosure {
 	Clip,
 	Scope,
+	Depth,
 	Lanes,
 }
 
@@ -109,6 +110,7 @@ export interface Scene2D {
 	bounds: Vec<Bounds2D>;
 	culls: Vec<Bounds2D>;
 	alphas: Vec<float32>;
+	depths: Vec<float32>;
 	moved: Vec<boolean>;
 	maskEnds: Vec<int32>;
 	maskKinds: Vec<Enclosure>;

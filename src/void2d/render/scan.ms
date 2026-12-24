@@ -1,10 +1,11 @@
 import { Scene2D, View2D, DrawKind, NO_SLOT, NO_NODE_2D, Enclosure } from "../node";
 import {
 	DrawContext2D, currentContext, paintStateIn, PaintIndex, PaintState, recordPaint, copyPainted,
-	setSpliceSource, commandCount, NO_EFFECT, NO_SHADER,
+	setSpliceSource, commandCount, NO_DEPTH, NO_EFFECT, NO_SHADER,
 } from "../displayList";
 import {
 	popClip, paintIndex, continuesLike, continueAfter, carried, leaveScope, inScope, splitRun,
+	enterDepth, leaveDepth,
 } from "../draw";
 import { Filter, FilterKind } from "../types";
 import { drawOwn } from "./row";
@@ -53,6 +54,7 @@ function closeEnclosure(s: Scene2D): void {
 	match (s.maskKinds.pop()) {
 		Enclosure.Clip => { popClip(); },
 		Enclosure.Scope => { leaveScope(); },
+		Enclosure.Depth => { leaveDepth(); },
 		Enclosure.Lanes => { closeLanes(s); },
 	}
 }
@@ -107,7 +109,9 @@ function scanOrder(s: Scene2D, vw: float32, vh: float32, old: DrawContext2D | nu
 			markRows(s, p, end, PaintState.InTarget);
 			const keep: boolean = old !== null && filterClean(s, i, old as DrawContext2D);
 			holdTargets(i, keep ? old as DrawContext2D : null);
+			if (s.depths[i] != NO_DEPTH) { enterDepth(i, s.depths[i]); }
 			drawFiltered(s, i, a, vw, vh);
+			if (s.depths[i] != NO_DEPTH) { leaveDepth(); }
 			const adoptedAll: boolean = releaseHold();
 			if (!keep || !adoptedAll) { freshFilters = freshFilters + 1; }
 			p = end;
@@ -120,6 +124,11 @@ function scanOrder(s: Scene2D, vw: float32, vh: float32, old: DrawContext2D | nu
 					unreachable;
 				}
 				splitRun();
+			}
+			if (s.depths[i] != NO_DEPTH) {
+				enterDepth(i, s.depths[i]);
+				s.maskEnds.push(end);
+				s.maskKinds.push(Enclosure.Depth);
 			}
 			const start: PaintIndex = paintIndex();
 			let q: int32 = p + 1;
@@ -180,7 +189,7 @@ function joins(s: Scene2D, source: DrawContext2D, q: int32, last: PaintIndex): b
 	const ends: int32 = s.maskEnds.length as int32;
 	if (ends > 0 && s.maskEnds[ends - 1] <= q) { return false; }
 	const j: int32 = s.order[q];
-	if (!s.orders[j].visible || throughTarget(s, j)) { return false; }
+	if (!s.orders[j].visible || throughTarget(s, j) || s.depths[j] != NO_DEPTH) { return false; }
 	if (s.kinds[j] === DrawKind.Mask || lanesFor(s, j) || s.parents[j] == laneParent(s)) {
 		return false;
 	}

@@ -1,6 +1,7 @@
 import { Bounds2D, Smooth, rgba, whiteTile, identity2d, noFilters, emptyBounds } from "../types";
 import { identityHomography } from "../homography";
 import { BlendMode } from "../../gpu/state";
+import { NO_DEPTH } from "../displayList";
 import {
 	DrawKind,
 	Changed,
@@ -75,6 +76,7 @@ export function newRow(this s: Scene2D, kind: DrawKind, payload: int32): int32 {
 		s.culls[i] = emptyBounds();
 		s.slots[i] = NO_SLOT;
 		s.alphas[i] = 1.0;
+		s.depths[i] = NO_DEPTH;
 		s.moved[i] = false;
 		s.queued[i] = 0;
 		s.propagated[i] = 0;
@@ -107,6 +109,7 @@ export function newRow(this s: Scene2D, kind: DrawKind, payload: int32): int32 {
 	s.culls.push(emptyBounds());
 	s.slots.push(NO_SLOT);
 	s.alphas.push(1.0);
+	s.depths.push(NO_DEPTH);
 	s.moved.push(false);
 	s.queued.push(0);
 	s.propagated.push(0);
