@@ -227,6 +227,9 @@ function viewSlots(m: ShaderModule, used: Used[], target: ShaderTarget): Binding
 	let mslTexture = [0, 0, 0];
 	let mslBuffer = [MAX_UNIFORM_SLOTS, MAX_UNIFORM_SLOTS, MAX_UNIFORM_SLOTS];
 	let glImage = [0, 0, 0];
+	// One count for the program, as Dawn's PipelineLayoutGL.cpp numbers a layout's: a stage's
+	// binding points are the context's.
+	let glBuffer = 0;
 	let placed: int32[] = [];
 	for (let i = 0; i < m.resources.length; i++) { placed.push(UNPLACED); }
 	for (const u of used) {
@@ -248,7 +251,7 @@ function viewSlots(m: ShaderModule, used: Used[], target: ShaderTarget): Binding
 		s.nativeSlot = match (target) {
 			ShaderTarget.Hlsl5 => hlsl,
 			ShaderTarget.Msl => msl,
-			ShaderTarget.Glsl430 => buffer ? r.binding : image ? gl : -1,
+			ShaderTarget.Glsl430 => buffer ? glBuffer : image ? gl : -1,
 			_ => -1,
 		};
 		for (const st of stages) {
@@ -256,6 +259,7 @@ function viewSlots(m: ShaderModule, used: Used[], target: ShaderTarget): Binding
 			if (buffer) { mslBuffer[st] = msl + 1; } else { mslTexture[st] = msl + 1; }
 			if (image) { glImage[st] = gl + 1; }
 		}
+		if (buffer) { glBuffer++; }
 		placed[u.resource] = s.nativeSlot;
 		slots.push(s);
 	}
