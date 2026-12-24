@@ -44,14 +44,18 @@ function releaseGlyphs(this s: Scene2D, top: int32): void {
 	s.stack.push(top);
 	while ((s.stack.length as int32) > 0) {
 		const i: int32 = s.stack.pop();
-		if (s.kinds[i] === DrawKind.Label && s.payloads[i] != NO_LABEL_TEXT) {
-			releaseLabelGlyphs(s.payloads[i]);
-		}
-		if (s.kinds[i] === DrawKind.Icon && s.payloads[i] != NO_PAYLOAD) {
-			releaseIconTile(s.payloads[i]);
-		}
-		if (s.kinds[i] === DrawKind.Graphics && s.payloads[i] != NO_PAYLOAD) {
-			dropPictureMask(s.meshes[s.payloads[i]]);
+		const payload: int32 = s.payloads[i];
+		match (s.kinds[i]) {
+			DrawKind.Label => {
+				if (payload != NO_LABEL_TEXT) { releaseLabelGlyphs(payload); }
+			},
+			DrawKind.Icon => {
+				if (payload != NO_PAYLOAD) { releaseIconTile(payload); }
+			},
+			DrawKind.Graphics => {
+				if (payload != NO_PAYLOAD) { dropPictureMask(s.meshes[payload]); }
+			},
+			_ => {},
 		}
 		for (let k: int32 = 0; k < (s.children[i].length as int32); k++) {
 			s.stack.push(s.children[i][k]);
