@@ -6263,11 +6263,41 @@ The port, in steps:
    and the shader reads only the weights. `Program.Blur` (index 17) draws one direction per
    draw, at most 16 taps a side, so `BlurPass.draw` blurs across into a temporary and down back
    into the target. As in `samples/Sao.hx`, the composition is the caller's, not a renderer's:
-   `tests/integration/sao.ms` draws a box on a floor, runs the pass, the blur and the
-   `Multiply` copy, and reads back the open floor, the box top and the foot of the box. On
-   D3D11 their green bytes are 153, 153 and 99. Without the `Multiply` copy the foot reads 153
-   and the check fails. GL core and WebGL2 run it in the gate (gl-core, web3d) and have not run
-   it yet.
+   `tests/integration/sao.ms` drew a box on a floor, ran the pass, the blur and the
+   `Multiply` copy, and read back the open floor, the box top and the foot of the box. On
+   D3D11 their green bytes were 153, 153 and 99. Since 2026-12-24 that program draws the forward
+   frame below instead.
+
+#### In a forward frame, on the light around a surface alone (2026-12-24)
+
+`setScalableAo(renderer, settings | null)` turns it on for a `ForwardRenderer`, off as made. It darkens
+the ambient and the environment and never the sun or a light, which a `Multiply` over the finished
+frame (step 3) cannot tell apart.
+
+The lit programs therefore need the occlusion while they shade, so it is drawn first, in Filament's
+order (`filament/src/PostProcessManager.cpp` `structure`, `screenSpaceAmbientOcclusion` @0c00399):
+
+1. The opaque list's depth from the camera, with the shadow pass's own programs (`depthDraw.ms`), so
+   no program is added. A material with no caster program refuses the frame.
+2. SAO over that depth. The normal is rebuilt from the depth (`saoNormalAt`, Filament's
+   `computeViewSpaceNormalHighQ`): each axis steps toward the neighbour whose depth foretells the
+   pixel's best, so an edge is not taken for a slope.
+3. The blur, then the scene. `occlusionAt` reads the pixel's texel, and the lower of it and the
+   material's own occlusion holds, as in Filament (`surface_light_indirect.fs` `diffuseAO`) and Bevy
+   (`pbr_fragment.wesl:544`). Each program then uses it as it used the material's.
+
+The texture binds at view 16 in every lit program. A frame without occlusion skips the read by a
+uniform (`FRAME_OCCLUDED`), and the lists after the opaque one read a white texel, since what they draw
+is not in the depth. A frame with it on needs the camera view (`setCameraView`).
+
+The pixel-art preset does not have it.
+
+Cost: the opaque list is drawn once more, plus one full-screen pass of `numSamples` depth reads and
+two of the blur. Not measured yet.
+
+Pinned by `saoCheck.ms` (the normal on every pixel of a tilted plane and beside a depth step),
+`litShaderCheck.ms` (the ambient takes it, the sun does not, the lower one holds) and on the GPU by
+`tests/integration/sao.ms`.
 
 ### Screen-space reflections: what ports, traced (2026-10-31)
 
