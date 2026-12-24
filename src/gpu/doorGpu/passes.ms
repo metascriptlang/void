@@ -13,7 +13,9 @@ import {
 	width,
 } from "../../webgpu/device.ms";
 import {
+	GPUColor,
 	GPULoadOp,
+	GPURenderPassColorAttachment,
 	GPURenderPassDepthStencilAttachment,
 	GPURenderPassDescriptor,
 	GPUStoreOp,
@@ -89,8 +91,16 @@ export function forgetScreenPass(): void {
 	screenDepth = 0;
 }
 
+function startPass(descriptor: GPURenderPassDescriptor): void {
+	drawInto(frameEncoder().beginRenderPass(descriptor));
+	countStat(DOOR_STAT_PASSES, 1);
+}
+
 // A pass is as large as the first view it attaches, at that view's level.
-function openTargetPass(views: uint32[PASS_VIEW_SLOTS]): void {
+function startTargetPass(
+	descriptor: GPURenderPassDescriptor, views: uint32[PASS_VIEW_SLOTS],
+): void {
+	startPass(descriptor);
 	let passWidth: int32 = 0;
 	let passHeight: int32 = 0;
 	for (const view of views) {
@@ -102,6 +112,25 @@ function openTargetPass(views: uint32[PASS_VIEW_SLOTS]): void {
 		break;
 	}
 	openRenderPass(PassState.Target, views, passWidth, passHeight);
+}
+
+function clearedTo(
+	view: GPUTextureView, clearValue: GPUColor,
+): GPURenderPassColorAttachment {
+	return { view, resolveTarget: { id: 0 }, clearValue, loadOp: "clear", storeOp: "store" };
+}
+
+function colorAttachmentOf(color: ColorAttachment, index: int32): GPURenderPassColorAttachment {
+	if (doorViewAlive(color.view) == 0) {
+		stop(`beginPass on color attachment ${index}, whose view ${color.view} is not alive`);
+	}
+	return {
+		view: { id: color.view },
+		resolveTarget: { id: 0 },
+		clearValue: { r: color.clear.x, g: color.clear.y, b: color.clear.z, a: color.clear.w },
+		loadOp: LOAD_OPS[color.load as int32],
+		storeOp: "store",
+	};
 }
 
 // The stencil aspect of a depth attachment: only a depth24plus-stencil8 view has one, and the
@@ -119,59 +148,45 @@ function withStencilOps(
 	return stencil;
 }
 
+function depthAttachmentOf(depth: DepthAttachment): GPURenderPassDepthStencilAttachment {
+	if (doorViewAlive(depth.view) == 0) {
+		stop(`beginPass on the depth attachment, whose view ${depth.view} is not alive`);
+	}
+	const image: GPUTexture = { id: doorViewImage(depth.view) };
+	if (depth.stencilClear != null && image.format() != "depth24plus-stencil8") {
+		stop(`beginPass clears the stencil of the depth attachment, whose view ${depth.view} ` +
+			"has no stencil bits; DepthStencil does");
+	}
+	return withStencilOps({
+		view: { id: depth.view },
+		depthClearValue: depth.clear,
+		depthLoadOp: LOAD_OPS[depth.load as int32],
+		depthStoreOp: STORE_OPS[depth.store as int32],
+	}, image, depth.stencilClear);
+}
+
 export function doorBeginPass(
 	colors: Readonly<Span<ColorAttachment>>, depth: DepthAttachment, name: string,
 ): void {
-	if ((colors.length as int32) > DOOR_MAX_COLOR_ATTACHMENTS) {
-		stop("beginPass takes at most " + String(DOOR_MAX_COLOR_ATTACHMENTS) +
-			" color attachments, given " + String(colors.length));
+	const count = colors.length as int32;
+	if (count > DOOR_MAX_COLOR_ATTACHMENTS) {
+		stop(`beginPass takes at most ${DOOR_MAX_COLOR_ATTACHMENTS} color attachments, ` +
+			`given ${count}`);
 	}
 	stopOnOpenPass("beginPass");
 	let descriptor = { label: name } as GPURenderPassDescriptor;
-	for (let i = 0; i < (colors.length as int32); i++) {
-		const view = colors[i].view;
-		if (view == 0) { continue; }
-		if (doorViewAlive(view) == 0) {
-			stop("beginPass on color attachment " + String(i) + ", whose view " + String(view) +
-				" is not alive");
-		}
-		descriptor.colorAttachments[i] = {
-			view: { id: view },
-			resolveTarget: { id: 0 },
-			clearValue: {
-				r: colors[i].clear.x,
-				g: colors[i].clear.y,
-				b: colors[i].clear.z,
-				a: colors[i].clear.w,
-			},
-			loadOp: LOAD_OPS[colors[i].load as int32],
-			storeOp: "store",
-		};
+	let views: uint32[PASS_VIEW_SLOTS] = [0, 0, 0, 0, 0];
+	for (let i = 0; i < count; i++) {
+		if (colors[i].view == 0) { continue; }
+		views[i] = colors[i].view;
+		descriptor.colorAttachments[i] = colorAttachmentOf(colors[i], i);
 	}
 	if (depth.view != 0) {
-		if (doorViewAlive(depth.view) == 0) {
-			stop("beginPass on the depth attachment, whose view " + String(depth.view) +
-				" is not alive");
-		}
-		const depthImage: GPUTexture = { id: doorViewImage(depth.view) };
-		if (depth.stencilClear != null && depthImage.format() != "depth24plus-stencil8") {
-			stop("beginPass clears the stencil of the depth attachment, whose view " +
-				String(depth.view) + " has no stencil bits; DepthStencil does");
-		}
-		descriptor.depthStencilAttachment = withStencilOps({
-			view: { id: depth.view },
-			depthClearValue: depth.clear,
-			depthLoadOp: LOAD_OPS[depth.load as int32],
-			depthStoreOp: STORE_OPS[depth.store as int32],
-		}, depthImage, depth.stencilClear);
+		views[DOOR_MAX_COLOR_ATTACHMENTS] = depth.view;
+		descriptor.depthStencilAttachment = depthAttachmentOf(depth);
 	}
 	descriptor.timestampWrites = timestampsOf(name);
-	drawInto(frameEncoder().beginRenderPass(descriptor));
-	countStat(DOOR_STAT_PASSES, 1);
-	let views: uint32[PASS_VIEW_SLOTS] = [0, 0, 0, 0, 0];
-	for (let i = 0; i < (colors.length as int32); i++) { views[i] = colors[i].view; }
-	views[DOOR_MAX_COLOR_ATTACHMENTS] = depth.view;
-	openTargetPass(views);
+	startTargetPass(descriptor, views);
 }
 
 export function doorBeginColorPass(
@@ -183,42 +198,23 @@ export function doorBeginColorPass(
 ): void {
 	stopOnOpenPass("beginColorPass");
 	if (doorViewAlive(view) == 0) {
-		stop("beginColorPass on view " + String(view) + ", which is not a live attachment");
+		stop(`beginColorPass on view ${view}, which is not a live attachment`);
 	}
 	let descriptor = { label: null } as GPURenderPassDescriptor;
-	descriptor.colorAttachments[0] = {
-		view: { id: view },
-		resolveTarget: { id: 0 },
-		clearValue: { r: red, g: green, b: blue, a: alpha },
-		loadOp: "clear",
-		storeOp: "store",
-	};
+	descriptor.colorAttachments[0] =
+		clearedTo({ id: view }, { r: red, g: green, b: blue, a: alpha });
 	descriptor.timestampWrites = timestampsOf("color");
-	drawInto(frameEncoder().beginRenderPass(descriptor));
-	countStat(DOOR_STAT_PASSES, 1);
-	openTargetPass([view, 0, 0, 0, 0]);
+	startTargetPass(descriptor, [view, 0, 0, 0, 0]);
 }
 
-export function openScreenPass(
-	swapchain: GPUNativeSwapchain,
-	red: float32,
-	green: float32,
-	blue: float32,
-	alpha: float32,
-): void {
+export function openScreenPass(swapchain: GPUNativeSwapchain, clear: GPUColor): void {
 	openRenderPass(PassState.Screen, [0, 0, 0, 0, 0], swapchain.width, swapchain.height);
 	if (screenDropped) { return; }
 	const screen = getCurrentTexture(swapchain).createView({ label: null });
 	const depth = getCurrentDepthTexture();
 	if (screenPass.colorAttachments[0].view.id != screen.id || screenDepth != depth.id) {
 		screenPass = { label: null } as GPURenderPassDescriptor;
-		screenPass.colorAttachments[0] = {
-			view: screen,
-			resolveTarget: { id: 0 },
-			clearValue: { r: red, g: green, b: blue, a: alpha },
-			loadOp: "clear",
-			storeOp: "store",
-		};
+		screenPass.colorAttachments[0] = clearedTo(screen, clear);
 		if (depth.id != 0) {
 			screenPass.depthStencilAttachment = withStencilOps({
 				view: depth.createView({ label: null }),
@@ -229,10 +225,9 @@ export function openScreenPass(
 		}
 		screenDepth = depth.id;
 	}
-	screenPass.colorAttachments[0].clearValue = { r: red, g: green, b: blue, a: alpha };
+	screenPass.colorAttachments[0].clearValue = clear;
 	screenPass.timestampWrites = timestampsOf("screen");
-	drawInto(frameEncoder().beginRenderPass(screenPass));
-	countStat(DOOR_STAT_PASSES, 1);
+	startPass(screenPass);
 }
 
 export function doorEndPass(): void {

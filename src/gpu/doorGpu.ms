@@ -257,7 +257,7 @@ export function doorBeginScreenPass(
 	alpha: float32,
 ): void {
 	stopOnOpenPass("beginScreenPass");
-	openScreenPass(currentSwapchain(), red, green, blue, alpha);
+	openScreenPass(currentSwapchain(), { r: red, g: green, b: blue, a: alpha });
 }
 
 // The screen pass's color target as of the last frame that drew it: the whole swapchain buffer.
