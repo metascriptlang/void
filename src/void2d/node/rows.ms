@@ -44,6 +44,10 @@ function defaultContent(): Content2D {
 	};
 }
 
+export function defaultOrder(): Order2D {
+	return { zIndex: 0, visible: true, name: "", noOverlap: false, layerSlot: false };
+}
+
 export function noLayout(): Layout2D {
 	return { style: null, lastStyle: null, yg: null };
 }
@@ -51,7 +55,7 @@ export function noLayout(): Layout2D {
 export function newRow(this s: Scene2D, kind: DrawKind, payload: int32): int32 {
 	s.requireOpen("creating a node");
 	const noBounds: Bounds2D = { xMin: 0.0, yMin: 0.0, xMax: 0.0, yMax: 0.0 };
-	const order: Order2D = { zIndex: 0, visible: true, name: "", noOverlap: false, layerSlot: false };
+	const order: Order2D = defaultOrder();
 	const reusable: int32 = s.free.length as int32;
 	if (reusable > 0) {
 		const i: int32 = s.free.pop();

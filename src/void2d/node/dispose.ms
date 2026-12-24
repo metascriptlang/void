@@ -6,7 +6,7 @@ import { NO_IMAGE_STYLE, releaseImageStyle } from "../imageStyle";
 import { DrawKind, NO_COLOR_MATRIX_ROW, NO_SHADER_ROW } from "./records";
 import { NO_NODE_2D, NO_PAYLOAD, Scene2D } from "./store";
 import { NodeRef, liveRow } from "./nodeRef";
-import { defaultPaint, noLayout } from "./rows";
+import { defaultOrder, defaultPaint, noLayout } from "./rows";
 import { emptyMesh } from "./graphics";
 import { releaseLayout } from "./layout";
 import { detach } from "./tree";
@@ -64,7 +64,7 @@ function freeRow(this s: Scene2D, i: int32): void {
 	s.parents[i] = NO_NODE_2D;
 	s.children[i] = new Array(0);
 	s.paints[i] = defaultPaint();
-	s.orders[i] = { zIndex: 0, visible: true, name: "", noOverlap: false, layerSlot: false };
+	s.orders[i] = defaultOrder();
 	s.layouts[i] = noLayout();
 	const generation: int32 = s.generations[i];
 	if (generation == LAST_GENERATION) {
