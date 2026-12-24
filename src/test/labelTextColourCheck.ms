@@ -1,12 +1,10 @@
-import { Align, setTextShaping } from "../void2d/textLayout";
+import { setTextShaping } from "../void2d/textLayout";
 import { FontId, addFont, addFallbackFont } from "../void2d/font";
 import { ColourGlyph, colourTileBox, glyphIndex, loadFace } from "../void2d/face";
 import {
-	allocateLabelText,
 	LabelText,
 	setSdfRegime,
 	TextRegime,
-	shapeLabel,
 	placeLabel,
 	glyphAtlas,
 	glyphRasterizations,
@@ -31,6 +29,7 @@ import {
 } from "../void2d/instanceLayout";
 import { InstanceMode } from "../void2d/instance";
 import { void2dGlyphPageBlitRgba, void2dGlyphPageTexelRgba } from "../void2d/glyph";
+import { shapedLabel } from "./labelHelpers";
 
 const LATIN: string = "assets/font.ttf";
 const EMOJI: string = "tests/fonts/NotoColorEmoji-subset.ttf";
@@ -51,16 +50,7 @@ function withEmoji(): FontId {
 }
 
 function shapedAt(text: string, size: float32): int32 {
-	const index = allocateLabelText();
-	shapeLabel(index, text, {
-		font: withEmoji(),
-		size: size,
-		letterSpacing: 0.0,
-		lineSpacing: 0.0,
-		maxWidth: 0.0,
-		align: Align.Left,
-	});
-	return index;
+	return shapedLabel(text, size, withEmoji());
 }
 
 function nearest(value: float32): int32 {
@@ -257,12 +247,7 @@ function fontWith(first: string, second: string): FontId {
 }
 
 function colourCount(font: FontId, text: string): int32 {
-	const index = allocateLabelText();
-	shapeLabel(index, text, {
-		font: font, size: 16.0, letterSpacing: 0.0, lineSpacing: 0.0, maxWidth: 0.0,
-		align: Align.Left,
-	});
-	return placeLabel(index, identity2d(), 1.25).colourGlyphs;
+	return placeLabel(shapedLabel(text, 16.0, font), identity2d(), 1.25).colourGlyphs;
 }
 
 test "the COLR and sbix fixtures place colour tiles beside the text" {
@@ -437,12 +422,7 @@ when (voidShaper) {
 
 	function sequenceLabel(): LabelText {
 		const font = try addFont("tests/fonts/colrLigature.ttf") catch emojiFont;
-		const index = allocateLabelText();
-		shapeLabel(index, SEQUENCE, {
-			font: font, size: 32.0, letterSpacing: 0.0, lineSpacing: 0.0, maxWidth: 0.0,
-			align: Align.Left,
-		});
-		return placeLabel(index, identity2d(), 1.0);
+		return placeLabel(shapedLabel(SEQUENCE, 32.0, font), identity2d(), 1.0);
 	}
 
 	test "a ZWJ sequence the face ligates draws as one colour glyph through the shaper" {

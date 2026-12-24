@@ -2,7 +2,7 @@ import {
 	Align, LineOptions, NO_GLYPH, PLAIN_LINES, TextRun, TextStyle, Truncate, UnderlineStyle,
 	WrapAffinity,
 } from "../void2d/textLayout";
-import { DEFAULT_FONT, FontId, addFont, fontFace } from "../void2d/font";
+import { DEFAULT_FONT, fontFace } from "../void2d/font";
 import {
 	decorationMetrics, faceMetrics, glyphAdvance, glyphIndex, glyphInkBox, glyphLookups,
 } from "../void2d/face";
@@ -40,6 +40,8 @@ import "../void2d/scene";
 import { renderTargetsAlive, segmentBox } from "../void2d/render";
 import { approx } from "./helpers";
 import { nodeSplit, nodeWidth } from "./nodeTextHelpers";
+import { hebrewFont } from "./bidiHelpers";
+import { shapedLabel as shapedAt } from "./labelHelpers";
 
 const s: Scene2D = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
 
@@ -47,19 +49,6 @@ function payloadOf(n: NodeRef): int32 { return n.scene.payloads[n.id.index]; }
 
 function shaped(text: string): int32 {
 	return shapedAt(text, 13.0);
-}
-
-function shapedAt(text: string, size: float32): int32 {
-	const index = allocateLabelText();
-	shapeLabel(index, text, {
-		font: DEFAULT_FONT,
-		size: size,
-		letterSpacing: 0.0,
-		lineSpacing: 0.0,
-		maxWidth: 0.0,
-		align: Align.Left,
-	});
-	return index;
 }
 
 function isWhole(v: float32): boolean {
@@ -615,13 +604,6 @@ test "a run change that keeps each run's length and font repaints without shapin
 	n.sync(identity2d(), false);
 	assert glyphLookups() == lookups;
 	n.dispose();
-}
-
-function hebrewFont(): FontId {
-	const added = addFont("tests/fonts/notoSansHebrewSubset.ttf");
-	if (added.ok) { return added.value; }
-	console.log("the Hebrew subset did not load");
-	unreachable;
 }
 
 test "a run change of a length or a font shapes the label again" {

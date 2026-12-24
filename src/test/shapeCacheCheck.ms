@@ -1,11 +1,13 @@
 import {
-	Align, TextLayout, TextStyle, clearShapeCache, setTextShaping, shapeTextCalls, textShapingOn,
+	TextLayout, TextStyle, clearShapeCache, setTextShaping, shapeTextCalls, textShapingOn,
 } from "../void2d/textLayout";
 import { TextDirection } from "../void2d/textDirection";
-import { DEFAULT_FONT, FontId, addFont, setFaceResolver } from "../void2d/font";
+import { DEFAULT_FONT, FontId, setFaceResolver } from "../void2d/font";
 import {
 	allocateLabelText, beginGlyphFrame, labelTexts, releaseLabelText, setLabelDirection, shapeLabel,
 } from "../void2d/labelText";
+import { hebrewFont } from "./bidiHelpers";
+import { plainStyle } from "./layoutHelpers";
 
 const LABELS: int32 = 5;
 const WIDE: float32 = 0.0;
@@ -16,10 +18,7 @@ const HEBREW: string[] = [
 ];
 
 function styleOf(font: FontId, maxWidth: float32): TextStyle {
-	return {
-		font: font, size: 13.0, letterSpacing: 0.0, lineSpacing: 0.0, maxWidth: maxWidth,
-		align: Align.Left,
-	};
+	return plainStyle(font, 13.0, maxWidth);
 }
 
 function oneLine(k: int32): string { return `the quick brown fox jumps over row ${k}`; }
@@ -111,13 +110,6 @@ function rotates(
 	for (let i: int32 = 0; i < LABELS; i++) { releaseLabelText(labels[i]); }
 	setTextShaping(shaping);
 	return ok;
-}
-
-function hebrewFont(): FontId {
-	const added = addFont("tests/fonts/notoSansHebrewSubset.ttf");
-	if (added.ok) { return added.value; }
-	console.log("the Hebrew subset did not load");
-	unreachable;
 }
 
 function series(make: (k: int32) => string): string[] {

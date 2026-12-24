@@ -26,6 +26,7 @@ import {
 } from "../void2d/labelText";
 import { Color } from "../void2d/types";
 import { holdFontFile } from "./fontFile";
+import { plainStyle } from "./layoutHelpers";
 
 const HEBREW_FACE: string = "tests/fonts/notoSansHebrewSubset.ttf";
 holdFontFile(HEBREW_FACE);
@@ -39,10 +40,7 @@ const HEBREW: FontId = added.value;
 const CLEAR: Color = { r: 0.0, g: 0.0, b: 0.0, a: 0.0 };
 
 function styleOf(font: FontId, maxWidth: float32): TextStyle {
-	return {
-		font: font, size: 14.0, letterSpacing: 0.0, lineSpacing: 0.0, maxWidth: maxWidth,
-		align: Align.Left,
-	};
+	return plainStyle(font, 14.0, maxWidth);
 }
 
 function runOf(len: int32, font: FontId): TextRun {

@@ -1,4 +1,6 @@
+import { FontId } from "../void2d/font";
 import {
+	Align,
 	ShapedText,
 	TextError,
 	TextLayout,
@@ -58,4 +60,11 @@ export function widthOf(text: string, style: TextStyle): float32 {
 	if (width.ok) { return width.value; }
 	stopped(width.error);
 	unreachable;
+}
+
+export function plainStyle(font: FontId, size: float32, maxWidth: float32 = 0.0): TextStyle {
+	return {
+		font: font, size: size, letterSpacing: 0.0, lineSpacing: 0.0, maxWidth: maxWidth,
+		align: Align.Left,
+	};
 }

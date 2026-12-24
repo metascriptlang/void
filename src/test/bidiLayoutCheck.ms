@@ -3,7 +3,6 @@ import "../void2d/scene";
 import { setTextDirection, textDirection, setFont } from "../void2d/node";
 import { textLayout } from "../void2d/render";
 import {
-	Align,
 	LineOptions,
 	PLAIN_LINES,
 	ShapedText,
@@ -12,37 +11,20 @@ import {
 	TextStyle,
 	Truncate,
 	setTextShaping,
-	textShapingOn,
 	wrapText,
 } from "../void2d/textLayout";
 import { TextDirection } from "../void2d/textDirection";
-import { FontId, addFont, fontFace } from "../void2d/font";
+import { FontId, fontFace } from "../void2d/font";
 import { glyphIndex } from "../void2d/face";
 import { rgba } from "../void2d/types";
 import { approx } from "./helpers";
-import { shapedIn } from "./layoutHelpers";
+import { plainStyle, shapedIn } from "./layoutHelpers";
+import { hebrewFont, plainShaping } from "./bidiHelpers";
 
-const HEBREW_FACE: string = "tests/fonts/notoSansHebrewSubset.ttf";
 const ALEF_BET_GIMEL: string = "\u{5D0}\u{5D1}\u{5D2}";
 
-function hebrewFont(): FontId {
-	const added = addFont(HEBREW_FACE);
-	if (added.ok) { return added.value; }
-	console.log("the Hebrew subset did not load");
-	unreachable;
-}
-
 function styleOf(font: FontId, maxWidth: float32): TextStyle {
-	return {
-		font: font, size: 16.0, letterSpacing: 0.0, lineSpacing: 0.0, maxWidth: maxWidth,
-		align: Align.Left,
-	};
-}
-
-function plainShaping(): boolean {
-	const was: boolean = textShapingOn();
-	setTextShaping(false);
-	return was;
+	return plainStyle(font, 16.0, maxWidth);
 }
 
 function restoreShaping(was: boolean): void {

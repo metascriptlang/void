@@ -1,9 +1,5 @@
-import { Align } from "../void2d/textLayout";
-import { DEFAULT_FONT } from "../void2d/font";
 import {
-	allocateLabelText,
 	releaseLabelText,
-	shapeLabel,
 	placeLabel,
 	setLabelOutline,
 	glyphAtlas,
@@ -21,23 +17,11 @@ when (voidSdfText) {
 	import { setSdfRegime } from "../void2d/labelText";
 }
 import "../void2d/scene";
+import { shapedLabel as shaped } from "./labelHelpers";
 
 const RED = rgba(1.0, 0.0, 0.0, 1.0);
 const CLEAR = rgba(1.0, 0.0, 0.0, 0.0);
 const s: Scene2D = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
-
-function shaped(text: string, size: float32): int32 {
-	const index = allocateLabelText();
-	shapeLabel(index, text, {
-		font: DEFAULT_FONT,
-		size: size,
-		letterSpacing: 0.0,
-		lineSpacing: 0.0,
-		maxWidth: 0.0,
-		align: Align.Left,
-	});
-	return index;
-}
 
 function inked(text: LabelText): int32 {
 	let count: int32 = 0;

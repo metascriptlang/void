@@ -1,9 +1,6 @@
-import { Align } from "../void2d/textLayout";
-import { DEFAULT_FONT, FontId, addFont } from "../void2d/font";
+import { DEFAULT_FONT, addFont } from "../void2d/font";
 import {
-	allocateLabelText,
 	releaseLabelText,
-	shapeLabel,
 	placeLabel,
 	glyphAtlas,
 	glyphRasterizations,
@@ -15,23 +12,7 @@ import { PageKind } from "../void2d/glyphAtlas";
 import { trs2d } from "../void2d/types";
 import { SDF_EM } from "../void2d/textSdf";
 import { approx } from "./helpers";
-
-function shapedAt(text: string, size: float32): int32 {
-	return shapedIn(text, size, DEFAULT_FONT);
-}
-
-function shapedIn(text: string, size: float32, font: FontId): int32 {
-	const index = allocateLabelText();
-	shapeLabel(index, text, {
-		font: font,
-		size: size,
-		letterSpacing: 0.0,
-		lineSpacing: 0.0,
-		maxWidth: 0.0,
-		align: Align.Left,
-	});
-	return index;
-}
+import { shapedLabel as shapedAt } from "./labelHelpers";
 
 test "without the switch a rotated or zoomed label keeps today's regimes" {
 	setSdfRegime(false);
@@ -176,7 +157,7 @@ when (voidCff) {
 		defer setSdfRegime(false);
 		const font = try addFont("tests/fonts/cffSynthetic.otf") catch DEFAULT_FONT;
 		assert font != DEFAULT_FONT;
-		const index = shapedIn("AB", 20.0, font);
+		const index = shapedAt("AB", 20.0, font);
 		const first = placeLabel(index, trs2d(0.0, 0.0, 0.3, 2.0, 2.0), 1.0);
 		assert first.regime == TextRegime.Sdf;
 		assert first.placedValid;

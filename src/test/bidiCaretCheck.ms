@@ -13,36 +13,20 @@ import {
 	setTextShaping,
 	slotLevels,
 	splitAt,
-	textShapingOn,
 	wrapText,
 	xForIndex,
 } from "../void2d/textLayout";
 import { TextDirection } from "../void2d/textDirection";
-import { FontId, addFont } from "../void2d/font";
+import { FontId } from "../void2d/font";
 import { approx } from "./helpers";
-import { shapedIn } from "./layoutHelpers";
+import { plainStyle, shapedIn } from "./layoutHelpers";
+import { hebrewFont, plainShaping } from "./bidiHelpers";
 
 const MIXED: string = "abc \u{5D0}\u{5D1}\u{5D2} def";
 const HEBREW_PHRASE: string = "\u{5D0}\u{5D1}\u{5D2} \u{5D3}\u{5D4}\u{5D5} \u{5D6}\u{5D7}\u{5D8}";
 
-function hebrewFont(): FontId {
-	const added = addFont("tests/fonts/notoSansHebrewSubset.ttf");
-	if (added.ok) { return added.value; }
-	console.log("the Hebrew subset did not load");
-	unreachable;
-}
-
 function styleOf(font: FontId, maxWidth: float32): TextStyle {
-	return {
-		font: font, size: 16.0, letterSpacing: 0.0, lineSpacing: 0.0, maxWidth: maxWidth,
-		align: Align.Left,
-	};
-}
-
-function plainShaping(): boolean {
-	const was: boolean = textShapingOn();
-	setTextShaping(false);
-	return was;
+	return plainStyle(font, 16.0, maxWidth);
 }
 
 function laidIn(text: string, style: TextStyle, direction: TextDirection): TextLayout {

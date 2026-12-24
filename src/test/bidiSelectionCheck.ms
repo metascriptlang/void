@@ -2,26 +2,13 @@ import { NodeRef, Scene2D, setFont, setSelectionRange, setTextRuns } from "../vo
 import "../void2d/scene";
 import { textWidth } from "../void2d/render";
 import { DecorationKind, labelTexts, setLabelSelection } from "../void2d/labelText";
-import { TextRun, selectedExtents, setTextShaping, textShapingOn } from "../void2d/textLayout";
-import { FontId, addFont } from "../void2d/font";
+import { TextRun, selectedExtents, setTextShaping } from "../void2d/textLayout";
 import { Color, rgba } from "../void2d/types";
 import { approx } from "./helpers";
+import { hebrewFont, plainShaping } from "./bidiHelpers";
 
 const MIXED: string = "abc \u{5D0}\u{5D1}\u{5D2} def";
 const SELECTED: Color = rgba(0.3, 0.5, 0.9, 0.5);
-
-function hebrewFont(): FontId {
-	const added = addFont("tests/fonts/notoSansHebrewSubset.ttf");
-	if (added.ok) { return added.value; }
-	console.log("the Hebrew subset did not load");
-	unreachable;
-}
-
-function plainShaping(): boolean {
-	const was: boolean = textShapingOn();
-	setTextShaping(false);
-	return was;
-}
 
 function labelOf(s: Scene2D, text: string): NodeRef {
 	const n = s.label(text, 16.0, rgba(1.0, 1.0, 1.0, 1.0));
