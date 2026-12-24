@@ -68,8 +68,8 @@ when (emcc && !voidDummy) {
 			label: "makeExternalImage",
 			size: texture2dSize(width, height),
 			format: "rgba8unorm",
-			usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC |
-				GPUTextureUsage.RENDER_ATTACHMENT,
+			usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST |
+				GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT,
 			sampleCount: 1,
 			mipLevelCount: levels,
 		}, false);

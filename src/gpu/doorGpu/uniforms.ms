@@ -92,7 +92,10 @@ export function doorUniformGroup(
 }
 
 function uniformGroupOn(
-	layout: GPUBindGroupLayout, mask: uint32, blockBytes: Readonly<Span<int32>>, rings: Readonly<Span<uint32>>,
+	layout: GPUBindGroupLayout,
+	mask: uint32,
+	blockBytes: Readonly<Span<int32>>,
+	rings: Readonly<Span<uint32>>,
 ): GPUBindGroup {
 	let entries = { label: "uniforms", layout } as GPUBindGroupDescriptor;
 	let n = 0;
@@ -114,7 +117,10 @@ export function doorUniformRingsMixed(mask: uint32, rings: Readonly<Span<uint32>
 }
 
 export function doorUniformGroupThisFrame(
-	layout: GPUBindGroupLayout, mask: uint32, blockBytes: Readonly<Span<int32>>, rings: Readonly<Span<uint32>>,
+	layout: GPUBindGroupLayout,
+	mask: uint32,
+	blockBytes: Readonly<Span<int32>>,
+	rings: Readonly<Span<uint32>>,
 ): GPUBindGroup {
 	const group = uniformGroupOn(layout, mask, blockBytes, rings);
 	retiredUniformGroups.push(group.id);
@@ -128,11 +134,18 @@ export function doorRetireUniformGroup(group: GPUBindGroup): void {
 function currentUniformGroup(): GPUBindGroup {
 	const mask = pipelines[current].uniformMask;
 	const mixed = doorUniformRingsMixed(mask, uniformSlotRings);
-	if (!mixed && pipelines[current].groupRing == uniformRing.id) { return pipelines[current].uniformGroup; }
+	if (!mixed && pipelines[current].groupRing == uniformRing.id) {
+		return pipelines[current].uniformGroup;
+	}
 	const layout = pipelines[current].pipeline.getBindGroupLayout(GPU_UNIFORM_GROUP);
-	if (mixed) { return doorUniformGroupThisFrame(layout, mask, pipelines[current].uniformBytes, uniformSlotRings); }
+	if (mixed) {
+		return doorUniformGroupThisFrame(
+			layout, mask, pipelines[current].uniformBytes, uniformSlotRings,
+		);
+	}
 	doorRetireUniformGroup(pipelines[current].uniformGroup);
-	pipelines[current].uniformGroup = doorUniformGroup(layout, mask, pipelines[current].uniformBytes);
+	pipelines[current].uniformGroup =
+		doorUniformGroup(layout, mask, pipelines[current].uniformBytes);
 	pipelines[current].groupRing = uniformRing.id;
 	return pipelines[current].uniformGroup;
 }
@@ -141,7 +154,7 @@ export function doorApplyUniformsOf<T>(slot: int32, data: Readonly<Span<T>>): vo
 	stopInComputePass("applyUniforms");
 	if (screenDropped) { return; }
 	if (current < 0) { stop("applyUniforms before applyPipeline"); }
-	if (slot < 0 || slot >= DOOR_UNIFORM_SLOTS) { stop("applyUniforms to slot " + String(slot)); }
+	if (slot < 0 || slot >= DOOR_UNIFORM_SLOTS) { stop(`applyUniforms to slot ${slot}`); }
 	uniformOffsets[slot] = doorStageUniformsOf(data);
 	uniformSlotRings[slot] = uniformRing.id;
 	uniformStampCounter++;
@@ -159,7 +172,7 @@ export function doorApplyUniformsOf<T>(slot: int32, data: Readonly<Span<T>>): vo
 // layer that applied a block earlier compares it with the stamp it kept to know the block is
 // still the one bound.
 export function doorUniformStamp(slot: int32): int32 {
-	if (slot < 0 || slot >= DOOR_UNIFORM_SLOTS) { stop("uniform stamp of slot " + String(slot)); }
+	if (slot < 0 || slot >= DOOR_UNIFORM_SLOTS) { stop(`uniform stamp of slot ${slot}`); }
 	return uniformStamps[slot];
 }
 

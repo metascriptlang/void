@@ -52,28 +52,31 @@ export function doorApplyStencilReference(reference: uint8): void {
 	if (screenDropped) { return; }
 	if (current < 0) { stop("applyStencilReference before applyPipeline"); }
 	if (!pipelines[current].stenciled) {
-		stop("applyStencilReference on pipeline " + String(pipelines[current].pipeline.id) +
-			", which has no stencil");
+		stop(`applyStencilReference on pipeline ${pipelines[current].pipeline.id}, ` +
+			"which has no stencil");
 	}
 	if (reference == stencilReference) { return; }
 	holdStencilReference(reference);
 	pass.setStencilReference(reference as uint32);
 }
 
-// The stencil reference the open pass has: 0 from its start until doorApplyStencilReference sets it.
+// The stencil reference the open pass has: 0 from its start until doorApplyStencilReference sets
+// it.
 export function doorStencilReference(): uint8 { return stencilReference; }
 
 function requireAppliedBlocks(): void {
 	const mask = pipelines[current].uniformMask;
 	for (let s = 0; s < DOOR_UNIFORM_SLOTS; s++) {
 		if (readsSlot(mask, s) && uniformStamps[s] == 0) {
-			stop("draw with a pipeline that declares a uniform block at slot " + String(s) +
-				" and none was applied since the pipeline was set");
+			stop(`draw with a pipeline that declares a uniform block at slot ${s} ` +
+				"and none was applied since the pipeline was set");
 		}
 	}
 }
 
-export function doorDraw(base: int32, count: int32, instances: int32, firstInstance: int32 = 0): void {
+export function doorDraw(
+	base: int32, count: int32, instances: int32, firstInstance: int32 = 0,
+): void {
 	stopInComputePass("draw");
 	if (screenDropped) { return; }
 	countStat(DOOR_STAT_DRAWS, 1);
@@ -105,7 +108,7 @@ function beforeIndirect(call: string): void {
 	stopInComputePass(call);
 	countStat(DOOR_STAT_DRAWS, 1);
 	if (current < 0 || !pipelines[current].indexed) {
-		stop(call + " needs an applied pipeline with an index buffer");
+		stop(`${call} needs an applied pipeline with an index buffer`);
 	}
 	requireAppliedBlocks();
 }

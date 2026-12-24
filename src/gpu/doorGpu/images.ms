@@ -1,4 +1,10 @@
-import { createTexture, destroy, isAlive, readThisFrame, writeTexture } from "../../webgpu/device.ms";
+import {
+	createTexture,
+	destroy,
+	isAlive,
+	readThisFrame,
+	writeTexture,
+} from "../../webgpu/device.ms";
 import { GPUExtent3D, GPUTexture, GPUTextureDescriptor } from "../../webgpu/types.ms";
 import { device } from "./device";
 import { writeQueue } from "./frame";

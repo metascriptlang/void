@@ -19,7 +19,9 @@ import { doorUniformGroup, uniformRing } from "./uniforms";
 
 export function doorStartAskedPipelines(): void { device.startAskedPipelines(); }
 
-export function doorPipelineWaits(ticket: int32): boolean { return device.renderPipelineWaits(ticket); }
+export function doorPipelineWaits(ticket: int32): boolean {
+	return device.renderPipelineWaits(ticket);
+}
 
 @noinline export function doorMakePipeline(description: PipelineDescriptor): uint32 {
 	const reflected = programs[programPlace(shaderProgram(description.shader))];

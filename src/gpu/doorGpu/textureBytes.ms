@@ -40,18 +40,21 @@ export function texelBytes(format: GPUTextureFormat): int64 {
 // The bytes of every mip level of every layer; depth24plus-stencil8 counts its nominal 4 bytes,
 // the backend picks the real layout.
 export function textureBytes(format: GPUTextureFormat, size: GPUExtent3D, levels: int32): int64 {
+	const layers = size.depthOrArrayLayers as int64;
 	if (isCompressedFormat(format)) {
-		return blockChainBytes(format, size.width, size.height, levels) * (size.depthOrArrayLayers as int64);
+		return blockChainBytes(format, size.width, size.height, levels) * layers;
 	}
 	let texels: int64 = 0;
 	for (let level = 0; level < levels; level++) {
 		texels += (mipSide(size.width, level) as int64) * (mipSide(size.height, level) as int64) *
-			(size.depthOrArrayLayers as int64);
+			layers;
 	}
 	return texels * texelBytes(format);
 }
 
-export function layerBytes(width: int32, height: int32, depth: int32, format: GPUTextureFormat): int64 {
+export function layerBytes(
+	width: int32, height: int32, depth: int32, format: GPUTextureFormat,
+): int64 {
 	return (width as int64) * (height as int64) * (depth as int64) * texelBytes(format);
 }
 
@@ -70,13 +73,15 @@ function blockChainBytes(format: string, width: int32, height: int32, levels: in
 	return bytes;
 }
 
-// The bytes `levels` of a compressed or RGBA8 image take, back to back from level 0, or -1 when the size is
-// not whole blocks or the chain has no such count of levels.
+// The bytes `levels` of a compressed or RGBA8 image take, back to back from level 0, or -1 when the
+// size is not whole blocks or the chain has no such count of levels.
 export function blockImageBytes(
 	format: PixelFormat, width: int32, height: int32, levels: int32,
 ): int64 {
 	const name = textureFormatOf(format);
-	if (!isCompressedFormat(name) && format != PixelFormat.Rgba8) { stop(name + " is not a compressed format"); }
+	if (!isCompressedFormat(name) && format != PixelFormat.Rgba8) {
+		stop(`${name} is not a compressed format`);
+	}
 	const side: int32 = textureFormatFacts(name, "texture format", "door").blockSide;
 	if (width <= 0 || height <= 0 || width % side != 0 || height % side != 0) { return -1; }
 	if (levels < 1 || levels > fullMipChain(Math.max(width, height))) { return -1; }

@@ -77,8 +77,7 @@ export function pixelFormatOf(format: GPUTextureFormat | null, role: string): Pi
 		"depth24plus-stencil8" => PixelFormat.DepthStencil,
 		"rgba16float" => PixelFormat.Rgba16f,
 		_ => {
-			stop("the environment's default " + role + " is " + format +
-				", which PixelFormat does not name");
+			stop(`the environment's default ${role} is ${format}, which PixelFormat does not name`);
 		},
 	};
 }

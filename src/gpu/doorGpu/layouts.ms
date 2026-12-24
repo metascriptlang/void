@@ -22,7 +22,7 @@ function formatBytes(format: GPUVertexFormat): int32 {
 		"float32x2" => 8,
 		"float32x3" => 12,
 		"float32x4" => 16,
-		_ => { stop("vertex format " + format + " has no size"); },
+		_ => { stop(`vertex format ${format} has no size`); },
 	};
 }
 
@@ -36,8 +36,7 @@ export function doorLayout(
 	let counts: int32[GPU_MAX_VERTEX_BUFFERS] = [0, 0];
 	for (const attribute of attributes) {
 		if (attribute.buffer < 0 || attribute.buffer >= GPU_MAX_VERTEX_BUFFERS) {
-			stop("attribute " + String(attribute.location) + " names vertex buffer " +
-				String(attribute.buffer));
+			stop(`attribute ${attribute.location} names vertex buffer ${attribute.buffer}`);
 		}
 		const buffer = attribute.buffer;
 		layout.buffers[buffer].attributes[counts[buffer]] = {
@@ -62,7 +61,7 @@ export function doorRegisterLayouts(entries: Readonly<Span<DoorLayout>>): int32 
 
 export function layoutAt(layout: int32): DoorLayout {
 	if (layout < 0 || layout >= (layouts.length as int32)) {
-		stop("unregistered layout id " + String(layout));
+		stop(`unregistered layout id ${layout}`);
 	}
 	return layouts[layout];
 }

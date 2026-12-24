@@ -96,7 +96,7 @@ function deriveProgram(program: int32): void {
 
 export function programPlace(program: int32): int32 {
 	if (program < 0 || program >= (programs.length as int32)) {
-		stop("unregistered program id " + String(program));
+		stop(`unregistered program id ${program}`);
 	}
 	if (!programs[program].derived) { deriveProgram(program); }
 	return program;
@@ -104,7 +104,9 @@ export function programPlace(program: int32): int32 {
 
 export function doorProgramCount(): int32 { return programs.length as int32; }
 
-export function doorProgramLayout(program: int32): int32 { return programs[programPlace(program)].layout; }
+export function doorProgramLayout(program: int32): int32 {
+	return programs[programPlace(program)].layout;
+}
 export function doorUniformSlotMask(program: int32): uint32 {
 	return programs[programPlace(program)].uniformMask;
 }
@@ -135,7 +137,7 @@ export function shaderProgram(shader: uint32): int32 {
 	for (const record of shaders) {
 		if (record.module.id == shader) { return record.program; }
 	}
-	stop("pipeline names shader " + String(shader) + ", which the door did not make");
+	stop(`pipeline names shader ${shader}, which the door did not make`);
 }
 
 export function doorDestroyShader(shader: uint32): void {

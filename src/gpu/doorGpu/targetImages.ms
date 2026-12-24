@@ -5,8 +5,11 @@ import { cubeSize } from "./layeredImages";
 import { PixelFormat, isDepthFormat } from "./pixelFormat";
 import { fullMipChain } from "./textureBytes";
 
-export function doorMakeTargetImage(width: int32, height: int32, format: int32, levels: int32 = 1): uint32 {
-	if (width <= 0 || height <= 0 || levels < 1 || levels > fullMipChain(Math.max(width, height))) { return 0; }
+export function doorMakeTargetImage(
+	width: int32, height: int32, format: int32, levels: int32 = 1,
+): uint32 {
+	if (width <= 0 || height <= 0 || levels < 1) { return 0; }
+	if (levels > fullMipChain(Math.max(width, height))) { return 0; }
 	const pixelFormat = format as PixelFormat;
 	requireRenderable("makeTargetImage", pixelFormat);
 	return makeTexture({

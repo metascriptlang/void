@@ -130,7 +130,11 @@ function cacheGroup(key: BindKey, group: GPUBindGroup): void {
 	const entry: BindEntry = {
 		key, group, nextOfHash: bindHeads[head], usedBefore: -1, usedAfter: -1,
 	};
-	if (at == (bindCache.length as int32)) { bindCache.push(entry); } else { bindCache[at] = entry; }
+	if (at == (bindCache.length as int32)) {
+		bindCache.push(entry);
+	} else {
+		bindCache[at] = entry;
+	}
 	bindHeads[head] = at;
 	linkNewest(at);
 }

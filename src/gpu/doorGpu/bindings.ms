@@ -141,7 +141,9 @@ export function doorApplyStorageBindings(
 	}
 	if (holdsResources(bindings, storage, textureMask, samplerMask, storageMask)) { return; }
 	bindResources(bindings, storage, textureMask, samplerMask, storageMask);
-	for (let i = DOOR_BINDING_VIEW; i < DOOR_BINDING_LENGTH; i++) { applied.words[i] = bindings[i]; }
+	for (let i = DOOR_BINDING_VIEW; i < DOOR_BINDING_LENGTH; i++) {
+		applied.words[i] = bindings[i];
+	}
 	applied.valid = true;
 }
 

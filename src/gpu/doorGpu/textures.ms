@@ -38,8 +38,7 @@ export function doorUpdateTextureOf<T>(id: uint32, data: Readonly<Span<T>>): voi
 	const height = texture.height();
 	const bytes = (data.length as int64) * (sizeof(T) as int64);
 	if (bytes % (height as int64) != 0) {
-		stop("updateTexture of " + String(bytes) + " bytes is not whole rows of a texture " +
-			String(height) + " high");
+		stop(`updateTexture of ${bytes} bytes is not whole rows of a texture ${height} high`);
 	}
 	const rowBytes = bytes / (height as int64);
 	countStat(DOOR_STAT_IMAGE_BYTES, bytes);

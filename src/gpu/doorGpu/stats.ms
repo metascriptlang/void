@@ -23,7 +23,7 @@ let lastFrameStats: int64[DOOR_STAT_COUNT] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 export function doorFrameStat(which: int32): int64 {
 	if (which < 0 || which >= DOOR_STAT_COUNT) {
-		stop("no frame stat " + String(which) + ", the door counts " + String(DOOR_STAT_COUNT));
+		stop(`no frame stat ${which}, the door counts ${DOOR_STAT_COUNT}`);
 	}
 	return which < DOOR_STAT_PER_FRAME_COUNT ? lastFrameStats[which] : frameStats[which];
 }

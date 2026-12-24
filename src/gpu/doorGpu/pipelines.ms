@@ -46,7 +46,7 @@ export function pipelineIndex(pipeline: uint32): int32 {
 		const index = pipelineSlots[slot] - 1;
 		if (pipelines[index].pipeline.id == pipeline) { return index; }
 	}
-	stop("apply of pipeline " + String(pipeline) + ", which the door did not make");
+	stop(`apply of pipeline ${pipeline}, which the door did not make`);
 }
 
 export function doorDestroyPipeline(pipeline: uint32): void {

@@ -40,8 +40,8 @@ export function depthTextureFormat(format: PixelFormat): GPUTextureFormat {
 export function doorFormatRenderable(format: int32): boolean {
 	const pixelFormat = format as PixelFormat;
 	if (pixelFormat == PixelFormat.None || pixelFormat == PixelFormat.Default) {
-		stop("formatRenderable was asked about PixelFormat " + pixelFormat.toString() +
-			", which names no one format");
+		stop(`formatRenderable was asked about PixelFormat ${pixelFormat.toString()}, ` +
+			"which names no one format");
 	}
 	if (device.id == 0) { stop("formatRenderable was asked before gfxSetup made the device"); }
 	return device.isRenderable(textureFormatOf(pixelFormat));
@@ -54,12 +54,13 @@ export function requireRenderable(call: string, format: PixelFormat): void {
 	if (format == PixelFormat.Default || isDepthFormat(format)) { return; }
 	const name = textureFormatOf(format);
 	if (!device.isRenderable(name)) {
-		stop(call + " of " + format.toString() + " (" + name + "), which this device cannot render to");
+		stop(`${call} of ${format.toString()} (${name}), which this device cannot render to`);
 	}
 }
 
-// Whether the device samples this compressed format, true of one that is not compressed: ETC2 and ASTC
-// are asked apart, so one is on where Feature.TextureCompressionEtc2Astc, which wants both, is off.
+// Whether the device samples this compressed format, true of one that is not compressed: ETC2 and
+// ASTC are asked apart, so one is on where Feature.TextureCompressionEtc2Astc, which wants both, is
+// off.
 export function blockFormatOn(format: PixelFormat): boolean {
 	const needed = compressionFeature(textureFormatOf(format));
 	return needed == null || device.features().has(needed);

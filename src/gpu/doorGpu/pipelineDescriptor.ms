@@ -23,7 +23,11 @@ import {
 	blends,
 } from "../state";
 import { stop } from "../stop";
-import { colorTextureFormat, depthTextureFormat, doorEnvironmentDepthFormat } from "./deviceFormats";
+import {
+	colorTextureFormat,
+	depthTextureFormat,
+	doorEnvironmentDepthFormat,
+} from "./deviceFormats";
 import { layoutAt } from "./layouts";
 import { PixelFormat } from "./pixelFormat";
 import { DOOR_MAX_COLOR_ATTACHMENTS } from "./slots";
@@ -117,7 +121,8 @@ const BLEND_OPERATIONS: GPUBlendOperation[5] = [
 // "" when a pipeline with or without a stencil can draw to a depth attachment of this format.
 export function stencilTargetRefusal(stencil: boolean, depth: PixelFormat): string {
 	if (!stencil || depth == PixelFormat.DepthStencil) { return ""; }
-	return `a stencil on a ${depth.toString()} target, which has no stencil bits; DepthStencil does`;
+	return `a stencil on a ${depth.toString()} target, which has no stencil bits; ` +
+		"DepthStencil does";
 }
 
 function stencilFaceOf(face: StencilFace): GPUStencilFaceState {

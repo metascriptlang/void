@@ -33,8 +33,8 @@ export let current: int32 = -1;
 // The stencil reference the open pass has set: 0 at a pass's begin, as on every backend.
 export let stencilReference: uint8 = 0;
 export let openPass: PassState = PassState.None;
-// A screen pass the window gave no image for: its draws are skipped, as sokol skips those of an invalid
-// swapchain (sokol_gfx.h:27247-27310 @2e75443d).
+// A screen pass the window gave no image for: its draws are skipped, as sokol skips those of an
+// invalid swapchain (sokol_gfx.h:27247-27310 @2e75443d).
 export let screenDropped = false;
 let passViews: uint32[PASS_VIEW_SLOTS] = [0, 0, 0, 0, 0];
 export let passWidth: int32 = 0;
@@ -46,7 +46,9 @@ export function forgetPipeline(): void { current = -1; }
 
 @inline export function usePipeline(index: int32): void { current = index; }
 
-@inline export function holdStencilReference(reference: uint8): void { stencilReference = reference; }
+@inline export function holdStencilReference(reference: uint8): void {
+	stencilReference = reference;
+}
 
 function endCall(open: PassState): string {
 	return open == PassState.Compute ? "endComputePass" : "endPass";
@@ -55,21 +57,21 @@ function endCall(open: PassState): string {
 // Each refusal is "" for a call the open pass allows.
 export function openPassRefusal(call: string, open: PassState): string {
 	if (open == PassState.None) { return ""; }
-	return call + " with a pass already open; " + endCall(open) + " ends it";
+	return `${call} with a pass already open; ${endCall(open)} ends it`;
 }
 
 export function renderCallRefusal(call: string, open: PassState): string {
 	if (open != PassState.Compute) { return ""; }
-	return call + " inside a compute pass; endComputePass ends it";
+	return `${call} inside a compute pass; endComputePass ends it`;
 }
 
 export function computeCallRefusal(call: string, open: PassState): string {
 	if (open == PassState.Compute) { return ""; }
 	if (open == PassState.None) {
-		return call + " with no compute pass open; beginComputePass opens one";
+		return `${call} with no compute pass open; beginComputePass opens one`;
 	}
-	return call + " inside a render pass; " + endCall(open) +
-		" ends it before beginComputePass opens a compute pass";
+	return `${call} inside a render pass; ${endCall(open)} ends it before beginComputePass ` +
+		"opens a compute pass";
 }
 
 @noinline export function stopOnOpenPass(call: string): void {
