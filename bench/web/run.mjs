@@ -37,16 +37,16 @@ const runs = Number(option('--runs', '3'));
 if (!(scene in scenes)) throw new Error(`no scene ${scene}; scenes: ${Object.keys(scenes).join(', ')}`);
 
 // A scene that Void draws beside one other program: `region` is where both draw from their first frame on,
-// `env` what Void's half reads, `args` the script that tells the other half the same.
+// `env` what Void's half reads, `args` the script that tells the other half the same, `paced` keeps Chrome's frame limit.
 const besideBevy = (example, region, env, flags) => ({
 	rival: 'bevy', canvas: [1800, 1080], region, flags, build: (backend, dir) => ['bench/web/cases/buildBevy.sh', backend, dir, example, scene],
 	env: { ...env, BENCH_IMAGE: 'icon.png', BENCH_SECONDS: '600' }, preload: `${process.env.BEVY_SRC}/assets/branding/icon.png@icon.png`,
 	args: () => `globalThis.bevymarkArgs = () => '--benchmark --waves 1 --ordered-z --per-wave ${birds}';`,
 });
 const besideGpui = (phases) => ({
-	rival: 'gpui', canvas: [1280, 720], region: { x: 0, y: 0, w: 400, h: 200 }, flags: '', phases,
+	rival: 'gpui', canvas: [1280, 720], region: { x: 0, y: 0, w: 400, h: 200 }, flags: '', phases, paced: true,
 	build: (_, dir) => ['tests/bench/gpuiParity/buildGpui.sh', 'web', dir, scene],
-	env: { VOID_BENCH_CASE: scene }, preload: 'tests/fonts/cascadiaSubset.ttf',
+	env: { VOID_BENCH_CASE: scene, VOID_BENCH_EVERY: process.env.BENCH_VOID_EVERY || '1' }, preload: 'tests/fonts/cascadiaSubset.ttf',
 	args: (backend) => `const env = ${JSON.stringify({ GPUI_BENCH_CASE: scene, GPUI_BENCH_BACKEND: backend })};
 globalThis.benchEnv = (name) => env[name];`,
 });
@@ -197,7 +197,7 @@ async function runOnce(impl) {
 	const chrome = spawn(chromeBinary, [
 		'--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run',
 		'--password-store=basic', '--force-device-scale-factor=1', `--window-size=${width},${height}`, '--enable-precise-memory-info',
-		'--disable-gpu-vsync', '--disable-frame-rate-limit', 'about:blank',
+		...(pair?.paced ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit']), 'about:blank',
 	], { stdio: 'ignore' });
 	try {
 		let target = null;

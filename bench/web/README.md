@@ -76,8 +76,9 @@ version and the msc build.
 - The canvas is 1280×720. The phases run in turn, five of the editor and seven of the terminal, each 20 warm-up frames and 120 measured ones.
   A page says on the console when a phase ends, and the result has a row for each. Its CPU is the time the page
   itself gives for a frame, as the native pair compares it: GPUI's mutation, draw and present, Void's total. The
-  callbacks alone miss GPUI's drawing (0.05 ms whatever the phase, 2026-12-24). The intervals say nothing here:
-  Chrome runs without a frame limit, which Void follows and GPUI does not.
+  callbacks alone miss GPUI's drawing (0.05 ms whatever the phase, 2026-12-24).
+- Chrome keeps its frame limit for this pair. Without it Void draws a frame every 0.3 ms and GPUI one every 19, and
+  a core that rests between frames runs them slower.
 
 ## What is measured, and how to read it
 
@@ -99,7 +100,7 @@ timer.
 - **main thread ms**: all the time the page's main thread was busy, per frame, from DevTools' `TaskDuration`. It is
   above CPU/frame by what a library does outside its frame callback.
 - **frame interval ms**: time between frames, with Chrome's frame limit and vsync turned off
-  (`--disable-frame-rate-limit --disable-gpu-vsync`). It is the throughput the whole pipeline sustains,
+  (`--disable-frame-rate-limit --disable-gpu-vsync`), except beside GPUI. It is the throughput the whole pipeline sustains,
   GPU included: 1000 / interval is the frame rate.
 - **JS heap MB**: `performance.memory.usedJSHeapSize` at the end of the run. A wasm build's linear memory
   is not in it.
