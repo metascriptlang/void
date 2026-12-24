@@ -3,6 +3,8 @@ import { DrawContext } from "../draw";
 import { BloomSettings } from "../bloom";
 import { SkyMode } from "../sky";
 import { FxaaPass } from "../fxaa";
+import { AMBIENT_OCCLUSION_BLOCKS, AmbientOcclusion } from "../ambientOcclusion";
+import { ScalableAoSettings, setSettings } from "../sao";
 import { EffectStep, ScreenEffect, effectRefusal } from "../screenEffect";
 import { PixelFormat } from "../../gpu/door";
 import { RenderTarget } from "../../gpu/target";
@@ -61,6 +63,30 @@ export function setFxaa(renderer: ForwardRenderer, on: boolean): void {
 		releaseSpares(renderer);
 	}
 	renderer.core.changed = true;
+}
+
+// Darkens the ambient and environment light where the opaque scene crowds a surface, and leaves the
+// sun and the lights alone; null turns it off, as made. A frame with it on draws its opaque list
+// once more, for the depth alone, and needs the camera view of setCameraView
+// (ForwardError.ClusterViewUnset). The context needs AMBIENT_OCCLUSION_UNIFORM_LENGTH more floats.
+export function setScalableAo(renderer: ForwardRenderer, settings: ScalableAoSettings | null): void {
+	if (renderer.closed) { stopOnClosed("setScalableAo"); }
+	const context: DrawContext = renderer.core.context;
+	context.requireOpen("setScalableAo");
+	const made: AmbientOcclusion | null = renderer.ambientOcclusion;
+	renderer.core.changed = true;
+	if (settings === null) {
+		if (made !== null) { made.close(context, "setScalableAo"); }
+		renderer.ambientOcclusion = null;
+		return;
+	}
+	if (made === null && !context.uniforms.fits(AMBIENT_OCCLUSION_BLOCKS).ok) {
+		console.log("void3d: setScalableAo needs AMBIENT_OCCLUSION_UNIFORM_LENGTH more uniform floats in its context");
+		unreachable;
+	}
+	const pass: AmbientOcclusion = made ?? AmbientOcclusion.reserve(context);
+	pass.sao.setSettings(settings);
+	renderer.ambientOcclusion = pass;
 }
 
 function releaseSpares(renderer: ForwardRenderer): void {

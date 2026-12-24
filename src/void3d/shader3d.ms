@@ -483,6 +483,7 @@ export struct LitBindings {
 	@binding(12) @sampleType(unfilterable_float) cubeShadowMap: Texture2dArray;
 	@binding(13) cookieTexture: Texture2d;
 	@binding(6) cookieSampler: Sampler;
+	@binding(16) ambientOcclusion: Texture2d;
 	@binding(0) baseTexture: Texture2d;
 	@binding(0) baseSampler: Sampler;
 	@binding(1) backTexture: Texture2d;
@@ -2808,6 +2809,16 @@ export function pbrDirectSpecular(
 	return (diffuse + specular) * radiance * reach;
 }
 
+// How much of the light around it reaches the surface at pixel `frag` of a frame with ambient
+// occlusion, 1 in one without; it takes the place of a material's own occlusion where it is the
+// lower, as Filament's diffuseAO does (surface_light_indirect.fs evaluateIBL) and Bevy's.
+export function occlusionAt(b: LitBindings, frag: Vec2f): float32 {
+	if (b.frameParams.cameraPosition.w != 1.0) {
+		return 1.0;
+	}
+	return textureLoad(b.ambientOcclusion, vec2i(frag), 0).x;
+}
+
 // Bevy pbr_lighting.wesl:527-538, the analytic split sum standing in for Heaps' irrLut: the
 // scale and bias of F0 in the specular response.
 export function splitSum(roughness: float32, nv: float32): Vec2f {
@@ -2993,13 +3004,14 @@ export function pbrShade(
 		shadow = dirShadowAt(position, surfaceNormal, b, key);
 	}
 	const sun = srgbToLinear(b.lightParams.dirColor.rgb) * dir.w;
+	const occlusion = min(values.z, occlusionAt(b, frag));
 	let light = vec3f(0.0);
 	if (b.frameParams.envParams.x > 0.0) {
-		light = pbrEnvironmentLight(albedo, values.x, dielectric, values.y, n, view, values.z,
+		light = pbrEnvironmentLight(albedo, values.x, dielectric, values.y, n, view, occlusion,
 			b);
 	} else {
 		light = pbrAmbient(albedo, values.x, dielectric, values.y, n, view,
-			srgbToLinear(b.lightParams.ambient.rgb), values.z);
+			srgbToLinear(b.lightParams.ambient.rgb), occlusion);
 	}
 	light = light + pbrDirect(albedo, values.x, dielectric, values.y, n, view, dir.xyz, sun,
 		shadow, 0.0, values.z);
@@ -3145,7 +3157,8 @@ export function litShade(
 		shadow = dirShadowAt(position, surfaceNormal, b, key);
 	}
 	const sun = dir.w * shadow;
-	let light = ambientLight(n, position, albedo, srgbToLinear(b.lightParams.ambient.rgb)) +
+	let light = ambientLight(n, position, albedo,
+		srgbToLinear(b.lightParams.ambient.rgb) * occlusionAt(b, frag)) +
 		sunDiffuse(n, position, albedo, dir.xyz, srgbToLinear(b.lightParams.dirColor.rgb), dir.w,
 			shadow);
 	if (key.forwardSpecular) {

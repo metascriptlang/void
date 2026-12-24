@@ -15,6 +15,7 @@ export {
 	saoScalableRadius,
 	saoOcclusion,
 	saoFaded,
+	saoNormalAt,
 	SaoParams,
 	SaoBindings,
 	saoFs,

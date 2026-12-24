@@ -194,7 +194,7 @@ function bindingsAt(
 		clusterIndices: lights.clusterIndices,
 		frameParams: {
 			frame: vec4f(0.0, 1.0, 0.0, 0.0),
-			cameraPosition: vec4f(camera.x, camera.y, camera.z, 1.0),
+			cameraPosition: vec4f(camera.x, camera.y, camera.z, 0.0),
 		},
 		shadowParams: oneCascade(identity(), vec4f(0.0, 1.0, 0.0, 0.0), identity(), none(), 1.0),
 		shadowMap: oneLayer(texture(depth)),
@@ -202,6 +202,7 @@ function bindingsAt(
 		cubeShadowMap: oneLayer(texture(depth)),
 		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
 		cookieTexture: { width: 0, height: 0, texels: [] },
+		ambientOcclusion: { width: 0, height: 0, texels: [] },
 		baseTexture: texture(1.0),
 		baseSampler: { nearest: true },
 		backTexture: texture(1.0),

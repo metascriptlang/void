@@ -242,7 +242,7 @@ function spotLights(values: Vec<float32>): LitBindings {
 		clusterIndices: lights.clusterIndices,
 		frameParams: {
 			frame: vec4f(0.0, 1.0, 0.0, 0.0),
-			cameraPosition: vec4f(0.0, 5.0, 1.0, 1.0),
+			cameraPosition: vec4f(0.0, 5.0, 1.0, 0.0),
 		},
 		shadowParams: {
 			cascadeMatrices: [NO_MAP, NO_MAP, NO_MAP, NO_MAP], cascadeFar: NONE,
@@ -256,6 +256,7 @@ function spotLights(values: Vec<float32>): LitBindings {
 		cubeShadowMap: oneLayer(depthTexture(1.0)),
 		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
 		cookieTexture: { width: 0, height: 0, texels: [] },
+		ambientOcclusion: { width: 0, height: 0, texels: [] },
 		baseTexture: depthTexture(1.0),
 		baseSampler: { nearest: true },
 		backTexture: depthTexture(1.0),

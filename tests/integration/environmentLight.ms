@@ -179,6 +179,7 @@ function expectedByte(value: float32, power: float32): float32 {
 		cubeShadowMap: { width: 0, height: 0, layers: 1, texels: [] },
 		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
 		cookieTexture: { width: 0, height: 0, texels: [] },
+		ambientOcclusion: { width: 0, height: 0, texels: [] },
 		baseTexture: { width: 0, height: 0, texels: [] },
 		backTexture: { width: 0, height: 0, texels: [] },
 		dissolveTexture: { width: 0, height: 0, texels: [] },

@@ -75,6 +75,7 @@ import {
 	LIGHT_RECORDS_VIEW_SLOT,
 	CLUSTER_SCENE_SAMPLERS,
 	COOKIE_VIEW_SLOT,
+	AMBIENT_OCCLUSION_VIEW_SLOT,
 	COOKIE_SAMPLER_SLOT,
 	ENV_DIFFUSE_VIEW_SLOT,
 	ENV_SPECULAR_VIEW_SLOT,
@@ -89,7 +90,6 @@ import {
 	SAO_UNIFORM_SLOT,
 	SAO_UNIFORM_LENGTH,
 	SAO_DEPTH_VIEW_SLOT,
-	SAO_NORMAL_VIEW_SLOT,
 	SAO_NOISE_VIEW_SLOT,
 	SAO_NOISE_SAMPLER_SLOT,
 	ProgramRows,
@@ -358,8 +358,7 @@ test "the SAO program is a core screen program with its block, three views and t
 	assert !declares(key.withPreset(Preset.PixelArt)) && !declares(key.withPreset(Preset.Shadow));
 	assert vertexLayoutOf(key) == VertexLayout.Fullscreen;
 	assert uniformBlockLength(key, SAO_UNIFORM_SLOT) == SAO_UNIFORM_LENGTH;
-	assert textureSlotMask(key) == (1 << (SAO_DEPTH_VIEW_SLOT as uint32)) +
-		(1 << (SAO_NORMAL_VIEW_SLOT as uint32)) + (1 << (SAO_NOISE_VIEW_SLOT as uint32));
+	assert textureSlotMask(key) == (1 << (SAO_DEPTH_VIEW_SLOT as uint32)) + (1 << (SAO_NOISE_VIEW_SLOT as uint32));
 	assert samplerSlotMask(key) == 1 << (SAO_NOISE_SAMPLER_SLOT as uint32);
 }
 
@@ -1389,7 +1388,8 @@ test "particleVisual declares additive program14 layout9 with original billboard
 		assert uniformBlockLength(key, 4) == 0 && uniformBlockLength(key, SKIN_UNIFORM_SLOT) == 0;
 		const lightViews: uint32 = preset == Preset.PixelArt
 			? 1 << (LIGHT_RECORDS_VIEW_SLOT as uint32)
-			: CLUSTER_SCENE_VIEWS & ~(1 << (COOKIE_VIEW_SLOT as uint32));
+			: CLUSTER_SCENE_VIEWS & ~(1 << (COOKIE_VIEW_SLOT as uint32)) &
+				~(1 << (AMBIENT_OCCLUSION_VIEW_SLOT as uint32));
 		assert textureSlotMask(key) == 1 + lightViews;
 		assert samplerSlotMask(key) == 1;
 		const skin: ProgramKey = { ...key, skinned: true };

@@ -1,6 +1,5 @@
 // Heaps' ScalableAO (h3d/pass/ScalableAO.hx, shader h3d/shader/SAO.hx) as a screen pass over a
-// caller's depth and normal targets, into an occlusion target of its own: docs/VOID3D.md
-// "Ambient occlusion".
+// depth target, into an occlusion target of its own: docs/VOID3D.md "Ambient occlusion".
 
 import {
 	Program,
@@ -15,7 +14,7 @@ import {
 	SAO_VIEW_DEPTH,
 } from "./gpu3d";
 import { PixelFormat, LoadAction } from "../gpu/door";
-import { dot, writeTo } from "../math/math3d";
+import { Mat4, dot, writeTo } from "../math/math3d";
 import { FilterMode, Wrap } from "../gpu/state";
 import { Texture, TextureError } from "../gpu/texture";
 import {
@@ -37,7 +36,7 @@ import {
 } from "./screenFx";
 import { NO_CLEAR, finishScreenPass } from "./screenPass";
 import { Renderer } from "./renderer";
-import { Camera3D, CameraView, ProjectionKind } from "./camera";
+import { CameraView } from "./camera";
 import { pcgHash } from "../particles/curve";
 
 // SAO's USE_START_FADE or USE_FADE range, in world units from the camera.
@@ -97,14 +96,15 @@ export function valid(this settings: ScalableAoSettings): boolean {
 export const SAO_NO_START_FADE: SaoFade = { start: -2.0, end: -1.0 };
 export const SAO_NO_FADE: SaoFade = { start: 1.0e30, end: 2.0e30 };
 
-// ScalableAO.apply's uniforms for `camera` seen as `view`: SAO's fovTan, 1 / (2 tan(fovY / 2)),
+// ScalableAO.apply's uniforms for `view`: SAO's fovTan, 1 / (2 tan(fovY / 2)),
 // and its invOrthoHeight are both half the projection's y scale.
 export function writeSaoBlock(
 	settings: ScalableAoSettings,
-	camera: Camera3D,
 	view: CameraView,
 	out: Span<float32>,
 ): void {
+	const m: Mat4 = view.viewProj;
+	const orthographic: boolean = m.m14 == 0.0 && m.m24 == 0.0 && m.m34 == 0.0;
 	view.inverseViewProj.writeTo(out, SAO_INVERSE_VIEW_PROJ);
 	const forward = view.basis.forward;
 	out[SAO_VIEW_DEPTH] = forward.x;
@@ -117,7 +117,7 @@ export function writeSaoBlock(
 	out[SAO_RADIUS + 3] = view.projectionY * 0.5;
 	out[SAO_TAPS] = settings.numSamples as float32;
 	out[SAO_TAPS + 1] = settings.numSpiralTurns as float32;
-	out[SAO_TAPS + 2] = camera.projection.kind == ProjectionKind.Orthographic ? 1.0 : 0.0;
+	out[SAO_TAPS + 2] = orthographic ? 1.0 : 0.0;
 	out[SAO_TAPS + 3] = settings.scalableBias ? 1.0 : 0.0;
 	out[SAO_NOISE] = settings.noiseScaleX;
 	out[SAO_NOISE + 1] = settings.noiseScaleY;
@@ -243,14 +243,11 @@ function noiseOf(pass: ScalableAoPass): Texture {
 	return uploaded.value;
 }
 
-// ScalableAO.apply: SAO over `depth` and `normal`, both the frame's size, into the occlusion
-// target. resize ran for this frame's size first.
+// ScalableAO.apply: SAO over `depth`, the frame's size, into the occlusion target. resize ran for this frame's size first.
 export function draw(
 	this pass: ScalableAoPass,
 	core: Renderer,
 	depth: RenderTarget,
-	normal: RenderTarget,
-	camera: Camera3D,
 	view: CameraView,
 ): void {
 	const settings: ScalableAoSettings | null = pass.settings;
@@ -258,11 +255,10 @@ export function draw(
 	const context: DrawContext = core.context;
 	const index: int32 = pass.material.index;
 	context.materials[index].texture0 = depth.asTexture();
-	context.materials[index].texture1 = normal.asTexture();
-	context.materials[index].texture2 = noiseOf(pass).asView();
+	context.materials[index].texture1 = noiseOf(pass).asView();
 	context.materials[index].sampler0 = pass.pointSampler.asHandle();
 	context.materials[index].sampler1 = pass.noiseSampler.asHandle();
-	writeSaoBlock(settings, camera, view, pass.values);
+	writeSaoBlock(settings, view, pass.values);
 	const written: Result<int32, UniformError> = writeUniforms(context, pass.block, pass.values);
 	if (!written.ok) { stopOnFailedWrite("ScalableAoPass.draw", written.error); }
 	pass.colors[0] = pass.occlusion.asColor(LoadAction.DontCare, NO_CLEAR);

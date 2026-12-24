@@ -77,7 +77,7 @@ function bindings(sun: float32, camera: Vec3f, records: Vec<LightRecord>): LitBi
 		clusterIndices: lights.clusterIndices,
 		frameParams: {
 			frame: vec4f(0.0, 1.0, 0.0, 0.0),
-			cameraPosition: vec4f(camera.x, camera.y, camera.z, 1.0),
+			cameraPosition: vec4f(camera.x, camera.y, camera.z, 0.0),
 		},
 		shadowParams: oneCascade(identity(), none(), identity(), none(), 1.0),
 		shadowMap: oneLayer(white()),
@@ -85,6 +85,7 @@ function bindings(sun: float32, camera: Vec3f, records: Vec<LightRecord>): LitBi
 		cubeShadowMap: oneLayer(white()),
 		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
 		cookieTexture: { width: 0, height: 0, texels: [] },
+		ambientOcclusion: { width: 0, height: 0, texels: [] },
 		baseTexture: white(),
 		baseSampler: { nearest: true },
 		backTexture: white(),

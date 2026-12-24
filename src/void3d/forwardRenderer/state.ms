@@ -11,6 +11,7 @@ import { MaterialId } from "../draw";
 import { ScaledCopy } from "../screenFx";
 import { SkyPass } from "../sky";
 import { FxaaPass } from "../fxaa";
+import { AMBIENT_OCCLUSION_UNIFORM_LENGTH, AmbientOcclusion } from "../ambientOcclusion";
 import { EffectStep, FrameColours, ScreenEffect } from "../screenEffect";
 import {
 	ForwardOutlineSettings,
@@ -54,6 +55,8 @@ export interface ForwardRenderer {
 	hdrColors: Vec<ColorAttachment>;
 	// FXAA when setFxaa turned it on, the frame's last pass.
 	fxaa: FxaaPass | null;
+	// The ambient occlusion setScalableAo turned on, drawn before the scene.
+	ambientOcclusion: AmbientOcclusion | null;
 	effects: Vec<ScreenEffect>;
 	// The encoded colour and, in an HDR preset, the lit one, as the passes after the scene hand
 	// them on. `spare` and `hdrSpare` are their second targets, allocated with the first pass that

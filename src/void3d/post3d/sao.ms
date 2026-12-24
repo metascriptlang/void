@@ -6,10 +6,12 @@ import {
 	Vec2i,
 	Vec3f,
 	Vec4f,
+	abs,
 	binding,
 	builtin,
 	clamp,
 	cos,
+	cross,
 	distance,
 	dot,
 	dpdx,
@@ -17,6 +19,7 @@ import {
 	log,
 	max,
 	mix,
+	normalize,
 	pow,
 	round,
 	sampleType,
@@ -98,15 +101,17 @@ export struct SaoParams {
 
 export struct SaoBindings {
 	@binding(0) @sampleType(unfilterable_float) saoDepth: Texture2d;
-	@binding(1) saoNormal: Texture2d;
-	@binding(2) saoNoiseTexture: Texture2d;
+	@binding(1) saoNoiseTexture: Texture2d;
 	@binding(1) saoNoiseSampler: Sampler;
 	@binding(0) saoParams: SaoParams;
 }
 
 // SAO.getPosition on the stored depth under `pixel`, whose NDC is `ndc`.
 function saoPositionAt(b: SaoBindings, pixel: Vec2i, ndc: Vec2f): Vec3f {
-	const depth = textureLoad(b.saoDepth, pixel, 0).x;
+	return saoPositionOf(b, ndc, textureLoad(b.saoDepth, pixel, 0).x);
+}
+
+function saoPositionOf(b: SaoBindings, ndc: Vec2f, depth: float32): Vec3f {
 	const world = b.saoParams.saoInverseViewProj * vec4f(ndc.x, ndc.y, depth, 1.0);
 	return world.xyz / world.w;
 }
@@ -115,9 +120,45 @@ function saoViewDepthOf(b: SaoBindings, at: Vec3f): float32 {
 	return dot(b.saoParams.saoViewDepth, vec4f(at, 1.0));
 }
 
-// SAO.fragment over the normal target the forward outline MRT writes as n * 0.5 + 0.5. A tap
-// reads the depth at the nearest pixel, as the depth is unfilterable here, and finds its NDC
-// along dpdx and dpdy, which run the way the pixel rows do on every backend.
+// How the surface at `pixel` runs from it to the next pixel along `step`, whose NDC is `ndcStep`
+// farther: toward the neighbour whose depth and the next one's behind it foretell this pixel's best,
+// so an edge between two surfaces is not taken for a slope. Off the screen there is no neighbour.
+function saoSlope(
+	b: SaoBindings, pixel: Vec2i, step: Vec2i, ndc: Vec2f, ndcStep: Vec2f,
+): Vec3f {
+	const last = textureDimensions(b.saoDepth, 0) - vec2i(1, 1);
+	const back = pixel - step;
+	const ahead = pixel + step;
+	const depth = textureLoad(b.saoDepth, pixel, 0).x;
+	const backDepth = textureLoad(b.saoDepth, clamp(back, vec2i(0, 0), last), 0).x;
+	const aheadDepth = textureLoad(b.saoDepth, clamp(ahead, vec2i(0, 0), last), 0).x;
+	const farBack = textureLoad(b.saoDepth, clamp(back - step, vec2i(0, 0), last), 0).x;
+	const farAhead = textureLoad(b.saoDepth, clamp(ahead + step, vec2i(0, 0), last), 0).x;
+	let backward = abs(2.0 * backDepth - farBack - depth) < abs(2.0 * aheadDepth - farAhead - depth);
+	if (back.x < 0 || back.y < 0) {
+		backward = false;
+	} else if (ahead.x > last.x || ahead.y > last.y) {
+		backward = true;
+	}
+	const here = saoPositionOf(b, ndc, depth);
+	if (backward) {
+		return here - saoPositionOf(b, ndc - ndcStep, backDepth);
+	}
+	return saoPositionOf(b, ndc + ndcStep, aheadDepth) - here;
+}
+
+// The surface's own normal, toward the camera, from the depth alone, as Filament's structure pass
+// gives its SAO no normals either (utils/geometry.fs computeViewSpaceNormalHighQ); rows run down.
+// PENDING3D: sao-normal-from-depth
+export function saoNormalAt(
+	b: SaoBindings, pixel: Vec2i, ndc: Vec2f, ndcDx: Vec2f, ndcDy: Vec2f,
+): Vec3f {
+	return normalize(cross(saoSlope(b, pixel, vec2i(0, 1), ndc, ndcDy),
+		saoSlope(b, pixel, vec2i(1, 0), ndc, ndcDx)));
+}
+
+// SAO.fragment. A tap reads the depth at the nearest pixel, as the depth is unfilterable here, and
+// finds its NDC along dpdx and dpdy, which run the way the pixel rows do on every backend.
 export function saoFs(input: SaoInput, b: SaoBindings): Vec4f {
 	const size = textureDimensions(b.saoDepth, 0);
 	const pixel = vec2i(input.position.xy);
@@ -125,7 +166,7 @@ export function saoFs(input: SaoInput, b: SaoBindings): Vec4f {
 	const ndcDx = dpdx(ndc);
 	const ndcDy = dpdy(ndc);
 	const origin = saoPositionAt(b, pixel, ndc);
-	const normal = textureLoad(b.saoNormal, pixel, 0).xyz * 2.0 - vec3f(1.0);
+	const normal = saoNormalAt(b, pixel, ndc, ndcDx, ndcDy);
 	const height = size.y as float32;
 	const noiseUv = input.position.xy / height * b.saoParams.saoNoise.xy;
 	const noise = textureSample(b.saoNoiseTexture, b.saoNoiseSampler, noiseUv).x;

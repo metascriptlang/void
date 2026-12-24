@@ -101,6 +101,7 @@ function plainBindings(): LitBindings {
 		cubeShadowMap: oneLayer(white()),
 		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
 		cookieTexture: { width: 0, height: 0, texels: [] },
+		ambientOcclusion: { width: 0, height: 0, texels: [] },
 		baseTexture: white(),
 		baseSampler: { nearest: true },
 		backTexture: white(),
@@ -220,6 +221,40 @@ test "a surface's emission adds to its lit colour in linear light, black albedo 
 	const pbrBoth = srgbToLinear(pbrShade(lit, lit.normal, vec2f(0.0), b, key, values, specular).rgb);
 	const pbrPlain = srgbToLinear(pbrShade(plain, lit.normal, vec2f(0.0), b, key, values, specular).rgb);
 	assert near(pbrBoth - pbrPlain, lit.emission);
+}
+
+test "ambient occlusion darkens the light around a surface, never the sun, and the lower occlusion holds" {
+	const surface: SurfaceIncoming = {
+		normal: vec3f(0.0, 0.0, 1.0), position: vec3f(0.0, 0.0, -1.0), albedo: vec3f(0.5, 0.25, 0.125), alpha: 1.0,
+		emission: vec3f(0.0),
+	};
+	const at = vec2f(1.5, 0.5);
+	const specular = vec4f(1.0, 1.0, 1.0, 0.5);
+	const texels: float32[] = [1.0, 0.0, 0.0, 1.0, 0.25, 0.0, 0.0, 1.0];
+	const shades = (b: LitBindings, own: float32): Vec3f[] => [
+		srgbToLinear(litShade(surface, surface.normal, at, b, plainKey()).rgb),
+		srgbToLinear(pbrShade(surface, surface.normal, at, b, { pbr: true }, vec3f(0.0, 0.5, own), specular).rgb),
+	];
+	const open = plainBindings();
+	let crowded = plainBindings();
+	crowded.ambientOcclusion = { width: 2, height: 1, texels: texels };
+	const unread = shades(crowded, 1.0);
+	crowded.frameParams.cameraPosition = vec4f(0.0, 0.0, 0.0, 1.0);
+	const around = shades(open, 1.0);
+	const held = shades(crowded, 1.0);
+	const owned = shades(crowded, 0.1);
+	for (let k = 0; k < 2; k++) { assert near(unread[k], around[k]) && near(held[k], around[k] * 0.25); }
+	assert near(owned[1], around[1] * 0.1);
+	const black = vec4f(0.0, 0.0, 0.0, 0.0);
+	let sun = open;
+	sun.lightParams.ambient = black;
+	sun.lightParams.dirLight = vec4f(0.0, 0.0, 1.0, 0.5);
+	sun.lightParams.dirColor = vec4f(1.0, 0.5, 0.25, 0.0);
+	let crowdedSun = crowded;
+	crowdedSun.lightParams = sun.lightParams;
+	const direct = shades(sun, 1.0);
+	const crowdedDirect = shades(crowdedSun, 1.0);
+	for (let k = 0; k < 2; k++) { assert near(crowdedDirect[k], direct[k]) && !near(direct[k], vec3f(0.0)); }
 }
 
 test "a fill directional light adds what the same light adds as the sun" {

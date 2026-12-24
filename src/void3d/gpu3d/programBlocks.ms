@@ -27,8 +27,8 @@ export const LINE_PIXEL_SIZE: int32 = 2;
 export const LINE_NEAR: int32 = 4;
 export const LINE_FAR: int32 = 5;
 export const LINE_COLOR: int32 = 8;
-// The SAO program's block (post3d.ms SaoParams) at the screen slot, then its views: the depth and
-// the normal target read through the point sampler, the noise through its own.
+// The SAO program's block (post3d.ms SaoParams) at the screen slot, then its views: the
+// depth read through the point sampler, the noise through its own.
 export const SAO_UNIFORM_SLOT: int32 = 0;
 export const SAO_UNIFORM_LENGTH: int32 = 40;
 export const SAO_INVERSE_VIEW_PROJ: int32 = 0;
@@ -39,8 +39,7 @@ export const SAO_NOISE: int32 = 28;
 export const SAO_EYE: int32 = 32;
 export const SAO_FADE: int32 = 36;
 export const SAO_DEPTH_VIEW_SLOT: int32 = 0;
-export const SAO_NORMAL_VIEW_SLOT: int32 = 1;
-export const SAO_NOISE_VIEW_SLOT: int32 = 2;
+export const SAO_NOISE_VIEW_SLOT: int32 = 1;
 export const SAO_POINT_SAMPLER_SLOT: int32 = 0;
 export const SAO_NOISE_SAMPLER_SLOT: int32 = 1;
 

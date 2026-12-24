@@ -28,6 +28,7 @@ import {
 	litShapeOf,
 	litTexelOf,
 	recordCookieAt,
+	occlusionAt,
 	recordShadowAt,
 	shapedSample,
 	shapedSpecularDir,
@@ -108,7 +109,8 @@ export function physicalColor(
 	const metalRough = mapAt(texels, roles0.y);
 	const metalness = params.x * metalRough.b;
 	const roughness = min(max(params.y * metalRough.g, 0.045) + curved, 1.0);
-	const occlusion = 1.0 + params.z * (mapAt(texels, roles0.w).r - 1.0);
+	const occlusion = min(1.0 + params.z * (mapAt(texels, roles0.w).r - 1.0),
+		occlusionAt(b, input.fragCoord.xy));
 	const coatParams = b.physicalParams.physCoat;
 	const ior = coatParams.w;
 	const specularParams = b.physicalParams.physSpecular;

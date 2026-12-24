@@ -14,6 +14,7 @@ import { writeSkyParams } from "../sky";
 import { Environment } from "../environment";
 import "../bloom";
 import { FxaaPass } from "../fxaa";
+import { AmbientOcclusion } from "../ambientOcclusion";
 import { EffectStep, readsDepth } from "../screenEffect";
 import { ForwardOutlinePass } from "../forwardOutline";
 import { ToneMapPass, linearBackground, shownBackground } from "../toneMap";
@@ -21,6 +22,7 @@ import {
 	Renderer,
 	RendererError,
 	beginFrame,
+	castError,
 	closePrepare,
 	releasePrepared,
 	drawShadowPass,
@@ -30,6 +32,7 @@ import {
 import { cameraViewFits, isAllocatedAt, screenRefusal } from "../screenPass";
 import { SceneDepth, depthCamera, noSceneDepth } from "../../particles/sceneDepth";
 import { ItemCulls } from "../itemCull";
+import { CameraView } from "../camera";
 import {
 	STEP_PICK_LODS,
 	STEP_SHADOW_PASS,
@@ -62,6 +65,8 @@ function adoptContext(renderer: ForwardRenderer): void {
 	if (outline !== null) { outline.adoptContext(); }
 	const fxaa: FxaaPass | null = renderer.fxaa;
 	if (fxaa !== null) { fxaa.adoptContext(); }
+	const occlusion: AmbientOcclusion | null = renderer.ambientOcclusion;
+	if (occlusion !== null) { occlusion.adoptContext(); }
 }
 
 function resizeTargets(renderer: ForwardRenderer, width: int32, height: int32): void {
@@ -170,6 +175,12 @@ export function prepareFrame(
 	if (renderer.sky.shows() && renderer.core.environment === null) {
 		return Result.err(ForwardError.SkyWithoutEnvironment);
 	}
+	const occlusion: AmbientOcclusion | null = renderer.ambientOcclusion;
+	if (occlusion !== null) {
+		const drawable = occlusion.resolvePrograms(renderer.core.context, items);
+		if (!drawable.ok) { return Result.err(fromCore(castError(drawable.error))); }
+	}
+	renderer.core.occluded = occlusion !== null;
 	renderer.core.normalMrt = outline !== null;
 	if (!renderer.core.cameraViewFits(width, height)) {
 		return Result.err(ForwardError.ClusterViewSize);
@@ -179,6 +190,10 @@ export function prepareFrame(
 	const shadowStart: float64 = stepClock();
 	const _casters: int32 = drawShadowPass(renderer.core, items, camera, lights);
 	const _shadowed: float64 = endStep(STEP_SHADOW_PASS, shadowStart);
+	const view: CameraView | null = renderer.core.cameraView;
+	if (occlusion !== null && view !== null) {
+		renderer.core.occlusion = occlusion.draw(renderer.core, items, view, width, height);
+	}
 	drawFrame(renderer, outline, items, width, height);
 	const fxaa: FxaaPass | null = renderer.fxaa;
 	if (fxaa !== null) {

@@ -190,7 +190,7 @@ function cookieLights(values: Vec<float32>, cookie: Texture2d): LitBindings {
 		clusterIndices: lights.clusterIndices,
 		frameParams: {
 			frame: vec4f(0.0, 1.0, 0.0, 0.0),
-			cameraPosition: vec4f(0.0, 5.0, 1.0, 1.0),
+			cameraPosition: vec4f(0.0, 5.0, 1.0, 0.0),
 		},
 		shadowMap: oneLayer(flat(1.0, 1.0, 1.0, 1.0)),
 		spotShadowMap: oneLayer(flat(1.0, 1.0, 1.0, 1.0)),
@@ -205,6 +205,7 @@ function cookieLights(values: Vec<float32>, cookie: Texture2d): LitBindings {
 		metalRoughTexture: flat(1.0, 1.0, 1.0, 1.0),
 		occlusionTexture: flat(1.0, 1.0, 1.0, 1.0),
 		cookieTexture: cookie,
+		ambientOcclusion: { width: 0, height: 0, texels: [] },
 		cookieSampler: { nearest: true },
 		envDiffuse: { size: 0, texels: [] }, envSpecular: { size: 0, texels: [] },
 		reflectionTexture: { size: 0, texels: [] },

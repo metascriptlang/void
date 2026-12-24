@@ -91,9 +91,12 @@ export const CLUSTER_SAMPLER_SLOT: int32 = 5;
 // light's own, or a clear texel when no spot has one.
 export const COOKIE_VIEW_SLOT: int32 = 13;
 export const COOKIE_SAMPLER_SLOT: int32 = 6;
+// The frame's ambient occlusion (ambientOcclusion.ms), read by every lit program while
+// FRAME_OCCLUDED is 1: a white texel where the frame has none.
+export const AMBIENT_OCCLUSION_VIEW_SLOT: int32 = 16;
 export const CLUSTER_SCENE_VIEWS: uint32 = (1 << (LIGHT_RECORDS_VIEW_SLOT as uint32)) |
 	(1 << (CLUSTER_RECORDS_VIEW_SLOT as uint32)) | (1 << (CLUSTER_INDICES_VIEW_SLOT as uint32)) |
-	(1 << (COOKIE_VIEW_SLOT as uint32));
+	(1 << (COOKIE_VIEW_SLOT as uint32)) | (1 << (AMBIENT_OCCLUSION_VIEW_SLOT as uint32));
 export const CLUSTER_SCENE_SAMPLERS: uint32 =
 	(1 << (CLUSTER_SAMPLER_SLOT as uint32)) | (1 << (COOKIE_SAMPLER_SLOT as uint32));
 // The scene's depth as a texture (Heaps' `depthMap` global), bound only while the decals and the
@@ -117,8 +120,9 @@ export const FRAME_EXPOSURE: int32 = 1;
 export const FRAME_LINEAR: int32 = 2;
 export const FRAME_TONE_MODE: int32 = 3;
 // The camera's world position at FRAME_CAMERA_POSITION (xyz): the view vector of a pbr key, as
-// Heaps' PropsDefinition `cameraPosition`.
+// Heaps' PropsDefinition `cameraPosition`; in its w, FRAME_OCCLUDED.
 export const FRAME_CAMERA_POSITION: int32 = 4;
+export const FRAME_OCCLUDED: int32 = 7;
 // The attached environment (renderer.ms attachEnvironment), as Heaps' Renderer.hx:715-723 loads
 // pbrIndirect: irrPower (the power squared), irrSpecularLevels, and the cosine and sine of its
 // rotation; a power of 0 lights a pbr key by the flat ambient instead.

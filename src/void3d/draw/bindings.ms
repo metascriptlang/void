@@ -21,6 +21,7 @@ import {
 	CLUSTER_SAMPLER_SLOT,
 	COOKIE_VIEW_SLOT,
 	COOKIE_SAMPLER_SLOT,
+	AMBIENT_OCCLUSION_VIEW_SLOT,
 	SCENE_DEPTH_VIEW_SLOT,
 	SCENE_DEPTH_SAMPLER_SLOT,
 	NORMAL_VIEW_SLOT,
@@ -123,6 +124,7 @@ export struct SceneTexture {
 	clusterSampler: uint32;
 	cookieView: uint32;
 	cookieSampler: uint32;
+	occlusion: uint32;
 	depthView: uint32;
 	depthSampler: uint32;
 }
@@ -130,7 +132,7 @@ export struct SceneTexture {
 export const NO_SCENE_TEXTURE: SceneTexture = {
 	view: 0, sampler: 0, spotView: 0, spotSampler: 0, cubeView: 0, envDiffuse: 0, envSpecular: 0,
 	envSampler: 0, lightRecords: 0, clusterRecords: 0, clusterIndices: 0, clusterSampler: 0,
-	cookieView: 0, cookieSampler: 0, depthView: 0, depthSampler: 0,
+	cookieView: 0, cookieSampler: 0, occlusion: 0, depthView: 0, depthSampler: 0,
 };
 
 // `rows` and `rowOffset` are slot 1's buffer and byte offset, 0 for a layout that reads none.
@@ -184,6 +186,7 @@ export function bindItem(
 	context.bindings[GPU3D_BINDING_SAMPLER + CLUSTER_SAMPLER_SLOT] = scene.clusterSampler;
 	context.bindings[GPU3D_BINDING_VIEW + COOKIE_VIEW_SLOT] = scene.cookieView;
 	context.bindings[GPU3D_BINDING_SAMPLER + COOKIE_SAMPLER_SLOT] = scene.cookieSampler;
+	context.bindings[GPU3D_BINDING_VIEW + AMBIENT_OCCLUSION_VIEW_SLOT] = scene.occlusion;
 	context.bindings[GPU3D_BINDING_VIEW + SCENE_DEPTH_VIEW_SLOT] = scene.depthView;
 	context.bindings[GPU3D_BINDING_SAMPLER + SCENE_DEPTH_SAMPLER_SLOT] = scene.depthSampler;
 	if (material.appFamily != 0) { bindAppTextures(context, material, program); }

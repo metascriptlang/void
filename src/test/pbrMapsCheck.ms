@@ -65,7 +65,7 @@ function bindingsOf(factors: Factors, packed: Texture2d, occlusion: Texture2d): 
 		clusterIndices: lights.clusterIndices,
 		frameParams: {
 			frame: vec4f(0.0, 1.0, 0.0, 0.0),
-			cameraPosition: vec4f(CAMERA.x, CAMERA.y, CAMERA.z, 1.0),
+			cameraPosition: vec4f(CAMERA.x, CAMERA.y, CAMERA.z, 0.0),
 		},
 		shadowParams: oneCascade(identity(), none(), identity(), none(), 1.0),
 		shadowMap: oneLayer(texel(1.0, 1.0, 1.0)),
@@ -73,6 +73,7 @@ function bindingsOf(factors: Factors, packed: Texture2d, occlusion: Texture2d): 
 		cubeShadowMap: oneLayer(texel(1.0, 1.0, 1.0)),
 		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
 		cookieTexture: { width: 0, height: 0, texels: [] },
+		ambientOcclusion: { width: 0, height: 0, texels: [] },
 		baseTexture: texel(1.0, 1.0, 1.0),
 		baseSampler: { nearest: true },
 		backTexture: texel(1.0, 1.0, 1.0),

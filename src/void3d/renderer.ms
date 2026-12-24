@@ -45,6 +45,7 @@ import {
 	FRAME_LINEAR,
 	FRAME_TONE_MODE,
 	FRAME_CAMERA_POSITION,
+	FRAME_OCCLUDED,
 	FRAME_ENV_POWER,
 	FRAME_ENV_LEVELS,
 	FRAME_ENV_COS,
@@ -234,6 +235,10 @@ export interface Renderer {
 	// The view the camera block was resolved from (setCameraView), which the frame's lights are
 	// clustered in; a frame with a positioned light and no view is refused.
 	cameraView: CameraView | null;
+	// Whether the opaque list reads `occlusion`, the view its preset drew the ambient occlusion
+	// into after beginFrame; both are the preset's to set.
+	occluded: boolean;
+	occlusion: uint32;
 	clusters: ClusterFrame;
 	// The light block as written: the caller's ambient and sun, then the clusters' fields, then
 	// the cookie spot's record and the matrix to its map.
@@ -436,6 +441,8 @@ export function createDrawing(
 		frameValues: new Array(FRAME_UNIFORM_LENGTH),
 		cameraPosition: null,
 		cameraView: null,
+		occluded: false,
+		occlusion: 0,
 		clusters: ClusterFrame.create(ClusterConfig.defaults()),
 		lightValues: new Array(LIGHT_UNIFORM_LENGTH),
 		cookie: NO_TEXTURE,
@@ -596,7 +603,7 @@ function writeEnvironment(renderer: Renderer): void {
 	renderer.frameValues[FRAME_ENV_SIN] = Math.sin(environment.rotation as float64) as float32;
 }
 
-function castError(error: ProgramError): RendererError {
+export function castError(error: ProgramError): RendererError {
 	return match (error) {
 		ProgramError.NotDrawn => RendererError.ProgramNotCast,
 		ProgramError.BlockShort => RendererError.CasterBlock,
@@ -966,8 +973,9 @@ export function beginFrame(
 		if (!context.hasTexture(cookie)) { return Result.err(RendererError.StaleCookie); }
 	}
 	const view: CameraView | null = renderer.cameraView;
-	if (records > 0 && view === null) { return Result.err(RendererError.ClusterViewUnset); }
-	if (records > 0 && view !== null && !viewMatches(view, camera)) {
+	const viewed: boolean = records > 0 || renderer.occluded;
+	if (viewed && view === null) { return Result.err(RendererError.ClusterViewUnset); }
+	if (viewed && view !== null && !viewMatches(view, camera)) {
 		return Result.err(RendererError.ClusterViewStale);
 	}
 	const cameraWritten: Result<int32, UniformError> =
@@ -996,6 +1004,7 @@ export function beginFrame(
 	renderer.frameValues[FRAME_EXPOSURE] = exposureMultiplier(renderer.exposure);
 	renderer.frameValues[FRAME_LINEAR] = renderer.linearOutput ? 1.0 : 0.0;
 	renderer.frameValues[FRAME_TONE_MODE] = renderer.toneMode as float32;
+	renderer.frameValues[FRAME_OCCLUDED] = renderer.occluded ? 1.0 : 0.0;
 	const eye: Vec3 | null = renderer.cameraPosition;
 	if (eye !== null) {
 		renderer.frameValues[FRAME_CAMERA_POSITION] = eye.x;
@@ -1009,6 +1018,7 @@ export function beginFrame(
 		renderer.lateFrameValues[i] = renderer.frameValues[i];
 	}
 	writeFog(renderer.lateFrameValues, null, 1.0);
+	renderer.lateFrameValues[FRAME_OCCLUDED] = 0.0;
 	renderer.lateFrameValues[FRAME_EXPOSURE] = 1.0;
 	renderer.lateFrameValues[FRAME_LINEAR] = 0.0;
 	renderer.lateFrameValues[FRAME_TONE_MODE] = ToneMode.Linear as float32;
@@ -1133,6 +1143,7 @@ function sceneTextureOf(renderer: Renderer): SceneTexture {
 		...shadows,
 		cookieView: drawable ? context.viewOf(cookie) : renderer.clearTexelView,
 		cookieSampler: drawable ? context.samplerOf(cookie) : renderer.blackCubeSampler,
+		occlusion: context.standIns.whiteView,
 	};
 	const environment: Environment | null = renderer.environment;
 	if (environment === null) {
@@ -1222,7 +1233,8 @@ export function drawPhase(
 	if (blended && renderer.softParticles && depthView == 0) {
 		stopOnMissingSceneDepth(phase);
 	}
-	const scene: SceneTexture = { ...sceneTextureOf(renderer), depthView: depthView };
+	let scene: SceneTexture = { ...sceneTextureOf(renderer), depthView: depthView };
+	if (renderer.occluded && phase == Phase.Opaque) { scene.occlusion = renderer.occlusion; }
 	const count: int32 = renderer.phaseCount(phase);
 	drawPassList(
 		renderer.context, renderer.listOf(phase).indices[0..count], renderer.listOf(phase).bins[0..count], items,

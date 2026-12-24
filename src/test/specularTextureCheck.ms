@@ -55,7 +55,7 @@ function litBindings(specular: Vec4f, texel: Vec3f): LitBindings {
 		clusterIndices: lights.clusterIndices,
 		frameParams: {
 			frame: vec4f(0.0, 1.0, 0.0, 0.0),
-			cameraPosition: vec4f(0.5, 0.0, 2.0, 1.0),
+			cameraPosition: vec4f(0.5, 0.0, 2.0, 0.0),
 		},
 		shadowParams: oneCascade(identity(), none(), identity(), none(), 1.0),
 		shadowMap: oneLayer(white()),
@@ -63,6 +63,7 @@ function litBindings(specular: Vec4f, texel: Vec3f): LitBindings {
 		cubeShadowMap: oneLayer(white()),
 		shadowDepthMap: { width: 0, height: 0, layers: 0, texels: [] },
 		cookieTexture: { width: 0, height: 0, texels: [] },
+		ambientOcclusion: { width: 0, height: 0, texels: [] },
 		baseTexture: white(),
 		baseSampler: { nearest: true },
 		backTexture: white(),

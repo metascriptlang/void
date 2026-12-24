@@ -20,6 +20,7 @@ export {
 	setSky,
 	setBloom,
 	setFxaa,
+	setScalableAo,
 	setEffects,
 	writeEffect,
 	setOutlineBlend,
