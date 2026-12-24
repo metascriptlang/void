@@ -9,9 +9,7 @@ import {
 	Vec4f,
 	abs,
 	binding,
-	builtin,
 	clamp,
-	discard,
 	dot,
 	floor,
 	location,
@@ -25,17 +23,8 @@ import {
 	vec3i,
 	vec4f,
 } from "../shader/std";
-import {
-	PARTICLE_CORNERS,
-	ParticleAttributes,
-	ParticleBindings,
-	ParticleKey,
-	VertexBindings,
-	saturated,
-	toneMapped,
-} from "./shader3d";
+import { saturated } from "./shader3d";
 import { OUTLINE_OFFSETS, PostInput } from "./post3d";
-import { PixelArtOutput } from "./pixelArt3d/output";
 
 export { PixelArtOutput } from "./pixelArt3d/output";
 export { toonPointLightAt, toonShade } from "./pixelArt3d/toon";
@@ -62,17 +51,12 @@ export {
 	pixelArtBillboardVs,
 	pixelArtBillboardFs,
 } from "./pixelArt3d/billboard";
-
-export struct PixelArtParticleVaryings {
-	particleColor: Vec4f;
-	depth01: float32;
-	@builtin(position) clip: Vec4f;
-}
-
-export struct PixelArtParticleFragmentInput {
-	particleColor: Vec4f;
-	depth01: float32;
-}
+export {
+	PixelArtParticleVaryings,
+	PixelArtParticleFragmentInput,
+	pixelArtParticleVs,
+	pixelArtParticleFs,
+} from "./pixelArt3d/particle";
 
 export struct PostParams {
 	edge: Vec4f;
@@ -100,37 +84,6 @@ export struct BlitBindings {
 	@binding(0) blitParams: BlitParams;
 	@binding(0) sceneTexture: Texture2d;
 	@binding(1) coverageTexture: Texture2d;
-}
-
-export function pixelArtParticleVs(
-	input: ParticleAttributes, b: VertexBindings,
-): PixelArtParticleVaryings {
-	const corner = PARTICLE_CORNERS[input.index % 6];
-	const right = b.vertexParams.cameraRight.xyz;
-	const up = b.vertexParams.cameraUp.xyz;
-	const world = input.root.xyz + right * (corner.x * input.root.w) +
-		up * (corner.y * input.root.w);
-	const clip = b.vertexParams.viewProj * vec4f(world, 1.0);
-	return { particleColor: input.color, depth01: clip.z, clip: clip };
-}
-
-export function pixelArtParticleFs(
-	input: PixelArtParticleFragmentInput,
-	b: ParticleBindings,
-	key: ParticleKey,
-): PixelArtOutput {
-	let color = input.particleColor;
-	if (key.cutout) {
-		if (color.a < 0.5) {
-			discard();
-		}
-		color = vec4f(color.rgb, 0.0);
-	}
-	return {
-		color: vec4f(toneMapped(color.rgb, b.frameParams.frame), color.a),
-		normal: vec4f(0.5, 1.0, 0.5, input.depth01),
-		coverage: vec4f(1.0),
-	};
 }
 
 function postNormalAt(b: PostBindings, p: Vec2i, size: Vec2i): Vec4f {
