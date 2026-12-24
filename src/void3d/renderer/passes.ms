@@ -194,20 +194,17 @@ export function drawDecals(
 ): void {
 	if (renderer.closed) { stopOnClosed("drawDecals"); }
 	if (!isDecalPhase(phase)) {
-		console.log(`void3d: drawDecals(${phase.toString()}); drawPhase draws that list`);
-		unreachable;
+		stop(`drawDecals(${phase.toString()}); drawPhase draws that list`);
 	}
 	const linear: boolean = phase == Phase.Decal && renderer.linearOutput;
 	if ((targets.color0 == PixelFormat.Rgba16f) != linear) {
 		if (phase == Phase.Decal) { stopOnColourSpace(renderer, targets); }
-		console.log(`void3d: drawDecals(DecalAfterToneMap) into a ${targets.color0.toString()} ` +
+		stop(`drawDecals(DecalAfterToneMap) into a ${targets.color0.toString()} ` +
 			"target; the tone-mapped colour is encoded");
-		unreachable;
 	}
 	if (targets.depth != PixelFormat.None) {
-		console.log("void3d: drawDecals into a pass with a depth attachment; the scene depth is " +
+		stop("drawDecals into a pass with a depth attachment; the scene depth is " +
 			"the texture the decals read");
-		unreachable;
 	}
 	const scene: SceneTexture = {
 		...sceneTextureOf(renderer), depthView: depthView, depthSampler: depthSampler,

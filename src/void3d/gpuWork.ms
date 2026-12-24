@@ -4,6 +4,7 @@
 // inputs.
 
 import { identity } from "../math/math3d";
+import { stop } from "./stop";
 import { DrawItem, localBounds } from "./draw";
 import { MeshData } from "./meshData";
 import { CullRun, CullWork, InputSlot, MeshInput, meshInputOf } from "./gpuCull";
@@ -64,8 +65,7 @@ export function meshInputOfItem(
 ): MeshInput {
 	const data: Readonly<MeshData> = meshes[item.mesh.index];
 	if (!data.isIndexed()) {
-		console.log(`void3d: mesh ${item.mesh.index} has no indices; an indirect draw is indexed`);
-		unreachable;
+		stop(`mesh ${item.mesh.index} has no indices; an indirect draw is indexed`);
 	}
 	const range = item.range;
 	const first: int32 = range === null ? 0 : range.base;

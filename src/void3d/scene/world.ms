@@ -1,4 +1,5 @@
 import { Vec3, Mat4, multiplyAffine, inverseAffine } from "../../math/math3d";
+import { stop } from "../stop";
 import { Bounds3D, addBounds, transformed } from "../bounds";
 import { NodeFlag, NO_NODE_3D, NodeKind, NodeId3D, toMatrix } from "./node";
 import { ItemWrite, MeshInstance } from "./tables";
@@ -114,8 +115,7 @@ function followedWorld(scene: Scene3D, index: int32, local: Mat4): Mat4 {
 function syncFollower(scene: Scene3D, k: int32): int32 {
 	if (scene.follows[k].pass == scene.followPass) { return 0; }
 	if (scene.follows[k].visiting) {
-		console.log("void3d: syncWorld found followers whose targets follow each other");
-		unreachable;
+		stop("syncWorld found followers whose targets follow each other");
 	}
 	const node: int32 = scene.follows[k].node;
 	if (!connectedRow(scene, node)) { return 0; }

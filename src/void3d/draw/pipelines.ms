@@ -147,9 +147,6 @@ export function pipelineOf(
 export function appProgramOf(material: Material, key: ProgramKey): int32 {
 	const family = familyOf(material.appFamily);
 	const program: int32 = family.programFor(programRow(key));
-	if (program < 0) {
-		console.log(`void3d: appMaterial ${family.name} has no program for ${key.describe()}`);
-		unreachable;
-	}
+	if (program < 0) { stop(`appMaterial ${family.name} has no program for ${key.describe()}`); }
 	return program;
 }
