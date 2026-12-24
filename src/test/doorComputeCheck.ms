@@ -17,6 +17,7 @@ when (voidDummy || (windows && !voidVulkan)) {
 		doorCopyBuffer,
 		doorMakeBuffer,
 		doorMakeBufferOf,
+		doorMakeHalfImage,
 		doorPassState,
 		doorReadBuffer,
 		doorSetup,
@@ -25,6 +26,7 @@ when (voidDummy || (windows && !voidVulkan)) {
 		doorUpdateBufferRangeOf,
 		doorValid,
 	} from "../gpu/doorGpu.ms";
+	import { doorTakeLingeringComputePass } from "../gpu/doorGpu/frame";
 	import {
 		applyComputeBindings,
 		applyComputePipeline,
@@ -365,6 +367,16 @@ when (voidDummy || (windows && !voidVulkan)) {
 		endComputePass();
 		doorShutdown();
 		assert doorValid() == 0;
+	}
+
+	test "a half-float image is written after the compute pass the last dispatches left open" {
+		openDoor();
+		beginComputePass();
+		endComputePass();
+		const halves: Vec<uint16> = [0, 0, 0, 0];
+		assert doorMakeHalfImage(halves, 1, 1) != 0;
+		assert doorTakeLingeringComputePass().id == 0;
+		doorShutdown();
 	}
 
 	test "a dispatch writes a storage buffer bound at an offset and leaves the bytes before it" {
