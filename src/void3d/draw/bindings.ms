@@ -32,7 +32,7 @@ import {
 	makeTextureView,
 	textureSlotMask as doorTextureSlotMask,
 } from "../../gpu/door";
-import { Texture } from "../../gpu/texture";
+import { Texture, markSeen } from "../../gpu/texture";
 import { TextureId } from "../texture";
 import {
 	BINDING_VERTEX_BUFFER as GPU3D_BINDING_VERTEX_BUFFER,
@@ -257,8 +257,9 @@ function viewAt(this context: DrawContext, index: int32): uint32 {
 	const target: RenderTarget | null = context.textureTargets[index];
 	if (target !== null) { return target.asTexture(); }
 	const owner: Texture | null = context.textures[index].texture;
-	if (owner !== null) { return owner.view; }
-	return 0;
+	if (owner === null) { return 0; }
+	owner.markSeen();
+	return owner.view;
 }
 
 function stopOnFeedbackTarget(index: int32): void {

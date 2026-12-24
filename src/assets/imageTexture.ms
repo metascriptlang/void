@@ -13,7 +13,7 @@ import {
 import { PixelFormat } from "../gpu/door";
 import { blockFormatOn } from "../gpu/doorGpu.ms";
 import { hasDevice, longestTextureSide } from "../gpu/feature";
-import { BlockFormat, BlockImage } from "./ktx2";
+import { BlockFormat, BlockImage, chainBytes, isWholeBlocks } from "./ktx2";
 import { FloatPixels } from "./imageTypes";
 import { encodedHalves } from "./hdrHalf";
 import { shrunkHalves } from "./shrink";
@@ -134,10 +134,14 @@ const CLEAR_TEXEL: uint32[] = [0];
 // of 8 bits is the same in both.
 export enum ImageLevels { One, Colours, Data, Linear }
 
-class DrawnImage {
+export class DrawnImage {
 	levels: ImageLevels;
 	texture: Texture;
 	clear: boolean = true;
+	// The small levels of a block image large enough to go without the others, and whether it does
+	// (textureBudget.ms).
+	tail: BlockImage | null = null;
+	coarse: boolean = false;
 
 	constructor(levels: ImageLevels, texture: Texture) {
 		this.levels = levels;
@@ -147,7 +151,7 @@ class DrawnImage {
 
 // Beside the entries, not in them: a texture's realloc captures its entry, so the entry may not reach
 // the texture (loader/load.ms says the same of its listeners).
-const drawnOf: Map<ImageEntry, DrawnImage[]> = new Map<ImageEntry, DrawnImage[]>();
+export const drawnOf: Map<ImageEntry, DrawnImage[]> = new Map<ImageEntry, DrawnImage[]>();
 
 dropDrawnWith((entry: ImageEntry): void => {
 	const known = drawnOf.get(entry);
@@ -200,12 +204,50 @@ function drawnImage(entry: ImageEntry, asked: ImageLevels): DrawnImage {
 	return made;
 }
 
+// The levels no longer than this stay in memory, so a texture can go down to them at once.
+const TAIL_SIDE: int32 = 64;
+
+function tailOf(image: BlockImage): BlockImage | null {
+	const { format, width, height, levels } = image;
+	let from: int32 = 0;
+	while (from < levels - 1 && Math.max(width >> from, height >> from) > TAIL_SIDE) { from++; }
+	while (from > 0 && !isWholeBlocks(width >> from, height >> from)) { from--; }
+	if (from == 0) { return null; }
+	const finer: int32 = chainBytes(format, { width, height, levels: from, scheme: 0 });
+	return {
+		format, width: width >> from, height: height >> from, levels: levels - from,
+		blocks: image.blocks.slice(finer),
+	};
+}
+
+// `drawn` with the small levels of its image alone, at its full size to whoever measures it.
+export function dropToTail(drawn: DrawnImage): void {
+	const tail = drawn.tail;
+	if (tail === null) { return; }
+	const texture = drawn.texture;
+	texture.resize(texture.width, texture.height);
+	drawn.coarse = texture.uploadBlocks(tail.blocks, tail.levels, pixelFormat(tail.format),
+		{ width: tail.width, height: tail.height }).ok;
+}
+
+// Every level again, from the contents `entry` has just loaded once more.
+export function fillAgain(entry: ImageEntry, drawn: DrawnImage): void {
+	drawn.texture.resize(entry.width, entry.height);
+	const filled = fill(entry, drawn.levels, drawn.texture);
+	if (!filled.ok) { stopOnRefusedRecopy(entry, filled.error); }
+}
+
 // Uploads the entry's image, or one clear texel while it has none to give.
 function fill(entry: ImageEntry, levels: ImageLevels, owner: Texture): Result<int32, TextureError> {
 	const ready = entry.loadState() == LoadState.Ready && blocksRefusal(entry) === null;
 	if (ready && !entry.hasContents()) { entry.loadAgain((): void => { takeImage(entry); }); }
 	const clear = !ready || !entry.hasContents();
-	for (const drawn of drawnOf.get(entry) ?? []) { if (drawn.levels == levels) { drawn.clear = clear; } }
+	for (const drawn of drawnOf.get(entry) ?? []) {
+		if (drawn.levels != levels) { continue; }
+		drawn.clear = clear;
+		drawn.coarse = false;
+		drawn.tail = !clear && entry.blocks !== null ? tailOf(entry.blocks) : null;
+	}
 	if (clear) {
 		owner.width = 1;
 		owner.height = 1;

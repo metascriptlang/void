@@ -1,7 +1,7 @@
 import { contextGeneration } from "../../gpu/door";
 import { FilterMode, Wrap } from "../../gpu/state";
 import { hasDevice } from "../../gpu/feature";
-import { Texture, TextureError, TextureSize, sizeOnDevice } from "../../gpu/texture";
+import { Texture, TextureError, TextureSize, markSeen, sizeOnDevice } from "../../gpu/texture";
 import { LoadState } from "../../loader/load";
 import { ImageEntry, holdImage } from "../../assets/imageLoad";
 import { ImageLevels, textureOf } from "../../assets/imageTexture";
@@ -105,6 +105,7 @@ export function takeImage(
 		sampler: sampler,
 		samplerGeneration: contextGeneration(),
 	};
+	texture.markSeen();
 	if (texture.levelsUndrawn) { context.undrawnMips.push(index); }
 	return Result.ok(true);
 }

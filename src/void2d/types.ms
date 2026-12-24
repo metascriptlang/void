@@ -3,7 +3,7 @@
 
 import { sinf, cosf } from "../math/mat4";
 import { Mat4, identity } from "../math/math3d";
-import { Texture } from "../gpu/texture";
+import { KEPT_WHOLE, Texture } from "../gpu/texture";
 import { RenderTarget } from "../gpu/target";
 import { Color, rgba } from "./color";
 export { Color, rgba } from "./color";
@@ -147,6 +147,7 @@ export function currentView(this source: TextureSource): uint32 {
 	if (target !== null) { return target.asTexture(); }
 	const texture: Texture | null = source.texture;
 	if (texture === null) { return 0; }
+	texture.seen = KEPT_WHOLE;
 	const view: uint32 = texture.currentView();
 	return view != 0 ? view : STALE_VIEW;
 }

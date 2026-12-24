@@ -15,6 +15,7 @@ import {
 	imageAlive,
 	viewAlive,
 	contextGeneration,
+	frameIndex,
 } from "./door";
 import { blockFormatOn } from "./doorGpu/deviceFormats";
 import { blockImageBytes, fullMipChain, mipSide } from "./doorGpu/textureBytes";
@@ -44,6 +45,17 @@ export interface Texture {
 	realloc: Owned<(texture: Texture) => void> | null;
 	// Its image has room for levels the caller has still to draw (void3d/mipGeneration.ms).
 	levelsUndrawn: boolean;
+	// The last frame a 3D draw read it, UNSEEN before one, or KEPT_WHOLE (assets/textureBudget.ms).
+	seen: int32;
+}
+
+export const UNSEEN: int32 = -1;
+export const KEPT_WHOLE: int32 = 0x7FFFFFFF;
+
+// h3d.mat.Texture.markVisible, for a reader that asks for the view every frame it draws.
+export function markSeen(this texture: Texture): void {
+	const frame = frameIndex() as int32;
+	if (texture.seen < frame) { texture.seen = frame; }
 }
 
 export function create(
@@ -64,6 +76,7 @@ export function create(
 		closed: false,
 		realloc: realloc,
 		levelsUndrawn: false,
+		seen: UNSEEN,
 	};
 }
 
@@ -144,6 +157,7 @@ export function adopt(
 		closed: false,
 		realloc: null,
 		levelsUndrawn: false,
+		seen: UNSEEN,
 	};
 }
 
@@ -245,16 +259,19 @@ export function uploadMips(
 	return texture.viewMade(image);
 }
 
-// A compressed image, as makeBlockImage takes it; `levels` is any count up to the full chain.
+// A compressed image, as makeBlockImage takes it; `levels` is any count up to the full chain. `size`
+// is level 0's, the texture's own unless some finer levels are left out.
 export function uploadBlocks(
 	this texture: Texture, blocks: Readonly<Span<uint8>>, levels: int32, format: PixelFormat,
+	size: TextureSize = { width: texture.width, height: texture.height },
 ): Result<int32, TextureError> {
 	if (!blockFormatOn(format)) { return Result.err(TextureError.FormatNotSupported); }
-	if ((blocks.length as int64) != blockImageBytes(format, texture.width, texture.height, levels)) {
+	if ((blocks.length as int64) != blockImageBytes(format, size.width, size.height, levels)) {
 		return Result.err(TextureError.BadSize);
 	}
 	requireVacant(texture, "uploadBlocks");
-	const made: Result<int32, TextureError> = texture.viewMade(makeBlockImage(blocks, texture.width, texture.height, levels, format));
+	const made: Result<int32, TextureError> = texture.viewMade(
+		makeBlockImage(blocks, size.width, size.height, levels, format));
 	if (made.ok) { texture.format = format; }
 	return made;
 }
@@ -336,6 +353,7 @@ export function currentView(this texture: Texture): uint32 {
 }
 
 export function asView(this texture: Texture): uint32 {
+	texture.seen = KEPT_WHOLE;
 	const current: uint32 = texture.currentView();
 	if (current != 0) { return current; }
 	const realloc = texture.realloc;
