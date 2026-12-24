@@ -146,11 +146,22 @@ METALLIB=src/shader/metallib
 # A blob's name does not say which fxc made it, and a stage that has one is not compiled again: after
 # changing the Kit here, delete src/shader/dxbc and print it anew.
 FXC="${FXC-/c/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64/fxc.exe}"
+# fxc and xcrun compile the missing blobs in this many processes, each about 100 s of printing before
+# its first; worth it past some 100 blobs.
+PRINT_JOBS="${PRINT_JOBS:-1}"
 irModules() {
 	rm -rf "$IR"
 	fxc=()
 	if [ -n "$FXC" ] && [ -x "$FXC" ]; then
 		fxc=(--fxc "$(cygpath -m "$FXC" 2>/dev/null || echo "$FXC")")
+	fi
+	if [ "$PRINT_JOBS" -gt 1 ]; then
+		"${MSC:-msc}" build --release tools/irPrograms.ms --output=out/irShare.exe > "$SCRATCH/ir.log" 2>&1 ||
+			{ cat "$SCRATCH/ir.log"; echo "irPrograms does not build"; exit 1; }
+		for ((k = 0; k < PRINT_JOBS; k++)); do
+			out/irShare.exe "$IR" "$DXBC" "$METALLIB" "${fxc[@]}" --share "$k/$PRINT_JOBS" > "$SCRATCH/share$k.log" 2>&1 &
+		done
+		wait
 	fi
 	"${MSC:-msc}" run --release tools/irPrograms.ms -- "$IR" "$DXBC" "$METALLIB" "${fxc[@]}" > "$SCRATCH/ir.log" 2>&1 ||
 		{ cat "$SCRATCH/ir.log"; echo "irPrograms failed"; exit 1; }

@@ -1,5 +1,5 @@
 // Usage: msc run tools/irPrograms.ms -- <out dir> <dxbc cache dir> <metallib cache dir>
-//   [--fxc <fxc path>]
+//   [--fxc <fxc path>] [--share <k>/<n>]
 
 import { Buffer } from "std/core/buffer";
 import { sha256 } from "std/crypto/sha256";
@@ -21,8 +21,8 @@ import {
 	wordsBase64,
 } from "../src/shader/descriptor";
 import { ROW_ABSENT, ROW_READS_INSTANCE_INDEX, ROW_READS_VERTEX_INDEX } from "../src/shader/moduleTable";
-import { dxbcStage } from "../src/shader/dxbcCache";
-import { metalFlags, metallibStage } from "../src/shader/metallibCache";
+import { dxbcKey, dxbcStage } from "../src/shader/dxbcCache";
+import { metalFlags, metallibKey, metallibStage } from "../src/shader/metallibCache";
 import { irFromText } from "../src/shader/irText";
 import { linkedProgram } from "../src/shader/link";
 import { programEffects } from "../src/void3d/programEffects";
@@ -325,13 +325,27 @@ class Counts {
 	printed: int32 = 0;
 }
 
+// One of `shares` processes that compile the missing blobs of a print side by side, each the keys of
+// its own share and nothing else; the print that follows them finds the blobs and writes the modules.
+let share: int32 = 0;
+let shares: int32 = 1;
+
+function inShare(key: string): boolean {
+	if (shares == 1) { return true; }
+	let sum: int32 = 0;
+	for (let i = 0; i < 8; i++) { sum += key.charCodeAt(i) as int32; }
+	return sum % shares == share;
+}
+
 function keep(path: string, text: string): void {
+	if (shares > 1) { return; }
 	if (!writeFile(path, text).ok) { fail("cannot write " + path); }
 }
 
 let stages: string = "out/irPrograms";
 
 function keepStage(name: string, language: string, words: uint32[], code: string): void {
+	if (shares > 1) { return; }
 	const path = `${stages}/${name}`;
 	if (language != "spirv") { keep(path, code); return; }
 	if (!writeFileBytes(path, spirvFile(words)).ok) { fail("cannot write " + path); }
@@ -408,6 +422,7 @@ function bytecodeOf(
 	entry: string,
 	what: string,
 ): string {
+	if (!inShare(dxbcKey(profile, entry, code))) { return "[]"; }
 	const stage = dxbcStage(dxbc.cache, dxbc.fresh, dxbc.fxc, profile, entry, code);
 	if (stage.error != "") { fail(what + ": " + stage.error); }
 	const key = stage.key;
@@ -438,6 +453,7 @@ function metallibOf(
 	entry: string,
 	what: string,
 ): string {
+	if (!inShare(metallibKey(language, entry, code))) { return "[]"; }
 	const stage = metallibStage(m.cache, m.fresh, language, entry, code);
 	if (stage.error != "") { fail(what + ": " + stage.error); }
 	if (stage.path == "") {
@@ -857,13 +873,19 @@ function main(): void {
 		} else if (args[i] == "--stages" && i + 1 < args.length) {
 			i++;
 			stages = args[i];
+		} else if (args[i] == "--share" && i + 1 < args.length) {
+			i++;
+			const parts = args[i].split("/");
+			share = parseInt(parts[0]) as int32;
+			shares = parts.length == 2 ? parseInt(parts[1]) as int32 : 0;
+			if (shares < 1 || share < 0 || share >= shares) { fail("--share takes <k>/<n>, k from 0 to n - 1"); }
 		} else if (args[i] != "--") {
 			dirs.push(args[i]);
 		}
 	}
 	if (dirs.length != 3) {
 		fail("usage: irPrograms <out dir> <dxbc cache dir> <metallib cache dir> " +
-			"[--fxc <fxc path>] [--stages <dir for each printed stage>]");
+			"[--fxc <fxc path>] [--stages <dir for each printed stage>] [--share <k>/<n>]");
 	}
 	const out = dirs[0];
 	dxbc.cache = dirs[1];

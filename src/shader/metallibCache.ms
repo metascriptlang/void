@@ -50,6 +50,10 @@ function xcrunMetal(sdk: string, args: string[]): string {
 	return failed == "" ? "" : "xcrun " + args.join(" ") + " refused: " + failed;
 }
 
+export function metallibKey(language: string, entry: string, code: string): string {
+	return sha256((metalFlags(language).join(" ") + " " + entry + "\n" + code).asBytes()).toHex();
+}
+
 export function metallibStage(
 	cache: string,
 	fresh: string,
@@ -59,7 +63,7 @@ export function metallibStage(
 ): StageBlob {
 	const flags = metalFlags(language);
 	const sdk = flags[0];
-	const key = sha256((flags.join(" ") + " " + entry + "\n" + code).asBytes()).toHex();
+	const key = metallibKey(language, entry, code);
 	const stage = heldBlob(key, ".metallib", [cache, fresh]);
 	if (stage.path != "") { return stage; }
 	if (!hasMetalSdk(sdk)) {
