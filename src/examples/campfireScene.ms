@@ -47,8 +47,8 @@ import {
 	reserveUniforms,
 	writeUniforms,
 } from "../void3d/draw";
-import { LowResView, ViewError } from "../void3d/blit";
-import { setCameraView } from "../void3d/renderer";
+import { LowResView } from "../void3d/blit";
+import { Renderer, setCameraView } from "../void3d/renderer";
 import { Bounds3D } from "../void3d/bounds";
 import {
 	PixelArtRenderer,
@@ -125,13 +125,7 @@ import {
 	syncMeshFrame,
 	addBakedFrames,
 } from "../void3d/animation";
-import {
-	Camera3D,
-	ProjectionKind,
-	CameraView,
-	CameraError,
-	CAMERA_BLOCK_LENGTH,
-} from "../void3d/camera";
+import { Camera3D, ProjectionKind, CameraView, CAMERA_BLOCK_LENGTH } from "../void3d/camera";
 import { Ray } from "../void3d/ray";
 import { PickHit, PickError, pickNearest } from "../void3d/pick";
 import {
@@ -226,6 +220,7 @@ const LOOK_RESTORED_AT: int32 = 15;
 // material, one for the ground's own lit material when it is greyed, and a billboard block each
 // for the grass and the flame.
 const MATERIAL_POOL_LENGTH: int32 = 2 * MATERIAL_UNIFORM_LENGTH + 2 * BILLBOARD_UNIFORM_LENGTH;
+
 export enum CampfireError {
 	SetupRefused,
 	ViewRefused,
@@ -363,24 +358,8 @@ let grass: Billboards = Billboards.unmade();
 let flame: Billboards = Billboards.unmade();
 let frameIndex: int32 = 0;
 let randomState: uint64 = 88172645463325252;
-let shownView: CameraView = {
-	eye: vec3(0.0, 0.0, 0.0),
-	basis: {
-		right: vec3(0.0, 0.0, 0.0),
-		up: vec3(0.0, 0.0, 0.0),
-		forward: vec3(0.0, 0.0, 0.0),
-	},
-	viewProj: identity(),
-	inverseViewProj: identity(),
-	remainderX: 0.0,
-	remainderY: 0.0,
-	texelWidth: 0,
-	texelHeight: 0,
-	projectionX: 0.0,
-	projectionY: 0.0,
-	nearPlane: 0.0,
-};
-let shownBlit: LowResView = { width: 0, height: 0, scale: 0, offsetX: 0.0, offsetY: 0.0 };
+let shownView: CameraView = { viewProj: identity(), inverseViewProj: identity() };
+let shownBlit: LowResView = {};
 let shownHeight: int32 = 0;
 
 function snowState(): EmitterState {
@@ -453,10 +432,6 @@ function nextRandom(): float32 {
 	const high: uint64 = randomState >> 40;
 	const sample: float32 = high as float32;
 	return sample / RANDOM_RANGE;
-}
-
-function absolute(value: float32): float32 {
-	return value < 0.0 ? -value : value;
 }
 
 function stone(
@@ -600,7 +575,7 @@ function insideStone(x: float32, z: float32): boolean {
 	for (const block of STONES) {
 		const halfX: float32 = block.size.x * 0.5 + 0.15;
 		const halfZ: float32 = block.size.z * 0.5 + 0.15;
-		if (absolute(x - block.base.x) < halfX && absolute(z - block.base.z) < halfZ) {
+		if (Math.abs(x - block.base.x) < halfX && Math.abs(z - block.base.z) < halfZ) {
 			return true;
 		}
 	}
@@ -777,7 +752,8 @@ function flameAtlas(): Atlas {
 			if (halfWidth < 0.5) { continue; }
 			const center: float32 = 8.0 + sway * rise * rise * 3.0;
 			for (let x = 0; x < FLAME_CELL_WIDTH; x++) {
-				const spread: float32 = absolute((x as float32) + 0.5 - center) / halfWidth;
+				const off: float32 = (x as float32) + 0.5 - center;
+				const spread: float32 = (Math.abs(off) as float32) / halfWidth;
 				if (spread >= 1.0) { continue; }
 				atlas.put(cellLeft + x, y, flameTexel(spread, rise));
 			}
@@ -1231,12 +1207,11 @@ export function configureCampfireLookSchedule(on: boolean): void {
 	lookScheduleWanted = on;
 }
 
-// Everything this file owns is re-made from its CPU copies — billboard instances back into
-// buffers, the kept pixels back into textures, the sampler afresh — and the re-made
-// handles are written back into the external meshes and materials that hold them. Nothing
-// re-rolls the RNG: the grass and the textures were generated once, and a rebuild replays
-// data, not chance.
-function forceRebuild(): void {
+// The billboards are re-made from their CPU copies — instances back into buffers, the kept
+// pixels back into textures, the sampler afresh — and the re-made handles are written back into
+// the external meshes and materials that hold them. Nothing re-rolls the RNG: the grass and the
+// textures were generated once, and a rebuild replays data, not chance.
+function rebuildBillboards(): void {
 	grass.destroyHandles();
 	flame.destroyHandles();
 	pointSampler = pointSampler.released();
@@ -1245,18 +1220,21 @@ function forceRebuild(): void {
 	pointSampler = Sampler.create(FilterMode.Nearest, Wrap.Clamp);
 	grass.rebind();
 	flame.rebind();
+}
+
+function loseHandles(ref mesh: GpuMesh): void {
+	if (mesh.vertexBuffer != 0) { destroyBuffer(mesh.vertexBuffer); }
+	if (mesh.indexBuffer != 0) { destroyBuffer(mesh.indexBuffer); }
+	if (mesh.isStream() && mesh.instanceBuffer != 0) { destroyBuffer(mesh.instanceBuffer); }
+	mesh.generation = 0;
+}
+
+function rebuildWhenAsked(frame: int32): void {
+	if (frame != rebuildAtFrame) { return; }
+	rebuildBillboards();
 	for (let i = 0; i < (context.meshes.length as int32); i++) {
 		if (context.meshes[i].generation != EXTERNAL_GENERATION) {
-			if (context.meshes[i].vertexBuffer != 0) {
-				destroyBuffer(context.meshes[i].vertexBuffer);
-			}
-			if (context.meshes[i].indexBuffer != 0) {
-				destroyBuffer(context.meshes[i].indexBuffer);
-			}
-			if (context.meshes[i].isStream() && context.meshes[i].instanceBuffer != 0) {
-				destroyBuffer(context.meshes[i].instanceBuffer);
-			}
-			context.meshes[i].generation = 0;
+			loseHandles(context.meshes[i]);
 		}
 	}
 	rebuildMeshes(context);
@@ -1349,6 +1327,8 @@ export function initCampfire(): void {
 	applySettings();
 }
 
+function sceneIsReady(): boolean { return campfireReady; }
+
 // Everything a frame moves in the scene before it is drawn, whichever preset draws it.
 function stepScene(): Result<void, CampfireError> {
 	flicker(frameIndex);
@@ -1369,21 +1349,10 @@ function stepScene(): Result<void, CampfireError> {
 	return Result.ok(null);
 }
 
-function advanceClocks(): void {
-	if (!advanceAnimations()) { return; }
-	frameIndex = frameIndex + 1;
-	if (frameIndex == rebuildAtFrame) { forceRebuild(); }
-}
-
-// The campfire through the forward preset, one texel per framebuffer pixel. The preset has no
-// sub-pixel blit offset, so a snapped camera stays on the pixel grid.
-function frameForward(share: FrameShare): Result<int32, CampfireError> {
-	if (!campfireReady) { return Result.err(CampfireError.SetupRefused); }
-	const width: int32 = fbWidth();
-	const height: int32 = fbHeight();
-	const shortSide: float32 = Math.min(width, height) as float32;
+function campfireCamera(texelWidth: int32, texelHeight: int32, frame: int32): Camera3D {
+	const shortSide: float32 = Math.min(texelWidth, texelHeight) as float32;
 	const worldPerTexel: float32 = UNITS_ON_SHORT_SIDE / shortSide;
-	const centred: Camera3D = {
+	let camera: Camera3D = {
 		position: vec3(0.0, 0.0, 0.0),
 		yaw: CAMERA_YAW,
 		pitch: CAMERA_PITCH,
@@ -1393,39 +1362,116 @@ function frameForward(share: FrameShare): Result<int32, CampfireError> {
 		nearPlane: -50.0,
 		farPlane: 50.0,
 	};
-	const slide: float32 = panTexelsPerFrame * (frameIndex as float32) * worldPerTexel;
-	const camera: Camera3D = { ...centred, position: centred.basisOf().right.scaled(slide) };
-	const resolved: Result<CameraView, CameraError> = camera.resolve(width, height);
+	const slide: float32 = panTexelsPerFrame * (frame as float32) * worldPerTexel;
+	camera.position = camera.basisOf().right.scaled(slide);
+	return camera;
+}
+
+function keepShown(view: CameraView, blit: LowResView, framebufferHeight: int32): void {
+	shownView = view;
+	shownBlit = blit;
+	shownHeight = framebufferHeight;
+}
+
+function refused(error: CampfireError, what: string, why: string): CampfireError {
+	return reported(error, `${what} was refused, ${why}`);
+}
+
+function lookThrough(core: Renderer, view: CameraView): void {
+	view.writeCameraBlock(cameraParams);
+	setCameraView(core, view);
+}
+
+function finishFrame(): void {
+	if (!advanceAnimations()) { return; }
+	frameIndex = frameIndex + 1;
+	rebuildWhenAsked(frameIndex);
+}
+
+// The campfire through the forward preset, one texel per framebuffer pixel. The preset has no
+// sub-pixel blit offset, so a snapped camera stays on the pixel grid.
+function frameForward(share: FrameShare): Result<int32, CampfireError> {
+	const width: int32 = fbWidth();
+	const height: int32 = fbHeight();
+	const resolved = campfireCamera(width, height, frameIndex).resolve(width, height);
 	if (!resolved.ok) {
-		console.log(`campfire: the camera was refused, ${resolved.error.toString()}`);
-		return Result.err(CampfireError.CameraRefused);
+		const why = resolved.error.toString();
+		return Result.err(refused(CampfireError.CameraRefused, "the camera", why));
 	}
-	resolved.value.writeCameraBlock(cameraParams);
-	setCameraView(forward.core, resolved.value);
+	lookThrough(forward.core, resolved.value);
 	try stepScene();
 	const rendered: Result<int32, ForwardError> = share == FrameShare.Alone ?
 		renderForwardFrame(forward, sceneItems, cameraParams, lightParams, width, height) :
 		prepareForwardFrame(forward, sceneItems, cameraParams, lightParams, width, height);
 	if (!rendered.ok) {
-		console.log(`campfire: the forward frame was refused, ${rendered.error.toString()}`);
-		return Result.err(CampfireError.ForwardFrameRefused);
+		const why = rendered.error.toString();
+		return Result.err(refused(CampfireError.ForwardFrameRefused, "the forward frame", why));
 	}
-	shownView = resolved.value;
-	shownBlit = { width: width, height: height, scale: 1, offsetX: 0.0, offsetY: 0.0 };
-	shownHeight = height;
-	advanceClocks();
+	keepShown(
+		resolved.value,
+		{ width: width, height: height, scale: 1, offsetX: 0.0, offsetY: 0.0 },
+		height,
+	);
+	finishFrame();
 	return Result.ok(rendered.value);
 }
 
+// The low-res target's size does not depend on the camera, so the view is made twice: once
+// to learn the texel grid the camera snaps to, and once with the remainder that snap left.
+function framePixelArt(share: FrameShare): Result<int32, CampfireError> {
+	const width: int32 = fbWidth();
+	const height: int32 = fbHeight();
+	const noRemainder: float32 = 0.0;
+	const grid = renderer.viewFor(width, height, noRemainder, noRemainder);
+	if (!grid.ok) {
+		const why = grid.error.toString();
+		return Result.err(refused(CampfireError.ViewRefused, "the low-res view", why));
+	}
+	const texelWidth: int32 = grid.value.width;
+	const texelHeight: int32 = grid.value.height;
+	const resolved =
+		campfireCamera(texelWidth, texelHeight, frameIndex).resolve(texelWidth, texelHeight);
+	if (!resolved.ok) {
+		const why = resolved.error.toString();
+		return Result.err(refused(CampfireError.CameraRefused, "the camera", why));
+	}
+	const viewed = renderer.viewFor(
+		width,
+		height,
+		resolved.value.remainderX,
+		resolved.value.remainderY,
+	);
+	if (!viewed.ok) {
+		const why = viewed.error.toString();
+		return Result.err(refused(CampfireError.ViewRefused, "the remainder view", why));
+	}
+	lookThrough(renderer.core, resolved.value);
+	try stepScene();
+	applyLookSchedule(frameIndex);
+	const rendered: Result<int32, PixelArtError> = share == FrameShare.Alone ?
+		renderFrame(renderer, sceneItems, cameraParams, lightParams, viewed.value) :
+		prepareFrame(renderer, sceneItems, cameraParams, lightParams, viewed.value);
+	if (!rendered.ok) {
+		const why = rendered.error.toString();
+		return Result.err(refused(CampfireError.PixelArtFrameRefused, "the frame", why));
+	}
+	keepShown(resolved.value, viewed.value, height);
+	finishFrame();
+	return Result.ok(rendered.value);
+}
+
+function makeFrame(share: FrameShare): Result<int32, CampfireError> {
+	if (!sceneIsReady()) { return Result.err(CampfireError.SetupRefused); }
+	return forwardWanted ? frameForward(share) : framePixelArt(share);
+}
+
 export function frameCampfire(): void {
-	const _drawn: Result<int32, CampfireError> = forwardWanted ?
-		frameForward(FrameShare.Alone) :
-		framePixelArt(FrameShare.Alone);
+	const _drawn = makeFrame(FrameShare.Alone);
 }
 
 // Refused: nothing to draw to the screen, and the caller still owns the screen pass and commit.
 export function prepareCampfire(): Result<int32, CampfireError> {
-	return forwardWanted ? frameForward(FrameShare.Shared) : framePixelArt(FrameShare.Shared);
+	return makeFrame(FrameShare.Shared);
 }
 
 export function drawCampfireToScreen(): void {
@@ -1434,73 +1480,4 @@ export function drawCampfireToScreen(): void {
 	} else {
 		drawToScreen(renderer);
 	}
-}
-
-function framePixelArt(share: FrameShare): Result<int32, CampfireError> {
-	if (!campfireReady) { return Result.err(CampfireError.SetupRefused); }
-	// The low-res target's size does not depend on the camera, so the view is made twice: once
-	// to learn the texel grid the camera snaps to, and once with the remainder that snap left.
-	const noRemainder: float32 = 0.0;
-	const framebufferHeight: int32 = fbHeight();
-	const sized: Result<LowResView, ViewError> = renderer.viewFor(
-		fbWidth(),
-		framebufferHeight,
-		noRemainder,
-		noRemainder,
-	);
-	if (!sized.ok) {
-		console.log(`campfire: the low-res view was refused, ${sized.error.toString()}`);
-		return Result.err(CampfireError.ViewRefused);
-	}
-	const grid: LowResView = sized.value;
-
-	const shortSide: float32 = Math.min(grid.width, grid.height) as float32;
-	const worldPerTexel: float32 = UNITS_ON_SHORT_SIDE / shortSide;
-	const centred: Camera3D = {
-		position: vec3(0.0, 0.0, 0.0),
-		yaw: CAMERA_YAW,
-		pitch: CAMERA_PITCH,
-		projection: {
-			kind: ProjectionKind.Orthographic, worldPerTexel: worldPerTexel, snap: cameraSnap,
-		},
-		nearPlane: -50.0,
-		farPlane: 50.0,
-	};
-	const slide: float32 = panTexelsPerFrame * (frameIndex as float32) * worldPerTexel;
-	const target: Vec3 = centred.basisOf().right.scaled(slide);
-	const camera: Camera3D = { ...centred, position: target };
-	const resolved: Result<CameraView, CameraError> = camera.resolve(grid.width, grid.height);
-	if (!resolved.ok) {
-		console.log(`campfire: the camera was refused, ${resolved.error.toString()}`);
-		return Result.err(CampfireError.CameraRefused);
-	}
-	const cameraView: CameraView = resolved.value;
-
-	const viewed: Result<LowResView, ViewError> = renderer.viewFor(
-		fbWidth(),
-		fbHeight(),
-		cameraView.remainderX,
-		cameraView.remainderY,
-	);
-	if (!viewed.ok) {
-		console.log(`campfire: the remainder view was refused, ${viewed.error.toString()}`);
-		return Result.err(CampfireError.ViewRefused);
-	}
-
-	cameraView.writeCameraBlock(cameraParams);
-	setCameraView(renderer.core, cameraView);
-	try stepScene();
-	applyLookSchedule(frameIndex);
-	const rendered: Result<int32, PixelArtError> = share == FrameShare.Alone ?
-		renderFrame(renderer, sceneItems, cameraParams, lightParams, viewed.value) :
-		prepareFrame(renderer, sceneItems, cameraParams, lightParams, viewed.value);
-	if (!rendered.ok) {
-		console.log(`campfire: the frame was refused, ${rendered.error.toString()}`);
-		return Result.err(CampfireError.PixelArtFrameRefused);
-	}
-	shownView = cameraView;
-	shownBlit = viewed.value;
-	shownHeight = framebufferHeight;
-	advanceClocks();
-	return Result.ok(rendered.value);
 }
