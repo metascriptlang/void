@@ -1,5 +1,6 @@
 import { Tile } from "../types";
 import { NO_IMAGE_STYLE } from "../imageStyle";
+import { claimRow } from "../freeRows";
 import { DrawKind, Changed, NO_FRAME, AnimFrames } from "./records";
 import { Scene2D } from "./store";
 import { NodeRef, refOf, liveRow, markChanged, requireKind } from "./nodeRef";
@@ -105,18 +106,11 @@ export function animDueSeconds(this a: AnimFrames): float32 {
 }
 
 export function anim(this s: Scene2D, frames: Tile[], fps: float32): NodeRef {
-	const row: AnimFrames = {
+	const payload: int32 = claimRow(s.anims, s.freeAnims, {
 		frames: frames, fps: fps, clock: 0.0, imageStyle: NO_IMAGE_STYLE,
 		delaysMs: [], speed: 1.0, looping: true, paused: false, current: 0, carryMs: 0.0,
 		cycles: 0, ended: false,
-	};
-	let payload: int32 = s.anims.length as int32;
-	if ((s.freeAnims.length as int32) > 0) {
-		payload = s.freeAnims.pop();
-		s.anims[payload] = row;
-	} else {
-		s.anims.push(row);
-	}
+	});
 	const first: boolean = (frames.length as int32) > 0;
 	const w: float32 = first ? frames[0].w : 0.0;
 	const h: float32 = first ? frames[0].h : 0.0;

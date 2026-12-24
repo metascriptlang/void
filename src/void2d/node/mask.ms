@@ -1,5 +1,6 @@
 import { Vec2, Transform2D, Bounds2D, trs2d, vec2 } from "../types";
 import { CornerRadii } from "../boxStyle";
+import { claimRow } from "../freeRows";
 import { DrawKind, Changed, Scroll2D } from "./records";
 import { NO_NODE_2D, NO_PAYLOAD, Scene2D } from "./store";
 import { NodeRef, refOf, liveRow, markChanged, requireKind } from "./nodeRef";
@@ -23,13 +24,7 @@ export function scroll(this n: NodeRef): Scroll2D {
 
 function scrollRow(s: Scene2D, i: int32): int32 {
 	if (s.payloads[i] != NO_PAYLOAD) { return s.payloads[i]; }
-	let row: int32 = s.scrolls.length as int32;
-	if ((s.freeScrolls.length as int32) > 0) {
-		row = s.freeScrolls.pop();
-		s.scrolls[row] = NO_SCROLL;
-	} else {
-		s.scrolls.push(NO_SCROLL);
-	}
+	const row: int32 = claimRow(s.scrolls, s.freeScrolls, NO_SCROLL);
 	s.payloads[i] = row;
 	return row;
 }

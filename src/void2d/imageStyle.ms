@@ -1,5 +1,6 @@
 import { Tile } from "./types";
 import { CornerRadii } from "./boxStyle";
+import { claimRow } from "./freeRows";
 
 export enum ObjectFit {
 	Fill,
@@ -104,16 +105,7 @@ export let imageStyles: Vec<ImageStyle> = [];
 let freeImageStyles: Vec<int32> = [];
 
 export function allocateImageStyle(style: ImageStyle): int32 {
-	const freeCount: int32 = freeImageStyles.length as int32;
-	if (freeCount > 0) {
-		const index: int32 = freeImageStyles[freeCount - 1];
-		freeImageStyles.pop();
-		imageStyles[index] = style;
-		return index;
-	}
-	const index: int32 = imageStyles.length as int32;
-	imageStyles.push(style);
-	return index;
+	return claimRow(imageStyles, freeImageStyles, style);
 }
 
 export function updateImageStyle(index: int32, style: ImageStyle): void {

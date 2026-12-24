@@ -1,5 +1,6 @@
 import { Color, rgba } from "./types";
 import { GradientSpace } from "./gradient";
+import { claimRow } from "./freeRows";
 
 export const NO_BOX_STYLE: int32 = -1;
 
@@ -248,16 +249,7 @@ export let boxStyles: Vec<BoxStyle> = [];
 let freeBoxStyles: Vec<int32> = [];
 
 export function allocateBoxStyle(style: BoxStyle): int32 {
-	const freeCount: int32 = freeBoxStyles.length as int32;
-	if (freeCount > 0) {
-		const index: int32 = freeBoxStyles[freeCount - 1];
-		freeBoxStyles.pop();
-		boxStyles[index] = style;
-		return index;
-	}
-	const index: int32 = boxStyles.length as int32;
-	boxStyles.push(style);
-	return index;
+	return claimRow(boxStyles, freeBoxStyles, style);
 }
 
 export function updateBoxStyle(index: int32, style: BoxStyle): void {

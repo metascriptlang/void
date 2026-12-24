@@ -1,4 +1,5 @@
 import { WHITE_SOURCE } from "../types";
+import { claimRow } from "../freeRows";
 import { PICTURE_SETTLED_FRAMES, releasePictureMask } from "../pictureMask";
 import { DrawKind, Changed, GraphicsMesh } from "./records";
 import { Scene2D } from "./store";
@@ -12,19 +13,12 @@ export function dropPictureMask(m: GraphicsMesh): void {
 }
 
 export function graphics(this s: Scene2D): NodeRef {
-	const row: GraphicsMesh = {
+	const payload: int32 = claimRow(s.meshes, s.freeMeshes, {
 		mesh: [], edges: [], indices: [], antialias: true, fringed: false, vertexCount: 0, records: [], ramps: [],
 		source: WHITE_SOURCE, alphaPremultiplied: false, stale: true,
 		picture: null, pictureWidth: 0.0, pictureHeight: 0.0, flatScale: 0.0,
 		meshed: false, drawnFrame: -1, stillFrames: PICTURE_SETTLED_FRAMES, maskTile: -1,
-	};
-	let payload: int32 = s.meshes.length as int32;
-	if ((s.freeMeshes.length as int32) > 0) {
-		payload = s.freeMeshes.pop();
-		s.meshes[payload] = row;
-	} else {
-		s.meshes.push(row);
-	}
+	});
 	return s.refOf(s.newRow(DrawKind.Graphics, payload));
 }
 

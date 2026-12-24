@@ -2,6 +2,7 @@ import { Color, Smooth } from "../types";
 import { BlendMode } from "../../gpu/state";
 import { Mat4 } from "../../math/math3d";
 import { NO_COLOR_MATRIX } from "../effect";
+import { claimRow } from "../freeRows";
 import { Changed, NO_COLOR_MATRIX_ROW, Paint2D } from "./records";
 import { Scene2D } from "./store";
 import { NodeRef, liveRow, markChanged } from "./nodeRef";
@@ -74,18 +75,6 @@ export function setTileWrap(this n: NodeRef, wrap: boolean): NodeRef {
 	return n;
 }
 
-function claimColorMatrix(this s: Scene2D, m: Mat4): int32 {
-	const free: int32 = s.freeColorMatrices.length as int32;
-	if (free > 0) {
-		const row: int32 = s.freeColorMatrices[free - 1];
-		s.freeColorMatrices.pop();
-		s.colorMatrices[row] = m;
-		return row;
-	}
-	s.colorMatrices.push(m);
-	return (s.colorMatrices.length as int32) - 1;
-}
-
 export function setColorMatrix(this n: NodeRef, m: Mat4): NodeRef {
 	const i: int32 = n.liveRow("setColorMatrix");
 	const s: Scene2D = n.scene;
@@ -95,7 +84,8 @@ export function setColorMatrix(this n: NodeRef, m: Mat4): NodeRef {
 		s.freeColorMatrices.push(row);
 		s.paints[i] = { ...s.paints[i], colorMatrixRow: NO_COLOR_MATRIX_ROW };
 	} else if (row == NO_COLOR_MATRIX_ROW) {
-		s.paints[i] = { ...s.paints[i], colorMatrixRow: s.claimColorMatrix(m) };
+		const claimed: int32 = claimRow(s.colorMatrices, s.freeColorMatrices, m);
+		s.paints[i] = { ...s.paints[i], colorMatrixRow: claimed };
 	} else {
 		if (s.colorMatrices[row] == m) { return n; }
 		s.colorMatrices[row] = m;
