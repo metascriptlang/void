@@ -16,9 +16,6 @@ import {
 } from "./frameSteps";
 import {
 	ProgramError,
-	VERTEX_UNIFORM_SLOT,
-	VERTEX_UNIFORM_LENGTH,
-	SHADOW_UNIFORM_SLOT,
 	SHADOW_UNIFORM_LENGTH,
 	SHADOW_CASCADE_FAR,
 	SHADOW_CASCADE_INFO,
@@ -34,38 +31,24 @@ import {
 	SHADOW_CUBE_RANGES,
 } from "./gpu3d";
 import { PixelFormat, LoadAction, StoreAction, PassState, endPass, passState } from "../gpu/door";
-import { FilterMode, Wrap, RenderState, defaults, withCulling, withDepthClamp } from "../gpu/state";
+import { FilterMode, RenderState, defaults, withCulling, withDepthClamp } from "../gpu/state";
 import { Feature, hasFeature } from "../gpu/feature";
 import { ColorAttachment, Sampler, beginPass, released, comparing, asHandle } from "../gpu/target";
 import {
 	ArrayTarget,
-	unallocated,
 	isCurrent,
 	close,
+	unallocated,
 	allocate,
 	asDepth,
 	asTexture,
 } from "../gpu/arrayTarget";
-import { Material, UniformBlock, Phase, ShadowCasting, shadowFace } from "./material";
-import { DEPTH_LAYOUT, DepthPrograms, drawDepths, none, resolve } from "./depthDraw";
-import {
-	DrawContext,
-	DrawItem,
-	SceneTexture,
-	writeUniforms,
-	localBounds,
-	requireOpen,
-} from "./draw";
-import { UniformError, disownRange, fits } from "./uniformPool";
-import {
-	PassList,
-	CasterSet,
-	collectCasters,
-	filterFrustumInto,
-	sortCasters,
-	forPhase,
-} from "./passList";
-import { DepthCopy, drawDepthCopy, closeDepthCopy, empty } from "./shadowCopy";
+import { Material, ShadowCasting, shadowFace } from "./material";
+import { DEPTH_LAYOUT, drawDepths, resolve } from "./depthDraw";
+import { DrawContext, DrawItem, SceneTexture, writeUniforms, localBounds } from "./draw";
+import { UniformError } from "./uniformPool";
+import { CasterSet, collectCasters, filterFrustumInto, sortCasters } from "./passList";
+import { drawDepthCopy } from "./shadowCopy";
 import { Bounds3D, addPos, addBounds, empty, isEmpty, fromPoints, transformed } from "./bounds";
 import { Frustum3D, fromMatrix } from "./frustum";
 import { CameraBasis, CameraView, OrthoBounds, makeCameraMatrix, projectionMatrix } from "./camera";
@@ -88,7 +71,6 @@ import {
 	sliceCorners,
 	validate,
 } from "./cascades";
-import { reserveOwned } from "./ownedBlock";
 import {
 	ShadowKind,
 	ShadowMode,
@@ -106,18 +88,17 @@ export {
 	DirShadowMap,
 	isClosed,
 } from "./dirShadowMap/state";
+export {
+	ShadowError,
+	DIR_SHADOW_UNIFORM_LENGTH,
+	DEFAULT_SHADOW_BIAS,
+	create,
+	createSpot,
+	createCube,
+	closeDirShadow,
+} from "./dirShadowMap/lifetime";
 
 const SHADOW_PASS_NAMES: readonly string[] = ["sun shadow", "spot shadow", "cube shadow"];
-
-export enum ShadowError {
-	UniformPoolFull,
-	Size,
-}
-
-export const DIR_SHADOW_UNIFORM_LENGTH: int32 = VERTEX_UNIFORM_LENGTH + SHADOW_UNIFORM_LENGTH;
-
-// Heaps' Shadows.bias default, in [0, 1] map depth.
-export const DEFAULT_SHADOW_BIAS: float32 = 0.01;
 
 export const TEXEL_DIAGONAL: float32 = Math.SQRT2 as float32;
 
@@ -133,84 +114,6 @@ const NO_MAP: Mat4 = {
 	m31: 0.0, m32: 0.0, m33: 0.0, m34: 0.0,
 	m41: 0.0, m42: 0.0, m43: 0.0, m44: 0.0,
 };
-
-export function create(
-	this typeof DirShadowMap,
-	context: DrawContext,
-	size: int32,
-): Result<DirShadowMap, ShadowError> {
-	return buildMap(context, size, ShadowKind.Sun);
-}
-
-export function createSpot(
-	this typeof DirShadowMap,
-	context: DrawContext,
-	size: int32,
-): Result<DirShadowMap, ShadowError> {
-	return buildMap(context, size, ShadowKind.Spot);
-}
-
-export function createCube(
-	this typeof DirShadowMap,
-	context: DrawContext,
-	size: int32,
-): Result<DirShadowMap, ShadowError> {
-	return buildMap(context, size, ShadowKind.Cube);
-}
-
-function zeroed(length: int32): Vec<float32> {
-	let values: Vec<float32> = new Array(length);
-	for (let i = 0; i < length; i++) { values[i] = 0.0; }
-	return values;
-}
-
-function buildMap(
-	context: DrawContext, size: int32, kind: ShadowKind,
-): Result<DirShadowMap, ShadowError> {
-	context.requireOpen("DirShadowMap.create");
-	if (size <= 0) { return Result.err(ShadowError.Size); }
-	const blocks: Vec<int32> = [VERTEX_UNIFORM_LENGTH, SHADOW_UNIFORM_LENGTH];
-	if (!context.uniforms.fits(blocks).ok) { return Result.err(ShadowError.UniformPoolFull); }
-	const cameraBlock: UniformBlock =
-		reserveOwned(context, VERTEX_UNIFORM_SLOT, VERTEX_UNIFORM_LENGTH);
-	const shadowBlock: UniformBlock =
-		reserveOwned(context, SHADOW_UNIFORM_SLOT, SHADOW_UNIFORM_LENGTH);
-	return Result.ok({
-		context: context,
-		size: size,
-		kind: kind,
-		bias: DEFAULT_SHADOW_BIAS,
-		normalBias: 0.0,
-		opacity: 1.0,
-		samplingKind: ShadowSamplingKind.None,
-		pcfScale: 1.0,
-		cascades: null,
-		clampCasters: true,
-		boxNear: CascadeBoxNear.Auto,
-		minDist: -1.0,
-		maxDist: -1.0,
-		autoHeightPlanes: false,
-		depthTarget: ArrayTarget.unallocated(size, 1, PixelFormat.Depth),
-		mode: ShadowMode.Dynamic,
-		staticTarget: ArrayTarget.unallocated(size, 1, PixelFormat.Depth),
-		staticCurrent: false,
-		staticClips: [],
-		staticRedraws: 0,
-		copy: DepthCopy.empty(),
-		sampler: { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: 0, generation: 0 },
-		casters: PassList.forPhase(Phase.Opaque),
-		layerCasters: PassList.forPhase(Phase.Opaque),
-		cast: DepthPrograms.none(),
-		cameraBlock: cameraBlock,
-		shadowBlock: shadowBlock,
-		cameraValues: zeroed(VERTEX_UNIFORM_LENGTH),
-		shadowValues: zeroed(SHADOW_UNIFORM_LENGTH),
-		globals: [cameraBlock],
-		viewProj: identity(),
-		casterCount: 0,
-		closed: false,
-	});
-}
 
 export function castsAll(
 	this shadow: DirShadowMap,
@@ -1041,22 +944,4 @@ export function sceneTexture(this shadow: DirShadowMap): SceneTexture {
 	const sampled: ArrayTarget =
 		shadow.mode == ShadowMode.Static ? shadow.staticTarget : shadow.depthTarget;
 	return { view: sampled.asTexture(), sampler: shadow.sampler.asHandle() };
-}
-
-export function closeDirShadow(shadow: DirShadowMap): void {
-	if (shadow.closed) { stopOnClosed("closeDirShadow"); }
-	if (passState() != PassState.None) {
-		console.log("void3d: closeDirShadow with a pass open; endPass ends it");
-		unreachable;
-	}
-	shadow.depthTarget.close();
-	shadow.staticTarget.close();
-	closeDepthCopy(shadow.copy);
-	shadow.sampler = shadow.sampler.released();
-	const camera: Result<int32, UniformError> =
-		disownRange(shadow.context.uniforms, shadow.cameraBlock);
-	const block: Result<int32, UniformError> =
-		disownRange(shadow.context.uniforms, shadow.shadowBlock);
-	if (!camera.ok || !block.ok) { stopOnLostBlocks(); }
-	shadow.closed = true;
 }
