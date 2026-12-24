@@ -131,6 +131,21 @@ export function drawSunShadows(
 	return drawLayers(shadow, items, bases, layers.clips, everyLayer(layers.clips), false);
 }
 
+function fitClip(shadow: DirShadowMap, basis: CameraBasis, bounds: Bounds3D): Mat4 {
+	let box: OrthoBounds =
+		{ minX: -1.0, maxX: 1.0, minY: -1.0, maxY: 1.0, minZ: 0.0, maxZ: 1.0 };
+	if (!bounds.isEmpty()) {
+		box = {
+			minX: bounds.min.x, maxX: bounds.max.x,
+			minY: bounds.min.y, maxY: bounds.max.y,
+			minZ: bounds.min.z, maxZ: bounds.max.z,
+		};
+	} else {
+		shadow.casters.count = 0;
+	}
+	return basis.makeCameraMatrix(vec3(0.0, 0.0, 0.0)) * box.projectionMatrix();
+}
+
 function drawCachedSun(
 	shadow: DirShadowMap,
 	items: Readonly<Span<DrawItem>>,
@@ -141,18 +156,7 @@ function drawCachedSun(
 	if (shadow.redrawsStatic()) {
 		collectCasters(shadow.casters, items, shadow.context.materials, CasterSet.StaticOnly);
 		const bounds: Bounds3D = staticShadowBounds(casterBounds(shadow, items, basis));
-		let box: OrthoBounds =
-			{ minX: -1.0, maxX: 1.0, minY: -1.0, maxY: 1.0, minZ: 0.0, maxZ: 1.0 };
-		if (!bounds.isEmpty()) {
-			box = {
-				minX: bounds.min.x, maxX: bounds.max.x,
-				minY: bounds.min.y, maxY: bounds.max.y,
-				minZ: bounds.min.z, maxZ: bounds.max.z,
-			};
-		} else {
-			shadow.casters.count = 0;
-		}
-		shadow.staticClips = [basis.makeCameraMatrix(vec3(0.0, 0.0, 0.0)) * box.projectionMatrix()];
+		shadow.staticClips = [fitClip(shadow, basis, bounds)];
 		shadow.packSun({ clips: shadow.staticClips, far: [ALL_DEPTHS] }, mapMatrix(), forward);
 		drawn = drawLayers(shadow, items, [basis], shadow.staticClips, [0], true);
 		shadow.staticCurrent = true;
@@ -211,21 +215,7 @@ function sunLayers(
 	}
 	if (config === null) {
 		const bounds: Bounds3D = rangedShadowBounds(basis, casters, cameraInverse, range);
-		let box: OrthoBounds =
-			{ minX: -1.0, maxX: 1.0, minY: -1.0, maxY: 1.0, minZ: 0.0, maxZ: 1.0 };
-		if (!bounds.isEmpty()) {
-			box = {
-				minX: bounds.min.x, maxX: bounds.max.x,
-				minY: bounds.min.y, maxY: bounds.max.y,
-				minZ: bounds.min.z, maxZ: bounds.max.z,
-			};
-		} else {
-			shadow.casters.count = 0;
-		}
-		return {
-			clips: [basis.makeCameraMatrix(vec3(0.0, 0.0, 0.0)) * box.projectionMatrix()],
-			far: [ALL_DEPTHS],
-		};
+		return { clips: [fitClip(shadow, basis, bounds)], far: [ALL_DEPTHS] };
 	}
 	const keepsSliceNear: boolean = match (shadow.boxNear) {
 		CascadeBoxNear.Auto => castersClamp(shadow),
