@@ -203,7 +203,8 @@ test "a shadowing spot past the map's places, or a shadowed sun, is refused by n
 	for (let more = 1; more < SHADOW_CASTERS_MAX; more++) { place(scene, spotOf(8, true), vec3(2, 4, 0), DOWN); }
 	assert errorOf(collectLights(scene, values)) === null;
 	const casters = spotCasters(values);
-	assert casters.ok && casters.value == [1, 3, 4, 5];
+	const named: Vec<int32> = [1, 3, 4, 5];
+	assert casters.ok && casters.value == named;
 	place(scene, spotOf(8, true), vec3(2, 4, 0), DOWN);
 	assert errorOf(collectLights(scene, values)) == LightError.TooManyShadowedSpots;
 	const other = Scene3D.create(DrawContext.withUniformCapacity(0));

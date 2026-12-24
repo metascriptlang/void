@@ -154,7 +154,8 @@ test "the light block's header names the cube casters in order, and one past its
 		assert all.ok;
 		if (!all.ok) { return; }
 		const casters = cubeCasters(all.value);
-		assert casters.ok && casters.value == [0, 2, 3, 4];
+		const named: Vec<int32> = [0, 2, 3, 4];
+		assert casters.ok && casters.value == named;
 		lights.push(lightOf(kind, true));
 		const over: Result<Vec<float32>, LightError> = collected(lights);
 		assert !over.ok && over.error == LightError.TooManyCubeCasters;
