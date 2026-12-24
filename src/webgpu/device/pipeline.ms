@@ -74,10 +74,14 @@ import { onDeviceThread, useDevice } from "./deviceThread";
 
 // Starts compiling every pipeline asked for so far, in that order.
 @inline export function startAskedPipelines(this self: GPUDevice): void {
+	useDevice("GPUDevice.startAskedPipelines");
+	defer backend.endUse();
 	backend.startAskedPipelines();
 }
 
 @inline export function renderPipelineWaits(this self: GPUDevice, ticket: int32): boolean {
+	useDevice("GPUDevice.renderPipelineWaits");
+	defer backend.endUse();
 	return backend.renderPipelineWaits(ticket);
 }
 
