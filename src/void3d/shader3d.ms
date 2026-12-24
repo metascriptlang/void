@@ -1557,15 +1557,12 @@ export function rectanglePoint(
 		c.xyz * clamp(dot(offset, c.xyz), -c.w, c.w);
 }
 
-// pbr/Light.hx rectangleLightDiffuse (101-105), the surface normal as the ray. d: cos outer and
-// inner of the horizontal angle, then of the vertical.
+// pbr/Light.hx rectangleLightDiffuse (101-105), the light's own direction as the ray. d: cos
+// outer and inner of the horizontal angle, then of the vertical.
 export function rectangleSample(
-	position: Vec3f, normal: Vec3f, at: Vec4f, tint: Vec4f, a: Vec4f, b: Vec4f, c: Vec4f, d: Vec4f,
+	position: Vec3f, at: Vec4f, tint: Vec4f, a: Vec4f, b: Vec4f, c: Vec4f, d: Vec4f,
 ): Vec4f {
-	if (abs(dot(a.xyz, normal)) < 0.000001) {
-		return vec4f(0.0);
-	}
-	const delta = rectanglePoint(position, normal, at, a, b, c) - position;
+	const delta = rectanglePoint(position, a.xyz, at, a, b, c) - position;
 	const distance = length(delta);
 	if (distance < 0.0001) {
 		return vec4f(0.0);
@@ -1624,13 +1621,13 @@ export function capsuleSpecularDir(
 }
 
 export function shapedSample(
-	position: Vec3f, normal: Vec3f, at: Vec4f, tint: Vec4f, a: Vec4f, b: Vec4f, c: Vec4f, d: Vec4f,
+	position: Vec3f, at: Vec4f, tint: Vec4f, a: Vec4f, b: Vec4f, c: Vec4f, d: Vec4f,
 ): Vec4f {
 	if (a.w > 2.5) {
 		return capsuleSample(position, at, tint, a, b);
 	}
 	if (a.w > 1.5) {
-		return rectangleSample(position, normal, at, tint, a, b, c, d);
+		return rectangleSample(position, at, tint, a, b, c, d);
 	}
 	return spotSample(position, at, tint, a, b);
 }
@@ -1687,7 +1684,7 @@ export function lightAt(
 	if (a.w < 0.5) {
 		lit = pointLightAt(position, normal, at, tint);
 	} else {
-		const sample = shapedSample(position, normal, at, tint, a, b, c, d);
+		const sample = shapedSample(position, at, tint, a, b, c, d);
 		lit = srgbToLinear(tint.rgb) * (sample.w * max(dot(normal, sample.xyz), 0.0) * at.w);
 	}
 	return lit;
@@ -1703,7 +1700,7 @@ export function recordSpecularAt(
 	let toward = at.xyz - position;
 	let reach = lightWindow(length(toward), tint.a);
 	if (shapeA.w > 0.5) {
-		const sample = shapedSample(position, normal, at, tint, shapeA, shapeB, shapeC, shapeD);
+		const sample = shapedSample(position, at, tint, shapeA, shapeB, shapeC, shapeD);
 		toward = sample.xyz;
 		reach = sample.w;
 	}
@@ -2891,7 +2888,7 @@ export function pbrShade(
 				radiance, recordShadowAt(position, surfaceNormal, b, key, i), 0.0, values.z);
 		} else {
 			const cc = litTexelOf(b, i, 4);
-			const sample = shapedSample(position, n, at, tint, a, bb, cc, litTexelOf(b, i, 5));
+			const sample = shapedSample(position, at, tint, a, bb, cc, litTexelOf(b, i, 5));
 			const radiance = srgbToLinear(tint.rgb) * (sample.w * at.w);
 			const specular = shapedSpecularDir(position, reflected, sample.xyz, at, a, bb, cc);
 			light = light + pbrDirectSpecular(albedo, values.x, dielectric, values.y, n, view,

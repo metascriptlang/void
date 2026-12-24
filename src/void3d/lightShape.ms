@@ -222,9 +222,8 @@ function closestRectanglePoint(
 export function diffusePoint(
 	this light: RectangleLightShape,
 	position: Vec3,
-	surfaceNormal: Vec3,
 ): Result<LightShapePoint, LightShapeError> {
-	return light.closestRectanglePoint(position, surfaceNormal);
+	return light.closestRectanglePoint(position, light.forward);
 }
 
 export function specularPoint(

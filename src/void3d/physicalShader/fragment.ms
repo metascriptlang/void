@@ -223,7 +223,7 @@ export function physicalColor(
 		} else if (shape.w > 0.5) {
 			const second = litTexelOf(b, i, 3);
 			const third = litTexelOf(b, i, 4);
-			const sample = shapedSample(position, n, at, tint, shape, second, third,
+			const sample = shapedSample(position, at, tint, shape, second, third,
 				litTexelOf(b, i, 5));
 			toward = sample.xyz;
 			highlight = shapedSpecularDir(position, mirrored, sample.xyz, at, shape, second, third);

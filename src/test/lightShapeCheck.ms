@@ -160,7 +160,7 @@ test "lightShape -Z spot second perspective range and FOV are independent" {
 
 test "lightShape non-square rectangle diffuse and specular choose different clamped points" {
 	const light: RectangleLightShape = rectangleZ();
-	const diffuse = light.diffusePoint(vec3(13.0, 4.0, 1.0), vec3(0.0, 0.0, -1.0));
+	const diffuse = light.diffusePoint(vec3(13.0, 4.0, 1.0));
 	const specular = light.specularPoint(
 		vec3(13.0, 4.0, 1.0), vec3(-0.4472135955, 0.0, -0.8944271910),
 	);
@@ -182,7 +182,7 @@ test "lightShape non-square rectangle diffuse and specular choose different clam
 
 test "lightShape rotated rectangle keeps world-scaled width separate from height" {
 	const light: RectangleLightShape = rectangleX();
-	const diffuse = light.diffusePoint(vec3(3.0, 9.0, 4.0), vec3(-1.0, 0.0, 0.0));
+	const diffuse = light.diffusePoint(vec3(3.0, 9.0, 4.0));
 	const specular = light.specularPoint(
 		vec3(3.0, 9.0, 4.0), vec3(-0.8164965809, -0.4082482905, -0.4082482905),
 	);
@@ -268,7 +268,7 @@ test "lightShape singular queries refuse without repaired axes or guessed limits
 	const badUp = spotX().perspectiveCamera(vec3(1.0, 0.0, 0.0));
 	assert !badUp.ok;
 	if (!badUp.ok) { assert badUp.error == LightShapeError.BadAxes; }
-	const parallelPlane = rectangleZ().diffusePoint(vec3(13.0, 4.0, 1.0), vec3(1.0, 0.0, 0.0));
+	const parallelPlane = rectangleZ().specularPoint(vec3(13.0, 4.0, 1.0), vec3(1.0, 0.0, 0.0));
 	assert !parallelPlane.ok;
 	if (!parallelPlane.ok) { assert parallelPlane.error == LightShapeError.ParallelPlane; }
 	let capsule: CapsuleLightShape = capsuleX();
@@ -299,7 +299,7 @@ test "lightShape finite declarations reject non-unit sheared and invalid dimensi
 	assert !spot.angularWeight(vec3(8.0, -2.0, 5.0)).ok;
 	let rectangle: RectangleLightShape = rectangleZ();
 	rectangle.up = vec3(0.6, 0.8, 0.0);
-	assert !rectangle.diffusePoint(vec3(13.0, 4.0, 1.0), vec3(0.0, 0.0, -1.0)).ok;
+	assert !rectangle.diffusePoint(vec3(13.0, 4.0, 1.0)).ok;
 	rectangle = rectangleZ();
 	rectangle.halfWidth = -1.0;
 	assert !rectangle.specularPoint(vec3(13.0, 4.0, 1.0), vec3(0.0, 0.0, -1.0)).ok;
@@ -327,11 +327,11 @@ test "lightShape rectangle plane trace is signed and equal angle keeps reference
 	let light: RectangleLightShape = rectangleZ();
 	light.horizontal.falloffRadians = 2.0;
 	light.vertical.falloffRadians = 2.0;
-	const awayNormal = light.diffusePoint(vec3(13.0, 4.0, 1.0), vec3(0.0, 0.0, 1.0));
-	assert awayNormal.ok;
-	if (awayNormal.ok) {
-		assert closeVector(awayNormal.value.point, vec3(12.0, 2.5, -3.0));
-		const angle = light.angularWeight(awayNormal.value.delta);
+	const awayRay = light.specularPoint(vec3(13.0, 4.0, 1.0), vec3(0.0, 0.0, 1.0));
+	assert awayRay.ok;
+	if (awayRay.ok) {
+		assert closeVector(awayRay.value.point, vec3(12.0, 2.5, -3.0));
+		const angle = light.angularWeight(awayRay.value.delta);
 		assert angle.ok;
 		if (angle.ok) { assert angle.value == 1.0; }
 	}
@@ -408,7 +408,7 @@ test "lightShape default outgoing +Z is not generic camera node back +Z" {
 test "lightShape zero-width rectangle retains finite height clamp" {
 	let light: RectangleLightShape = rectangleZ();
 	light.halfWidth = 0.0;
-	const point = light.diffusePoint(vec3(13.0, 4.0, 1.0), vec3(0.0, 0.0, -1.0));
+	const point = light.diffusePoint(vec3(13.0, 4.0, 1.0));
 	assert point.ok;
 	if (point.ok) { assert closeVector(point.value.point, vec3(10.0, 2.5, -3.0)); }
 }
@@ -426,7 +426,7 @@ test "lightShape zero-height rectangle retains finite width clamp" {
 test "lightShape reflected orthonormal rectangle basis does not change symmetric footprint" {
 	let light: RectangleLightShape = rectangleZ();
 	light.right = vec3(-1.0, 0.0, 0.0);
-	const point = light.diffusePoint(vec3(13.0, 4.0, 1.0), vec3(0.0, 0.0, -1.0));
+	const point = light.diffusePoint(vec3(13.0, 4.0, 1.0));
 	assert point.ok;
 	if (point.ok) { assert closeVector(point.value.point, vec3(12.0, 2.5, -3.0)); }
 }

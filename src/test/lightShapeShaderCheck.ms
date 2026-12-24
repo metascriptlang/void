@@ -111,7 +111,7 @@ const RECT_D: Vec4f = vec4f(0.70710678, 1.0, 0.8660254, 1.0);
 const RAISED: Vec3f = vec3f(0.0, 1.0, 0.0);
 
 function rectangleAt(position: Vec3f): Vec4f {
-	return rectangleSample(position, RAISED, RECT_AT, RECT_TINT, RECT_A, RECT_B, RECT_C, RECT_D);
+	return rectangleSample(position, RECT_AT, RECT_TINT, RECT_A, RECT_B, RECT_C, RECT_D);
 }
 
 test "a rectangle light over its footprint is lit from straight above" {
@@ -134,7 +134,7 @@ test "a rectangle light agrees with lightShape.ms on point and cone weight" {
 		vertical: { fullAngleRadians: 1.0471975512, falloffRadians: 0.0 },
 		range: 10.0,
 	};
-	const point = shape.diffusePoint(vec3(3.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0));
+	const point = shape.diffusePoint(vec3(3.0, 0.0, 0.0));
 	assert point.ok;
 	const weight = shape.angularWeight(point.value.delta);
 	assert weight.ok;
@@ -152,10 +152,17 @@ test "a rectangle light's specular direction traces the reflected ray to the pla
 	assert nearVec(direction, 0.3162278, 0.9486833, 0.0);
 }
 
-test "a rectangle seen edge on, and a ray in its plane, divide nothing by zero" {
-	const edge: Vec4f = rectangleSample(vec3f(0.0, 0.0, 0.0), vec3f(1.0, 0.0, 0.0), RECT_AT,
-		RECT_TINT, vec4f(1.0, 0.0, 0.0, 2.0), RECT_B, RECT_C, RECT_D);
-	assert edge.w == 0.0;
+test "a rectangle light lights the wall beside it, whose normal lies in the light's plane" {
+	const at: Vec3f = vec3f(3.0, 0.0, 0.0);
+	const facing: Vec3f = lightAt(at, vec3f(-1.0, 0.0, 0.0), RECT_AT, RECT_TINT, RECT_A, RECT_B, RECT_C,
+		RECT_D);
+	assert near(facing.x, 0.17440678 * 0.5547002);
+	const away: Vec3f = lightAt(at, vec3f(1.0, 0.0, 0.0), RECT_AT, RECT_TINT, RECT_A, RECT_B, RECT_C,
+		RECT_D);
+	assert away.x == 0.0;
+}
+
+test "a reflected ray in the rectangle's plane keeps the diffuse direction" {
 	const kept: Vec3f = rectangleSpecularDir(vec3f(0.0, 0.0, 0.0), vec3f(1.0, 0.0, 0.0), RAISED,
 		RECT_AT, vec4f(1.0, 0.0, 0.0, 2.0), RECT_B, RECT_C);
 	assert nearVec(kept, 0.0, 1.0, 0.0);
