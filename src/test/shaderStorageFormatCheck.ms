@@ -6,9 +6,7 @@
 // and is printed for every target into out/<target>Probe/ for scripts/validateWgsl.sh,
 // scripts/validateHlsl.sh and spirv-val.
 
-import { mkdir, writeFile, writeFileBytes } from "std/fs";
-import { Buffer } from "std/core/buffer";
-import { computeModule, stageSource, stageWords, wordsBase64 } from "../shader/descriptor";
+import { computeModule, stageSource } from "../shader/descriptor";
 import { glslCompute, glslComputeIr } from "../shader/emit";
 import {
 	Intrinsic,
@@ -20,7 +18,7 @@ import {
 } from "../shader/ir";
 import { ShaderTarget } from "../shader/layout";
 import { reflectCompute } from "../shader/reflect";
-import { opcodeOf } from "./shaderProbeModules";
+import { opcodeOf, spirvOf } from "./shaderProbeModules";
 import {
 	StorageTexture2d,
 	StorageTexture2dArrayI32,
@@ -43,6 +41,7 @@ import {
 	vec4i,
 	vec4u,
 } from "../shader/std";
+import { printedProbe } from "./shaderProbePrint";
 
 export struct Ids {
 	@builtin(globalInvocationId) id: Vec3u;
@@ -134,49 +133,14 @@ test "a signed storage texture loads and stores a Vec4i, a texel of four int32" 
 	assert b.full.texels[4] == -5;
 }
 
-function probePath(target: ShaderTarget, name: string): string {
-	return match (target) {
-		ShaderTarget.Wgsl => "out/wgslProbe/" + name + ".wgsl",
-		ShaderTarget.Hlsl5 => "out/hlslProbe/" + name + ".cs.hlsl",
-		ShaderTarget.Glsl430 => "out/glslProbe/" + name + ".430.comp",
-		ShaderTarget.Glsl300es => "out/glslProbe/" + name + ".es.comp",
-		ShaderTarget.Msl => "out/mslProbe/" + name + ".metal",
-		ShaderTarget.Spirv => "out/spirvProbe/" + name + ".spv",
-	};
-}
-
 function printedFor(m: ShaderModule, target: ShaderTarget, name: string): string {
-	const text = stageSource(m, 0, target);
-	if (!text.ok) { return text.error; }
-	const path = probePath(target, name);
-	const _out = mkdir("out");
-	const _folder = mkdir(path.slice(0, path.lastIndexOf("/")));
-	const _written = writeFile(path, text.value);
-	return text.value;
+	return printedProbe(m, 0, target, name, "comp");
 }
 
 function computeOf(text: string): ShaderModule {
 	const m = computeModule(text, []);
 	if (!m.ok) { throw new Error("computeOf: " + m.error); }
 	return m.value;
-}
-
-function spirvOf(m: ShaderModule, name: string): uint32[][] {
-	const printed = stageWords(m, 0);
-	if (!printed.ok) { throw new Error(name + " prints no SPIR-V: " + printed.error); }
-	const words = printed.value;
-	const _out = mkdir("out");
-	const _folder = mkdir("out/spirvProbe");
-	const _written = writeFileBytes(probePath(ShaderTarget.Spirv, name),
-		Buffer.fromString(wordsBase64(words), "base64"));
-	let out: uint32[][] = [];
-	let at = 5;
-	while (at < words.length) {
-		const count = (words[at] >> 16) as int32;
-		out.push(words.slice(at, at + count));
-		at += count;
-	}
-	return out;
 }
 
 test "GLSL 430 spells each format's qualifier and the image of its channel type" {
@@ -292,17 +256,17 @@ test "bgra8unorm prints where the target names it and is refused by name where i
 }
 
 test "SPIR-V names each format, its sampled type and the capability it needs" {
-	const unsigned = spirvOf(computeOf(glslComputeIr(unsignedCs, [8, 1, 1])), "unsignedFormats");
+	const unsigned = spirvOf(computeOf(glslComputeIr(unsignedCs, [8, 1, 1])), 0, "unsignedFormats");
 	const images = unsigned.filter((i) => opcodeOf(i) == 25);
 	const formats = images.map((i) => i[8]);
 	assert formats.includes(33) && formats.includes(31) && formats.includes(35) &&
 		formats.includes(30) && formats.includes(32), formats.join(",");
 	assert unsigned.some((i) => opcodeOf(i) == 17 && i[1] == 49);
-	const signed = spirvOf(computeOf(glslComputeIr(signedCs, [8, 1, 1])), "signedFormats");
+	const signed = spirvOf(computeOf(glslComputeIr(signedCs, [8, 1, 1])), 0, "signedFormats");
 	const signedFormats = signed.filter((i) => opcodeOf(i) == 25).map((i) => i[8]);
 	assert signedFormats.includes(24) && signedFormats.includes(23) && signedFormats.includes(22) &&
 		signedFormats.includes(25) && signedFormats.includes(21), signedFormats.join(",");
-	const swizzled = spirvOf(computeOf(glslComputeIr(swizzledCs, [8, 1, 1])), "swizzledFormat");
+	const swizzled = spirvOf(computeOf(glslComputeIr(swizzledCs, [8, 1, 1])), 0, "swizzledFormat");
 	assert swizzled.filter((i) => opcodeOf(i) == 25).map((i) => i[8]).includes(0);
 	assert swizzled.some((i) => opcodeOf(i) == 17 && i[1] == 56);
 }

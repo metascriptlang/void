@@ -45,6 +45,22 @@ export function printedProbe(
 	return text.value;
 }
 
+// Entry 0 as the vertex stage, entry 1 as the fragment stage of one program: their files differ in
+// name where the target's suffix is the same for both.
+export function printedFor(
+	m: ShaderModule,
+	entry: int32,
+	target: ShaderTarget,
+	name: string,
+): string {
+	const vertex = entry == 0;
+	const file = match (target) {
+		ShaderTarget.Wgsl | ShaderTarget.Msl | ShaderTarget.Spirv => name + (vertex ? "Vs" : "Fs"),
+		ShaderTarget.Hlsl5 | ShaderTarget.Glsl430 | ShaderTarget.Glsl300es => name,
+	};
+	return printedProbe(m, entry, target, file, vertex ? "vert" : "frag");
+}
+
 // The words of entry `entry` as SPIR-V, written to out/spirvProbe/<name>.spv, or the printer's
 // refusal as a message.
 export function printedSpirv(m: ShaderModule, entry: int32, name: string): string {

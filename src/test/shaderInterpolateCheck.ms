@@ -2,12 +2,12 @@
 // the
 // IR refuses a vertex output and a fragment input that disagree.
 
-import { mkdir, writeFile } from "std/fs";
-import { programModule, stageSource } from "../shader/descriptor";
+import { programModule } from "../shader/descriptor";
 import { glslIr, glslLinked, glslLinkedIr } from "../shader/emit";
 import { Interpolation, Sampling, ShaderModule, irErrors } from "../shader/ir";
 import { ShaderTarget } from "../shader/layout";
 import { Vec2f, Vec4f, builtin, interpolate, vec2f, vec4f } from "../shader/std";
+import { printedFor } from "./shaderProbePrint";
 
 export struct Corner {
 	position: Vec2f;
@@ -66,16 +66,6 @@ function programOf(): ShaderModule {
 	return m.value;
 }
 
-function printedFor(m: ShaderModule, entry: int32, target: ShaderTarget, name: string,
-	path: string): string {
-	const text = stageSource(m, entry, target);
-	if (!text.ok) { return text.error; }
-	const _out = mkdir("out");
-	const _folder = mkdir(path.slice(0, path.lastIndexOf("/")));
-	const _written = writeFile(path, text.value);
-	return text.value;
-}
-
 test "the decorator sets the IR's interpolation and sampling on both sides" {
 	const m = programOf();
 	assert irErrors(m).length == 0;
@@ -113,10 +103,8 @@ test "GLSL 450 writes noperspective, centroid and sample before in and out" {
 
 test "WGSL spells @interpolate on the vertex output and the fragment input" {
 	const m = programOf();
-	const vs = printedFor(m, 0, ShaderTarget.Wgsl, "interpolate",
-		"out/wgslProbe/interpolateVs.wgsl");
-	const fs = printedFor(m, 1, ShaderTarget.Wgsl, "interpolate",
-		"out/wgslProbe/interpolateFs.wgsl");
+	const vs = printedFor(m, 0, ShaderTarget.Wgsl, "interpolate");
+	const fs = printedFor(m, 1, ShaderTarget.Wgsl, "interpolate");
 	for (const text of [vs, fs]) {
 		assert text.includes("@interpolate(linear) screen") &&
 			text.includes("@interpolate(perspective, centroid) tint");
@@ -128,24 +116,20 @@ test "WGSL spells @interpolate on the vertex output and the fragment input" {
 
 test "GLSL 430 and HLSL spell it, MSL as attributes" {
 	const m = programOf();
-	const glsl = printedFor(m, 1, ShaderTarget.Glsl430, "interpolate",
-		"out/glslProbe/interpolate.430.frag");
+	const glsl = printedFor(m, 1, ShaderTarget.Glsl430, "interpolate");
 	assert glsl.includes("noperspective in vec2 screen;") &&
 		glsl.includes("centroid in vec4 tint;");
 	assert glsl.includes("noperspective sample in vec2 detail;") &&
 		glsl.includes("flat in uint id;");
-	const vs = printedFor(m, 0, ShaderTarget.Hlsl5, "interpolate",
-		"out/hlslProbe/interpolate.vs.hlsl");
-	const fs = printedFor(m, 1, ShaderTarget.Hlsl5, "interpolate",
-		"out/hlslProbe/interpolate.ps.hlsl");
+	const vs = printedFor(m, 0, ShaderTarget.Hlsl5, "interpolate");
+	const fs = printedFor(m, 1, ShaderTarget.Hlsl5, "interpolate");
 	for (const text of [vs, fs]) {
 		assert text.includes("noperspective float2 screen") &&
 			text.includes("centroid float4 tint");
 		assert text.includes("noperspective sample float2 detail") &&
 			text.includes("nointerpolation uint id");
 	}
-	const msl = printedFor(m, 1, ShaderTarget.Msl, "interpolate",
-		"out/mslProbe/interpolateFs.metal");
+	const msl = printedFor(m, 1, ShaderTarget.Msl, "interpolate");
 	assert msl.includes("[[user(locn0), center_no_perspective]]") &&
 		msl.includes("[[user(locn1), centroid_perspective]]");
 	assert msl.includes("[[user(locn2), sample_no_perspective]]") &&
@@ -153,8 +137,7 @@ test "GLSL 430 and HLSL spell it, MSL as attributes" {
 }
 
 test "GLSL ES 3.00 refuses linear and per-sample, naming the varying" {
-	const es = printedFor(programOf(), 1, ShaderTarget.Glsl300es, "interpolate",
-		"out/glslProbe/interpolate.es.frag");
+	const es = printedFor(programOf(), 1, ShaderTarget.Glsl300es, "interpolate");
 	assert es.includes("io 'screen' is linear, which GLSL ES 3.00 has not");
 }
 

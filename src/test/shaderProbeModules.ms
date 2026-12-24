@@ -977,14 +977,23 @@ export function opcodeOf(instruction: uint32[]): int32 {
 	return (instruction[0] & 65535) as int32;
 }
 
-export function spirvProbe(m: ShaderModule, entry: int32, name: string): uint32[][] {
+export function opcodes(words: uint32[][], opcode: int32): int32 {
+	return words.filter((i) => opcodeOf(i) == opcode).length as int32;
+}
+
+export function extensions(words: uint32[][], number: uint32): int32 {
+	return words.filter((i) => opcodeOf(i) == 12 && i[4] == number).length as int32;
+}
+
+// The instructions of entry `entry` as SPIR-V, written to out/spirvProbe/<name>.spv.
+export function spirvOf(m: ShaderModule, entry: int32, name: string): uint32[][] {
 	const printed = stageWords(m, entry);
 	if (!printed.ok) { throw new Error(name + " prints no SPIR-V: " + printed.error); }
 	const words = printed.value;
 	const _out = mkdir("out");
 	const _folder = mkdir("out/spirvProbe");
-	const path = "out/spirvProbe/" + name + (entry == 0 ? "Vs" : "Fs") + ".spv";
-	const _written = writeFileBytes(path, Buffer.fromString(wordsBase64(words), "base64"));
+	const _written = writeFileBytes("out/spirvProbe/" + name + ".spv",
+		Buffer.fromString(wordsBase64(words), "base64"));
 	let out: uint32[][] = [];
 	let at = 5;
 	while (at < words.length) {
@@ -994,6 +1003,10 @@ export function spirvProbe(m: ShaderModule, entry: int32, name: string): uint32[
 		at += count;
 	}
 	return out;
+}
+
+export function spirvProbe(m: ShaderModule, entry: int32, name: string): uint32[][] {
+	return spirvOf(m, entry, name + (entry == 0 ? "Vs" : "Fs"));
 }
 
 export const SPIRV_UNIFORM: uint32 = 2;

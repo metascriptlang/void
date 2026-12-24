@@ -3,8 +3,7 @@
 // as GLSL and printed for every target into out/<target>Probe/ for scripts/validateWgsl.sh,
 // scripts/validateHlsl.sh and spirv-val.
 
-import { mkdir, writeFile } from "std/fs";
-import { programModule, stageSource } from "../shader/descriptor";
+import { programModule } from "../shader/descriptor";
 import { glsl, glslIr } from "../shader/emit";
 import { ShaderModule, irErrors } from "../shader/ir";
 import { ShaderTarget } from "../shader/layout";
@@ -25,6 +24,7 @@ import {
 	vec3i,
 	vec4f,
 } from "../shader/std";
+import { printedFor } from "./shaderProbePrint";
 
 export struct Pixel {
 	@builtin(position) position: Vec4f;
@@ -94,30 +94,6 @@ test "an array and a 3D texture of integer texels load a texel as vec4u or vec4i
 	assert signedCell.x == 32 && signedCell.w == 41;
 	const out = integerFs({ position: vec4f(0.0) }, b);
 	assert out.x == 7.0 && out.y == 14.0 && out.z == 41.0 && out.w == 4.0;
-}
-
-function probePath(name: string, target: ShaderTarget, stage: string): string {
-	return match (target) {
-		ShaderTarget.Wgsl => "out/wgslProbe/" + name + stage + ".wgsl",
-		ShaderTarget.Hlsl5 => "out/hlslProbe/" + name + "." + (stage == "Vs" ? "vs" : "ps") +
-		".hlsl",
-		ShaderTarget.Glsl430 => "out/glslProbe/" + name + ".430." +
-		(stage == "Vs" ? "vert" : "frag"),
-		ShaderTarget.Glsl300es => "out/glslProbe/" + name + ".es." +
-		(stage == "Vs" ? "vert" : "frag"),
-		ShaderTarget.Msl => "out/mslProbe/" + name + stage + ".metal",
-		ShaderTarget.Spirv => "out/spirvProbe/" + name + stage + ".spv",
-	};
-}
-
-function printedFor(m: ShaderModule, entry: int32, target: ShaderTarget, name: string): string {
-	const text = stageSource(m, entry, target);
-	if (!text.ok) { return text.error; }
-	const path = probePath(name, target, entry == 0 ? "Vs" : "Fs");
-	const _out = mkdir("out");
-	const _folder = mkdir(path.slice(0, path.lastIndexOf("/")));
-	const _written = writeFile(path, text.value);
-	return text.value;
 }
 
 function programOf(): ShaderModule {

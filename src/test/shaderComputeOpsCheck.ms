@@ -2,7 +2,6 @@
 // on the CPU, is pinned as GLSL, and is printed for every target into out/<target>Probe/ for
 // scripts/validateWgsl.sh, scripts/validateHlsl.sh and the GLSL validator.
 
-import { mkdir, writeFile } from "std/fs";
 import { computeModule, stageSource } from "../shader/descriptor";
 import { glslCompute, glslComputeIr } from "../shader/emit";
 import {
@@ -61,6 +60,7 @@ import {
 	workgroupBarrier,
 } from "../shader/std";
 import { prepend, tiny } from "./shaderProbeModules";
+import { printedProbe } from "./shaderProbePrint";
 
 const TARGETS = [ShaderTarget.Wgsl, ShaderTarget.Hlsl5, ShaderTarget.Glsl430, ShaderTarget.Msl];
 
@@ -70,27 +70,10 @@ function computeOf(text: string): ShaderModule {
 	return m.value;
 }
 
-function probePath(target: ShaderTarget, name: string): string {
-	return match (target) {
-		ShaderTarget.Wgsl => "out/wgslProbe/" + name + ".wgsl",
-		ShaderTarget.Hlsl5 => "out/hlslProbe/" + name + ".cs.hlsl",
-		ShaderTarget.Glsl430 => "out/glslProbe/" + name + ".430.comp",
-		ShaderTarget.Glsl300es => "out/glslProbe/" + name + ".es.comp",
-		ShaderTarget.Msl => "out/mslProbe/" + name + ".metal",
-		ShaderTarget.Spirv => "out/spirvProbe/" + name + ".spv",
-	};
-}
-
 // The compute entry of a lowered module as a target prints it, written where its validator reads,
 // or the printer's refusal.
 function printedFor(m: ShaderModule, target: ShaderTarget, name: string): string {
-	const text = stageSource(m, 0, target);
-	if (!text.ok) { return text.error; }
-	const path = probePath(target, name);
-	const _out = mkdir("out");
-	const _folder = mkdir(path.slice(0, path.lastIndexOf("/")));
-	const _written = writeFile(path, text.value);
-	return text.value;
+	return printedProbe(m, 0, target, name, "comp");
 }
 
 export struct OpsInput {

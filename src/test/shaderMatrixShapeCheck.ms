@@ -47,6 +47,7 @@ import {
 	vec3f,
 	vec4f,
 } from "../shader/std";
+import { printedFor } from "./shaderProbePrint";
 
 export struct Corner {
 	position: Vec2f;
@@ -353,30 +354,6 @@ test "every non-square product agrees with the products of its columns" {
 	assert same(lanes(transpose(m4x3()).columns[2]), transposedColumn(4, 3, 2));
 }
 
-function probePath(name: string, target: ShaderTarget, stage: string): string {
-	return match (target) {
-		ShaderTarget.Wgsl => "out/wgslProbe/" + name + stage + ".wgsl",
-		ShaderTarget.Hlsl5 => "out/hlslProbe/" + name + "." + (stage == "Vs" ? "vs" : "ps") +
-		".hlsl",
-		ShaderTarget.Glsl430 => "out/glslProbe/" + name + ".430." +
-		(stage == "Vs" ? "vert" : "frag"),
-		ShaderTarget.Glsl300es => "out/glslProbe/" + name + ".es." +
-		(stage == "Vs" ? "vert" : "frag"),
-		ShaderTarget.Msl => "out/mslProbe/" + name + stage + ".metal",
-		ShaderTarget.Spirv => "out/spirvProbe/" + name + stage + ".spv",
-	};
-}
-
-function printedFor(m: ShaderModule, entry: int32, target: ShaderTarget, name: string): string {
-	const text = stageSource(m, entry, target);
-	if (!text.ok) { return text.error; }
-	const path = probePath(name, target, entry == 0 ? "Vs" : "Fs");
-	const _out = mkdir("out");
-	const _folder = mkdir(path.slice(0, path.lastIndexOf("/")));
-	const _written = writeFile(path, text.value);
-	return text.value;
-}
-
 function shapeProgram(): ShaderModule {
 	const m = programModule(glslIr(shapeVs), glslLinkedIr(shapeFs, shapeVs), []);
 	if (!m.ok) { throw new Error("shapeProgram: " + m.error); }
@@ -485,7 +462,6 @@ test "SPIR-V multiplies each shape with its own opcode and strides every column 
 	assert strides.length == 4 && strides.filter((i) => i[4] == 16).length == 4;
 	assert decorations(words, 5).length == 4;
 }
-
 
 function twosText(target: ShaderTarget): string {
 	return printedFor(twosProgram(), 1, target, "twosMat");

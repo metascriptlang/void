@@ -3,7 +3,6 @@
 // level: i32) -> f32`: each entry runs on the CPU, is pinned as GLSL and printed for every target
 // into out/<target>Probe/ for scripts/validateWgsl.sh, scripts/validateHlsl.sh and spirv-val.
 
-import { mkdir, writeFile } from "std/fs";
 import { Wrap } from "../gpu/state";
 import { programModule, stageSource, stageWords } from "../shader/descriptor";
 import { glsl, glslIr } from "../shader/emit";
@@ -26,6 +25,7 @@ import {
 	vec3f,
 	vec4f,
 } from "../shader/std";
+import { printedFor } from "./shaderProbePrint";
 
 export struct Pixel {
 	@builtin(position) position: Vec4f;
@@ -84,30 +84,6 @@ test "a depth texture samples a texel as a number: nearest, linear, and a clampe
 	const mixed = textureSampleLevel(linear.shadowMap, linear.rawSampler, vec2f(0.5, 0.5), 0);
 	assert Math.abs(mixed - 0.5) < 0.0001;
 	assert textureSampleLevel(linear.shadowMap, linear.rawSampler, vec2f(0.5, 0.5), 7) == mixed;
-}
-
-function probePath(name: string, target: ShaderTarget, stage: string): string {
-	return match (target) {
-		ShaderTarget.Wgsl => "out/wgslProbe/" + name + stage + ".wgsl",
-		ShaderTarget.Hlsl5 => "out/hlslProbe/" + name + "." + (stage == "Vs" ? "vs" : "ps") +
-		".hlsl",
-		ShaderTarget.Glsl430 => "out/glslProbe/" + name + ".430." +
-		(stage == "Vs" ? "vert" : "frag"),
-		ShaderTarget.Glsl300es => "out/glslProbe/" + name + ".es." +
-		(stage == "Vs" ? "vert" : "frag"),
-		ShaderTarget.Msl => "out/mslProbe/" + name + stage + ".metal",
-		ShaderTarget.Spirv => "out/spirvProbe/" + name + stage + ".spv",
-	};
-}
-
-function printedFor(m: ShaderModule, entry: int32, target: ShaderTarget, name: string): string {
-	const text = stageSource(m, entry, target);
-	if (!text.ok) { return text.error; }
-	const path = probePath(name, target, entry == 0 ? "Vs" : "Fs");
-	const _out = mkdir("out");
-	const _folder = mkdir(path.slice(0, path.lastIndexOf("/")));
-	const _written = writeFile(path, text.value);
-	return text.value;
 }
 
 function programOf(): ShaderModule {

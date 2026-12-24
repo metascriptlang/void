@@ -3,16 +3,13 @@
 // pinned as GLSL and printed for every target into out/<target>Probe/ for scripts/validateWgsl.sh,
 // scripts/validateHlsl.sh and spirv-val.
 
-import { mkdir, writeFile, writeFileBytes } from "std/fs";
 import { Wrap } from "../gpu/state";
 import {
 	computeModule,
 	programModule,
 	stageSource,
 	stageWords,
-	wordsBase64,
 } from "../shader/descriptor";
-import { Buffer } from "std/core/buffer";
 import { glsl, glslCompute, glslComputeIr, glslIr } from "../shader/emit";
 import { Intrinsic, ShaderModule, irErrors } from "../shader/ir";
 import { ShaderTarget } from "../shader/layout";
@@ -37,6 +34,7 @@ import {
 	vec2i,
 	vec4f,
 } from "../shader/std";
+import { printedFor, printedProbe, printedSpirv } from "./shaderProbePrint";
 
 export struct Pixel {
 	@builtin(position) position: Vec4f;
@@ -117,31 +115,6 @@ test "a 1D storage texture loads and stores a texel and reports its width" {
 	assert b.strip.texels[0] == 1.0;
 }
 
-function probePath(name: string, target: ShaderTarget, stage: string): string {
-	return match (target) {
-		ShaderTarget.Wgsl => "out/wgslProbe/" + name + stage + ".wgsl",
-		ShaderTarget.Hlsl5 => "out/hlslProbe/" + name + "." + (stage == "Cs" ? "cs" : "ps") +
-		".hlsl",
-		ShaderTarget.Glsl430 => "out/glslProbe/" + name + ".430." +
-		(stage == "Cs" ? "comp" : "frag"),
-		ShaderTarget.Glsl300es => "out/glslProbe/" + name + ".es." +
-		(stage == "Cs" ? "comp" : "frag"),
-		ShaderTarget.Msl => "out/mslProbe/" + name + stage + ".metal",
-		ShaderTarget.Spirv => "out/spirvProbe/" + name + stage + ".spv",
-	};
-}
-
-function printedFor(m: ShaderModule, entry: int32, target: ShaderTarget, name: string,
-	stage: string): string {
-	const text = stageSource(m, entry, target);
-	if (!text.ok) { return text.error; }
-	const path = probePath(name, target, stage);
-	const _out = mkdir("out");
-	const _folder = mkdir(path.slice(0, path.lastIndexOf("/")));
-	const _written = writeFile(path, text.value);
-	return text.value;
-}
-
 function programOf(): ShaderModule {
 	const m = programModule(glslIr(plainVs), glslIr(lineFs), []);
 	if (!m.ok) { throw new Error("programOf: " + m.error); }
@@ -182,34 +155,34 @@ test "GLSL 450 spells the 1D texture as texture1D and the 1D storage texture as 
 test "every target spells the 1D texture" {
 	const m = programOf();
 	assert irErrors(m).length == 0;
-	const wgsl = printedFor(m, 1, ShaderTarget.Wgsl, "line", "Fs");
+	const wgsl = printedFor(m, 1, ShaderTarget.Wgsl, "line");
 	assert wgsl.includes("var ramp : texture_1d<f32>;\n");
 	assert wgsl.includes("var smooth_1 : vec4f = textureSample(ramp, rampSampler, 0.25f);\n");
 	assert wgsl.includes("var level : vec4f = textureSampleLevel(ramp, rampSampler, 0.75f, 0f);\n");
 	assert wgsl.includes("var size : i32 = i32(textureDimensions(ramp, 0i));\n");
 	assert wgsl.includes("var texel : vec4f = " +
 		"textureLoad(ramp, min(u32(1i), (textureDimensions(ramp, 0i) - 1u)), 0i);\n");
-	const hlsl = printedFor(m, 1, ShaderTarget.Hlsl5, "line", "Fs");
+	const hlsl = printedFor(m, 1, ShaderTarget.Hlsl5, "line");
 	assert hlsl.includes("Texture1D<float4> ramp : register(t0);\n");
 	assert hlsl.includes("    float4 smooth = ramp.Sample(rampSampler, 0.25);\n" +
 		"    float4 level = ramp.SampleLevel(rampSampler, 0.75, 0.0);\n" +
 		"    int size = int(textureSize(ramp, uint(0)));\n" +
 		"    float4 texel = ramp.Load(int2(min(uint(1), textureSize(ramp, uint(0)) - 1u), 0));\n");
 	assert hlsl.includes("    t.GetDimensions(level, width, levels);\n    return width;\n");
-	const msl = printedFor(m, 1, ShaderTarget.Msl, "line", "Fs");
+	const msl = printedFor(m, 1, ShaderTarget.Msl, "line");
 	assert msl.includes("texture1d<float> ramp [[texture(0)]]");
 	assert msl.includes("  float4 smooth = ramp.sample(rampSampler, 0.25);\n" +
 		"  float4 level_1 = ramp.sample(rampSampler, 0.75);\n" +
 		"  int size = int(ramp.get_width());\n" +
 		"  float4 texel = ramp.read(uint(min(uint(1), (uint(ramp.get_width()) - 1u))));\n");
-	const desktop = printedFor(m, 1, ShaderTarget.Glsl430, "line", "Fs");
+	const desktop = printedFor(m, 1, ShaderTarget.Glsl430, "line");
 	assert desktop.includes("layout(binding = 0) uniform sampler1D ramp_rampSampler;\n");
 	assert desktop.includes("    vec4 smooth_1 = texture(ramp_rampSampler, 0.25);\n" +
 		"    vec4 level = textureLod(ramp_rampSampler, 0.75, 0.0);\n" +
 		"    int size = textureSize(ramp_rampSampler, 0);\n" +
 		"    vec4 texel = texelFetch(ramp_rampSampler, " +
 		"int(min(uint(1), uint(textureSize(ramp_rampSampler, 0)) - 1u)), 0);\n");
-	const es = printedFor(m, 1, ShaderTarget.Glsl300es, "line", "Fs");
+	const es = printedFor(m, 1, ShaderTarget.Glsl300es, "line");
 	assert es.includes("uniform highp sampler2D ramp_rampSampler;\n");
 	assert es.includes("    highp vec4 smooth_1 = texture(ramp_rampSampler, vec2(0.25, 0.0));\n" +
 		"    highp vec4 level = textureLod(ramp_rampSampler, vec2(0.75, 0.0), 0.0);\n" +
@@ -221,17 +194,17 @@ test "every target spells the 1D texture" {
 test "every target spells the 1D storage texture" {
 	const m = computeOf();
 	assert irErrors(m).length == 0;
-	const wgsl = printedFor(m, 0, ShaderTarget.Wgsl, "strip", "Cs");
+	const wgsl = printedProbe(m, 0, ShaderTarget.Wgsl, "stripCs", "comp");
 	assert wgsl.includes("var strip : texture_storage_1d<r32float, read_write>;\n");
 	assert wgsl.includes("var seen : vec4f = textureLoad(strip, min(u32(x), (textureDimensions(strip) - 1u)));\n");
-	const hlsl = printedFor(m, 0, ShaderTarget.Hlsl5, "strip", "Cs");
+	const hlsl = printedProbe(m, 0, ShaderTarget.Hlsl5, "strip", "comp");
 	assert hlsl.includes("RWTexture1D<float> strip : register(u0);\n");
 	assert hlsl.includes("    int size = int(imageSize(strip));\n" +
 		"    float4 seen = float4(strip[uint(min(uint(x), imageSize(strip) - 1u))], 0.0, 0.0, 1.0);\n" +
 		"    strip[uint(x)] = float4(seen.x + 1.0, seen.y, seen.z, float(size)).x;\n");
-	const gl = printedFor(m, 0, ShaderTarget.Glsl430, "strip", "Cs");
+	const gl = printedProbe(m, 0, ShaderTarget.Glsl430, "strip", "comp");
 	assert gl.includes("layout(binding = 0, r32f) uniform image1D strip;\n");
-	const msl = printedFor(m, 0, ShaderTarget.Msl, "strip", "Cs");
+	const msl = printedProbe(m, 0, ShaderTarget.Msl, "stripCs", "comp");
 	assert msl.includes("texture1d<float, access::read_write> strip");
 	assert msl.includes("  int size = int(strip.get_width());\n" +
 		"  float4 seen = strip.read(uint(min(uint(x), (uint(strip.get_width()) - 1u))));\n" +
@@ -255,10 +228,7 @@ test "SPIR-V declares a Dim1D image under the 1D capabilities" {
 		at += count;
 	}
 	assert capabilities.includes(44) && !capabilities.includes(43), capabilities.join(",");
-	const _out = mkdir("out");
-	const _folder = mkdir("out/spirvProbe");
-	const _written = writeFileBytes(probePath("strip", ShaderTarget.Spirv, "Cs"),
-		Buffer.fromString(wordsBase64(words.value), "base64"));
+	const _written = printedSpirv(m, 0, "stripCs");
 }
 
 test "reflection refuses a 1D view by name until the door can name one" {
