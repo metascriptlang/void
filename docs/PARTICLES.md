@@ -109,7 +109,7 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   load and store inside one kernel per context (`VFXShaderWriter.cs:573`, `VFXCodeGenerator.cs:708`,
   `VFXUpdate.template`). In Void a block is a MetaScript function in the shader vocabulary
   (`src/shader/std.ms`): the CPU executor calls it over the columns, the GPU kernel between the load
-  and store of a slot. The turbulence field is the first (`src/particles/noise.ms`
+  and store of a slot. The turbulence field is the first (`src/particles/noise/samples.ms`
   `turbulenceDirection`, pinned as a kernel in `src/test/particleTurbulenceCheck.ms`). A block hot on
   the CPU keeps flat `float32[N]` locals, which clang vectorizes (a `Vec4f[16]` form measured
   1.5-2x slower).
@@ -193,7 +193,7 @@ itself has no particles), Unity Graphics `09e812d` (`Packages/com.unity.visualef
   Metal and 3.8e-6 on D3D12's software device (2026-12-22, on e685bc1e1). What the matrix adds to the
   copy's cost was not measured.
 - **Velocity, drag and limits over lifetime, and size and colour by speed, run there** through the
-  blocks T0 calls (`simBlocks.ms` `orbitVelocity`, `dragged`, `limited`). All eight pairings of system
+  blocks T0 calls (`simBlocks/velocity.ms` `orbitVelocity`, `dragged`, `limited`). All eight pairings of system
   space, velocity space and kind of limit matched 1385 of 1385 particles, within 2.9e-6 on Metal and
   7.6e-6 on D3D12's software device (2026-12-22, tree 0d1b50bdf); `particleExecutorCheck` keeps four,
   since the eight took that device many minutes. An orbit is computed as the offset the turn adds,
