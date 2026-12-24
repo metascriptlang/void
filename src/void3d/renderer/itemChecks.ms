@@ -37,6 +37,7 @@ import {
 	textureSlotMask,
 	samplerSlotMask,
 	programRow,
+	Preset,
 } from "../gpu3d";
 import { familyOf, programFor } from "../appMaterial";
 import {
@@ -50,6 +51,7 @@ import {
 	rawSampler,
 	rawView,
 	textureOf,
+	isTonePhase,
 } from "../material";
 import { isTexture } from "../texture";
 import { UNIFORM_SLOTS } from "../../gpu/door";
@@ -63,14 +65,116 @@ import {
 	keepsItsTexture,
 	keepsItsUniforms,
 	isQuadShaped,
+	DrawItem,
+	NO_MESH,
+	NO_MATERIAL,
+	validSkin,
+	validRange,
+	validInstances,
+	hasMesh,
+	logicalElementCount,
 } from "../draw";
 import { DirShadowMap, ShadowSamplingKind } from "../dirShadowMap";
-import { RendererError, materialError } from "./errors";
+import { ItemCulls } from "../itemCull";
+import { RendererError, materialError, meshError } from "./errors";
 import { Renderer } from "./state";
+import { shadowOwner } from "./shadows";
+
+export struct ItemsChecked {
+	readsTime: boolean;
+	softParticles: boolean;
+}
+
+function stopOnCullRows(rows: int32, items: int32): void {
+	console.log(`void3d: beginFrame got ${rows} cull rows for ${items} ` +
+		"items; the rows describe the items their owner's refresh wrote");
+	unreachable;
+}
+
+export function checkItems(
+	renderer: Renderer,
+	items: Readonly<Span<DrawItem>>,
+	culls: ItemCulls | null,
+): Result<ItemsChecked, RendererError> {
+	const context: DrawContext = renderer.context;
+	const shadowed: boolean = shadowOwner(renderer) !== null;
+	let checkedMesh: MeshId = NO_MESH;
+	let checkedMaterial: MaterialId = NO_MATERIAL;
+	let checked: ProgramKey = ProgramKey.of(Program.Lit);
+	let checkedTotal: int32 = 0;
+	let readsTime: boolean = false;
+	let decal: boolean = false;
+	let decalAfterToneMap: boolean = false;
+	let tonePhase: boolean = false;
+	let soft: boolean = false;
+	while ((renderer.pairs.length as int32) < (context.materials.length as int32)) {
+		renderer.pairs.push(ProgramKey.of(Program.Lit));
+	}
+	if (culls !== null && (culls.rows.length as int32) != (items.length as int32)) {
+		stopOnCullRows(culls.rows.length as int32, items.length as int32);
+	}
+	const byPair: boolean = culls !== null && culls.itemChecks == 0;
+	if (culls !== null && byPair) {
+		for (let p = 0; p < (culls.pairs.length as int32); p++) {
+			if (culls.pairs[p].rows == 0) { continue; }
+			const mesh: MeshId = culls.pairs[p].mesh;
+			const material: MaterialId = culls.pairs[p].material;
+			if (!context.hasMesh(mesh)) { return Result.err(meshError(context, mesh)); }
+			const pair: Result<ProgramKey, RendererError> =
+				pairProgram(renderer, mesh, material, shadowed);
+			if (!pair.ok) { return Result.err(pair.error); }
+			renderer.pairs[material.index] = pair.value;
+			readsTime = readsTime || readsFrameTime(context, material.index, pair.value);
+			const phase: Phase = context.materials[material.index].phase;
+			decal = decal || phase == Phase.Decal;
+			decalAfterToneMap = decalAfterToneMap || phase == Phase.DecalAfterToneMap;
+			tonePhase = tonePhase || isTonePhase(phase);
+			soft = soft || pair.value.program == Program.SoftParticle;
+			if (pair.value.skinned) { return Result.err(RendererError.SkinPose); }
+		}
+	}
+	const checkedItems: int32 = byPair ? 0 : items.length as int32;
+	for (let i = 0; i < checkedItems; i++) {
+		const mesh: MeshId = items[i].mesh;
+		const material: MaterialId = items[i].material;
+		const known: boolean = mesh == checkedMesh && material == checkedMaterial;
+		if (!known) {
+			if (!context.hasMesh(mesh)) { return Result.err(meshError(context, mesh)); }
+			checkedTotal = context.logicalElementCount(mesh.index);
+		}
+		if (!items[i].validRange(checkedTotal)) { return Result.err(RendererError.DrawRange); }
+		if (!known) {
+			const pair: Result<ProgramKey, RendererError> =
+				pairProgram(renderer, mesh, material, shadowed);
+			if (!pair.ok) { return Result.err(pair.error); }
+			checked = pair.value;
+			checkedMesh = mesh;
+			checkedMaterial = material;
+			renderer.pairs[material.index] = checked;
+			readsTime = readsTime || readsFrameTime(context, material.index, checked);
+			const phase: Phase = context.materials[material.index].phase;
+			decal = decal || phase == Phase.Decal;
+			decalAfterToneMap = decalAfterToneMap || phase == Phase.DecalAfterToneMap;
+			tonePhase = tonePhase || isTonePhase(phase);
+			soft = soft || checked.program == Program.SoftParticle;
+		}
+		if (!items[i].validSkin(checked)) { return Result.err(RendererError.SkinPose); }
+		if (!items[i].validInstances(context, checked)) {
+			return Result.err(RendererError.Instances);
+		}
+	}
+	if ((decal || decalAfterToneMap) && renderer.preset == Preset.PixelArt) {
+		return Result.err(RendererError.DecalPreset);
+	}
+	if (tonePhase && renderer.preset == Preset.PixelArt) {
+		return Result.err(RendererError.TonePhasePreset);
+	}
+	return Result.ok({ readsTime: readsTime, softParticles: soft });
+}
 
 // The program `material` draws `mesh` with this frame, once the pair passes every check
 // beginFrame makes of a mesh and a material together.
-export function pairProgram(
+function pairProgram(
 	renderer: Renderer,
 	mesh: MeshId,
 	id: MaterialId,

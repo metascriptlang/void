@@ -19,7 +19,6 @@ import {
 	forFrameLights,
 	storesMorphs,
 } from "../gpu3d";
-import { Phase, isTonePhase } from "../material";
 import { TextureId, NO_TEXTURE } from "../texture";
 import { drawPendingMips } from "../mipGeneration";
 import { Vec3, Mat4, writeTo } from "../../math/math3d";
@@ -28,10 +27,6 @@ import { Environment, compute, isCurrent } from "../environment";
 import {
 	DrawContext,
 	DrawItem,
-	MeshId,
-	MaterialId,
-	NO_MESH,
-	NO_MATERIAL,
 	buryDoomed,
 	rebuildMeshes,
 	rebuildTextures,
@@ -39,12 +34,8 @@ import {
 	takeArrivedImages,
 	uploadDirtyMeshes,
 	writeUniforms,
-	validSkin,
-	validRange,
 	hasMesh,
 	hasTexture,
-	logicalElementCount,
-	validInstances,
 	hasNothingToDraw,
 } from "../draw";
 import { UniformError } from "../uniformPool";
@@ -96,16 +87,10 @@ import { writeFog } from "../fog";
 import { RendererError, meshError, castError } from "./errors";
 import { ToneMode, Renderer, stopOnClosed } from "./state";
 import { stopOnClosedShadow } from "./shadows";
-import { pairProgram, readsFrameTime } from "./itemChecks";
+import { ItemsChecked, checkItems } from "./itemChecks";
 import { cookieMapOf, viewMatches } from "./lightChecks";
 import { frameTime, exposureMultiplier, writeEnvironment } from "./frameBlocks";
 import { makeStandIns } from "./standIns";
-
-function stopOnCullRows(rows: int32, items: int32): void {
-	console.log(`void3d: beginFrame got ${rows} cull rows for ${items} ` +
-		"items; the rows describe the items their owner's refresh wrote");
-	unreachable;
-}
 
 // Starts a frame: uploads the camera and lights, adopts a new GPU context if there is one and fills
 // the pass lists from `items`. A camera or light span that is not its block's length, an item whose
@@ -138,80 +123,9 @@ export function beginFrame(
 	if (shadow !== null && shadow.isClosed()) { stopOnClosedShadow("beginFrame"); }
 	if (spotShadow !== null && spotShadow.isClosed()) { stopOnClosedShadow("beginFrame"); }
 	if (cubeShadow !== null && cubeShadow.isClosed()) { stopOnClosedShadow("beginFrame"); }
-	const shadowed: boolean = shadow !== null || spotShadow !== null || cubeShadow !== null;
-	let checkedMesh: MeshId = NO_MESH;
-	let checkedMaterial: MaterialId = NO_MATERIAL;
-	let checked: ProgramKey = ProgramKey.of(Program.Lit);
-	let checkedTotal: int32 = 0;
-	let readsTime: boolean = false;
-	let decal: boolean = false;
-	let decalAfterToneMap: boolean = false;
-	let tonePhase: boolean = false;
-	let soft: boolean = false;
-	while ((renderer.pairs.length as int32) < (context.materials.length as int32)) {
-		renderer.pairs.push(ProgramKey.of(Program.Lit));
-	}
-	if (culls !== null && (culls.rows.length as int32) != (items.length as int32)) {
-		stopOnCullRows(culls.rows.length as int32, items.length as int32);
-	}
 	let stepStart: float64 = stepClock();
-	const byPair: boolean = culls !== null && culls.itemChecks == 0;
-	if (culls !== null && byPair) {
-		for (let p = 0; p < (culls.pairs.length as int32); p++) {
-			if (culls.pairs[p].rows == 0) { continue; }
-			const mesh: MeshId = culls.pairs[p].mesh;
-			const material: MaterialId = culls.pairs[p].material;
-			if (!context.hasMesh(mesh)) { return Result.err(meshError(context, mesh)); }
-			const pair: Result<ProgramKey, RendererError> =
-				pairProgram(renderer, mesh, material, shadowed);
-			if (!pair.ok) { return Result.err(pair.error); }
-			renderer.pairs[material.index] = pair.value;
-			readsTime = readsTime || readsFrameTime(context, material.index, pair.value);
-			const phase: Phase = context.materials[material.index].phase;
-			decal = decal || phase == Phase.Decal;
-			decalAfterToneMap = decalAfterToneMap || phase == Phase.DecalAfterToneMap;
-			tonePhase = tonePhase || isTonePhase(phase);
-			soft = soft || pair.value.program == Program.SoftParticle;
-			if (pair.value.skinned) { return Result.err(RendererError.SkinPose); }
-		}
-	}
-	const checkedItems: int32 = byPair ? 0 : items.length as int32;
-	for (let i = 0; i < checkedItems; i++) {
-		const mesh: MeshId = items[i].mesh;
-		const material: MaterialId = items[i].material;
-		const known: boolean = mesh == checkedMesh && material == checkedMaterial;
-		if (!known) {
-			if (!context.hasMesh(mesh)) { return Result.err(meshError(context, mesh)); }
-			checkedTotal = context.logicalElementCount(mesh.index);
-		}
-		if (!items[i].validRange(checkedTotal)) { return Result.err(RendererError.DrawRange); }
-		if (!known) {
-			const pair: Result<ProgramKey, RendererError> =
-				pairProgram(renderer, mesh, material, shadowed);
-			if (!pair.ok) { return Result.err(pair.error); }
-			checked = pair.value;
-			checkedMesh = mesh;
-			checkedMaterial = material;
-			renderer.pairs[material.index] = checked;
-			readsTime = readsTime || readsFrameTime(context, material.index, checked);
-			const phase: Phase = context.materials[material.index].phase;
-			decal = decal || phase == Phase.Decal;
-			decalAfterToneMap = decalAfterToneMap || phase == Phase.DecalAfterToneMap;
-			tonePhase = tonePhase || isTonePhase(phase);
-			soft = soft || checked.program == Program.SoftParticle;
-		}
-		if (!items[i].validSkin(checked)) { return Result.err(RendererError.SkinPose); }
-		if (!items[i].validInstances(context, checked)) {
-			return Result.err(RendererError.Instances);
-		}
-	}
+	const checked: ItemsChecked = try checkItems(renderer, items, culls);
 	stepStart = endStep(STEP_CHECK_ITEMS, stepStart);
-	if ((decal || decalAfterToneMap) && renderer.preset == Preset.PixelArt) {
-		return Result.err(RendererError.DecalPreset);
-	}
-	if (tonePhase && renderer.preset == Preset.PixelArt) {
-		return Result.err(RendererError.TonePhasePreset);
-	}
 	if (shadow !== null) {
 		const cast: Result<int32, ProgramError> = shadow.castsAll(items);
 		if (!cast.ok) { return Result.err(castError(cast.error)); }
@@ -336,7 +250,7 @@ export function beginFrame(
 		const family: boolean = context.materials[i].appFamily != 0;
 		renderer.drawn[i] = family ? key : forFrameLights(key, recordMaps, shaped);
 	}
-	renderer.readsTime = readsTime;
+	renderer.readsTime = checked.readsTime;
 	const generation: int32 = contextGeneration();
 	const _buried: int32 = buryDoomed(context, generation);
 	takeArrivedImages(context);
@@ -382,7 +296,7 @@ export function beginFrame(
 	);
 	stepStart = endStep(STEP_COLLECT, stepStart);
 	renderer.softParticles =
-		soft && (drawsSoft(renderer, renderer.alpha, items) || drawsSoft(renderer, renderer.additive, items));
+		checked.softParticles && (drawsSoft(renderer, renderer.alpha, items) || drawsSoft(renderer, renderer.additive, items));
 	renderer.frameCulls = culls;
 	if (culls !== null && hasFeature(Feature.VertexStorage)) {
 		const _uploaded: int64 = uploadResidentRows(renderer.resident, culls);
