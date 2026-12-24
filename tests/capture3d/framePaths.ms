@@ -2,7 +2,10 @@
 import "./captures";
 import "../integration/cardTable";
 import "../integration/dirShadow";
+import "../integration/outlinePbr";
 import "../integration/renderOrder";
+import "../integration/screenDepth";
+import "../integration/ssr";
 import "../integration/worldLabel";
 import { Mat4, Vec3 } from "../../src/math/math3d";
 import { EffectInstance, updateEffect } from "../../src/particles/effect";
