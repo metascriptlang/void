@@ -66,7 +66,6 @@ when (android && voidVulkan && !voidDummy) {
 
 when (android && !voidDummy) {
 	@compile("./bridgeAndroidApp.c");
-	import "./androidFrameRate";
 	@passL("-landroid");
 	@passL("-llog");
 }

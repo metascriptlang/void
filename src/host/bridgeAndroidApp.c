@@ -12,7 +12,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include <unistd.h>
 
 #include "../platform/frameTiming.h"
@@ -22,10 +21,6 @@
 #include "androidApp.h"
 
 extern void MsMain(void);
-void voidAndroidRateOpened(float fastest);
-float voidAndroidRateFramed(double atMs, double cpuMs, double gpuMs);
-// GPU time of the frames finished since the last call; 0 on GLES, which has no clock for it.
-double voidAndroidFrameMs(void);
 
 // Asset loaders use relative paths ("assets/test.png"); the host extracts APK assets to a
 // real dir and tells us its root, so init2d's loads resolve (scoped chdir, like iOS bundles).
@@ -69,7 +64,7 @@ static void check(JNIEnv *e, const char *op) {
 	voidFail("Android app driver: %s threw", op);
 }
 
-// VoidAppView asks for a mode and the system may choose a lower one for heat, so the rate is read
+// VoidAppView asks for the fastest mode and the system may lower it for heat, so the rate is read
 // again every DISPLAY_RATE_FRAMES frames, not only when the surface comes.
 #define DISPLAY_RATE_FRAMES 60
 
@@ -286,9 +281,8 @@ static void dropView(void) {
 	s_window = NULL;
 }
 
-JNIEXPORT jboolean JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeSurface(JNIEnv *e, jobject self, jobject surface, jint width, jint height, jfloat fastestRate) {
+JNIEXPORT jboolean JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeSurface(JNIEnv *e, jobject self, jobject surface, jint width, jint height) {
 	readDisplayRate(e, self);
-	voidAndroidRateOpened(fastestRate);
 	s_fbW = width > 0 ? width : 1;
 	s_fbH = height > 0 ? height : 1;
 	if (s_viewId == 0) {
@@ -311,21 +305,13 @@ JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeSurfaceGone
 	dropView();
 }
 
-static double clockMs(clockid_t clock) {
-	struct timespec t;
-	clock_gettime(clock, &t);
-	return (double)t.tv_sec * 1000.0 + (double)t.tv_nsec / 1000000.0;
-}
-
-JNIEXPORT jfloat JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeFrame(JNIEnv *e, jobject self) {
-	if (s_viewId == 0) return 0;
-	const double began = clockMs(CLOCK_THREAD_CPUTIME_ID);
+JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeFrame(JNIEnv *e, jobject self) {
+	if (s_viewId == 0) return;
 	s_frameCount++;
 	if (s_frameCount % DISPLAY_RATE_FRAMES == 0) readDisplayRate(e, self);
 	voidFrameTimingUpdate(&s_timing, 0.0);
 	voidTurnLoop();
 	voidViewFrame(s_viewId);
-	return voidAndroidRateFramed(clockMs(CLOCK_MONOTONIC), clockMs(CLOCK_THREAD_CPUTIME_ID) - began, voidAndroidFrameMs());
 }
 
 static int s_logPipe[2];

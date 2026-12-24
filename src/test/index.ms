@@ -138,7 +138,6 @@ import "./askedPipelinesCheck";
 import "./preparePipelinesCheck";
 import "./screenDropCheck";
 import "./openingFillCheck";
-import "./frameRateVoteCheck";
 import "./alphaZeroCheck";
 import "./keptFileCheck";
 import "./cascadesCheck";
