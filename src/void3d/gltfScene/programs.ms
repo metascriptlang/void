@@ -26,20 +26,21 @@ export function kindOf(mode: GltfAlphaMode): MaterialKind {
 // declares no program for is refused by addGltfAssets before anything is made
 // (UndeclaredProgram).
 export function gltfProgramOf(source: GltfMaterial, receiveShadows: boolean = true): ProgramKey {
-	if (source.lines) { return Material.ofKind(Program.Line, kindOf(source.alphaMode)).program; }
+	const kind: MaterialKind = kindOf(source.alphaMode);
+	if (source.lines) { return Material.ofKind(Program.Line, kind).program; }
 	if (source.physical !== null) {
-		const surface: ProgramKey = Material.ofKind(Program.LitTextured, kindOf(source.alphaMode)).program;
+		const surface: ProgramKey = Material.ofKind(Program.LitTextured, kind).program;
 		const shown: ProgramKey = receiveShadows ? surface : { ...surface, shadowed: false };
 		return shown.withPbr().withPbrMaps().withOcclusionUvB().withNormalMap();
 	}
 	if (source.unlit) {
-		const unlit: ProgramKey = Material.ofKind(Program.UnlitTextured, kindOf(source.alphaMode)).program;
+		const unlit: ProgramKey = Material.ofKind(Program.UnlitTextured, kind).program;
 		const moved: ProgramKey = source.uvTransform != IDENTITY_TEXTURE_TRANSFORM ? unlit.withUvTransform() : unlit;
 		return receiveShadows ? moved.withShadowed() : moved;
 	}
 	const lit: Program =
 		source.texture != NO_TEXTURE_INDEX ? Program.LitTextured : Program.Lit;
-	const received: ProgramKey = Material.ofKind(lit, kindOf(source.alphaMode)).program;
+	const received: ProgramKey = Material.ofKind(lit, kind).program;
 	const plain: ProgramKey = receiveShadows ? received : { ...received, shadowed: false };
 	const pbrKey: ProgramKey = source.pbr !== null ? plain.withPbr() : plain;
 	const maps = source.pbrMaps;
