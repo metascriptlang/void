@@ -1,7 +1,7 @@
 // A label drawn in the screen pass at a follower's depth: a wall nearer than the point covers the half of
 // the label it stands before, and none of it once the point is nearer than the wall; at the screen's size
 // and with the frame prepared at half of it. VOID_SCREEN_DEPTH_OFF=1 keeps the scene's depth out of the pass.
-import { gfxSetup } from "../../src/host/gpu";
+import { gfxSetup, setScreenDepth } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { commit, endPass, programLayout } from "../../src/gpu/door";
 import {
@@ -129,6 +129,7 @@ function wall(): void {
 
 function init(): void {
 	if (voidCaptureBackend() == 0) { voidCaptureExit(3); }
+	if (voidCaptureEnvInt("VOID_SCREEN_DEPTH_UNASKED", 0) == 0) { setScreenDepth(true); }
 	gfxSetup();
 	triangle = makeScreenTriangle();
 	setAmbient(scene, vec3(0.6, 0.6, 0.6));

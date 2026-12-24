@@ -97,3 +97,14 @@ test "a frame the surface did not take is drawn again, not skipped" {
 	views.frame(view);
 	assert platform.presents == 3;
 }
+
+test "a screen depth is asked for before the device is made, and refused after" {
+	const views = new Views(new Surfaces());
+	assert !views.depth;
+	views.setDepth(true);
+	assert views.depth;
+	const _view = views.create(1, 10, 10, 1.0);
+	let refused: string = "";
+	try { views.setDepth(false); } catch (e) { refused = (e as Error).message; }
+	assert refused.startsWith("setScreenDepth(false) after") && views.depth, refused;
+}
