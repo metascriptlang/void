@@ -1590,6 +1590,19 @@ export function closeContextTargets(id: int32): void {
 	}
 }
 
+function holdTargets(row: int32, adopted: DrawContext2D | null): void {
+	heldRow = row;
+	adoptFrom = adopted !== null ? adopted.id : -1;
+	adoptSerial = adopted !== null ? adopted.resetSerial : 0;
+	adoptMissed = false;
+}
+
+function releaseHold(): boolean {
+	adoptFrom = -1;
+	heldRow = NO_NODE_2D;
+	return !adoptMissed;
+}
+
 function adoptPoolContext(): void {
 	const generation: int32 = contextGeneration();
 	for (let i: int32 = 0; i < (poolTargets.length as int32); i++) {
@@ -2115,14 +2128,10 @@ function scanOrder(s: Scene2D, vw: float32, vh: float32, old: DrawContext2D | nu
 		} else if (throughTarget(s, i)) {
 			markRows(s, p, end, PaintState.InTarget);
 			const keep: boolean = old !== null && filterClean(s, i, old as DrawContext2D);
-			heldRow = i;
-			adoptFrom = keep ? (old as DrawContext2D).id : -1;
-			adoptSerial = keep ? (old as DrawContext2D).resetSerial : 0;
-			adoptMissed = false;
+			holdTargets(i, keep ? old as DrawContext2D : null);
 			drawFiltered(s, i, a, vw, vh);
-			adoptFrom = -1;
-			heldRow = NO_NODE_2D;
-			if (!keep || adoptMissed) { freshFilters = freshFilters + 1; }
+			const adoptedAll: boolean = releaseHold();
+			if (!keep || !adoptedAll) { freshFilters = freshFilters + 1; }
 			p = end;
 		} else {
 			const na: float32 = a * s.paints[i].alpha;
