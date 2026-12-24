@@ -160,12 +160,11 @@ function rootModel(scene: FbxScene, document: ModelDocument): FbxModel {
 }
 
 function inheritOf(scene: FbxScene, object: FbxObject): Inherit {
-	const written = wholeProperty(scene, object, "InheritType", 1);
-	return written == 0
-		? Inherit.Componentwise
-		: written == 2
-			? Inherit.IgnoreParent
-			: Inherit.Normal;
+	return match (wholeProperty(scene, object, "InheritType", 1)) {
+		0 => Inherit.Componentwise,
+		2 => Inherit.IgnoreParent,
+		_ => Inherit.Normal,
+	};
 }
 
 function parentOf(scene: FbxScene, object: FbxObject): int32 {

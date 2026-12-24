@@ -38,11 +38,14 @@ const XYZ: TurnOrder = { first: 0, second: 1, third: 2 };
 
 // RotationOrder counts XYZ, XZY, YZX, YXZ, ZXY, ZYX; past them is the spheric order.
 function orderOf(written: int64): TurnOrder {
-	if (written == 1) { return { first: 0, second: 2, third: 1 }; }
-	if (written == 2) { return { first: 1, second: 2, third: 0 }; }
-	if (written == 3) { return { first: 1, second: 0, third: 2 }; }
-	if (written == 4) { return { first: 2, second: 0, third: 1 }; }
-	return written == 5 ? { first: 2, second: 1, third: 0 } : XYZ;
+	return match (written) {
+		1 => ({ first: 0, second: 2, third: 1 }),
+		2 => ({ first: 1, second: 2, third: 0 }),
+		3 => ({ first: 1, second: 0, third: 2 }),
+		4 => ({ first: 2, second: 0, third: 1 }),
+		5 => ({ first: 2, second: 1, third: 0 }),
+		_ => XYZ,
+	};
 }
 
 // What of a model stays while its translation, rotation and scaling move.
