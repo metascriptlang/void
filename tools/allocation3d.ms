@@ -40,10 +40,28 @@ const FRAME_FUNCTIONS: [string, string][] = [
 	["animation/meshFrames", "requirePaired syncMeshFrame"],
 	["animation/clock", "update keys"],
 	["animation/objectTracks", "blendTo syncPose"],
+	["particleWriter/particles", "writeParticlePoints"],
+	["particleWriter/stream", "writeParticleStream"],
+	["particleWriter/gpuStream", "writeGpuStream planesOf"],
+	["particleWriter/order", "drawOrder sortOrder scatter"],
+	["particleWriter/instance", "finite"],
+	["system/age", "ageParticles"],
+	["system/emission", "emitStep emitByTime emitJittered emitByDistance emitBursts emitBurst"],
 	[
-		"particleWriter",
-		"writeParticlePoints writeParticleStream writeGpuStream planesOf drawOrder sortOrder scatter finite",
+		"system/spawn",
+		"spawnParticle spawnAt startPlace startMotion startLifetime startSize startRotation",
 	],
+	["system/motion", "moveBatches"],
+	["system/animated", "noisePushes"],
+	["system/visit", "visitParticles"],
+	["system/looks", "writeLooks"],
+	["system/computeStep", "meetSurroundings runGpuStep"],
+	[
+		"system/computeDraws",
+		"drawViewOf seenBy writeGpuTargetPoints writeGpuTargetVisuals writeGpuTargetMeshes",
+	],
+	["curve/batch", "evaluateBatch curveBatch gradientBatch"],
+	["noise/batches", "noiseFields noiseDirections"],
 	["slots", "isCurrent"],
 	["door", "frameIndex passState beginPassWith beginScreenPassWith endPass passAttachesView"],
 	[
@@ -115,7 +133,7 @@ const FRAME_FUNCTIONS: [string, string][] = [
 ];
 // A struct copy duplicates its Vec; these structs hold none.
 const VEC_FREE = ["scene/tables:MeshInstance", "draw/item:DrawItem", "node:NodeRef"];
-const FOLDERS = ["void3d", "gpu", "examples"];
+const FOLDERS = ["void3d", "gpu", "examples", "particles"];
 const STRING_BUILDERS = ["msStringConcat", "msNumberToString", "toString__"];
 
 let failures = 0;
