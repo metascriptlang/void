@@ -1,6 +1,6 @@
 // The fragment's cluster lookup on the CPU, held to the clusters' own tiling and slicing and to
-// assignLights: a fragment at a light's centre finds that light through the two data textures and
-// not a light across the screen; and its GLSL fetches both textures as unsigned texels.
+// assignLights: a fragment at a light's centre finds that light through the data texture and
+// not a light across the screen; and its GLSL fetches it as unsigned texels.
 
 import { glsl } from "../shader/emit";
 import {
@@ -16,7 +16,7 @@ import {
 	ClusterParams, clusterIndexOf, dataTexelOf, indexOfWord, indexTexelOf,
 } from "../void3d/clusterLookup";
 import {
-	DataTexture, clusterParamsOf, clusterTexture, indexTexture,
+	DataTexture, clusterParamsOf, clusterTexture,
 } from "../void3d/clusterTextures";
 
 const WIDTH: int32 = 1920;
@@ -29,7 +29,6 @@ struct ProbeInput {
 struct ProbeBindings {
 	@binding(5) clusterParams: ClusterParams;
 	@binding(6) clusterRecords: Texture2dU32;
-	@binding(7) clusterIndices: Texture2dU32;
 }
 
 // 1 when the cluster of a fragment at `frag` pixels and `depth` lists light `light`.
@@ -40,7 +39,7 @@ function clusterHolds(frag: Vec2f, depth: float32, light: int32, b: ProbeBinding
 	const count = record.y + record.z;
 	for (let k = 0; k < count; k++) {
 		const j = record.x + k;
-		const texel = textureLoad(b.clusterIndices, indexTexelOf(j), 0);
+		const texel = textureLoad(b.clusterRecords, indexTexelOf(j), 0);
 		if (indexOfWord(texel, j) == light) {
 			return 1.0;
 		}
@@ -94,7 +93,6 @@ function bound(a: ClusterAssignment, orthographic: boolean): ProbeBindings {
 	return {
 		clusterParams: clusterParamsOf(a, WIDTH, HEIGHT, orthographic),
 		clusterRecords: asTexture(clusterTexture(a)),
-		clusterIndices: asTexture(indexTexture(a)),
 	};
 }
 
@@ -151,6 +149,6 @@ test "record i sits at texel (i % 256, i / 256), and index j in channel j % 4 of
 test "the lookup's GLSL fetches the cluster record and the index list as unsigned texels" {
 	const source: string = glsl(probeClusterFs);
 	assert source.includes("uniform utexture2D clusterRecords;");
-	assert source.includes("texelFetch(clusterIndices, ");
+	assert source.includes("texelFetch(clusterRecords, ");
 	assert source.includes("log(");
 }

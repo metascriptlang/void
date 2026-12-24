@@ -1,6 +1,6 @@
 // The lit fragment's side of clustered lights: Bevy's fragment_cluster_index and
 // view_z_to_z_slice (bevy_pbr/src/render/clustered_forward.wgsl), with the cluster record and the
-// light index list read from clusterTextures.ms's data textures rather than storage buffers. The
+// light index list read from clusterTextures.ms's data texture rather than storage buffers. The
 // fragment coordinate counts pixels from the top-left, as the clusters' tile rows do.
 
 import {

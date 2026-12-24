@@ -16,7 +16,7 @@ import { ShaderTarget, isGl } from "./shaderTarget";
 import { uniformBlockLayout } from "./hostLayout";
 
 export const MAX_UNIFORM_SLOTS = 8;
-export const MAX_VIEW_SLOTS = 20;
+export const MAX_VIEW_SLOTS = 19;
 export const MAX_SAMPLER_SLOTS = 16;
 
 // WebGPU's default maxSampledTexturesPerShaderStage: fewer than the view slots, which storage

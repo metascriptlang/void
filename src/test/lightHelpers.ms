@@ -1,6 +1,6 @@
 import { Texture2d, Texture2dU32, Vec4f, vec4f } from "../shader/std";
 import { ClusterAssignment } from "../void3d/clusters";
-import { clusterTexture, indexTexture, recordTexture } from "../void3d/clusterTextures";
+import { clusterTexture, recordTexture } from "../void3d/clusterTextures";
 import {
 	LIGHT_CUBE_CASTERS, LIGHT_RECORD_LENGTH, LIGHT_RECORD_TEXELS, LIGHT_SPOT_CASTERS, LIGHT_UNIFORM_LENGTH,
 } from "../void3d/gpu3d";
@@ -21,7 +21,6 @@ export struct SceneLights {
 	lightParams: LightParams;
 	lightRecords: Texture2d;
 	clusterRecords: Texture2dU32;
-	clusterIndices: Texture2dU32;
 }
 
 function zero(): Vec4f {
@@ -95,7 +94,6 @@ export function sceneLights(
 	};
 	const recordData = recordTexture(floats, 0, indices);
 	const clusterData = clusterTexture(one);
-	const indexData = indexTexture(one);
 	return {
 		lightParams: {
 			ambient: ambient,
@@ -115,9 +113,6 @@ export function sceneLights(
 			width: clusterData.width,
 			height: clusterData.height,
 			texels: wordTexels(clusterData.words),
-		},
-		clusterIndices: {
-			width: indexData.width, height: indexData.height, texels: wordTexels(indexData.words),
 		},
 	};
 }

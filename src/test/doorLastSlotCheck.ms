@@ -1,4 +1,4 @@
-// The door's last view and sampler slots: a program reading view 19 and sampler 15 builds its
+// The door's last view and sampler slots: a program reading view 18 and sampler 15 builds its
 // bind group, and the dummy device reports the 16 sampled textures and 16 samplers a stage takes.
 
 import { shaderProgram } from "../shader/program";
@@ -13,7 +13,7 @@ struct LastVarying {
 }
 
 struct LastBindings {
-	@binding(19) picture: Texture2d;
+	@binding(18) picture: Texture2d;
 	@binding(15) smoothing: Sampler;
 }
 
@@ -55,8 +55,8 @@ when (voidDummy) {
 	import { NO_DEPTH, RenderTarget, beginPass, layoutOf } from "../gpu/target";
 	import { PipelineCache, closePipelines, pipelineFor } from "../gpu/pipeline";
 
-	test "a program reading view 19 and sampler 15 draws through a bind group of those slots" {
-		assert DOOR_VIEW_SLOTS == 20 && DOOR_SAMPLER_SLOTS == 16;
+	test "a program reading view 18 and sampler 15 draws through a bind group of those slots" {
+		assert DOOR_VIEW_SLOTS == 19 && DOOR_SAMPLER_SLOTS == 16;
 		doorSetup(null, null, 2, 0, 1);
 		const color: RenderTarget = RenderTarget.allocate(8, 8, PixelFormat.Rgba8, false);
 		const black: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
@@ -65,14 +65,14 @@ when (voidDummy) {
 		const state: RenderState = RenderState.defaults().withCulling(Face.None)
 			.withDepth(false, Compare.Always);
 		const pipeline = pipelineFor(cache, lastSlots, programLayout(lastSlots), false, state, layout);
-		assert doorTextureSlotMask(lastSlots) == (1 as uint32) << 19;
+		assert doorTextureSlotMask(lastSlots) == (1 as uint32) << 18;
 		assert doorSamplerSlotMask(lastSlots) == (1 as uint32) << 15;
 		const white: Vec<uint32> = [0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF];
 		const quad: Vec<float32> = [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1];
 		let words: Vec<uint32> = [];
 		for (let i = 0; i < DOOR_BINDING_LENGTH; i++) { words.push(0); }
 		words[0] = doorMakeBufferOf(DOOR_BUFFER_VERTEX, quad);
-		words[DOOR_BINDING_VIEW + 19] = doorMakeTextureView(doorMakeImage(white, 2, 2));
+		words[DOOR_BINDING_VIEW + 18] = doorMakeTextureView(doorMakeImage(white, 2, 2));
 		words[DOOR_BINDING_SAMPLER + 15] = doorMakeSampler(0, 0);
 		beginPass([color.asColor(LoadAction.Clear, black)], NO_DEPTH);
 		doorApplyPipeline(pipeline);

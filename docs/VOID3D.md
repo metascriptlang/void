@@ -6620,15 +6620,16 @@ result does not follow Bevy, because neither of Bevy's two paths fits sokol:
   vectors, so 16 KB does not fit.
 
 Decided with void-manager: data textures on every backend. The light records go in an RGBA32F
-texture. The per-cluster offset and count and the index list go in RGBA32UI textures, shady's
-`Texture2dU32`. Each is rewritten once a frame and read with `textureLoad`, the idiom the shadow
+texture. The per-cluster offset and count and, from the next row on, the index list go in one
+RGBA32UI texture, shady's `Texture2dU32`: a texture each would take a physical material with every
+map past the 16 a stage may read. Each is rewritten once a frame and read with `textureLoad`, the idiom the shadow
 lookups already use. This gives one shader for D3D11, Metal, GL, WebGPU and WebGL2. Filament
 keeps its froxel records in a texture on GL; that is prior art cited from memory, since no
 Filament checkout is read here. A texel fetch costs more than a buffer load. The `many_lights`
 bench against Bevy measures that cost, and a real gap there reopens the storage path.
 
 Built so far on the CPU (2026-10-24): `clusters.ms` assigns the lights, `clusterTextures.ms` lays
-the assignment out as the two RGBA32UI textures and packs the uniforms, and `clusterLookup.ms` is
+the assignment out as that RGBA32UI texture and packs the uniforms, and `clusterLookup.ms` is
 the fragment's side, Bevy's `fragment_cluster_index` and `view_z_to_z_slice`
 (`bevy_pbr/src/render/clustered_forward.wgsl`). The fragment coordinate counts from the top-left,
 as the tile rows do; whether GL's `gl_FragCoord`, which counts bottom-up, needs a flip there is

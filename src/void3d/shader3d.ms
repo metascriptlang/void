@@ -483,7 +483,7 @@ export struct LitBindings {
 	@binding(12) @sampleType(unfilterable_float) cubeShadowMap: Texture2dArray;
 	@binding(13) cookieTexture: Texture2d;
 	@binding(6) cookieSampler: Sampler;
-	@binding(19) ambientOcclusion: Texture2d;
+	@binding(11) ambientOcclusion: Texture2d;
 	@binding(0) baseTexture: Texture2d;
 	@binding(0) baseSampler: Sampler;
 	@binding(1) backTexture: Texture2d;
@@ -498,7 +498,6 @@ export struct LitBindings {
 	@binding(4) envSampler: Sampler;
 	@binding(9) @sampleType(unfilterable_float) lightRecords: Texture2d;
 	@binding(10) clusterRecords: Texture2dU32;
-	@binding(11) clusterIndices: Texture2dU32;
 	@binding(15) reflectionTexture: TextureCube;
 	@binding(15) specularTexture: Texture2d;
 	@binding(8) reflectionSampler: Sampler;
@@ -985,7 +984,6 @@ export struct BillboardBindings {
 	@binding(0) billboardSampler: Sampler;
 	@binding(9) @sampleType(unfilterable_float) lightRecords: Texture2d;
 	@binding(10) clusterRecords: Texture2dU32;
-	@binding(11) clusterIndices: Texture2dU32;
 	@binding(14) @sampleType(unfilterable_float) sceneDepth: Texture2d;
 }
 
@@ -2709,7 +2707,7 @@ export function litClusterOf(frag: Vec2f, position: Vec3f, b: LitBindings): Vec4
 
 export function litLightOf(b: LitBindings, cluster: Vec4i, k: int32): int32 {
 	const j = cluster.x + k;
-	return indexOfWord(textureLoad(b.clusterIndices, indexTexelOf(j), 0), j);
+	return indexOfWord(textureLoad(b.clusterRecords, indexTexelOf(j), 0), j);
 }
 
 export function litTexelOf(b: LitBindings, light: int32, texel: int32): Vec4f {
@@ -2733,7 +2731,7 @@ export function billboardClusterOf(frag: Vec2f, position: Vec3f, b: BillboardBin
 
 export function billboardLightOf(b: BillboardBindings, cluster: Vec4i, k: int32): int32 {
 	const j = cluster.x + k;
-	return indexOfWord(textureLoad(b.clusterIndices, indexTexelOf(j), 0), j);
+	return indexOfWord(textureLoad(b.clusterRecords, indexTexelOf(j), 0), j);
 }
 
 export function billboardTexelOf(b: BillboardBindings, light: int32, texel: int32): Vec4f {

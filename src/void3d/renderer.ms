@@ -177,7 +177,6 @@ import {
 	clusterSampler,
 	clustersView,
 	holdsShapedLight,
-	indicesView,
 	recordCountOf,
 	recordsView,
 	uploadFrame,
@@ -1132,7 +1131,6 @@ function sceneTextureOf(renderer: Renderer): SceneTexture {
 		...shadowTextureOf(renderer),
 		lightRecords: clusters.recordsView(),
 		clusterRecords: clusters.clustersView(),
-		clusterIndices: clusters.indicesView(),
 		clusterSampler: clusters.clusterSampler(),
 	};
 	const cookie: TextureId = renderer.cookie;

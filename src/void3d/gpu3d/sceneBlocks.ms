@@ -85,7 +85,6 @@ export const ENV_SCENE_VIEWS: uint32 =
 export const ENV_SCENE_SAMPLERS: uint32 = 1 << (ENV_SAMPLER_SLOT as uint32);
 export const LIGHT_RECORDS_VIEW_SLOT: int32 = 9;
 export const CLUSTER_RECORDS_VIEW_SLOT: int32 = 10;
-export const CLUSTER_INDICES_VIEW_SLOT: int32 = 11;
 export const CLUSTER_SAMPLER_SLOT: int32 = 5;
 // The cookie spot's texture (shader3d.ms cookieAt), read wherever the clustered lights are: the
 // light's own, or a clear texel when no spot has one.
@@ -93,10 +92,10 @@ export const COOKIE_VIEW_SLOT: int32 = 13;
 export const COOKIE_SAMPLER_SLOT: int32 = 6;
 // The frame's ambient occlusion (ambientOcclusion.ms), read by every lit program while
 // FRAME_OCCLUDED is 1: a white texel where the frame has none.
-export const AMBIENT_OCCLUSION_VIEW_SLOT: int32 = 19;
+export const AMBIENT_OCCLUSION_VIEW_SLOT: int32 = 11;
 export const CLUSTER_SCENE_VIEWS: uint32 = (1 << (LIGHT_RECORDS_VIEW_SLOT as uint32)) |
-	(1 << (CLUSTER_RECORDS_VIEW_SLOT as uint32)) | (1 << (CLUSTER_INDICES_VIEW_SLOT as uint32)) |
-	(1 << (COOKIE_VIEW_SLOT as uint32)) | (1 << (AMBIENT_OCCLUSION_VIEW_SLOT as uint32));
+	(1 << (CLUSTER_RECORDS_VIEW_SLOT as uint32)) | (1 << (COOKIE_VIEW_SLOT as uint32)) |
+	(1 << (AMBIENT_OCCLUSION_VIEW_SLOT as uint32));
 export const CLUSTER_SCENE_SAMPLERS: uint32 =
 	(1 << (CLUSTER_SAMPLER_SLOT as uint32)) | (1 << (COOKIE_SAMPLER_SLOT as uint32));
 // The scene's depth as a texture (Heaps' `depthMap` global), bound only while the decals and the

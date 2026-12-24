@@ -27,7 +27,7 @@ import { pointSpawns } from "../../src/test/particleSpawns";
 import { shaderNoiseScale } from "../../src/particles/noise";
 import { VisualRows, visualRows } from "../../src/particles/visual";
 import {
-	CLUSTER_INDICES_VIEW_SLOT, CLUSTER_RECORDS_VIEW_SLOT, FRAME_UNIFORM_SLOT, LIGHT_RECORDS_VIEW_SLOT, Program, ProgramKey,
+	CLUSTER_RECORDS_VIEW_SLOT, FRAME_UNIFORM_SLOT, LIGHT_RECORDS_VIEW_SLOT, Program, ProgramKey,
 	SCENE_DEPTH_VIEW_SLOT, VERTEX_UNIFORM_SLOT, doorProgram, makeDrawRecord, makeGpuStreamBuffer,
 } from "../../src/void3d/gpu3d";
 import { BILLBOARD_UNIFORM_SLOT } from "../../src/void3d/materialBlock";
@@ -334,7 +334,6 @@ function openStream(cache: PipelineCache, state: RenderState, layout: TargetLayo
 	const counts = makeTextureView(makeDataImage(1, 1, PixelFormat.Rgba32ui));
 	streamBindings[DOOR_BINDING_VIEW + LIGHT_RECORDS_VIEW_SLOT] = floats;
 	streamBindings[DOOR_BINDING_VIEW + CLUSTER_RECORDS_VIEW_SLOT] = counts;
-	streamBindings[DOOR_BINDING_VIEW + CLUSTER_INDICES_VIEW_SLOT] = counts;
 	streamBindings[DOOR_BINDING_VIEW + SCENE_DEPTH_VIEW_SLOT] = floats;
 }
 

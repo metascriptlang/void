@@ -1,10 +1,9 @@
-// The cluster assignment as the shader's two data textures: the record per cluster and the index
-// list four to a texel.
+// The cluster assignment as the shader's data texture: the record per cluster, then the index list
+// four to a texel.
 
 import { ClusterAssignment } from "../void3d/clusters";
 import {
-	DATA_TEXTURE_WIDTH, DataTexture, clusterTexture, fillClusterTexture, fillIndexTexture,
-	indexTexture,
+	DATA_TEXTURE_WIDTH, DataTexture, clusterTexture, fillClusterTexture,
 } from "../void3d/clusterTextures";
 
 function assignment(clusters: int32): ClusterAssignment {
@@ -37,29 +36,30 @@ function texel(texture: DataTexture, at: int32, channel: int32): uint32 {
 	return texture.words[(y * texture.width + x) * 4 + channel];
 }
 
-test "each cluster's texel holds its offset, point count and spot count, past the first row" {
+test "each cluster's texel holds where its lights start, its point count and its spot count" {
 	const made: ClusterAssignment = assignment(DATA_TEXTURE_WIDTH + 5);
 	const texture: DataTexture = clusterTexture(made);
-	assert texture.width == DATA_TEXTURE_WIDTH && texture.height == 2;
+	assert texture.width == DATA_TEXTURE_WIDTH && texture.height == 3;
 	assert texture.words.length == texture.width * texture.height * 4;
+	const firstIndex: int32 = DATA_TEXTURE_WIDTH * 2 * 4;
 	for (const i of [0, 1, 2, DATA_TEXTURE_WIDTH + 1, DATA_TEXTURE_WIDTH + 4]) {
-		assert texel(texture, i, 0) == made.offsets[i] as uint32;
+		assert texel(texture, i, 0) == (firstIndex + made.offsets[i]) as uint32;
 		assert texel(texture, i, 1) == made.pointCounts[i] as uint32;
 		assert texel(texture, i, 2) == (made.counts[i] - made.pointCounts[i]) as uint32;
 		assert texel(texture, i, 3) == 0;
 	}
 }
 
-test "the index list fills four indices a texel, and an empty list still makes one row" {
+test "the index list fills four indices a texel from the row after the clusters" {
 	const made: ClusterAssignment = assignment(DATA_TEXTURE_WIDTH * 3);
-	const texture: DataTexture = indexTexture(made);
+	const texture: DataTexture = clusterTexture(made);
 	const indices: int32 = made.lightIndices.length as int32;
 	const perRow: float64 = (4 * DATA_TEXTURE_WIDTH) as float64;
-	assert texture.height == Math.ceil((indices as float64) / perRow);
+	assert texture.height == 3 + Math.ceil((indices as float64) / perRow);
 	for (let i = 0; i < indices; i++) {
-		assert texel(texture, (i / 4) as int32, i % 4) == made.lightIndices[i] as uint32;
+		assert texel(texture, DATA_TEXTURE_WIDTH * 3 + (i / 4) as int32, i % 4) == made.lightIndices[i] as uint32;
 	}
-	const empty: DataTexture = indexTexture(assignment(1));
+	const empty: DataTexture = clusterTexture(assignment(1));
 	assert empty.height == 1 && empty.words.length == DATA_TEXTURE_WIDTH * 4;
 }
 
@@ -75,14 +75,10 @@ test "a staging texture refilled with a smaller assignment holds no word of the 
 	const big: ClusterAssignment = assignment(DATA_TEXTURE_WIDTH * 2);
 	const small: ClusterAssignment = assignment(DATA_TEXTURE_WIDTH);
 	let clusters: DataTexture = { width: 0, height: 0, words: [] };
-	let indices: DataTexture = { width: 0, height: 0, words: [] };
 	fillClusterTexture(clusters, big);
-	fillIndexTexture(indices, big);
 	fillClusterTexture(clusters, small);
-	fillIndexTexture(indices, small);
-	assert sameWords(clusters.words, clusterTexture(small).words) && clusters.height == 1;
-	assert sameWords(indices.words, indexTexture(small).words);
+	assert sameWords(clusters.words, clusterTexture(small).words) && clusters.height == 2;
 	fillClusterTexture(clusters, big);
 	fillClusterTexture(clusters, big);
-	assert sameWords(clusters.words, clusterTexture(big).words) && clusters.height == 2;
+	assert sameWords(clusters.words, clusterTexture(big).words) && clusters.height == 3;
 }

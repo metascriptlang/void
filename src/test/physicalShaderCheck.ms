@@ -113,7 +113,7 @@ function shaded(physical: Readonly<GltfPhysical>, second: Texture2d, sun: float3
 	const b: LitBindings = {
 		physicalParams: paramsOf(physical),
 		lightParams: lights.lightParams, lightRecords: lights.lightRecords,
-		clusterRecords: lights.clusterRecords, clusterIndices: lights.clusterIndices,
+		clusterRecords: lights.clusterRecords,
 		frameParams: { frame: vec4f(0.0, 1.0, 1.0, 0.0), cameraPosition: vec4f(0.0, 0.0, 5.0, 0.0) },
 		shadowParams: oneCascade(identity(), vec4f(0.0), identity(), vec4f(0.0), 1.0),
 		shadowMap: oneLayer(white), spotShadowMap: oneLayer(white), cubeShadowMap: oneLayer(white),

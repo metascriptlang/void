@@ -1,6 +1,6 @@
 // A renderer's clustered lights on the GPU (docs/VOID3D.md "Clustered lights: how the clusters
 // reach the shader"): each frame assigns collectLights' records to the view's clusters, fills the
-// light block's cluster fields and rewrites the three data textures the lit programs read.
+// light block's cluster fields and rewrites the two data textures the lit programs read.
 
 import { Mat4, vec3 } from "../math/math3d";
 import {
@@ -33,7 +33,6 @@ import {
 	RecordTexture,
 	clusterParamsOf,
 	fillClusterTexture,
-	fillIndexTexture,
 	fillRecordTexture,
 } from "./clusterTextures";
 import {
@@ -78,7 +77,6 @@ export interface ClusterFrame {
 	config: ClusterConfig;
 	recordImage: DataImage;
 	clusterImage: DataImage;
-	indexImage: DataImage;
 	sampler: uint32;
 	generation: int32;
 	writtenFrame: uint32;
@@ -90,7 +88,6 @@ export interface ClusterFrame {
 	keptIndex: Vec<int32>;
 	recordStaging: RecordTexture;
 	clusterStaging: DataTexture;
-	indexStaging: DataTexture;
 }
 
 export function create(this typeof ClusterFrame, config: ClusterConfig): ClusterFrame {
@@ -98,7 +95,6 @@ export function create(this typeof ClusterFrame, config: ClusterConfig): Cluster
 		config: config,
 		recordImage: NO_IMAGE,
 		clusterImage: NO_IMAGE,
-		indexImage: NO_IMAGE,
 		sampler: 0,
 		generation: 0,
 		writtenFrame: 0,
@@ -110,7 +106,6 @@ export function create(this typeof ClusterFrame, config: ClusterConfig): Cluster
 		keptIndex: [],
 		recordStaging: { width: DATA_TEXTURE_WIDTH, height: 0, floats: [] },
 		clusterStaging: { width: DATA_TEXTURE_WIDTH, height: 0, words: [] },
-		indexStaging: { width: DATA_TEXTURE_WIDTH, height: 0, words: [] },
 	};
 }
 
@@ -324,7 +319,7 @@ function imageFor(
 	return { image: made, view: view, height: height };
 }
 
-// Rewrites the three data textures from `lights` and its assignment. A second write in one frame
+// Rewrites the two data textures from `lights` and its assignment. A second write in one frame
 // goes to new images, so the draws recorded before it keep reading the first.
 export function uploadFrame(
 	this frame: ClusterFrame,
@@ -336,25 +331,20 @@ export function uploadFrame(
 	const rewrite: boolean = frame.writtenFrame == now;
 	fillRecordTexture(frame.recordStaging, lights, LIGHT_UNIFORM_LENGTH, frame.keptRecords);
 	fillClusterTexture(frame.clusterStaging, assignment);
-	fillIndexTexture(frame.indexStaging, assignment);
 	if (frame.generation != contextGeneration()) { frame.sampler = 0; }
 	const recordRows: int32 = frame.recordStaging.height;
 	const clusterRows: int32 = frame.clusterStaging.height;
-	const indexRows: int32 = frame.indexStaging.height;
 	frame.recordImage =
 		imageFor(frame, frame.recordImage, recordRows, PixelFormat.Rgba32f, rewrite);
 	frame.clusterImage =
 		imageFor(frame, frame.clusterImage, clusterRows, PixelFormat.Rgba32ui, rewrite);
-	frame.indexImage =
-		imageFor(frame, frame.indexImage, indexRows, PixelFormat.Rgba32ui, rewrite);
 	if (frame.sampler == 0) {
 		frame.sampler = makeSampler(FilterMode.Nearest, Wrap.Clamp);
 		if (frame.sampler == 0) { stopOnRefusedImage(); }
 	}
 	frame.generation = contextGeneration();
 	if (!updateDataFloats(frame.recordImage.image, frame.recordStaging.floats) ||
-		!updateDataWords(frame.clusterImage.image, frame.clusterStaging.words) ||
-		!updateDataWords(frame.indexImage.image, frame.indexStaging.words)) {
+		!updateDataWords(frame.clusterImage.image, frame.clusterStaging.words)) {
 		return Result.err(ClusterFrameError.ImageRefused);
 	}
 	frame.writtenFrame = now;
@@ -363,7 +353,6 @@ export function uploadFrame(
 
 export function recordsView(this frame: ClusterFrame): uint32 { return frame.recordImage.view; }
 export function clustersView(this frame: ClusterFrame): uint32 { return frame.clusterImage.view; }
-export function indicesView(this frame: ClusterFrame): uint32 { return frame.indexImage.view; }
 export function clusterSampler(this frame: ClusterFrame): uint32 { return frame.sampler; }
 
 function stopOnClosed(call: string): void {
@@ -376,12 +365,10 @@ export function closeClusterFrame(frame: ClusterFrame): void {
 	if (frame.generation == contextGeneration()) {
 		frame.recordImage.release();
 		frame.clusterImage.release();
-		frame.indexImage.release();
 		if (frame.sampler != 0) { destroySampler(frame.sampler); }
 	}
 	frame.recordImage = NO_IMAGE;
 	frame.clusterImage = NO_IMAGE;
-	frame.indexImage = NO_IMAGE;
 	frame.sampler = 0;
 	frame.closed = true;
 }

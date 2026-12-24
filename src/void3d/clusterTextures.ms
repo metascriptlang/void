@@ -1,9 +1,8 @@
-// A cluster assignment laid out as the two RGBA32UI data textures a lit shader reads with
-// textureLoad (docs/VOID3D.md "Clustered lights: how the clusters reach the shader"). The cluster
-// texture holds one texel per cluster, Bevy's storage-buffer record (bevy_pbr/src/cluster/mod.rs,
-// offsets_and_counts): the offset into the index list, the point light count, the spot light
-// count. The index texture holds four light indices a texel. Both are rows of DATA_TEXTURE_WIDTH
-// texels, so cluster or index i sits at (i % width, i / width).
+// A cluster assignment laid out as the RGBA32UI data texture a lit shader reads with textureLoad
+// (docs/VOID3D.md "Clustered lights: how the clusters reach the shader"). One texel per cluster
+// comes first, Bevy's storage-buffer record (bevy_pbr/src/cluster/mod.rs, offsets_and_counts):
+// where its light indices start, the point light count, the spot light count. The indices follow
+// from the next row on, four a texel. Texel i sits at (i % DATA_TEXTURE_WIDTH, i / that).
 
 import { vec4f } from "../shader/std";
 import { ClusterParams } from "./clusterLookup";
@@ -42,32 +41,23 @@ function reshape(ref texture: DataTexture, texels: int32): void {
 
 export function fillClusterTexture(ref texture: DataTexture, assignment: ClusterAssignment): void {
 	const clusters: int32 = assignment.counts.length as int32;
-	reshape(texture, clusters);
+	const indices: int32 = assignment.lightIndices.length as int32;
+	const firstIndex: int32 = rowsFor(clusters) * DATA_TEXTURE_WIDTH * 4;
+	reshape(texture, Math.ceil(((firstIndex + indices) as float64) / 4.0) as int32);
 	for (let i = 0; i < clusters; i++) {
 		const point: int32 = assignment.pointCounts[i];
-		texture.words[i * 4] = assignment.offsets[i] as uint32;
+		texture.words[i * 4] = (firstIndex + assignment.offsets[i]) as uint32;
 		texture.words[i * 4 + 1] = point as uint32;
 		texture.words[i * 4 + 2] = (assignment.counts[i] - point) as uint32;
 	}
-}
-
-export function fillIndexTexture(ref texture: DataTexture, assignment: ClusterAssignment): void {
-	const indices: int32 = assignment.lightIndices.length as int32;
-	reshape(texture, Math.ceil((indices as float64) / 4.0) as int32);
 	for (let i = 0; i < indices; i++) {
-		texture.words[i] = assignment.lightIndices[i] as uint32;
+		texture.words[firstIndex + i] = assignment.lightIndices[i] as uint32;
 	}
 }
 
 export function clusterTexture(assignment: ClusterAssignment): DataTexture {
 	let texture: DataTexture = emptyTexture();
 	fillClusterTexture(texture, assignment);
-	return texture;
-}
-
-export function indexTexture(assignment: ClusterAssignment): DataTexture {
-	let texture: DataTexture = emptyTexture();
-	fillIndexTexture(texture, assignment);
 	return texture;
 }
 

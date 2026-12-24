@@ -92,7 +92,6 @@ function plainBillboard(): BillboardBindings {
 		lightParams: lights.lightParams,
 		lightRecords: lights.lightRecords,
 		clusterRecords: lights.clusterRecords,
-		clusterIndices: lights.clusterIndices,
 		frameParams: { frame: vec4f(0, 1, 0, 0) },
 		billboardTexture: { width: 1, height: 1, texels: [1.0, 1.0, 1.0, 1.0] },
 		billboardSampler: { nearest: true },

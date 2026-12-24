@@ -191,7 +191,6 @@ function bindingsAt(
 		lightParams: lights.lightParams,
 		lightRecords: lights.lightRecords,
 		clusterRecords: lights.clusterRecords,
-		clusterIndices: lights.clusterIndices,
 		frameParams: {
 			frame: vec4f(0.0, 1.0, 0.0, 0.0),
 			cameraPosition: vec4f(camera.x, camera.y, camera.z, 0.0),
