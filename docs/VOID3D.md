@@ -6302,6 +6302,39 @@ Pinned by `saoCheck.ms` (the normal on every pixel of a tilted plane and beside 
 `litShaderCheck.ms` (the ambient takes it, the sun does not, the lower one holds) and on the GPU by
 `tests/integration/sao.ms`.
 
+### Reversed depth, as built (2026-12-25)
+
+`setReverseDepth(renderer, on)` stores a `ForwardRenderer`'s scene depth from 1 at the near plane to 0 at
+the far one, off as made: Heaps' `useReverseDepth` (`h3d/scene/RenderContext.hx:36`, `h3d/Camera.hx:417`,
+`h3d/mat/Pass.hx:375` at `61ac399b`). Godot and Bevy always store it so. A float32 holds a value near 0
+finely and one near 1 coarsely, and a perspective puts nearly all of its range near the far plane's value.
+
+Measured with planes at 0.05 and 4000, a scene Godot's defaults are made for:
+
+| at 100 units | as made | reversed |
+|---|---|---|
+| two walls 1 cm apart, pixels of 76800 that show the one behind (`tests/integration/reverseDepth.ms`): Metal, WebGPU and WebGL2 in Chrome | 16071 | 0 |
+| the same on desktop GL (Mesa) | 9248 | 1 |
+| the least gap that never ties, clip depth from 0 (float32 model) | 6 cm | 0.03 mm |
+| the same, clip depth from -1, as GL has it | 7 cm | 1.2 cm |
+| a point rebuilt from its depth, as SAO, SSR, decals and colliding particles do (float32 model) | 11 mm off | 0.013 mm off |
+
+**Who turns what.** The app's camera, its materials' states and the CPU's frustum, picking and levels of
+detail keep a depth that grows. The renderer turns the projection it uploads (`renderer/frame.ms`
+`writeCamera`), and a target that says it is `reversed` clears its far plane to 0 and marks the layouts of
+the passes into it, from which `pipelineFor` turns each test and bias. Shadow maps, the soft particles'
+own arithmetic and the decals' inverse need nothing. The sky, SAO, SSR's pyramid, `drawDepthToScreen` and a
+particle system's depth collisions each take the direction as a value.
+
+**What an app must know.** An effect of its own that reads the scene depth, or a vertex hook that moves the
+clip depth, then takes 0 for the far plane. On GL and WebGL2 the clip space starts at -1, and adding 1 to it
+drops most of the bits a small depth keeps, so they gain least. A frame with it on
+stops by name on an outline and on `Line` and `Outline` materials (PENDING3D
+`reversed-depth-lines-and-outlines`).
+
+`reverseDepthCheck.ms` pins the parts; the programs that read the depth (`sao`, `ssr`, `decal`,
+`softParticle`, `screenDepth`, `particleScene`, `skyScreen`) run again with `VOID_REVERSE_DEPTH=1`.
+
 ### Screen-space reflections, as built (2026-12-24)
 
 `setSsr(renderer, settings)` (`src/void3d/ssr.ms`) is Heaps' `h3d.pass.SSR` (`h3d/pass/SSR.hx` and
