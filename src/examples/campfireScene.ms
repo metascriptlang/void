@@ -176,7 +176,6 @@ const ATLAS_CELLS: int32 = 4;
 const TUFT_CELL: int32 = 16;
 const FLAME_CELL_WIDTH: int32 = 16;
 const FLAME_CELL_HEIGHT: int32 = 20;
-const MAX_TEXTURE_PIXELS: int32 = 64 * 20;
 
 const FIRE_HEIGHT: float32 = 0.55;
 const FIRE_INTENSITY: float32 = 1.35;
@@ -194,10 +193,6 @@ const GRASS: Rgba = { red: 0.2, green: 0.26, blue: 0.5, alpha: 1.0 };
 const UNTINTED: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 const LOG_WOOD: Rgba = { red: 0.3, green: 0.18, blue: 0.14, alpha: 1.0 };
 
-let grassInstances: Vec<float32> = [];
-let flameBuffers: Vec<uint32> = [];
-let flameInstances: Vec<float32> = [];
-let texturePixels: Vec<uint32> = new Array(MAX_TEXTURE_PIXELS);
 let lightParams: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 let cameraParams: Vec<float32> = new Array(CAMERA_BLOCK_LENGTH);
 
@@ -254,6 +249,24 @@ export enum PixelOfError {
 	NoMeshData,
 }
 
+struct Atlas {
+	pixels: Vec<uint32>;
+	width: int32;
+	height: int32;
+}
+
+// `instances` and `atlas` are the CPU copies a lost context rebuilds the handles from.
+struct Billboards {
+	instances: Vec<float32>;
+	perMesh: int32;
+	atlas: Atlas;
+	buffers: Vec<uint32>;
+	image: uint32;
+	view: uint32;
+	material: MaterialId;
+	meshes: Vec<MeshId>;
+}
+
 enum FrameShare {
 	Alone,
 	Shared,
@@ -271,7 +284,6 @@ let pointSampler: Sampler = { filter: FilterMode.Nearest, wrap: Wrap.Clamp, hand
 // The draw list the tree writes into, owned here and reused every frame.
 let sceneItems: Vec<DrawItem> = [];
 const tree: Scene3D = Scene3D.create(context);
-let flameNode: NodeId3D = NO_NODE_ID;
 // The logs hang under their own group rather than off the root, so the tree has a real nested
 // transform to propagate through. The group sits at the identity unless a check turns it, and
 // `local * identity` is exact, so the six standing configurations see the same pixels.
@@ -303,7 +315,6 @@ let logSpin: ObjectAnimation = ObjectAnimation.forClock(flameFrames.clock);
 let stoneFrames: MeshFrameAnimation = flameFrames;
 let stoneFrameMeshes: Vec<MeshId> = [];
 const NEVER_REBUILD: int32 = -1;
-let flameMeshes: Vec<MeshId> = [];
 let settingsWanted: PixelArtSettings = PixelArtSettings.full();
 let paletteWanted: boolean = false;
 let cameraSnap: boolean = true;
@@ -322,20 +333,8 @@ let emberNode: NodeId3D = NO_NODE_ID;
 let snowMesh: MeshId = NO_MESH;
 let emberMesh: MeshId = NO_MESH;
 
-let grassBuffer: uint32 = 0;
-let grassCount: int32 = 0;
-let grassTexture: uint32 = 0;
-let flameTexture: uint32 = 0;
-let grassImage: uint32 = 0;
-let flameImage: uint32 = 0;
-// The CPU copies a lost context rebuilds the billboards from: the pixels each texture was
-// uploaded from (the shared scratch is overwritten by the second build) and the mesh and
-// material slots the re-made handles go back into.
-let tuftPixels: Vec<uint32> = [];
-let flamePixels: Vec<uint32> = [];
-let grassMesh: MeshId = NO_MESH;
-let grassMaterial: MaterialId = NO_MATERIAL;
-let flameMaterial: MaterialId = NO_MATERIAL;
+let grass: Billboards = Billboards.unmade();
+let flame: Billboards = Billboards.unmade();
 let frameIndex: int32 = 0;
 let randomState: uint64 = 88172645463325252;
 let fireOffsetX: float32 = 0.0;
@@ -607,13 +606,69 @@ function insideStone(x: float32, z: float32): boolean {
 	return false;
 }
 
-function buildGrass(): void {
-	const tiles: Result<Vec<AtlasTile>, AtlasTileError> =
-		AtlasTile.split(TUFT_CELL * ATLAS_CELLS, ATLAS_CELLS);
-	if (!tiles.ok) {
-		console.log(`campfire: the tuft atlas does not split, ${tiles.error.toString()}`);
-		return;
+function unmade(this typeof Billboards): Billboards {
+	return {
+		instances: [],
+		perMesh: 0,
+		atlas: { pixels: [], width: 0, height: 0 },
+		buffers: [],
+		image: 0,
+		view: 0,
+		material: NO_MATERIAL,
+		meshes: [],
+	};
+}
+
+function create(
+	this typeof Billboards,
+	sink instances: Vec<float32>,
+	perMesh: int32,
+	sink atlas: Atlas,
+): Billboards {
+	let made: Billboards = {
+		...Billboards.unmade(), instances: instances, perMesh: perMesh, atlas: atlas,
+	};
+	made.makeHandles();
+	return made;
+}
+
+function makeHandles(this ref quads: Billboards): void {
+	const floats: int32 = quads.perMesh * BILLBOARD_INSTANCE_STRIDE;
+	const meshes: int32 = (quads.instances.length as int32) / floats;
+	quads.buffers = [];
+	for (let mesh = 0; mesh < meshes; mesh++) {
+		const at: int32 = mesh * floats;
+		quads.buffers.push(makeVertexBuffer(quads.instances[at..at + floats]));
 	}
+	quads.image = makeImage(quads.atlas.pixels, quads.atlas.width, quads.atlas.height);
+	quads.view = makeTextureView(quads.image);
+}
+
+function destroyHandles(this quads: Billboards): void {
+	for (const buffer of quads.buffers) { destroyBuffer(buffer); }
+	destroyView(quads.view);
+	destroyImage(quads.image);
+}
+
+function rebind(this quads: Billboards): void {
+	const material: int32 = quads.material.index;
+	context.materials[material].texture0 = quads.view;
+	context.materials[material].sampler0 = pointSampler.asHandle();
+	for (let i = 0; i < (quads.meshes.length as int32); i++) {
+		context.meshes[quads.meshes[i].index].instanceBuffer = quads.buffers[i];
+	}
+}
+
+function addMeshes(this ref quads: Billboards): Result<void, MeshUploadError> {
+	for (const buffer of quads.buffers) {
+		quads.meshes.push(try addMesh(context, GpuMesh.billboards(buffer, quads.perMesh)));
+	}
+	return Result.ok(null);
+}
+
+function grassInstances(): Result<Vec<float32>, AtlasTileError> {
+	const tiles = try AtlasTile.split(TUFT_CELL * ATLAS_CELLS, ATLAS_CELLS);
+	let instances: Vec<float32> = [];
 	const steps: int32 = ((GRASS_RADIUS * 2.0) / GRASS_SPACING) as int32;
 	for (let row = 0; row <= steps; row++) {
 		for (let column = 0; column <= steps; column++) {
@@ -634,47 +689,28 @@ function buildGrass(): void {
 				width: size,
 				height: size,
 				anchor: ANCHOR_BOTTOM_CENTER,
-				tile: tiles.value[variant],
+				tile: tiles[variant],
 				color: { red: tint, green: tint, blue: tint, alpha: 1.0 },
 			};
-			tuft.pushTo(grassInstances);
+			tuft.pushTo(instances);
 		}
 	}
-	grassCount = (grassInstances.length as int32) / BILLBOARD_INSTANCE_STRIDE;
-	grassBuffer = makeVertexBuffer(grassInstances);
+	return Result.ok(instances);
 }
 
-function clearTexturePixels(): void {
-	for (let i = 0; i < MAX_TEXTURE_PIXELS; i++) {
-		texturePixels[i] = 0 as uint32;
-	}
+function blank(this typeof Atlas, width: int32, height: int32): Atlas {
+	return { pixels: new Array(width * height), width: width, height: height };
 }
 
-function setFlameTexel(width: int32, x: int32, y: int32, texel: Texel): void {
-	setTexturePixel(width, x, y, texel.red, texel.green, texel.blue);
+function put(this ref atlas: Atlas, x: int32, y: int32, texel: Texel): void {
+	atlas.pixels[y * atlas.width + x] = (0xFF000000 as uint32) |
+		((texel.blue as uint32) << (16 as uint32)) |
+		((texel.green as uint32) << (8 as uint32)) |
+		(texel.red as uint32);
 }
 
-function setTexturePixel(
-	width: int32,
-	x: int32,
-	y: int32,
-	red: int32,
-	green: int32,
-	blue: int32,
-): void {
-	const index: int32 = y * width + x;
-	if (x < 0 || y < 0 || x >= width || index >= MAX_TEXTURE_PIXELS) {
-		return;
-	}
-	const packed: uint64 = (255 as uint64) * 16777216 + (blue as uint64) * 65536
-		+ (green as uint64) * 256 + (red as uint64);
-	texturePixels[index] = packed as uint32;
-}
-
-function buildTuftTexture(): uint32 {
-	const width: int32 = TUFT_CELL * ATLAS_CELLS;
-	const height: int32 = TUFT_CELL;
-	clearTexturePixels();
+function tuftAtlas(): Atlas {
+	let atlas: Atlas = Atlas.blank(TUFT_CELL * ATLAS_CELLS, TUFT_CELL);
 	for (let variant = 0; variant < ATLAS_CELLS; variant++) {
 		const cellLeft: int32 = variant * TUFT_CELL;
 		const bladeCount: int32 = 5 + variant;
@@ -690,17 +726,25 @@ function buildTuftTexture(): uint32 {
 				// else — the `entries` stage now builds what it blesses.
 				const clamped: int32 = (Math.max(0, Math.min(TUFT_CELL - 1, offset)) as int32);
 				const shade: int32 = 120 + (135 * step) / bladeHeight;
-				setTexturePixel(width, cellLeft + clamped, height - 1 - step, shade, shade, shade);
+				atlas.put(
+					cellLeft + clamped,
+					atlas.height - 1 - step,
+					{ red: shade, green: shade, blue: shade },
+				);
 			}
 		}
 	}
-	return makeImage(texturePixels[0..width * height], width, height);
+	return atlas;
 }
 
-function buildFlameTexture(): uint32 {
-	const width: int32 = FLAME_CELL_WIDTH * FLAME_FRAMES;
+function flameTexel(spread: float32, rise: float32): Texel {
+	if (spread < 0.45 && rise < 0.6) { return FLAME_CORE; }
+	return spread < 0.75 ? FLAME_BODY : FLAME_EDGE;
+}
+
+function flameAtlas(): Atlas {
 	const height: int32 = FLAME_CELL_HEIGHT;
-	clearTexturePixels();
+	let atlas: Atlas = Atlas.blank(FLAME_CELL_WIDTH * FLAME_FRAMES, height);
 	for (let frame = 0; frame < FLAME_FRAMES; frame++) {
 		const cellLeft: int32 = frame * FLAME_CELL_WIDTH;
 		const sway: float32 = (nextRandom() - 0.5) * 2.0;
@@ -713,28 +757,18 @@ function buildFlameTexture(): uint32 {
 			for (let x = 0; x < FLAME_CELL_WIDTH; x++) {
 				const spread: float32 = absolute((x as float32) + 0.5 - center) / halfWidth;
 				if (spread >= 1.0) { continue; }
-				if (spread < 0.45 && rise < 0.6) {
-					setFlameTexel(width, cellLeft + x, y, FLAME_CORE);
-				} else if (spread < 0.75) {
-					setFlameTexel(width, cellLeft + x, y, FLAME_BODY);
-				} else {
-					setFlameTexel(width, cellLeft + x, y, FLAME_EDGE);
-				}
+				atlas.put(cellLeft + x, y, flameTexel(spread, rise));
 			}
 		}
 	}
-	return makeImage(texturePixels[0..width * height], width, height);
+	return atlas;
 }
 
-function buildFlameBuffers(): void {
-	const tiles: Result<Vec<AtlasTile>, AtlasTileError> =
-		AtlasTile.split(FLAME_CELL_WIDTH * FLAME_FRAMES, FLAME_FRAMES);
-	if (!tiles.ok) {
-		console.log(`campfire: the flame atlas does not split, ${tiles.error.toString()}`);
-		return;
-	}
-	for (const tile of tiles.value) {
-		const flame: BillboardInstance = {
+function flameInstances(): Result<Vec<float32>, AtlasTileError> {
+	const tiles = try AtlasTile.split(FLAME_CELL_WIDTH * FLAME_FRAMES, FLAME_FRAMES);
+	let instances: Vec<float32> = [];
+	for (const tile of tiles) {
+		const quad: BillboardInstance = {
 			position: vec3(0.0, 0.05, 0.0),
 			width: 0.95,
 			height: 1.2,
@@ -742,12 +776,18 @@ function buildFlameBuffers(): void {
 			tile: tile,
 			color: UNTINTED,
 		};
-		flame.pushTo(flameInstances);
+		quad.pushTo(instances);
 	}
-	for (let frame = 0; frame < FLAME_FRAMES; frame++) {
-		const at: int32 = frame * BILLBOARD_INSTANCE_STRIDE;
-		flameBuffers.push(makeVertexBuffer(flameInstances[at..at + BILLBOARD_INSTANCE_STRIDE]));
-	}
+	return Result.ok(instances);
+}
+
+function makeBillboards(): Result<void, AtlasTileError> {
+	const tufts = try grassInstances();
+	const tuftCount: int32 = (tufts.length as int32) / BILLBOARD_INSTANCE_STRIDE;
+	grass = Billboards.create(tufts, tuftCount, tuftAtlas());
+	const frames = try flameInstances();
+	flame = Billboards.create(frames, 1, flameAtlas());
+	return Result.ok(null);
 }
 
 function billboardValues(color: Rgba, lit: boolean): Vec<float32> {
@@ -827,13 +867,13 @@ function setupDraws(): Result<int32, CampfireError> {
 	}
 	const grassAdded: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.keyed(ProgramKey.of(Program.Billboard).withCutout(), state, Phase.Opaque),
-		texture0: grassTexture,
+		texture0: grass.view,
 		sampler0: pointSampler.asHandle(),
 		uniforms: grassBlock,
 	});
 	const flameAdded: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.keyed(ProgramKey.of(Program.Billboard).withCutout(), state, Phase.Opaque),
-		texture0: flameTexture,
+		texture0: flame.view,
 		sampler0: pointSampler.asHandle(),
 		uniforms: flameBlock,
 	});
@@ -841,8 +881,8 @@ function setupDraws(): Result<int32, CampfireError> {
 		console.log("campfire: setupDraws bailed at the billboard materials");
 		return Result.err(CampfireError.SetupRefused);
 	}
-	grassMaterial = grassAdded.value;
-	flameMaterial = flameAdded.value;
+	grass.material = grassAdded.value;
+	flame.material = flameAdded.value;
 	const root: NodeId3D = tree.rootId();
 	const group: NodeId3D = addGroup(tree, root, Transform3D.identity());
 	setName(tree, group, "logs");
@@ -883,38 +923,17 @@ function setupDraws(): Result<int32, CampfireError> {
 	logGroup = group;
 	setPickable(tree, logGroup, true);
 	try placePieces(root, litMaterial, groundMaterial.value);
-	const grassMeshAdded: Result<MeshId, MeshUploadError> =
-		addMesh(context, GpuMesh.billboards(grassBuffer, grassCount));
-	if (!grassMeshAdded.ok) {
-		console.log("campfire: setupDraws bailed at the grass mesh");
-		return Result.err(CampfireError.SetupRefused);
-	}
-	grassMesh = grassMeshAdded.value;
-	const grass: Result<NodeId3D, SceneError> =
-		addMeshNode(tree, root, Transform3D.identity(), grassMesh, grassMaterial);
-	if (!grass.ok) {
-		console.log("campfire: setupDraws bailed at the grass node");
-		return Result.err(CampfireError.SetupRefused);
-	}
-	for (const flameBuffer of flameBuffers) {
-		const flameAdded: Result<MeshId, MeshUploadError> =
-			addMesh(context, GpuMesh.billboards(flameBuffer, 1));
-		if (!flameAdded.ok) {
-			console.log("campfire: setupDraws bailed at a flame mesh");
-			return Result.err(CampfireError.SetupRefused);
-		}
-		flameMeshes.push(flameAdded.value);
-	}
+	if (!grass.addMeshes().ok) { return Result.err(bailedAt("the grass mesh")); }
+	const grassPlaced =
+		addMeshNode(tree, root, Transform3D.identity(), grass.meshes[0], grass.material);
+	if (!grassPlaced.ok) { return Result.err(bailedAt("the grass node")); }
+	if (!flame.addMeshes().ok) { return Result.err(bailedAt("a flame mesh")); }
 	// The billboard programs ignore the model matrix — their roots are already world-space
 	// instance data — so these two nodes sit at the identity and only carry draw order.
-	const flame: Result<NodeId3D, SceneError> =
-		addMeshNode(tree, root, Transform3D.identity(), flameMeshes[0], flameMaterial);
-	if (!flame.ok) {
-		console.log("campfire: setupDraws bailed at the flame node");
-		return Result.err(CampfireError.SetupRefused);
-	}
-	flameNode = flame.value;
-	setName(tree, flameNode, "flame");
+	const flamePlaced =
+		addMeshNode(tree, root, Transform3D.identity(), flame.meshes[0], flame.material);
+	if (!flamePlaced.ok) { return Result.err(bailedAt("the flame node")); }
+	setName(tree, flamePlaced.value, "flame");
 	if (particlesWanted) {
 		const particles: Result<int32, ParticleSetupError> = setupParticles(root, state);
 		if (!particles.ok) {
@@ -1059,7 +1078,7 @@ function setupAnimations(): Result<int32, AnimationError> {
 	const perFlicker: float64 = 1.0 / (FLICKER_FRAMES as float64);
 	const flameClock: AnimationClock =
 		try AnimationClock.forFrames(FLAME_FRAMES, perFlicker, Interpolation.Step);
-	flameFrames = try MeshFrameAnimation.forMeshes(context, flameClock, "flame", flameMeshes);
+	flameFrames = try MeshFrameAnimation.forMeshes(context, flameClock, "flame", flame.meshes);
 	const _flame: int32 = try bindMeshFrames(flameFrames, tree, tree.rootId());
 	const stoneClock: AnimationClock =
 		try AnimationClock.forFrames(2, perFlicker, Interpolation.Step);
@@ -1145,53 +1164,20 @@ export function configureCampfireLookSchedule(on: boolean): void {
 	lookScheduleWanted = on;
 }
 
-function copyTexturePixels(): Vec<uint32> {
-	let kept: Vec<uint32> = new Array(texturePixels.length as int32);
-	for (let i = 0; i < (texturePixels.length as int32); i++) { kept[i] = texturePixels[i]; }
-	return kept;
-}
-
 // Everything this file owns is re-made from its CPU copies — billboard instances back into
 // buffers, the kept pixels back into textures, the sampler afresh — and the re-made
 // handles are written back into the external meshes and materials that hold them. Nothing
 // re-rolls the RNG: the grass and the textures were generated once, and a rebuild replays
 // data, not chance.
 function forceRebuild(): void {
-	destroyBuffer(grassBuffer);
-	for (let i = 0; i < (flameBuffers.length as int32); i++) {
-		destroyBuffer(flameBuffers[i]);
-	}
-	destroyView(grassTexture);
-	destroyImage(grassImage);
-	destroyView(flameTexture);
-	destroyImage(flameImage);
+	grass.destroyHandles();
+	flame.destroyHandles();
 	pointSampler = pointSampler.released();
-	grassBuffer = makeVertexBuffer(grassInstances);
-	for (let i = 0; i < (flameBuffers.length as int32); i++) {
-		const at: int32 = i * BILLBOARD_INSTANCE_STRIDE;
-		flameBuffers[i] = makeVertexBuffer(flameInstances[at..at + BILLBOARD_INSTANCE_STRIDE]);
-	}
-	grassImage = makeImage(
-		tuftPixels[0..TUFT_CELL * ATLAS_CELLS * TUFT_CELL],
-		TUFT_CELL * ATLAS_CELLS,
-		TUFT_CELL,
-	);
-	flameImage = makeImage(
-		flamePixels[0..FLAME_CELL_WIDTH * FLAME_FRAMES * FLAME_CELL_HEIGHT],
-		FLAME_CELL_WIDTH * FLAME_FRAMES,
-		FLAME_CELL_HEIGHT,
-	);
-	grassTexture = makeTextureView(grassImage);
-	flameTexture = makeTextureView(flameImage);
+	grass.makeHandles();
+	flame.makeHandles();
 	pointSampler = Sampler.create(FilterMode.Nearest, Wrap.Clamp);
-	context.materials[grassMaterial.index].texture0 = grassTexture;
-	context.materials[grassMaterial.index].sampler0 = pointSampler.asHandle();
-	context.materials[flameMaterial.index].texture0 = flameTexture;
-	context.materials[flameMaterial.index].sampler0 = pointSampler.asHandle();
-	context.meshes[grassMesh.index].instanceBuffer = grassBuffer;
-	for (let i = 0; i < (flameBuffers.length as int32); i++) {
-		context.meshes[flameMeshes[i].index].instanceBuffer = flameBuffers[i];
-	}
+	grass.rebind();
+	flame.rebind();
 	for (let i = 0; i < (context.meshes.length as int32); i++) {
 		if (context.meshes[i].generation != EXTERNAL_GENERATION) {
 			if (context.meshes[i].vertexBuffer != 0) {
@@ -1292,15 +1278,11 @@ export function campfireTap(hostX: float32, hostY: float32): Result<PickHit, Pic
 
 export function initCampfire(): void {
 	gfxSetup();
-	buildGrass();
-	buildFlameBuffers();
-	grassImage = buildTuftTexture();
-	tuftPixels = copyTexturePixels();
-	grassTexture = makeTextureView(grassImage);
-	flameImage = buildFlameTexture();
-	flamePixels = copyTexturePixels();
-	flameTexture = makeTextureView(flameImage);
-	campfireReady = setupDraws().ok;
+	const billboards = makeBillboards();
+	if (!billboards.ok) {
+		console.log(`campfire: an atlas does not split, ${billboards.error.toString()}`);
+	}
+	campfireReady = billboards.ok && setupDraws().ok;
 	setAmbient(tree, vec3(0.33, 0.36, 0.6));
 	setSettings(renderer, settingsWanted);
 	if (paletteWanted) {
