@@ -7,7 +7,7 @@ import {
 	programRow,
 	ProgramKey,
 } from "../gpu3d";
-import { contextGeneration } from "../../gpu/door";
+import { contextGeneration, startAskedPipelines } from "../../gpu/door";
 import { RenderState } from "../../gpu/state";
 import { Material } from "../material";
 import { IndexType, PipelineStanding, pipelineAhead, pipelineFor } from "../../gpu/pipeline";
@@ -83,6 +83,7 @@ export function closePrecompile(): int32 {
 		unreachable;
 	}
 	precompiling = null;
+	startAskedPipelines();
 	return p.held;
 }
 

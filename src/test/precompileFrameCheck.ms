@@ -23,7 +23,7 @@ when (voidDummy) {
 	import { Vec4, identity, vec3 } from "../math/math3d";
 	import { Face, RenderState, withCulling } from "../gpu/state";
 	import { livePipelines } from "../gpu/door";
-	import { finishAskedPipelines, holdAskedPipelines } from "../webgpu/dummy/backend.ms";
+	import { askedPipelinesFinished, finishAskedPipelines, holdAskedPipelines } from "../webgpu/dummy/backend.ms";
 	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
 	import {
 		Program, ProgramKey, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, MATERIAL_UNIFORM_SLOT,
@@ -199,6 +199,20 @@ when (voidDummy) {
 		const ready = precompileFrame(scene.renderer, scene.items, camera, lights, 64, 64, 60000.0);
 		assert ready.ok && ready.value == 0;
 		assert livePipelines() == before + 2;
+		holdAskedPipelines(false);
+		doorShutdown();
+	}
+
+	test "a precompile frame starts what it asked for, though no draw asks after it" {
+		doorSetup(null, null, 2, 0, 1);
+		const scene: Shown = sceneOn(DrawContext.withGrowingUniforms(FORWARD_UNIFORM_LENGTH), Apart.Program);
+		const camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
+		const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
+		holdAskedPipelines(true);
+		const step = precompileFrame(scene.renderer, scene.items, camera, lights, 64, 64, 60000.0);
+		assert step.ok && step.value == 2;
+		finishAskedPipelines();
+		assert askedPipelinesFinished();
 		holdAskedPipelines(false);
 		doorShutdown();
 	}
