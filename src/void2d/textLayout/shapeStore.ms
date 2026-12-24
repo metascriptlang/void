@@ -109,12 +109,11 @@ function keepShape(lineText: string, entry: CachedShape): void {
 		keepShape(lineText, before);
 		return Result.ok(before);
 	}
-	const shaped = shapeText(lineText, style, lineRuns, breaks, direction);
-	if (!shaped.ok) { return Result.err(shaped.error); }
+	const shaped = try shapeText(lineText, style, lineRuns, breaks, direction);
 	const entry: CachedShape = {
 		font: style.font, size: style.size, letterSpacing: style.letterSpacing,
 		direction: direction, shaping: shaping, runLens: [...runLens],
-		runShapes: [...runShapes], breaks: [...breaks], shaped: shaped.value, wraps: new Array(0),
+		runShapes: [...runShapes], breaks: [...breaks], shaped, wraps: new Array(0),
 	};
 	keepShape(lineText, entry);
 	return Result.ok(entry);

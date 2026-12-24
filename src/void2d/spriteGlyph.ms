@@ -212,9 +212,8 @@ export function spriteCanvasInk(
 	if (!(cache.valid && cache.id == id && cache.cellWidth == cellWidth &&
 		cache.cellHeight == cellHeight && cache.thickness == thickness)) {
 		cache.valid = false;
-		const drawn: Result<SpriteCanvas, SpriteError> = drawId(id, cellWidth, cellHeight, thickness);
-		if (!drawn.ok) { return Result.err(drawn.error); }
-		cache.pixels = drawn.value.pixels;
+		const drawn: SpriteCanvas = try drawId(id, cellWidth, cellHeight, thickness);
+		cache.pixels = drawn.pixels;
 		measureInk(cache, canvasWidth, canvasHeight);
 		cache.id = id;
 		cache.cellWidth = cellWidth;

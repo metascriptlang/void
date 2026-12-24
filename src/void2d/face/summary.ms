@@ -44,16 +44,14 @@ function summaryOf(id: int32): FaceSummary {
 }
 
 export function peekFace(path: string, index: int32 = 0): Result<FaceSummary, SfntError> {
-	const id = sfntPeek(path, index);
-	if (!id.ok) { return Result.err(id.error); }
-	return Result.ok(summaryOf(id.value));
+	const id: int32 = try sfntPeek(path, index);
+	return Result.ok(summaryOf(id));
 }
 
 // The same peek over a face's bytes, for a target that has no font file to open.
 export function peekFaceBytes(bytes: uint8[], index: int32 = 0): Result<FaceSummary, SfntError> {
-	const id = sfntPeekBytes(bytes, index);
-	if (!id.ok) { return Result.err(id.error); }
-	return Result.ok(summaryOf(id.value));
+	const id: int32 = try sfntPeekBytes(bytes, index);
+	return Result.ok(summaryOf(id));
 }
 
 export function summaryCovers(summary: FaceSummary, codepoint: int32): boolean {
