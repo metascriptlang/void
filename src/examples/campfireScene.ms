@@ -97,7 +97,6 @@ import {
 	Scene3D,
 	NodeId3D,
 	Transform3D,
-	LightError,
 	LightKind,
 	NodeKind,
 	addGroup,
@@ -244,6 +243,10 @@ function reported(error: CampfireError, why: string): CampfireError {
 
 function bailedAt(step: string): CampfireError {
 	return reported(CampfireError.SetupRefused, `setupDraws bailed at ${step}`);
+}
+
+function stepFailed(why: string): CampfireError {
+	return reported(CampfireError.SceneStepFailed, why);
 }
 
 export enum PixelOfError {
@@ -849,6 +852,8 @@ function placeBillboards(root: NodeId3D): Result<void, CampfireError> {
 	return Result.ok(null);
 }
 
+function flameFrameMeshes(): Vec<MeshId> { return flame.meshes; }
+
 function addLogGroup(root: NodeId3D): void {
 	logGroup = addGroup(tree, root, Transform3D.identity());
 	setName(tree, logGroup, "logs");
@@ -961,7 +966,7 @@ function setupDraws(): Result<void, CampfireError> {
 	if (!particles.ok) {
 		return Result.err(bailedAt(`the particles, ${particles.error.toString()}`));
 	}
-	const animated = setupAnimations();
+	const animated = setupAnimations(flameFrameMeshes(), bakedStoneFrames());
 	if (!animated.ok) {
 		return Result.err(bailedAt(`the animations, ${animated.error.toString()}`));
 	}
@@ -993,6 +998,8 @@ function placeBakedStone(
 	setPickable(tree, placed.value, true);
 	return Result.ok(placed.value);
 }
+
+function bakedStoneFrames(): Vec<MeshId> { return stoneFrameMeshes; }
 
 enum ParticleSetupError {
 	MaterialRefused,
@@ -1080,36 +1087,79 @@ function applyLookSchedule(): void {
 	}
 }
 
-// The example's clock runs in frames, not seconds: every animation is updated by 1.0 per
-// frame, so a sampling rate is keys per frame. The flame steps one atlas cell every
-// FLICKER_FRAMES frames; the log spin is one key per frame.
-function setupAnimations(): Result<int32, AnimationError> {
+function flickerFrames(
+	name: string,
+	meshes: Readonly<Span<MeshId>>,
+): Result<MeshFrameAnimation, AnimationError> {
 	const perFlicker: float64 = 1.0 / (FLICKER_FRAMES as float64);
-	const flameClock: AnimationClock =
-		try AnimationClock.forFrames(FLAME_FRAMES, perFlicker, Interpolation.Step);
-	flameFrames = try MeshFrameAnimation.forMeshes(context, flameClock, "flame", flame.meshes);
-	const _flame: int32 = try bindMeshFrames(flameFrames, tree, tree.rootId());
-	const stoneClock: AnimationClock =
-		try AnimationClock.forFrames(2, perFlicker, Interpolation.Step);
-	stoneFrames = try MeshFrameAnimation.forMeshes(
-		context,
-		stoneClock,
-		"bakedStone",
-		stoneFrameMeshes,
-	);
-	const _stone: int32 = try bindMeshFrames(stoneFrames, tree, tree.rootId());
-	if (logSpinPerFrame == 0.0) { return Result.ok(0); }
-	let spinClock: AnimationClock =
-		try AnimationClock.forFrames(SPIN_KEYS, 1.0, Interpolation.Step);
-	spinClock.loop = false;
-	logSpin = ObjectAnimation.forClock(spinClock);
+	const count = meshes.length as int32;
+	const clock = try AnimationClock.forFrames(count, perFlicker, Interpolation.Step);
+	const frames = try MeshFrameAnimation.forMeshes(context, clock, name, meshes);
+	const _bound = try bindMeshFrames(frames, tree, tree.rootId());
+	return Result.ok(frames);
+}
+
+function spinLogs(): Result<void, AnimationError> {
+	let clock = try AnimationClock.forFrames(SPIN_KEYS, 1.0, Interpolation.Step);
+	clock.loop = false;
+	logSpin = ObjectAnimation.forClock(clock);
 	let turns: Vec<Transform3D> = [];
 	for (let i = 0; i < SPIN_KEYS; i++) {
 		const angle: float32 = logSpinPerFrame * (i as float32);
 		turns.push({ ...Transform3D.identity(), rotation: eulerQuat(0.0, angle, 0.0) });
 	}
-	const _track: int32 = try addTrack(logSpin, "logs", turns);
-	return bindTracks(logSpin, tree, tree.rootId());
+	const _track = try addTrack(logSpin, "logs", turns);
+	const _bound = try bindTracks(logSpin, tree, tree.rootId());
+	return Result.ok(null);
+}
+
+// The example's clock runs in frames, not seconds: every animation is updated by 1.0 per
+// frame, so a sampling rate is keys per frame. The flame steps one atlas cell every
+// FLICKER_FRAMES frames; the log spin is one key per frame.
+function setupAnimations(
+	flameMeshes: Readonly<Span<MeshId>>,
+	stoneMeshes: Readonly<Span<MeshId>>,
+): Result<void, AnimationError> {
+	flameFrames = try flickerFrames("flame", flameMeshes);
+	stoneFrames = try flickerFrames("bakedStone", stoneMeshes);
+	if (logSpinPerFrame != 0.0) { try spinLogs(); }
+	return Result.ok(null);
+}
+
+function poseAnimations(): Result<void, CampfireError> {
+	if (logSpinPerFrame != 0.0) {
+		const spun = syncPose(logSpin, tree);
+		if (!spun.ok) {
+			const why = spun.error.toString();
+			return Result.err(stepFailed(`the log spin could not pose the logs, ${why}`));
+		}
+	}
+	const flamed = syncMeshFrame(flameFrames, tree);
+	if (!flamed.ok) {
+		const why = flamed.error.toString();
+		return Result.err(stepFailed(`the flame could not swap its frame, ${why}`));
+	}
+	const swapped = syncMeshFrame(stoneFrames, tree);
+	if (!swapped.ok) {
+		const why = swapped.error.toString();
+		return Result.err(stepFailed(`the stone frame swap was refused, ${why}`));
+	}
+	return Result.ok(null);
+}
+
+function advanced(ref clock: AnimationClock, name: string): boolean {
+	const moved = update(clock, 1.0);
+	if (!moved.ok) {
+		console.log(`campfire: the ${name} clock was refused, ${moved.error.toString()}`);
+	}
+	return moved.ok;
+}
+
+function advanceAnimations(): boolean {
+	const flamed = advanced(flameFrames.clock, "flame");
+	const swapped = advanced(stoneFrames.clock, "stone");
+	const spun = advanced(logSpin.clock, "spin");
+	return flamed && swapped && spun;
 }
 
 // For the checks in out/tmp: the renderer settings and whether CAMPFIRE_PALETTE is on. Call
@@ -1298,62 +1348,27 @@ export function initCampfire(): void {
 }
 
 // Everything a frame moves in the scene before it is drawn, whichever preset draws it.
-function stepScene(): boolean {
+function stepScene(): Result<void, CampfireError> {
 	flicker(frameIndex);
-	if (logSpinPerFrame != 0.0) {
-		const spun: Result<int32, AnimationError> = syncPose(logSpin, tree);
-		if (!spun.ok) {
-			console.log(`campfire: the log spin could not pose the logs, ${spun.error.toString()}`);
-			return false;
-		}
-	}
-	const swapped: Result<int32, AnimationError> = syncMeshFrame(flameFrames, tree);
-	if (!swapped.ok) {
-		console.log(`campfire: the flame could not swap its frame, ${swapped.error.toString()}`);
-		return false;
-	}
-	const stoneSwapped: Result<int32, AnimationError> = syncMeshFrame(stoneFrames, tree);
-	if (!stoneSwapped.ok) {
-		console.log(`campfire: the stone frame swap was refused, ${stoneSwapped.error.toString()}`);
-		return false;
-	}
+	try poseAnimations();
 	// Sync the world matrices and rewrite the list in place. The structure only changes once,
 	// at setup, so every later frame takes the rewrite path and allocates nothing.
 	const drawn: int32 = refresh(tree, sceneItems);
-	if (drawn == 0) {
-		console.log("campfire: the scene has nothing to draw");
-		return false;
-	}
+	if (drawn == 0) { return Result.err(stepFailed("the scene has nothing to draw")); }
 	// Lights are read out of the synced tree: a light's position and direction are its world
 	// matrix, so collecting before `refresh` would read the previous frame's.
-	const lit: Result<int32, LightError> = collectLights(tree, lightParams);
+	const lit = collectLights(tree, lightParams);
 	if (!lit.ok) {
-		console.log(`campfire: the lights were refused, ${lit.error.toString()}`);
-		return false;
+		return Result.err(stepFailed(`the lights were refused, ${lit.error.toString()}`));
 	}
 	if (!stepParticles()) {
-		console.log("campfire: a particle emitter failed to step or draw");
-		return false;
+		return Result.err(stepFailed("a particle emitter failed to step or draw"));
 	}
-	return true;
+	return Result.ok(null);
 }
 
 function advanceClocks(): void {
-	const flameMoved: Result<boolean, AnimationError> = update(flameFrames.clock, 1.0);
-	const stoneMoved: Result<boolean, AnimationError> = update(stoneFrames.clock, 1.0);
-	const logsMoved: Result<boolean, AnimationError> = update(logSpin.clock, 1.0);
-	if (!flameMoved.ok) {
-		console.log(`campfire: the flame clock was refused, ${flameMoved.error.toString()}`);
-		return;
-	}
-	if (!stoneMoved.ok) {
-		console.log(`campfire: the stone clock was refused, ${stoneMoved.error.toString()}`);
-		return;
-	}
-	if (!logsMoved.ok) {
-		console.log(`campfire: the spin clock was refused, ${logsMoved.error.toString()}`);
-		return;
-	}
+	if (!advanceAnimations()) { return; }
 	frameIndex = frameIndex + 1;
 	if (frameIndex == rebuildAtFrame) { forceRebuild(); }
 }
@@ -1385,7 +1400,7 @@ function frameForward(share: FrameShare): Result<int32, CampfireError> {
 	}
 	resolved.value.writeCameraBlock(cameraParams);
 	setCameraView(forward.core, resolved.value);
-	if (!stepScene()) { return Result.err(CampfireError.SceneStepFailed); }
+	try stepScene();
 	const rendered: Result<int32, ForwardError> = share == FrameShare.Alone ?
 		renderForwardFrame(forward, sceneItems, cameraParams, lightParams, width, height) :
 		prepareForwardFrame(forward, sceneItems, cameraParams, lightParams, width, height);
@@ -1472,7 +1487,7 @@ function framePixelArt(share: FrameShare): Result<int32, CampfireError> {
 
 	cameraView.writeCameraBlock(cameraParams);
 	setCameraView(renderer.core, cameraView);
-	if (!stepScene()) { return Result.err(CampfireError.SceneStepFailed); }
+	try stepScene();
 	applyLookSchedule();
 	const rendered: Result<int32, PixelArtError> = share == FrameShare.Alone ?
 		renderFrame(renderer, sceneItems, cameraParams, lightParams, viewed.value) :
