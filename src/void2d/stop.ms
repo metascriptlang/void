@@ -1,9 +1,17 @@
-@noinline export function stop(message: string): never {
+@noinline function print(message: string): void {
 	console.log(`void2d: ${message}`);
+}
+
+@noinline function printIn(part: string, message: string): void {
+	console.log(`void2d ${part}: ${message}`);
+}
+
+@inline export function stop(message: string): never {
+	print(message);
 	unreachable;
 }
 
-@noinline export function stopIn(part: string, message: string): never {
-	console.log(`void2d ${part}: ${message}`);
+@inline export function stopIn(part: string, message: string): never {
+	printIn(part, message);
 	unreachable;
 }
