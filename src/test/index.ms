@@ -110,6 +110,7 @@ import "./projectionCheck";
 import "./snapCheck";
 import "./rendererCheck";
 import "./rendererAdoptCheck";
+import "./roundShapesCheck";
 import "./programKeyCheck";
 import "./drawSurfaceCheck";
 import "./bloomCheck";

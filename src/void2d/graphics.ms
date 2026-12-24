@@ -7,7 +7,7 @@
 export {
 	GraphicsOpKind, GRAPHICS_OP_FLOATS, GFX_OP_KIND, GFX_OP_INDEX_OFFSET, GFX_OP_INDEX_COUNT,
 	GFX_OP_SPACE, GFX_OP_DITHER, GFX_OP_MIDDLE, GFX_OP_COLOR0, GFX_OP_COLOR1, GFX_OP_COLOR2,
-	GFX_OP_PARAMS,
+	GFX_OP_PARAMS, RoundShape, roundAt,
 } from "./graphics/records";
 export { UvMap, setAntialias } from "./graphics/mesh";
 export { quadBezier, cubicBezier } from "./graphics/points";

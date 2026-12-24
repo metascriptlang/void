@@ -4,6 +4,7 @@ import { sinf, cosf } from "../../math/mat4";
 import { FillRule, DEFAULT_FILL_RULE } from "../fillTessellator";
 import { meshOf, NO_UV } from "./mesh";
 import { EdgeLimit, contourFill, outlineFill } from "./contour";
+import { RoundShape, appendRound } from "./records";
 import {
 	TAU, fanTris, arcSegs, circleSegs, cornerArc, ellipsePoints, rectPoints, RECT_TRIS, isFullTurn,
 } from "./points";
@@ -65,6 +66,17 @@ export function fillContoursInto(
 	outlineFill(target, true, pts, loopEnds, rule, NO_UV, color);
 }
 
+// The mesh stays beside the formula, for a node the formula does not fit (render/graphics.ms).
+function roundFill(
+	target: GraphicsMesh, shape: RoundShape, pts: Vec2[], loopEnds: int32[], tris: int32[],
+	color: Color, limit: EdgeLimit,
+): void {
+	const from: int32 = target.indices.length as int32;
+	contourFill(target, !target.antialias, pts, loopEnds, tris, NO_UV, color, limit);
+	if (!target.antialias) { return; }
+	appendRound(target, from, (target.indices.length as int32) - from, shape, color);
+}
+
 export function fillCircle(
 	this g: NodeRef,
 	cx: float32,
@@ -74,7 +86,8 @@ export function fillCircle(
 ): NodeRef {
 	const target: GraphicsMesh = meshOf(g, "fillCircle");
 	const seg: int32 = circleSegs(r);
-	contourFill(target, true, ellipsePoints(cx, cy, r, r, seg), [seg], fanTris(seg), NO_UV, color,
+	const box: RoundShape = { x: cx - r, y: cy - r, w: 2.0 * r, h: 2.0 * r, radius: r, ring: 0.0 };
+	roundFill(target, box, ellipsePoints(cx, cy, r, r, seg), [seg], fanTris(seg), color,
 		EdgeLimit.Convex);
 	return g;
 }
@@ -99,7 +112,10 @@ export function fillRoundedRect(
 	cornerArc(pts, x + w - r, y + r,     r, TAU * 0.75, seg);
 	cornerArc(pts, x + w - r, y + h - r, r, 0.0,        seg);
 	cornerArc(pts, x + r,     y + h - r, r, TAU * 0.25, seg);
-	return g.fillConvex(pts, color);
+	const m: int32 = pts.length as int32;
+	const box: RoundShape = { x: x, y: y, w: w, h: h, radius: r, ring: 0.0 };
+	roundFill(meshOf(g, "fillRoundedRect"), box, pts, [m], fanTris(m), color, EdgeLimit.Convex);
+	return g;
 }
 
 // h2d.Graphics.drawEllipse — fan from centre with independent x/y radii.
@@ -180,7 +196,14 @@ export function fillRing(
 		tris.push(next);
 		tris.push(innerNext);
 	}
-	const loops: int32[] = full ? [rim, rim * 2] : [rim * 2];
-	contourFill(target, true, pts, loops, tris, NO_UV, color, EdgeLimit.Ring);
+	if (!full) {
+		contourFill(target, true, pts, [rim * 2], tris, NO_UV, color, EdgeLimit.Ring);
+		return g;
+	}
+	const box: RoundShape = {
+		x: cx - outerR, y: cy - outerR, w: 2.0 * outerR, h: 2.0 * outerR,
+		radius: outerR, ring: outerR - innerR,
+	};
+	roundFill(target, box, pts, [rim, rim * 2], tris, color, EdgeLimit.Ring);
 	return g;
 }

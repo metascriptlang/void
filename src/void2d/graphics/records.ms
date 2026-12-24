@@ -10,6 +10,7 @@ export enum GraphicsOpKind {
 	CheckerPattern,
 	LinearRamp,
 	FocalRadialRamp,
+	Round,
 }
 
 export const GRAPHICS_OP_FLOATS: int32 = 24;
@@ -19,6 +20,9 @@ export const GFX_OP_INDEX_COUNT: int32 = 2;
 export const GFX_OP_SPACE: int32 = 3;
 export const GFX_OP_DITHER: int32 = 4;
 export const GFX_OP_MIDDLE: int32 = 5;
+// A Round's corner radius and, for a ring, its width; the box is x, y, w and h in the params.
+export const GFX_OP_RADIUS: int32 = 5;
+export const GFX_OP_RING: int32 = 6;
 export const GFX_OP_COLOR0: int32 = 8;
 export const GFX_OP_COLOR1: int32 = 12;
 export const GFX_OP_COLOR2: int32 = 16;
@@ -76,4 +80,34 @@ export function appendOp(
 	n.records[base + GFX_OP_PARAMS + 1] = p1;
 	n.records[base + GFX_OP_PARAMS + 2] = p2;
 	n.records[base + GFX_OP_PARAMS + 3] = p3;
+}
+
+export struct RoundShape {
+	x: float32;
+	y: float32;
+	w: float32;
+	h: float32;
+	radius: float32;
+	// 0 for a filled shape, else the width of the band inside its edge.
+	ring: float32;
+}
+
+export function appendRound(
+	n: GraphicsMesh, indexOffset: int32, indexCount: int32, shape: RoundShape, color: Color,
+): void {
+	const base: int32 = n.records.length as int32;
+	appendOp(n, GraphicsOpKind.Round, indexOffset, indexCount, GradientSpace.Srgb, false, shape.radius,
+		color, color, color, shape.x, shape.y, shape.w, shape.h);
+	n.records[base + GFX_OP_RING] = shape.ring;
+}
+
+export function roundAt(records: Readonly<Span<float32>>, base: int32): RoundShape {
+	return {
+		x: records[base + GFX_OP_PARAMS],
+		y: records[base + GFX_OP_PARAMS + 1],
+		w: records[base + GFX_OP_PARAMS + 2],
+		h: records[base + GFX_OP_PARAMS + 3],
+		radius: records[base + GFX_OP_RADIUS],
+		ring: records[base + GFX_OP_RING],
+	};
 }
