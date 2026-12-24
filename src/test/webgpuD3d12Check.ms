@@ -69,6 +69,7 @@ import {
 	drawMaskedTriangle,
 	drawOverLoadedStencil,
 	drawTriangleIn,
+	drawnTriangle,
 	flatDescriptor,
 	flatPipeline,
 	marked,
@@ -81,7 +82,6 @@ import {
 	texels,
 	u32At,
 	uniformGroup,
-	uniformGroupAt,
 	vertexBuffer,
 } from "./webgpuFixtures.ms";
 
@@ -1371,21 +1371,7 @@ test "an occlusion query counts samples over a drawn triangle and none over an e
 
 function drawTriangleAt(device: GPUDevice, dynamicOffset: uint32, entryOffset: int64): Vec<uint8> {
 	const pipeline = flatPipeline(device, flatShader(device), 1);
-	const group = uniformGroupAt(device, pipeline, colourUniforms(device), entryOffset);
-	const vertices = vertexBuffer(device, 24);
-	const triangle: Vec<float32> = [-0.5, -0.5, 0.0, 0.5, 0.5, -0.5];
-	device.queue.writeBuffer(vertices, 0, triangle);
-	const target = colourTarget(device, 1);
-	const encoder = device.createCommandEncoder();
-	const pass = encoder.beginRenderPass(clearingPass(target.createView({ label: null }), { id: 0 }));
-	pass.setPipeline(pipeline);
-	pass.setVertexBuffer(0, vertices, 0);
-	const offsets: Vec<uint32> = [dynamicOffset];
-	pass.setBindGroup(0, group, offsets);
-	pass.draw(3, 1, 0, 0);
-	pass.end();
-	device.queue.submit(encoder.finish());
-	return readTarget(device, target);
+	return readTarget(device, drawnTriangle(device, pipeline, 1, dynamicOffset, entryOffset));
 }
 
 test "a draw and its readback advance the frame index once per submit and leave what they made alive" {
@@ -1409,12 +1395,8 @@ test "a bind group entry offset selects the second uniform block" {
 }
 
 function stripPipeline(device: GPUDevice, module: GPUShaderModule, topology: GPUPrimitiveTopology): GPURenderPipeline {
-	let descriptor: GPURenderPipelineDescriptor = { label: "strip" };
-	descriptor.vertex.module = module;
-	descriptor.vertex.buffers[0].arrayStride = 8;
-	descriptor.vertex.buffers[0].attributes[0] = { format: "float32x2", offset: 0, shaderLocation: 0 };
-	descriptor.fragment.module = module;
-	descriptor.fragment.targets[0].format = "rgba8unorm";
+	let descriptor = flatDescriptor(module, 1);
+	descriptor.label = "strip";
 	descriptor.primitive.topology = topology;
 	return device.createRenderPipeline(descriptor);
 }

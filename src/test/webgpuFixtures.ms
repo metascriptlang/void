@@ -335,6 +335,36 @@ export function drawTriangleIn(
 	pass.draw(3, 1, 0, 0);
 }
 
+// The single-sampled target the triangle was drawn or resolved into.
+export function drawnTriangle(
+	device: GPUDevice, pipeline: GPURenderPipeline, sampleCount: int32, dynamicOffset: uint32,
+	entryOffset: int64 = 0,
+): GPUTexture {
+	const uniforms = colourUniforms(device);
+	const group = uniformGroupAt(device, pipeline, uniforms, entryOffset);
+	const vertices = vertexBuffer(device, 24);
+	const triangle: Vec<float32> = [-0.5, -0.5, 0.0, 0.5, 0.5, -0.5];
+	device.queue.writeBuffer(vertices, 0, triangle);
+	const target = colourTarget(device, sampleCount);
+	const view = target.createView({ label: null });
+	let readTexture = target;
+	let resolveView: GPUTextureView = { id: 0 };
+	if (sampleCount > 1) {
+		readTexture = colourTarget(device, 1);
+		resolveView = readTexture.createView({ label: null });
+	}
+	const encoder = device.createCommandEncoder();
+	const pass = encoder.beginRenderPass(clearingPass(view, resolveView));
+	pass.setPipeline(pipeline);
+	pass.setVertexBuffer(0, vertices, 0);
+	const offsets: Vec<uint32> = [dynamicOffset];
+	pass.setBindGroup(0, group, offsets);
+	pass.draw(3, 1, 0, 0);
+	pass.end();
+	device.queue.submit(encoder.finish());
+	return readTexture;
+}
+
 export function uniformGroupAt(device: GPUDevice, pipeline: GPURenderPipeline, uniforms: GPUBuffer, offset: int64): GPUBindGroup {
 	let descriptor: GPUBindGroupDescriptor = { label: "colours", layout: pipeline.getBindGroupLayout(0) };
 	descriptor.entries[0] = { binding: 0, buffer: uniforms, offset: offset, size: 16 };

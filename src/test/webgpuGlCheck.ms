@@ -18,7 +18,6 @@ import {
 	GPUShaderStage,
 	GPUTexture,
 	GPUTextureUsage,
-	GPUTextureView,
 } from "../webgpu/types.ms";
 import "../webgpu/device.ms";
 import { bindStats } from "../webgpu/gl/backend.ms";
@@ -45,6 +44,7 @@ import {
 	steppedDepth,
 	flatPipeline,
 	stencilPipeline,
+	drawnTriangle,
 } from "./webgpuFixtures.ms";
 import { openGlDevice, readGlPixels } from "./glTestDevice";
 
@@ -134,31 +134,8 @@ function readPixels(texture: GPUTexture): Vec<uint8> {
 }
 
 function drawTriangle(device: GPUDevice, sampleCount: int32, dynamicOffset: uint32): Vec<uint8> {
-	const module = flatShader(device);
-	const pipeline = flatPipeline(device, module, sampleCount);
-	const uniforms = colourUniforms(device);
-	const group = uniformGroup(device, pipeline, uniforms);
-	const vertices = vertexBuffer(device, 24);
-	const triangle: Vec<float32> = [-0.5, -0.5, 0.0, 0.5, 0.5, -0.5];
-	device.queue.writeBuffer(vertices, 0, triangle);
-	const target = colourTarget(device, sampleCount);
-	const view = target.createView({ label: null });
-	let readTexture = target;
-	let resolveView: GPUTextureView = { id: 0 };
-	if (sampleCount > 1) {
-		readTexture = colourTarget(device, 1);
-		resolveView = readTexture.createView({ label: null });
-	}
-	const encoder = device.createCommandEncoder();
-	const pass = encoder.beginRenderPass(clearingPass(view, resolveView));
-	pass.setPipeline(pipeline);
-	pass.setVertexBuffer(0, vertices, 0);
-	const offsets: Vec<uint32> = [dynamicOffset];
-	pass.setBindGroup(0, group, offsets);
-	pass.draw(3, 1, 0, 0);
-	pass.end();
-	device.queue.submit(encoder.finish());
-	return readPixels(readTexture);
+	const pipeline = flatPipeline(device, flatShader(device), sampleCount);
+	return readPixels(drawnTriangle(device, pipeline, sampleCount, dynamicOffset));
 }
 
 test "a GL triangle takes its colour from the uniform block at the dynamic offset" {

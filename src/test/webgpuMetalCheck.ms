@@ -51,8 +51,9 @@ import { Cell, PlainBindings, ScaledBindings, WORKGROUP, plainKernel, scaledKern
 import { lengthKernel, overreadKernel, texelOverreadKernel, uniformOverreadKernel } from "./metalOverreadKernel";
 import {
 	BLUE, GREEN, RED, SIZE, clearingPass, colourTarget, colourUniforms, drawIndirectRows,
-	drawMaskedTriangle, drawOverLoadedStencil, drawTriangleIn, flatDescriptor, flatPipeline, pixel,
-	readCounters, resolveBuffer, steppedDepth, u32At, uniformGroup, uniformGroupAt, vertexBuffer,
+	drawMaskedTriangle, drawOverLoadedStencil, drawTriangleIn, drawnTriangle, flatDescriptor,
+	flatPipeline, pixel, readCounters, resolveBuffer, steppedDepth, u32At, uniformGroup,
+	uniformGroupAt, vertexBuffer,
 } from "./webgpuFixtures.ms";
 import { sameElements as same } from "./helpers";
 
@@ -111,29 +112,7 @@ function drawTriangleAt(device: GPUDevice, sampleCount: int32, dynamicOffset: ui
 
 function drawTriangleWith(device: GPUDevice, module: GPUShaderModule, sampleCount: int32, dynamicOffset: uint32, entryOffset: int64): Vec<uint8> {
 	const pipeline = flatPipeline(device, module, sampleCount);
-	const uniforms = colourUniforms(device);
-	const group = uniformGroupAt(device, pipeline, uniforms, entryOffset);
-	const vertices = vertexBuffer(device, 24);
-	const triangle: Vec<float32> = [-0.5, -0.5, 0.0, 0.5, 0.5, -0.5];
-	device.queue.writeBuffer(vertices, 0, triangle);
-	const target = colourTarget(device, sampleCount);
-	const view = target.createView({ label: null });
-	let readTexture = target;
-	let resolveView: GPUTextureView = { id: 0 };
-	if (sampleCount > 1) {
-		readTexture = colourTarget(device, 1);
-		resolveView = readTexture.createView({ label: null });
-	}
-	const encoder = device.createCommandEncoder();
-	const pass = encoder.beginRenderPass(clearingPass(view, resolveView));
-	pass.setPipeline(pipeline);
-	pass.setVertexBuffer(0, vertices, 0);
-	const offsets: Vec<uint32> = [dynamicOffset];
-	pass.setBindGroup(0, group, offsets);
-	pass.draw(3, 1, 0, 0);
-	pass.end();
-	device.queue.submit(encoder.finish());
-	return readPixels(readTexture);
+	return readPixels(drawnTriangle(device, pipeline, sampleCount, dynamicOffset, entryOffset));
 }
 
 test "a Metal triangle takes its colour from the uniform block at the dynamic offset" {
@@ -703,12 +682,8 @@ test "a negative depth bias lets an equal-depth less-test draw pass, a positive 
 const POINT_VERTEX_MSL = "#include <metal_stdlib>\nusing namespace metal;\nstruct In { float2 position [[attribute(0)]]; };\nstruct Out { float4 position [[position]]; float pointSize [[point_size]]; };\nvertex Out pmain(In in [[stage_in]]) { Out out; out.position = float4(in.position, 0.0, 1.0); out.pointSize = 8.0; return out; }\n";
 
 function topologyDescriptor(module: GPUShaderModule, topology: GPUPrimitiveTopology): GPURenderPipelineDescriptor {
-	let descriptor: GPURenderPipelineDescriptor = { label: "topology" };
-	descriptor.vertex.module = module;
-	descriptor.vertex.buffers[0].arrayStride = 8;
-	descriptor.vertex.buffers[0].attributes[0] = { format: "float32x2", offset: 0, shaderLocation: 0 };
-	descriptor.fragment.module = module;
-	descriptor.fragment.targets[0].format = "rgba8unorm";
+	let descriptor = flatDescriptor(module, 1);
+	descriptor.label = "topology";
 	descriptor.primitive.topology = topology;
 	return descriptor;
 }

@@ -30,7 +30,6 @@ import {
 	GPUTextureFormat,
 	GPUTextureUsage,
 	GPUTextureViewDimension,
-	GPUTextureView,
 	GPU_NO_QUERY_INDEX,
 	GPU_RESOURCE_GROUP,
 	GPU_UNIFORM_GROUP,
@@ -79,6 +78,7 @@ import {
 	vertexBuffer,
 	flatDescriptor,
 	marked,
+	drawnTriangle,
 } from "./webgpuFixtures.ms";
 import { spirvColoured, spirvCompute, spirvFlat, spirvTextured, spirvTint } from "./vulkanSpirv.ms";
 import { programModule, programSource, shaderModuleDescriptor } from "../shader/descriptor";
@@ -191,27 +191,7 @@ function readTexture(device: GPUDevice, texture: GPUTexture): Vec<uint8> {
 
 function drawTriangle(device: GPUDevice, sampleCount: int32, dynamicOffset: uint32): Vec<uint8> {
 	const pipeline = flatPipeline(device, sampleCount);
-	const group = uniformGroup(device, pipeline, colourUniforms(device));
-	const vertices = vertexBuffer(device, 24);
-	const triangle: Vec<float32> = [-0.5, -0.5, 0.0, 0.5, 0.5, -0.5];
-	device.queue.writeBuffer(vertices, 0, triangle);
-	const target = colourTarget(device, sampleCount);
-	let resolved = target;
-	let resolveView: GPUTextureView = { id: 0 };
-	if (sampleCount > 1) {
-		resolved = colourTarget(device, 1);
-		resolveView = resolved.createView({ label: null });
-	}
-	const encoder = device.createCommandEncoder();
-	const pass = encoder.beginRenderPass(clearingPass(target.createView({ label: null }), resolveView));
-	pass.setPipeline(pipeline);
-	pass.setVertexBuffer(0, vertices, 0);
-	const offsets: Vec<uint32> = [dynamicOffset];
-	pass.setBindGroup(GPU_UNIFORM_GROUP, group, offsets);
-	pass.draw(3, 1, 0, 0);
-	pass.end();
-	device.queue.submit(encoder.finish());
-	return readTexture(device, resolved);
+	return readTexture(device, drawnTriangle(device, pipeline, sampleCount, dynamicOffset));
 }
 
 function words(values: Readonly<Span<int32>>): Vec<uint8> {
