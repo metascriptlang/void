@@ -14,14 +14,11 @@ import {
 	DeclarationKind,
 	ShaderEntry,
 	ShaderExpr,
-	ShaderField,
 	ShaderFunction,
 	ShaderIo,
 	ShaderModule,
-	ShaderResource,
 	ShaderStage,
 	ShaderStmt,
-	ShaderStruct,
 	ShaderType,
 	StmtKind,
 	TextureShape,
@@ -40,31 +37,7 @@ import {
 	vectorType,
 } from "../shader/ir";
 import { readsFrom, specialize, withoutUnread } from "../shader/specialize";
-
-function field(name: string, type: ShaderType): ShaderField {
-	let f = new ShaderField();
-	f.name = name;
-	f.type = type;
-	return f;
-}
-
-function block(name: string, members: ShaderField[]): ShaderStruct {
-	let s = new ShaderStruct();
-	s.name = name;
-	s.members = members;
-	return s;
-}
-
-function resource(kind: ResourceKind, name: string, binding: int32,
-	type: ShaderType): ShaderResource {
-	let r = new ShaderResource();
-	r.kind = kind;
-	r.name = name;
-	r.group = kind == ResourceKind.UniformBlock ? 0 : kind == ResourceKind.Sampler ? 2 : 1;
-	r.binding = binding;
-	r.type = type;
-	return r;
-}
+import { block, field, member, resource } from "./shaderProbeModules";
 
 function io(name: string, direction: IoDirection, type: ShaderType): ShaderIo {
 	let v = new ShaderIo();
@@ -74,12 +47,6 @@ function io(name: string, direction: IoDirection, type: ShaderType): ShaderIo {
 	v.type = type;
 	v.builtin = Builtin.None;
 	return v;
-}
-
-function member(resource: int32, index: int32, type: ShaderType): ShaderExpr {
-	let e = exprOf(ExprKind.BlockMember, type, resource, []);
-	e.member = index;
-	return e;
 }
 
 function featureIf(feature: string, body: ShaderStmt[]): ShaderStmt {

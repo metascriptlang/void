@@ -154,8 +154,7 @@ export function update(target: ShaderExpr, op: AssignOp, value: ShaderExpr): Sha
 	return s;
 }
 
-// blurVs and blurFs of src/void2d/shader2d.ms, the blur weights left out, as
-// shaderReflectCheck.ms builds them.
+// blurVs and blurFs of src/void2d/shader2d.ms, the blur weights left out.
 export function blurModule(): ShaderModule {
 	let m = new ShaderModule();
 	m.structs = [block("BlurParams", [field("dir", VEC4)])];

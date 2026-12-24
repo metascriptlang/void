@@ -12,16 +12,8 @@ import {
 	SampleType,
 	SamplerType,
 	ScalarKind,
-	ShaderEntry,
-	ShaderExpr,
-	ShaderField,
-	ShaderFunction,
-	ShaderIo,
 	ShaderModule,
-	ShaderResource,
 	ShaderStage,
-	ShaderStmt,
-	ShaderStruct,
 	ShaderType,
 	StmtKind,
 	TexelFormat,
@@ -45,106 +37,9 @@ import { ShaderTarget } from "../shader/layout";
 import { Reflection, reflectCompute, reflectProgram } from "../shader/reflect";
 import { GPUShaderAttribute, GPUShaderBinding, GPUShaderStage } from "../webgpu/types.ms";
 import { blurShaderModule } from "../void2d/shader2dModules";
-
-function field(name: string, type: ShaderType): ShaderField {
-	let f = new ShaderField();
-	f.name = name;
-	f.type = type;
-	return f;
-}
-
-function block(name: string, members: ShaderField[]): ShaderStruct {
-	let s = new ShaderStruct();
-	s.name = name;
-	s.members = members;
-	return s;
-}
-
-function resource(kind: ResourceKind, name: string, binding: int32,
-	type: ShaderType): ShaderResource {
-	let r = new ShaderResource();
-	r.kind = kind;
-	r.name = name;
-	r.group = kind == ResourceKind.UniformBlock ? 0 : kind == ResourceKind.Sampler ? 2 : 1;
-	r.binding = binding;
-	r.type = type;
-	return r;
-}
-
-function io(name: string, stage: ShaderStage, direction: IoDirection, type: ShaderType,
-	builtin: Builtin): ShaderIo {
-	let v = new ShaderIo();
-	v.name = name;
-	v.stage = stage;
-	v.direction = direction;
-	v.type = type;
-	v.builtin = builtin;
-	return v;
-}
-
-function entry(name: string, stage: ShaderStage, functionIndex: int32): ShaderEntry {
-	let e = new ShaderEntry();
-	e.name = name;
-	e.stage = stage;
-	e.functionIndex = functionIndex;
-	return e;
-}
-
-function shaderFunction(name: string, body: ShaderStmt[]): ShaderFunction {
-	let f = new ShaderFunction();
-	f.name = name;
-	f.body = body;
-	return f;
-}
-
-function ret(): ShaderStmt { return stmtOf(StmtKind.Return, new ShaderExpr(), []); }
-
-// blurVs and blurFs of src/void2d/shader2d.ms, the blur weights left out.
-function blurModule(): ShaderModule {
-	const f32 = scalarType(ScalarKind.F32);
-	const vec2 = vectorType(ScalarKind.F32, 2);
-	const vec4 = vectorType(ScalarKind.F32, 4);
-	const texture = textureType(TextureShape.D2, ScalarKind.F32);
-	let m = new ShaderModule();
-	m.structs = [block("BlurParams", [field("dir", vec4)])];
-	m.resources = [
-		resource(ResourceKind.Texture, "srcTex", 0, texture),
-		resource(ResourceKind.Sampler, "srcSmp", 0, samplerType()),
-		resource(ResourceKind.UniformBlock, "blur_params", 0, structType(0)),
-	];
-	let fragColor = io("fragColor", ShaderStage.Fragment, IoDirection.Out, vec4, Builtin.None);
-	fragColor.location = 0;
-	m.ios = [
-		io("pos", ShaderStage.Vertex, IoDirection.In, vec2, Builtin.None),
-		io("uv0", ShaderStage.Vertex, IoDirection.In, vec2, Builtin.None),
-		io("clip", ShaderStage.Vertex, IoDirection.Out, vec4, Builtin.Position),
-		io("uv", ShaderStage.Vertex, IoDirection.Out, vec2, Builtin.None),
-		io("uv", ShaderStage.Fragment, IoDirection.In, vec2, Builtin.None),
-		fragColor,
-	];
-	const placed = exprOf(ExprKind.Construct, vec4, -1,
-		[exprOf(ExprKind.Io, vec2, 0, []), literal(f32, 0.0), literal(f32, 1.0)]);
-	let dir = exprOf(ExprKind.BlockMember, vec4, 2, []);
-	dir.member = 0;
-	const sampled = intrinsicOf(Intrinsic.TextureSample, vec4, [
-		exprOf(ExprKind.Resource, texture, 0, []),
-		exprOf(ExprKind.Resource, samplerType(), 1, []),
-		exprOf(ExprKind.Io, vec2, 4, []),
-	]);
-	m.functions = [
-		shaderFunction("blurVs", [
-			assignOf(exprOf(ExprKind.Io, vec2, 3, []), exprOf(ExprKind.Io, vec2, 1, [])),
-			assignOf(exprOf(ExprKind.Io, vec4, 2, []), placed),
-			ret(),
-		]),
-		shaderFunction("blurFs", [
-			assignOf(exprOf(ExprKind.Io, vec4, 5, []), binaryOf(BinaryOp.Mul, vec4, sampled, dir)),
-			ret(),
-		]),
-	];
-	m.entries = [entry("blurVs", ShaderStage.Vertex, 0), entry("blurFs", ShaderStage.Fragment, 1)];
-	return m;
-}
+import {
+	block, blurModule, entry, field, io, resource, ret, shaderFunction,
+} from "./shaderProbeModules";
 
 function visibilityName(mask: int32): string {
 	let names: string[] = [];
@@ -373,7 +268,7 @@ function computeModule(): ShaderModule {
 		literal(vectorType(ScalarKind.I32, 2), 0.0),
 		binaryOf(BinaryOp.Mul, vec4, looked, value),
 	]);
-	m.functions = [shaderFunction("total", [
+	m.functions = [shaderFunction("total", [], [
 		assignOf(sum, looked),
 		stmtOf(StmtKind.Call, store, []),
 		ret(),

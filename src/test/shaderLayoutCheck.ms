@@ -10,17 +10,11 @@ import {
 	ResourceKind,
 	SampleType,
 	ScalarKind,
-	ShaderEntry,
 	ShaderExpr,
-	ShaderField,
-	ShaderFunction,
-	ShaderIo,
 	ShaderModule,
-	ShaderResource,
 	ShaderStage,
 	ShaderStmt,
 	ShaderStruct,
-	ShaderType,
 	StmtKind,
 	TextureShape,
 	arrayType,
@@ -50,66 +44,9 @@ import {
 	uniformBlockLayout,
 } from "../shader/layout";
 import { DOOR_UNIFORM_SLOTS, DOOR_VIEW_SLOTS } from "../gpu/doorGpu.ms";
-import { depthModule } from "./shaderProbeModules";
-
-function field(name: string, type: ShaderType): ShaderField {
-	let f = new ShaderField();
-	f.name = name;
-	f.type = type;
-	return f;
-}
-
-function block(name: string, members: ShaderField[]): ShaderStruct {
-	let s = new ShaderStruct();
-	s.name = name;
-	s.members = members;
-	return s;
-}
-
-function resource(kind: ResourceKind, name: string, binding: int32,
-	type: ShaderType): ShaderResource {
-	let r = new ShaderResource();
-	r.kind = kind;
-	r.name = name;
-	r.group = kind == ResourceKind.UniformBlock ? 0 : kind == ResourceKind.Sampler ? 2 : 1;
-	r.binding = binding;
-	r.type = type;
-	return r;
-}
-
-function io(name: string, stage: ShaderStage, direction: IoDirection, type: ShaderType,
-	builtin: Builtin): ShaderIo {
-	let v = new ShaderIo();
-	v.name = name;
-	v.stage = stage;
-	v.direction = direction;
-	v.type = type;
-	v.builtin = builtin;
-	return v;
-}
-
-function entry(name: string, stage: ShaderStage, functionIndex: int32): ShaderEntry {
-	let e = new ShaderEntry();
-	e.name = name;
-	e.stage = stage;
-	e.functionIndex = functionIndex;
-	return e;
-}
-
-function shaderFunction(name: string, body: ShaderStmt[]): ShaderFunction {
-	let f = new ShaderFunction();
-	f.name = name;
-	f.body = body;
-	return f;
-}
-
-function ret(): ShaderStmt { return stmtOf(StmtKind.Return, new ShaderExpr(), []); }
-
-function member(resource: int32, index: int32, type: ShaderType): ShaderExpr {
-	let e = exprOf(ExprKind.BlockMember, type, resource, []);
-	e.member = index;
-	return e;
-}
+import {
+	block, depthModule, entry, field, io, member, resource, ret, shaderFunction,
+} from "./shaderProbeModules";
 
 function sample(texture: int32, sampler: int32): ShaderExpr {
 	const vec4 = vectorType(ScalarKind.F32, 4);
@@ -162,12 +99,12 @@ function slotModule(): ShaderModule {
 		colour,
 	];
 	m.functions = [
-		shaderFunction("slotVs", [
+		shaderFunction("slotVs", [], [
 			assignOf(exprOf(ExprKind.Io, vec4, 1, []),
 				binaryOf(BinaryOp.Mul, vec4, sample(5, 8), member(1, 0, vec4))),
 			ret(),
 		]),
-		shaderFunction("slotFs", [
+		shaderFunction("slotFs", [], [
 			assignOf(exprOf(ExprKind.Io, vec4, 2, []), binaryOf(BinaryOp.Mul, vec4,
 				binaryOf(BinaryOp.Mul, vec4, sample(3, 6), sample(4, 7)), member(0, 0, vec4))),
 			ret(),

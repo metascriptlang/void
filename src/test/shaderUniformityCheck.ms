@@ -14,7 +14,6 @@ import {
 	Intrinsic,
 	IoDirection,
 	ResourceKind,
-	ScalarKind,
 	ShaderCase,
 	ShaderEntry,
 	ShaderExpr,
@@ -35,25 +34,13 @@ import {
 	intrinsicOf,
 	irErrors,
 	literal,
-	scalarType,
 	stmtOf,
 	structType,
-	vectorType,
 } from "../shader/ir";
-
-const U32 = scalarType(ScalarKind.U32);
-const BOOL = scalarType(ScalarKind.Bool);
-const VEC3U = vectorType(ScalarKind.U32, 3);
+import { BOOL, U32, UVEC3, field, ret } from "./shaderProbeModules";
 
 const LID = "builtin localInvocationId";
 const IF_LID = "an if whose condition depends on " + LID;
-
-function field(name: string, type: ShaderType): ShaderField {
-	let f = new ShaderField();
-	f.name = name;
-	f.type = type;
-	return f;
-}
 
 function resource(kind: ResourceKind, name: string, binding: int32, type: ShaderType,
 	access: Access): ShaderResource {
@@ -71,7 +58,7 @@ function io(name: string, builtin: Builtin): ShaderIo {
 	v.name = name;
 	v.stage = ShaderStage.Compute;
 	v.direction = IoDirection.In;
-	v.type = VEC3U;
+	v.type = UVEC3;
 	v.builtin = builtin;
 	return v;
 }
@@ -87,17 +74,15 @@ function shaderFunction(name: string, params: ShaderField[], locals: ShaderField
 	return f;
 }
 
-function ret(): ShaderStmt { return stmtOf(StmtKind.Return, new ShaderExpr(), []); }
-
 function x(of: ShaderExpr): ShaderExpr {
 	let e = exprOf(ExprKind.Swizzle, U32, -1, [of]);
 	e.components = [0];
 	return e;
 }
 
-function localId(): ShaderExpr { return x(exprOf(ExprKind.Io, VEC3U, 0, [])); }
+function localId(): ShaderExpr { return x(exprOf(ExprKind.Io, UVEC3, 0, [])); }
 
-function workgroupId(): ShaderExpr { return x(exprOf(ExprKind.Io, VEC3U, 1, [])); }
+function workgroupId(): ShaderExpr { return x(exprOf(ExprKind.Io, UVEC3, 1, [])); }
 
 function limit(): ShaderExpr {
 	let e = exprOf(ExprKind.BlockMember, U32, 0, []);

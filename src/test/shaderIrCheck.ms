@@ -4,7 +4,7 @@
 import { Node, NodeKind } from "std/meta";
 import { stageSource } from "../shader/descriptor";
 import { ShaderTarget } from "../shader/layout";
-import { VEC4, prepend, tiny } from "./shaderProbeModules";
+import { VEC4, entry, field, io, prepend, ret, shaderFunction, tiny } from "./shaderProbeModules";
 import {
 	Access,
 	AssignOp,
@@ -19,15 +19,10 @@ import {
 	SamplerType,
 	ScalarKind,
 	ShaderConstant,
-	ShaderEntry,
 	ShaderExpr,
-	ShaderField,
-	ShaderFunction,
-	ShaderIo,
 	ShaderModule,
 	ShaderResource,
 	ShaderStage,
-	ShaderStmt,
 	ShaderStruct,
 	ShaderType,
 	StmtKind,
@@ -53,13 +48,6 @@ import {
 	vectorType,
 } from "../shader/ir";
 
-function field(name: string, type: ShaderType): ShaderField {
-	let f = new ShaderField();
-	f.name = name;
-	f.type = type;
-	return f;
-}
-
 function resource(kind: ResourceKind, name: string, binding: int32,
 	type: ShaderType): ShaderResource {
 	let r = new ShaderResource();
@@ -69,35 +57,6 @@ function resource(kind: ResourceKind, name: string, binding: int32,
 	r.type = type;
 	return r;
 }
-
-function io(name: string, stage: ShaderStage, direction: IoDirection, type: ShaderType,
-	builtin: Builtin): ShaderIo {
-	let v = new ShaderIo();
-	v.name = name;
-	v.stage = stage;
-	v.direction = direction;
-	v.type = type;
-	v.builtin = builtin;
-	return v;
-}
-
-function entry(name: string, stage: ShaderStage, functionIndex: int32): ShaderEntry {
-	let e = new ShaderEntry();
-	e.name = name;
-	e.stage = stage;
-	e.functionIndex = functionIndex;
-	return e;
-}
-
-function shaderFunction(name: string, locals: ShaderField[], body: ShaderStmt[]): ShaderFunction {
-	let f = new ShaderFunction();
-	f.name = name;
-	f.locals = locals;
-	f.body = body;
-	return f;
-}
-
-function ret(): ShaderStmt { return stmtOf(StmtKind.Return, new ShaderExpr(), []); }
 
 // litVs/litFs in miniature: position and uv in, uv varying, a textured colour times a uniform tint,
 // and a cutout discard only in CUTOUT's programs.
