@@ -101,8 +101,8 @@ function unbind(): void {
 }
 
 function init(): void {
-	if (voidCaptureBackend() != 7 && voidCaptureBackend() != 5) {
-		console.log("SKIP gltf colour: existing oracle requires D3D12 or Metal readback");
+	if (voidCaptureBackend() == 0) {
+		console.log("SKIP gltf colour: this build has no readback path");
 		voidCaptureExit(3);
 	}
 	gfxSetup();
