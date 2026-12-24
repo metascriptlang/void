@@ -165,10 +165,10 @@ export function walkFunction(w: Walk, index: int32): void {
 	walkStmts(w, f.body);
 }
 
-function strayWorkgroup(m: ShaderModule, e: ShaderEntry, reads: Reads): string {
-	if (e.stage == ShaderStage.Compute || reads.workgroups.length == 0) { return ""; }
-	return "workgroup variable '" + m.workgroups[reads.workgroups[0]].name +
-		"' is read outside a compute entry";
+function checkWorkgroups(m: ShaderModule, e: ShaderEntry, reads: Reads): Result<void, string> {
+	if (e.stage == ShaderStage.Compute || reads.workgroups.length == 0) { return Result.ok(null); }
+	return Result.err("workgroup variable '" + m.workgroups[reads.workgroups[0]].name +
+		"' is read outside a compute entry");
 }
 
 export function readsFrom(m: ShaderModule, functionIndex: int32): Result<Reads, string> {
@@ -192,8 +192,7 @@ export function printableEntry(m: ShaderModule, entryIndex: int32): Result<Reads
 			"entry reads and writes its stage's io");
 	}
 	const reads = try readsFrom(m, entry.functionIndex);
-	const stray = strayWorkgroup(m, entry, reads);
-	if (stray != "") { return Result.err(stray); }
+	try checkWorkgroups(m, entry, reads);
 	const conditioned = unspecialized(m, entry.stage, reads.resources, reads.functions);
 	if (conditioned !== null) {
 		return Result.err(conditioned + " is under a feature condition: specialize the module " +
