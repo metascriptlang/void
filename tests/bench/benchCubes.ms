@@ -2,7 +2,8 @@
 // "Bevy comparison bench"): the same layouts, cube count, white material, light and camera
 // step, and frame_time lines in the format of Bevy's LogDiagnosticsPlugin, so one reader parses
 // both logs (scripts/frameTime.sh). BENCH_CUBES_LAYOUT is sphere (default), cube or dense;
-// BENCH_CUBES_COUNT the cube count; BENCH_CUBES_SECONDS how many lines to print before exiting;
+// BENCH_CUBES_COUNT the cube count; BENCH_CUBES_MESHES how many different cube meshes they are dealt
+// (Bevy's --mesh-count, 1 by default); BENCH_CUBES_SECONDS how many lines to print before exiting;
 // BENCH_CUBES_SAMPLES the MSAA count (Bevy's 4 by default; the macOS window driver takes only 1,
 // so a Mac run is not the Bevy-comparable arm). BENCH_CUBES_PHASES=1 also prints, at exit, the
 // median CPU time of refresh, collectLights and renderFrame's steps (prepareFrame, drawToScreen and
@@ -11,6 +12,7 @@
 
 import { env, exit } from "std/process";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick } from "./frameTimeLog";
+import { STEP_NAMES } from "./stepNames";
 import {
 	WHITE, cuboidData, LAYOUT_WIDTH, LAYOUT_HEIGHT, SPHERE_RADIUS, cubesCamera, lookingAt, placed, spherePlacement,
 } from "./cubesLayout";
@@ -86,10 +88,6 @@ let commitMs: Vec<float64> = [];
 let stepMs: Vec<Vec<float64>> = [];
 let otherMs: Vec<float64> = [];
 let windowStart: int32 = 0;
-const STEP_NAMES: Vec<string> = [
-	"pickMeshLods", "checkItems", "frameBlocks", "collectVisible", "sortByMaterial",
-	"sortOthers", "stageCut", "stageRows", "appendRows", "drawLoop",
-];
 
 // The medians of the second just logged, so a step whose cost drifts over the run shows as it
 // drifts, with the visible count the camera's turn gives that second.
@@ -159,8 +157,9 @@ function addCube(mesh: MeshId, material: MaterialId, local: Transform3D): void {
 }
 
 // many_cubes.rs Layout::Sphere (cubesLayout.ms), inside an inverted box of side radius * 2.2.
-function sphereLayout(count: int32, mesh: MeshId, material: MaterialId): void {
-	for (let i = 0; i < count; i++) { addCube(mesh, material, spherePlacement(i, count)); }
+function sphereLayout(count: int32, meshes: Vec<MeshId>, material: MaterialId): void {
+	const kinds: int32 = meshes.length as int32;
+	for (let i = 0; i < count; i++) { addCube(meshes[i % kinds], material, spherePlacement(i, count)); }
 	const side: float32 = (SPHERE_RADIUS * 2.2) as float32;
 	addCube(cuboid(vec3(side * 0.5, side * 0.5, side * 0.5)), whiteMaterial(),
 		placed(vec3(0.0, 0.0, 0.0), identityQuat(), -1.0));
@@ -213,9 +212,15 @@ function init(): void {
 	gfxSetup();
 	const count: int32 = positiveEnv("BENCH_CUBES_COUNT", 1600000);
 	const mesh: MeshId = cuboid(vec3(HALF_SIZE, HALF_SIZE, HALF_SIZE));
+	const kinds: int32 = positiveEnv("BENCH_CUBES_MESHES", 1);
+	let meshes: Vec<MeshId> = [mesh];
+	for (let i = 1; i < kinds; i++) {
+		const half: float32 = 0.25 + 0.5 * ((i as float32) / (kinds as float32));
+		meshes.push(cuboid(vec3(half, half, half)));
+	}
 	const material: MaterialId = whiteMaterial();
 	match (layout) {
-		Layout.Sphere => sphereLayout(count, mesh, material),
+		Layout.Sphere => sphereLayout(count, meshes, material),
 		Layout.Cube => cubeLayout(count, mesh, material),
 		Layout.Dense => denseLayout(count, mesh, material),
 	};

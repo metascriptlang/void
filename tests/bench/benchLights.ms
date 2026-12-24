@@ -13,6 +13,7 @@
 
 import { env, exit } from "std/process";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick, lastFrameSeconds } from "./frameTimeLog";
+import { STEP_NAMES } from "./stepNames";
 import { WHITE, cubesCamera, cuboidData, placed } from "./cubesLayout";
 import { Mat4, Vec3, vec3, identity, identityQuat, rotationX, rotationZ, Vec4 } from "../../src/math/math3d";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
@@ -88,10 +89,6 @@ let otherMs: Vec<float64> = [];
 const GPU: boolean = env.get("BENCH_LIGHTS_GPU") == "1";
 let windowStart: int32 = 0;
 let seed: uint32 = 0x9e3779b9;
-const STEP_NAMES: Vec<string> = [
-	"pickMeshLods", "checkItems", "frameBlocks", "collectVisible", "sortByMaterial",
-	"sortOthers", "stageCut", "stageRows", "appendRows", "drawLoop",
-];
 
 // The lights some cluster of the current view lists, which is what Bevy's "Visible Lights" counts
 // once its frustum and cluster culling have run: the camera has turned since, so a light's

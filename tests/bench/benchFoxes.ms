@@ -15,6 +15,7 @@
 import { env, exit } from "std/process";
 import { readFileBytes } from "std/fs";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick, lastFrameSeconds } from "./frameTimeLog";
+import { STEP_NAMES } from "./stepNames";
 import { startGpuPasses, readGpuPasses, printGpuPasses } from "./gpuPasses";
 import { cubesCamera, lookingAt } from "./cubesLayout";
 import {
@@ -128,11 +129,6 @@ let stepMs: Vec<Vec<float64>> = [];
 let otherMs: Vec<float64> = [];
 let cpuMs: Vec<float64> = [];
 let windowStart: int32 = 0;
-const STEP_NAMES: Vec<string> = [
-	"pickMeshLods", "checkItems", "frameBlocks", "collectVisible", "sortByMaterial",
-	"sortOthers", "stageCut", "stageRows", "appendRows", "drawLoop",
-	"shadowPass", "shadowSetup", "shadowCasters", "beginFrame", "shadowCull", "skinMoved", "skinPose", "skinBounds",
-];
 
 function stop(message: string): void {
 	console.log(`benchFoxes: ${message}`);
