@@ -92,7 +92,7 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		DOOR_BUFFER_VERTEX, DOOR_BUFFER_INDEX, DOOR_BUFFER_INDIRECT,
 		PixelFormat, LoadAction, doorSetup, doorShutdown, doorMakeBufferOf,
 		doorApplyPipeline, doorApplyBindings, doorApplyUniformsOf,
-		doorApplyScissor, doorDraw, doorDrawIndirect, doorReadTexture,
+		doorApplyScissor, doorDraw, doorDrawIndirect, ReadState, doorFinishRead, doorReadTexture, doorStartRead,
 		doorSubmitFrame,
 	} from "../gpu/doorGpu";
 
@@ -194,6 +194,9 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 			endPass();
 			let bytes: Vec<uint8> = new Array(SIZE * SIZE * 4);
 			assert doorReadTexture(target.image, 0, 0, SIZE, SIZE, bytes) == 1;
+			let later: Vec<uint8> = new Array(bytes.length);
+			assert doorFinishRead(doorStartRead(target.image, 0, 0, SIZE, SIZE), later) == ReadState.Done;
+			for (let at = 0; at < bytes.length; at++) { assert later[at] == bytes[at]; }
 			assert pixel(bytes, 1, 1) == RED;
 			assert pixel(bytes, 6, 1) == GREEN;
 			assert pixel(bytes, 1, 6) == GREEN;

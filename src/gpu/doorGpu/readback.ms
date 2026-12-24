@@ -7,6 +7,7 @@ import {
 	getMappedRange,
 	isAlive,
 	mapAsync,
+	mapState,
 	size,
 	unmap,
 } from "../../webgpu/device.ms";
@@ -28,13 +29,10 @@ function stagingOf(label: string, size: int64): GPUBuffer {
 	});
 }
 
-// Submits the copy into `staging` with the frame's commands, so earlier passes have run, and packs
-// its rows, `bytesPerRow` apart, into `out`.
-function takeRows(
+// Packs the mapped rows of `staging`, `bytesPerRow` apart, into `out` and lets the buffer go.
+function packRows(
 	staging: GPUBuffer, rows: int32, rowBytes: int64, bytesPerRow: int64, out: Span<uint8>,
 ): void {
-	submitCommands();
-	staging.mapAsync(GPUMapMode.READ as int32, 0, 0);
 	const mapped = staging.getMappedRange(0, 0);
 	for (let row = 0; row < rows; row++) {
 		const from = (row as int64) * bytesPerRow;
@@ -43,6 +41,36 @@ function takeRows(
 	}
 	staging.unmap();
 	staging.destroy();
+}
+
+// Submits the copy into `staging` with the frame's commands, so earlier passes have run, and waits.
+function takeRows(
+	staging: GPUBuffer, rows: int32, rowBytes: int64, bytesPerRow: int64, out: Span<uint8>,
+): void {
+	submitCommands();
+	staging.mapAsync(GPUMapMode.READ as int32, 0, 0);
+	if (staging.mapState() != "mapped") {
+		stop("a read that waits, which a browser's WebGPU cannot; " +
+			"doorStartRead starts one and doorFinishRead gives it in a later frame");
+	}
+	packRows(staging, rows, rowBytes, bytesPerRow, out);
+}
+
+function alignedRow(rowBytes: int64): int64 {
+	const alignment = READBACK_ROW_ALIGNMENT as int64;
+	return (rowBytes + alignment - 1) / alignment * alignment;
+}
+
+function copyRows(
+	texture: GPUTexture, x: int32, y: int32, width: int32, height: int32, bytesPerRow: int64,
+): GPUBuffer {
+	const staging = stagingOf("readTexture", bytesPerRow * (height as int64));
+	frameEncoder().copyTextureToBuffer(
+		{ texture, mipLevel: 0, origin: { x, y, z: 0 } },
+		{ buffer: staging, offset: 0, bytesPerRow: bytesPerRow as int32, rowsPerImage: height },
+		texture2dSize(width, height),
+	);
+	return staging;
 }
 
 // The rows of a w x h rectangle at (x, y) of mip 0, layer 0, tightly packed, top row first, in the
@@ -56,22 +84,24 @@ function readTexelRows(
 	texel: int32,
 	out: Span<uint8>,
 ): void {
-	const rowBytes = width * texel;
-	const bytesPerRow =
-		(rowBytes + READBACK_ROW_ALIGNMENT - 1) & ~(READBACK_ROW_ALIGNMENT - 1);
-	const staging = stagingOf("readTexture", (bytesPerRow as int64) * (height as int64));
-	frameEncoder().copyTextureToBuffer(
-		{ texture, mipLevel: 0, origin: { x, y, z: 0 } },
-		{ buffer: staging, offset: 0, bytesPerRow, rowsPerImage: height },
-		texture2dSize(width, height),
-	);
-	takeRows(staging, height, rowBytes as int64, bytesPerRow as int64, out);
+	const rowBytes = (width as int64) * (texel as int64);
+	const bytesPerRow = alignedRow(rowBytes);
+	const staging = copyRows(texture, x, y, width, height, bytesPerRow);
+	takeRows(staging, height, rowBytes, bytesPerRow, out);
 }
 
 function liveTexture(call: string, image: uint32): GPUTexture {
 	const texture: GPUTexture = { id: image };
 	if (!texture.isAlive()) { stop(`${call} of image ${image}, which is not alive`); }
 	return texture;
+}
+
+function redFirst(texels: Span<uint8>): void {
+	for (let at = 0; at < texels.length; at += 4) {
+		const blue = texels[at];
+		texels[at] = texels[at + 2];
+		texels[at + 2] = blue;
+	}
 }
 
 // Tightly packed RGBA8 rows, top row first, of a w x h rectangle at (x, y) of an RGBA8 or BGRA8
@@ -92,14 +122,59 @@ export function readTexture(
 		stop(`readTexture of ${format}, which is neither rgba8unorm nor bgra8unorm`);
 	}
 	readTexelRows(texture, x, y, width, height, 4, out);
-	if (format == "bgra8unorm") {
-		for (let at = 0; at < out.length; at += 4) {
-			const blue = out[at];
-			out[at] = out[at + 2];
-			out[at + 2] = blue;
-		}
-	}
+	if (format == "bgra8unorm") { redFirst(out); }
 	return 1;
+}
+
+export enum ReadState { Pending, Done, Failed }
+
+// A read of a texture under way: the copy is submitted, its bytes are asked for.
+export struct TextureRead {
+	staging: GPUBuffer;
+	width: int32;
+	height: int32;
+	blueFirst: boolean;
+}
+
+// Starts reading the RGBA8 of a w x h rectangle at (x, y) of an RGBA8 or BGRA8 texture, as its
+// passes so far left it, without waiting for the GPU where the backend can. Bevy's readback works so
+// (bevy_render/src/gpu_readback.rs @451aa55b1): copy, map, and look again each frame.
+export function doorStartRead(
+	image: uint32, x: int32, y: int32, width: int32, height: int32,
+): TextureRead {
+	const texture = liveTexture("startRead", image);
+	stopOnOpenPass("startRead");
+	if (width <= 0 || height <= 0) { stop(`startRead of ${width} x ${height} texels`); }
+	const format = texture.format();
+	if (format != "rgba8unorm" && format != "bgra8unorm") {
+		stop(`startRead of ${format}, which is neither rgba8unorm nor bgra8unorm`);
+	}
+	const bytesPerRow = alignedRow((width as int64) * 4);
+	const staging = copyRows(texture, x, y, width, height, bytesPerRow);
+	submitCommands();
+	staging.mapAsync(GPUMapMode.READ as int32, 0, 0);
+	return { staging, width, height, blueFirst: format == "bgra8unorm" };
+}
+
+// Fills `out`, w * h * 4 bytes, top row first, once the read is Done. In a browser that is a later
+// frame than doorStartRead's; elsewhere the first call. Failed when the device was lost meanwhile.
+// A read that is Done or Failed is over and is not asked again.
+export function doorFinishRead(read: TextureRead, out: Span<uint8>): ReadState {
+	const rowBytes = (read.width as int64) * 4;
+	const bytes = rowBytes * (read.height as int64);
+	if ((out.length as int64) != bytes) {
+		stop(`finishRead into ${out.length} bytes; ${read.width} x ${read.height} texels are ${bytes}`);
+	}
+	if (!read.staging.isAlive()) { return ReadState.Failed; }
+	const state = read.staging.mapState();
+	if (state == "pending") { return ReadState.Pending; }
+	if (state == "unmapped") {
+		read.staging.destroy();
+		return ReadState.Failed;
+	}
+	packRows(read.staging, read.height, rowBytes, alignedRow(rowBytes), out);
+	if (read.blueFirst) { redFirst(out); }
+	return ReadState.Done;
 }
 
 // The rectangle's texels as the texture stores them, for a float or other colour format

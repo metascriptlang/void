@@ -208,7 +208,15 @@ export {
 	doorSamplerAlive,
 	doorDestroySampler,
 } from "./doorGpu/samplers";
-export { doorReadTextureTexels, doorReadTexture, doorReadBuffer } from "./doorGpu/readback";
+export {
+	ReadState,
+	TextureRead,
+	doorReadTextureTexels,
+	doorReadTexture,
+	doorReadBuffer,
+	doorStartRead,
+	doorFinishRead,
+} from "./doorGpu/readback";
 export {
 	doorEnableGpuTimer,
 	doorGpuTimerState,
