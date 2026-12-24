@@ -22,58 +22,7 @@ import {
 	addMaterial,
 } from "../void3d/draw";
 
-when (voidDummy || voidVulkan || (macos && !voidGlCore) || (windows && !voidGlCore)) {
-	import { doorSetupWith, doorShutdown } from "../gpu/doorGpu.ms";
-}
-when (macos && !voidDummy && !voidVulkan && !voidGlCore) {
-	import { metalSystemDevice } from "./metalDevice.h";
-	@compile("./metalDevice.m");
-}
-when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
-	import { D3D12_DEBUG_LAYER } from "./d3d12DebugLayer";
-}
-when (voidVulkan && !voidDummy) {
-	import {
-		vulkanAdapterSelect, vulkanDeviceCreate, vulkanError, vulkanInstanceCreate, vulkanLoaderOpen,
-		vulkanShutdown, vulkanValidationErrors,
-	} from "../webgpu/vulkan/vulkan.h";
-
-	const VULKAN_POWER_HIGH: int32 = 2;
-}
-
-when (voidDummy || voidVulkan || (macos && !voidGlCore) || (windows && !voidGlCore)) {
-	export function openTestDevice(): void {
-		when (voidDummy) {
-			doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1 });
-		} else when (voidVulkan) {
-			if (vulkanLoaderOpen() != 0 || vulkanInstanceCreate() != 0 ||
-				vulkanAdapterSelect(VULKAN_POWER_HIGH, 0) != 0 || vulkanDeviceCreate() != 0) {
-				console.log(`openTestDevice: ${vulkanError() as string}`);
-				unreachable;
-			}
-			doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1 });
-		} else when (macos) {
-			doorSetupWith({
-				device: metalSystemDevice(), context: null, colorFormat: "rgba8unorm", sampleCount: 1,
-			});
-		} else {
-			doorSetupWith({
-				device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1,
-				warp: true, debug: D3D12_DEBUG_LAYER,
-			});
-		}
-	}
-
-	export function closeTestDevice(): void {
-		doorShutdown();
-		when (voidVulkan && !voidDummy) {
-			vulkanShutdown();
-			if (vulkanValidationErrors() != 0) {
-				throw new Error(`closeTestDevice: ${vulkanValidationErrors()} Vulkan validation errors`);
-			}
-		}
-	}
-}
+export { closeTestDevice, openTestDevice } from "./testDoor";
 
 // `meshes` meshes and `materials` materials that draw nothing and make no GPU object, each held
 // once, at the index of its position, so a scene test tells its nodes apart by the mesh they draw.

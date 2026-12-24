@@ -126,9 +126,9 @@ when (voidDummy || (windows && !voidVulkan) || macos) {
 		doorBindStats,
 		doorMakeBufferOf,
 		doorReadTexture,
-		doorSetup,
 		doorShutdown,
 	} from "../gpu/doorGpu.ms";
+	import { openTestDevice as openDoor } from "./testDoor";
 	import { endPass, programLayout } from "../gpu/door";
 	import { BINDING_LENGTH, BINDING_VERTEX_BUFFER, applyPipeline, applyStorageBindings, draw } from "../gpu/draw";
 	import { ColorAttachment, NO_DEPTH, RenderTarget, beginPass, layoutOf } from "../gpu/target";
@@ -136,31 +136,14 @@ when (voidDummy || (windows && !voidVulkan) || macos) {
 	import { hasFeature } from "../gpu/feature.ms";
 }
 when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
-	import { doorSetupWith } from "../gpu/doorGpu.ms";
-	import { D3D12_DEBUG_LAYER, debugLayerMessages } from "./d3d12DebugLayer";
-}
-when (macos && !voidDummy) {
-	import { metalSystemDevice } from "./metalDevice.h";
-	@compile("./metalDevice.m");
+	import { debugLayerMessages } from "./d3d12DebugLayer";
 }
 
-const RGBA8 = 2;
-const NO_DEPTH_FORMAT = 0;
 const SIZE = 8;
 const RED: uint32 = 0xFF0000FF;
 const GREEN: uint32 = 0xFF00FF00;
 
 when (voidDummy || (windows && !voidVulkan) || macos) {
-	function openDoor(): void {
-		when (voidDummy) {
-			doorSetup(null, null, RGBA8, NO_DEPTH_FORMAT, 1);
-		} else when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
-			doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1, warp: true, debug: D3D12_DEBUG_LAYER });
-		} else {
-			doorSetup(metalSystemDevice(), null, RGBA8, NO_DEPTH_FORMAT, 1);
-		}
-	}
-
 	// A quad over the left half of the target; a row's row0.w moves it right by that much.
 	function leftQuad(): Vec<float32> {
 		return [-1, -1, 0, -1, 0, 1, -1, -1, 0, 1, -1, 1];

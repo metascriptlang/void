@@ -1,11 +1,10 @@
-import { D3D12_DEBUG_LAYER } from "./d3d12DebugLayer";
 // Depth clamp through the door: a pipeline made with RenderState.depthClamp carries
 // primitive.unclippedDepth, the device refuses it without depth-clip-control, and where a backend
 // carries it a primitive in front of the near plane or past the far plane still draws.
 
 import { shaderProgram } from "../shader/program";
 import { Vec3f, Vec4f, builtin, vec4f } from "../shader/std";
-import { Compare, Face, RenderState } from "../gpu/state";
+import { RenderState } from "../gpu/state";
 import { PixelFormat } from "../gpu/doorGpu.ms";
 import { programLayout } from "../gpu/door";
 import { Feature, featureOn, featureRefusal } from "../gpu/feature.ms";
@@ -13,6 +12,7 @@ import { PipelineKey, keyFromText, keyText, pipelineKey } from "../gpu/pipeline"
 import { SWAPCHAIN_LAYOUT } from "../gpu/target";
 import { unclippedDepthRefusal } from "../webgpu/validate.ms";
 import { GPUPrimitiveState, GPUSupportedFeatures, GPUSupportedLimits, featureBit } from "../webgpu/types.ms";
+import { openTestDevice as openDoor, plain } from "./testDoor";
 
 struct DepthInput {
 	position: Vec3f;
@@ -31,10 +31,6 @@ function greenFs(): Vec4f {
 }
 
 shaderProgram(farGreen, depthVs, greenFs);
-
-function plain(): RenderState {
-	return RenderState.defaults().withCulling(Face.None).withDepth(false, Compare.Always);
-}
 
 test "unclippedDepth is refused without depth-clip-control and passes with it" {
 	const clamped: GPUPrimitiveState = { unclippedDepth: true };
@@ -71,7 +67,6 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		LoadAction,
 		doorMakeBufferOf,
 		doorReadTextureTexels,
-		doorSetup,
 		doorShutdown,
 	} from "../gpu/doorGpu.ms";
 	import { endPass } from "../gpu/door";
@@ -82,16 +77,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 when (voidDummy) {
 	import { pipelineUnclippedDepth } from "../webgpu/dummy/backend";
 }
-when (macos && !voidDummy) {
-	import { metalSystemDevice } from "./metalDevice.h";
-	@compile("./metalDevice.m");
-}
-when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
-	import { doorSetupWith } from "../gpu/doorGpu.ms";
-}
 
-const RGBA8 = 2;
-const NO_DEPTH_FORMAT = 0;
 const SIZE = 8;
 const BLACK: uint32 = 0x00000000;
 const GREEN: uint32 = 0xFF00FF00;
@@ -104,16 +90,6 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 			-1, -1, -0.5, 0, -1, -0.5, 0, 1, -0.5, -1, -1, -0.5, 0, 1, -0.5, -1, 1, -0.5,
 			0, -1, 1.5, 1, -1, 1.5, 1, 1, 1.5, 0, -1, 1.5, 1, 1, 1.5, 0, 1, 1.5,
 		];
-	}
-
-	function openDoor(): void {
-		when (voidDummy) {
-			doorSetup(null, null, RGBA8, NO_DEPTH_FORMAT, 1);
-		} else when (macos) {
-			doorSetup(metalSystemDevice(), null, RGBA8, NO_DEPTH_FORMAT, 1);
-		} else {
-			doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1, warp: true, debug: D3D12_DEBUG_LAYER });
-		}
 	}
 
 	// The texels of one full-target draw of both quads: index 0 is the left column, 1 the right,

@@ -4,7 +4,6 @@
 
 import { shaderProgram } from "../shader/program";
 import { Vec2f, Vec4f, builtin, vec4f } from "../shader/std";
-import { Compare, Face, RenderState } from "../gpu/state";
 import { PixelFormat } from "../gpu/doorGpu.ms";
 import { programLayout } from "../gpu/door";
 import { Feature, featureOn } from "../gpu/feature.ms";
@@ -36,10 +35,6 @@ function halfFs(input: HalfFragment): Vec4f {
 }
 
 shaderProgram(halfAndOne, halfVs, halfFs);
-
-function plain(): RenderState {
-	return RenderState.defaults().withCulling(Face.None).withDepth(false, Compare.Always);
-}
 
 test "a filtering binding over r32float, rg32float or rgba32float is refused without float32-filterable" {
 	const refusal = "bind group entry 4: the shader binding samples 'r32float' as 'float', which a filtering sampler needs, and this device lacks float32-filterable; declare the binding unfilterable_float with a non-filtering sampler";
@@ -74,36 +69,18 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore)) {
 		doorFormatRenderable,
 		doorMakeBufferOf,
 		doorReadTextureTexels,
-		doorSetup,
 		doorShutdown,
 	} from "../gpu/doorGpu.ms";
+	import { fullQuad as quad, openTestDevice as openDoor, plain } from "./testDoor";
 	import { endPass } from "../gpu/door";
 	import { BINDING_LENGTH, BINDING_VERTEX_BUFFER, applyBindings, applyPipeline, draw } from "../gpu/draw";
 	import { NO_DEPTH, RenderTarget, beginPass, layoutOf } from "../gpu/target";
 	import { PipelineCache, closePipelines, pipelineFor } from "../gpu/pipeline";
 }
-when (macos && !voidDummy) {
-	import { metalSystemDevice } from "./metalDevice.h";
-	@compile("./metalDevice.m");
-}
 
-const RGBA8 = 2;
-const NO_DEPTH_FORMAT = 0;
 const SIZE = 8;
 
 when (voidDummy || (macos && !voidVulkan && !voidGlCore)) {
-	function quad(): Vec<float32> {
-		return [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1];
-	}
-
-	function openDoor(): void {
-		when (voidDummy) {
-			doorSetup(null, null, RGBA8, NO_DEPTH_FORMAT, 1);
-		} else {
-			doorSetup(metalSystemDevice(), null, RGBA8, NO_DEPTH_FORMAT, 1);
-		}
-	}
-
 	// The texels at (4, 4) after one full-target draw of (0.5, 1.0, 0.0, 1.0) into `format`.
 	function drawnTexel(format: PixelFormat, bytes: int32): Vec<uint8> {
 		const black: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };

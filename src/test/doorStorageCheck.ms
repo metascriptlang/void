@@ -4,7 +4,6 @@
 
 import { shaderProgram } from "../shader/program";
 import { Vec2f, Vec4f, access, binding, builtin, vec4f } from "../shader/std";
-import { Compare, Face, RenderState } from "../gpu/state";
 import { PassState, PixelFormat, renderCallRefusal } from "../gpu/doorGpu.ms";
 import { TargetLayout } from "../gpu/target";
 import { programLayout, storageSlotMask, textureSlotMask } from "../gpu/door";
@@ -45,10 +44,6 @@ function tintFs(input: TintFragment): Vec4f {
 
 shaderProgram(tinted, tintVs, tintFs);
 
-function plain(): RenderState {
-	return RenderState.defaults().withCulling(Face.None).withDepth(false, Compare.Always);
-}
-
 test "a program whose vertex stage reads a storage buffer declares that view slot and no texture" {
 	assert storageSlotMask(tinted) == ((1 as uint32) << (STORAGE_SLOT as uint32));
 	assert textureSlotMask(tinted) == 0;
@@ -71,21 +66,14 @@ when (voidDummy || (windows && !voidVulkan)) {
 		LoadAction,
 		doorMakeBufferOf,
 		doorReadTexture,
-		doorSetup,
-		doorShutdown,
 	} from "../gpu/doorGpu.ms";
+	import { closeDoor, fullQuad as quad, openTestDevice, plain } from "./testDoor";
 	import { endPass } from "../gpu/door";
 	import { BINDING_INDEX_BUFFER, BINDING_LENGTH, applyPipeline, applyStorageBindings, draw, drawIndirect } from "../gpu/draw";
 	import { ColorAttachment, NO_DEPTH, RenderTarget, beginPass, layoutOf } from "../gpu/target";
 	import { PipelineCache, closePipelines, pipelineFor } from "../gpu/pipeline";
 }
-when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
-	import { doorSetupWith } from "../gpu/doorGpu.ms";
-	import { D3D12_DEBUG_LAYER, debugLayerMessages } from "./d3d12DebugLayer";
-}
 
-const RGBA8 = 2;
-const NO_DEPTH_FORMAT = 0;
 const SIZE = 8;
 const SECOND_TINT_BYTES: int64 = 256;
 
@@ -96,10 +84,6 @@ when (voidDummy || (windows && !voidVulkan)) {
 		vertices: uint32;
 		tints: uint32;
 		cache: PipelineCache;
-	}
-
-	function quad(): Vec<float32> {
-		return [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1];
 	}
 
 	// Green at byte 0 and red at byte 256, so only a binding at the offset draws red.
@@ -114,11 +98,7 @@ when (voidDummy || (windows && !voidVulkan)) {
 	}
 
 	function openScene(): Scene {
-		when (voidDummy) {
-			doorSetup(null, null, RGBA8, NO_DEPTH_FORMAT, 1);
-		} else when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
-			doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1, warp: true, debug: D3D12_DEBUG_LAYER });
-		}
+		openTestDevice();
 		const color: RenderTarget = RenderTarget.allocate(SIZE, SIZE, PixelFormat.Rgba8, false);
 		const black: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
 		return {
@@ -133,10 +113,7 @@ when (voidDummy || (windows && !voidVulkan)) {
 	function closeScene(scene: Scene): uint64 {
 		closePipelines(scene.cache);
 		scene.color.close();
-		let messages: uint64 = 0;
-		when (windows && !voidDummy && !voidVulkan && !voidGlCore) { messages = debugLayerMessages(); }
-		doorShutdown();
-		return messages;
+		return closeDoor();
 	}
 
 	function beginColorPass(scene: Scene): void {

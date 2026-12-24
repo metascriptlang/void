@@ -3,7 +3,6 @@
 
 import { shaderProgram } from "../shader/program";
 import { Texture3d, Vec2f, Vec4f, binding, builtin, sampleType, textureLoad, vec3i, vec4f } from "../shader/std";
-import { Compare, Face, RenderState } from "../gpu/state";
 import { PixelFormat } from "../gpu/doorGpu.ms";
 import { programLayout } from "../gpu/door";
 
@@ -34,10 +33,6 @@ function volumeFs(input: QuadVarying, b: VolumeBindings): Vec4f {
 
 shaderProgram(volumeSample, quadVs, volumeFs);
 
-function plain(): RenderState {
-	return RenderState.defaults().withCulling(Face.None).withDepth(false, Compare.Always);
-}
-
 // Red names the slice, green the column and blue the row, so a wrong layer, column or row differs.
 function texelWord(x: int32, y: int32, slice: int32): uint32 {
 	return (0xFF000000 | ((8 * (y + 1)) << 16) | ((8 * (x + 1)) << 8) | (16 * (slice + 1))) as uint32;
@@ -60,9 +55,9 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore)) {
 		LoadAction,
 		doorMakeBufferOf,
 		doorReadTexture,
-		doorSetup,
 		doorShutdown,
 	} from "../gpu/doorGpu.ms";
+	import { fullQuad as quad, openTestDevice as openDoor, plain } from "./testDoor";
 	import { endPass, imageAlive, makeVolumeImage, makeTextureView } from "../gpu/door";
 	import {
 		BINDING_LENGTH, BINDING_VERTEX_BUFFER, BINDING_VIEW, applyBindings, applyPipeline, draw,
@@ -70,24 +65,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore)) {
 	import { NO_DEPTH, RenderTarget, beginPass, layoutOf } from "../gpu/target";
 	import { PipelineCache, closePipelines, pipelineFor } from "../gpu/pipeline";
 }
-when (macos && !voidDummy) {
-	import { metalSystemDevice } from "./metalDevice.h";
-	@compile("./metalDevice.m");
-}
 
 when (voidDummy || (macos && !voidVulkan && !voidGlCore)) {
-	function quad(): Vec<float32> {
-		return [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1];
-	}
-
-	function openDoor(): void {
-		when (voidDummy) {
-			doorSetup(null, null, 2, 0, 1);
-		} else {
-			doorSetup(metalSystemDevice(), null, 2, 0, 1);
-		}
-	}
-
 	test "makeVolumeImage keeps the slices it is given and refuses a size that is not exactly theirs" {
 		openDoor();
 		const words = sliceWords();

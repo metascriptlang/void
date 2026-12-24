@@ -1,16 +1,16 @@
-import { D3D12_DEBUG_LAYER } from "./d3d12DebugLayer";
 // Stencil through the door: a pipeline's stencil state reaches the device, the reference is set per
 // draw without making a pipeline, the pass clears the stencil to a value or loads it, and a stencil
 // on a target with no stencil bits is refused naming the pipeline.
 
 import { shaderProgram } from "../shader/program";
 import { Vec2f, Vec4f, binding, builtin, vec4f } from "../shader/std";
-import { Compare, Face, RenderState, Stencil, StencilOp } from "../gpu/state";
+import { Compare, RenderState, Stencil, StencilOp } from "../gpu/state";
 import { PixelFormat, stencilTargetRefusal } from "../gpu/doorGpu.ms";
 import { TargetLayout } from "../gpu/target";
 import { DOOR_BINDING_LENGTH } from "../gpu/doorWords";
 import { endPass, programLayout } from "../gpu/door";
 import { PipelineKey, keyText, pipelineKey, prewarmRefusal } from "../gpu/pipeline";
+import { closeDoor, openTestDevice, plain } from "./testDoor";
 
 struct QuadInput {
 	position: Vec2f;
@@ -64,10 +64,6 @@ function maskTester(reference: uint8): Stencil {
 		.withFunc(Compare.Equal, 0xFF, 0)
 		.withOps(StencilOp.Keep, StencilOp.Keep, StencilOp.Keep)
 		.withReference(reference);
-}
-
-function plain(): RenderState {
-	return RenderState.defaults().withCulling(Face.None).withDepth(false, Compare.Always);
 }
 
 function offscreen(depth: PixelFormat): TargetLayout {
@@ -125,8 +121,6 @@ when (voidDummy || (windows && !voidVulkan)) {
 		doorDraw,
 		doorMakeBufferOf,
 		doorReadTexture,
-		doorSetup,
-		doorShutdown,
 		LoadAction,
 		StoreAction,
 	} from "../gpu/doorGpu.ms";
@@ -141,13 +135,7 @@ when (voidDummy || (windows && !voidVulkan)) {
 	} from "../gpu/target";
 	import { PipelineCache, closePipelines, pipelineFor } from "../gpu/pipeline";
 }
-when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
-	import { doorSetupWith } from "../gpu/doorGpu.ms";
-	import { debugLayerMessages } from "./d3d12DebugLayer";
-}
 
-const RGBA8 = 2;
-const NO_DEPTH = 0;
 const SIZE = 8;
 const LEFT = 0;
 const RIGHT = 6;
@@ -171,11 +159,7 @@ when (voidDummy || (windows && !voidVulkan)) {
 	}
 
 	function openScene(): Scene {
-		when (voidDummy) {
-			doorSetup(null, null, RGBA8, NO_DEPTH, 1);
-		} else when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
-			doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1, warp: true, debug: D3D12_DEBUG_LAYER });
-		}
+		openTestDevice();
 		const color: RenderTarget = RenderTarget.allocate(SIZE, SIZE, PixelFormat.Rgba8, false);
 		const depth: RenderTarget = RenderTarget.allocate(SIZE, SIZE, PixelFormat.DepthStencil, false);
 		const black: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
@@ -195,10 +179,7 @@ when (voidDummy || (windows && !voidVulkan)) {
 		closePipelines(scene.cache);
 		scene.color.close();
 		scene.depth.close();
-		let messages: uint64 = 0;
-		when (windows && !voidDummy && !voidVulkan && !voidGlCore) { messages = debugLayerMessages(); }
-		doorShutdown();
-		return messages;
+		return closeDoor();
 	}
 
 	// The color is cleared to black on every pass; the stencil is cleared to `stencilClear`, or kept

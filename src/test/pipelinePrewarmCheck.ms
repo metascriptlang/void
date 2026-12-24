@@ -23,12 +23,12 @@ import {
 
 when (voidDummy || (windows && !voidVulkan)) {
 	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
+	import { closeDoor } from "./testDoor";
 	import { livePipelines } from "../gpu/door";
 	import { pipelineFor, prewarm, closePipelines } from "../gpu/pipeline";
 }
 when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
 	import { doorSetupWith, doorValid } from "../gpu/doorGpu.ms";
-	import { debugLayerMessages } from "./d3d12DebugLayer";
 }
 
 const RGBA8 = 2;
@@ -217,13 +217,6 @@ when (voidDummy || (windows && !voidVulkan)) {
 				debug: D3D12_DEBUG_LAYER,
 			});
 		}
-	}
-
-	function closeDoor(): uint64 {
-		let messages: uint64 = 0;
-		when (windows && !voidDummy && !voidVulkan && !voidGlCore) { messages = debugLayerMessages(); }
-		doorShutdown();
-		return messages;
 	}
 
 	function states(): RenderState[] {

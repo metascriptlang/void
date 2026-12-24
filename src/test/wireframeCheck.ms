@@ -1,11 +1,10 @@
-import { D3D12_DEBUG_LAYER } from "./d3d12DebugLayer";
 // Wireframe through the door: a pipeline made with RenderState.wireframe carries
 // primitive.polygonMode "line", the device refuses it without polygon-mode-line, and where a
 // backend carries it a triangle leaves its interior at the clear colour and its edges coloured.
 
 import { shaderProgram } from "../shader/program";
 import { Vec3f, Vec4f, builtin, vec4f } from "../shader/std";
-import { Compare, Face, RenderState } from "../gpu/state";
+import { RenderState } from "../gpu/state";
 import { PixelFormat } from "../gpu/doorGpu.ms";
 import { programLayout } from "../gpu/door";
 import { Feature, featureOn, featureRefusal } from "../gpu/feature.ms";
@@ -16,6 +15,7 @@ import { Program } from "../void3d/gpu3d";
 import { casterState } from "../void3d/dirShadowMap";
 import { polygonModeRefusal } from "../webgpu/validate.ms";
 import { GPUPrimitiveState, GPUSupportedFeatures, GPUSupportedLimits, featureBit } from "../webgpu/types.ms";
+import { openTestDevice as openDoor, plain } from "./testDoor";
 
 struct WireInput {
 	position: Vec3f;
@@ -34,10 +34,6 @@ function greenFs(): Vec4f {
 }
 
 shaderProgram(wireGreen, wireVs, greenFs);
-
-function plain(): RenderState {
-	return RenderState.defaults().withCulling(Face.None).withDepth(false, Compare.Always);
-}
 
 test "polygonMode line is refused without polygon-mode-line and passes with it" {
 	const line: GPUPrimitiveState = { polygonMode: "line" };
@@ -86,7 +82,6 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		LoadAction,
 		doorMakeBufferOf,
 		doorReadTextureTexels,
-		doorSetup,
 		doorShutdown,
 	} from "../gpu/doorGpu.ms";
 	import { endPass } from "../gpu/door";
@@ -97,16 +92,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 when (voidDummy) {
 	import { pipelineWireframe } from "../webgpu/dummy/backend";
 }
-when (macos && !voidDummy) {
-	import { metalSystemDevice } from "./metalDevice.h";
-	@compile("./metalDevice.m");
-}
-when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
-	import { doorSetupWith } from "../gpu/doorGpu.ms";
-}
 
-const RGBA8 = 2;
-const NO_DEPTH_FORMAT = 0;
 const SIZE = 16;
 const MIDDLE = 8;
 const BLACK: uint32 = 0x00000000;
@@ -117,16 +103,6 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 	// target's centre.
 	function triangle(): Vec<float32> {
 		return [-0.8, -0.8, 0, 0.8, -0.8, 0, 0, 0.8, 0];
-	}
-
-	function openDoor(): void {
-		when (voidDummy) {
-			doorSetup(null, null, RGBA8, NO_DEPTH_FORMAT, 1);
-		} else when (macos) {
-			doorSetup(metalSystemDevice(), null, RGBA8, NO_DEPTH_FORMAT, 1);
-		} else {
-			doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1, warp: true, debug: D3D12_DEBUG_LAYER });
-		}
 	}
 
 	function texelAt(all: Vec<uint8>, x: int32, y: int32): uint32 {

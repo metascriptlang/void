@@ -1,4 +1,3 @@
-import { D3D12_DEBUG_LAYER } from "./d3d12DebugLayer";
 // Compute through the door: a registered compute program runs on storage buffers the way a render
 // program draws, and the pass state refuses a draw call inside a compute pass and a compute call
 // outside one. The dispatch result is read back on d3d11 and d3d12, which execute it.
@@ -20,12 +19,12 @@ when (voidDummy || (windows && !voidVulkan)) {
 		doorMakeHalfImage,
 		doorPassState,
 		doorReadBuffer,
-		doorSetup,
 		doorShutdown,
 		doorStorageGroup,
 		doorUpdateBufferRangeOf,
 		doorValid,
 	} from "../gpu/doorGpu.ms";
+	import { closeDoor, openTestDevice as openDoor } from "./testDoor";
 	import { doorTakeLingeringComputePass } from "../gpu/doorGpu/frame";
 	import {
 		applyComputeBindings,
@@ -43,14 +42,8 @@ when (voidDummy || (windows && !voidVulkan)) {
 		registerComputePrograms,
 	} from "../gpu/doorCompute.ms";
 }
-when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
-	import { doorSetupWith } from "../gpu/doorGpu.ms";
-	import { debugLayerMessages } from "./d3d12DebugLayer";
-}
 
 const WORKGROUP = 8;
-const RGBA8 = 2;
-const NO_DEPTH = 0;
 
 export struct DoubleInput {
 	@builtin(globalInvocationId) id: Vec3u;
@@ -145,21 +138,6 @@ test "a compute call needs an open compute pass and says which pass is open inst
 }
 
 when (voidDummy || (windows && !voidVulkan)) {
-	function openDoor(): void {
-		when (voidDummy) {
-			doorSetup(null, null, RGBA8, NO_DEPTH, 1);
-		} else when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
-			doorSetupWith({ device: null, context: null, colorFormat: "rgba8unorm", sampleCount: 1, warp: true, debug: D3D12_DEBUG_LAYER });
-		}
-	}
-
-	function closeDoor(): uint64 {
-		let messages: uint64 = 0;
-		when (windows && !voidDummy && !voidVulkan && !voidGlCore) { messages = debugLayerMessages(); }
-		doorShutdown();
-		return messages;
-	}
-
 	function cellsOf(values: Vec<int32>): Cell[] {
 		let cells: Cell[] = [];
 		for (const value of values) { cells.push({ value }); }
