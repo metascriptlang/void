@@ -260,6 +260,7 @@ export function commitExclusiveTrs(
 	return Result.ok(compose.committed(first));
 }
 
+// The key times are compared here once: a curve whose times change is bound again.
 export function bind(
 	this typeof GltfPose,
 	scene: Scene3D,
