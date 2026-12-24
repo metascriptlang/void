@@ -3,6 +3,7 @@ import "../host/window";
 import "./transformCheck";
 import "./tileCheck";
 import "./graphicsCheck";
+import "./placedMeshCheck";
 import "./pictureCheck";
 import "./pictureMaskCheck";
 import "./strokeCheck";
