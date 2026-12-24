@@ -1,4 +1,13 @@
-import { makeCubeImage, makeImage, makeTextureView, makeSampler } from "../../gpu/door";
+import {
+	makeCubeImage,
+	makeImage,
+	makeTextureView,
+	makeSampler,
+	contextGeneration,
+	destroyImage,
+	destroySampler,
+	destroyView,
+} from "../../gpu/door";
 import { FilterMode, Wrap } from "../../gpu/state";
 import { Renderer } from "./state";
 
@@ -20,4 +29,22 @@ export function makeStandIns(renderer: Renderer): void {
 		console.log("void3d: the GPU refused the 1x1 clear texel a lit key reads without a cookie");
 		unreachable;
 	}
+}
+
+export function closeStandIns(renderer: Renderer): void {
+	const current: boolean = renderer.generation == contextGeneration();
+	if (renderer.blackCube != 0 && current) {
+		destroyView(renderer.blackCubeView);
+		destroyImage(renderer.blackCube);
+		destroySampler(renderer.blackCubeSampler);
+	}
+	if (renderer.clearTexel != 0 && current) {
+		destroyView(renderer.clearTexelView);
+		destroyImage(renderer.clearTexel);
+	}
+	renderer.blackCube = 0;
+	renderer.blackCubeView = 0;
+	renderer.blackCubeSampler = 0;
+	renderer.clearTexel = 0;
+	renderer.clearTexelView = 0;
 }

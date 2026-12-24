@@ -10,14 +10,7 @@ import {
 } from "../gpu3d";
 import { Phase, UniformBlock } from "../material";
 import { NO_TEXTURE } from "../texture";
-import {
-	PassState,
-	passState,
-	contextGeneration,
-	destroyImage,
-	destroyView,
-	destroySampler,
-} from "../../gpu/door";
+import { PassState, passState, contextGeneration } from "../../gpu/door";
 import {
 	DrawContext,
 	MeshId,
@@ -37,6 +30,7 @@ import { ClusterConfig } from "../clusters";
 import { ClusterFrame, closeClusterFrame } from "../clusterFrame";
 import { RendererError } from "./errors";
 import { ToneMode, Renderer, stopOnClosed } from "./state";
+import { closeStandIns } from "./standIns";
 
 // Floats of the uniform pool the core reserves: camera, lights, the frame block and the late one.
 export const RENDERER_UNIFORM_LENGTH: int32 =
@@ -158,20 +152,7 @@ export function closeRenderer(renderer: Renderer): void {
 	const screen: int32 = renderer.screenMesh.index;
 	const buffer: uint32 = context.meshes[screen].vertexBuffer;
 	if (buffer != 0 && renderer.generation == contextGeneration()) { destroyBuffer(buffer); }
-	if (renderer.blackCube != 0 && renderer.generation == contextGeneration()) {
-		destroyView(renderer.blackCubeView);
-		destroyImage(renderer.blackCube);
-		destroySampler(renderer.blackCubeSampler);
-	}
-	if (renderer.clearTexel != 0 && renderer.generation == contextGeneration()) {
-		destroyView(renderer.clearTexelView);
-		destroyImage(renderer.clearTexel);
-	}
-	renderer.blackCube = 0;
-	renderer.blackCubeView = 0;
-	renderer.blackCubeSampler = 0;
-	renderer.clearTexel = 0;
-	renderer.clearTexelView = 0;
+	closeStandIns(renderer);
 	closeClusterFrame(renderer.clusters);
 	releaseResidentRows(renderer.resident);
 	context.meshes[screen].vertexBuffer = 0;
