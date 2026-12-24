@@ -428,6 +428,11 @@ const CHECKS: Check[] = [
 				["VOID_SKIN_JOINTS_CONTROL=2"],
 				"1",
 			),
+			refused(
+				["frame 6: .* pixels differ from the painted frame 5"],
+				["VOID_SKIN_JOINTS_CONTROL=3"],
+				"1",
+			),
 		],
 	},
 	{

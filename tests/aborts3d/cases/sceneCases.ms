@@ -90,10 +90,12 @@
 // expect closedTwice.closeMeshFrames: void3d: closeMeshFrames on mesh frames that were closed
 // expect otherContext.bindMeshFrames: void3d: bindMeshFrames pairs mesh frames with a scene of another context
 // expect closedScene.syncMeshFrame: void3d: syncMeshFrame on a scene that was closed
+// expect instanced.setMeshColor: void3d: setMeshColor on instanced node 1, whose rows hold their colours
+// expect coloured.setMeshInstances: void3d: setMeshInstances on node 1, which setMeshColor gave a colour; the rows hold their own
 import { argv } from "std/process";
-import { vec3 } from "../../../src/math/math3d";
+import { vec3, vec4 } from "../../../src/math/math3d";
 import { RenderState } from "../../../src/gpu/state";
-import { Program } from "../../../src/void3d/gpu3d";
+import { Program, VertexLayout } from "../../../src/void3d/gpu3d";
 import { Material, Phase } from "../../../src/void3d/material";
 import {
 	DrawContext,
@@ -138,6 +140,8 @@ import {
 	setVisible,
 	setPickable,
 	setMeshOf,
+	setMeshColor,
+	setMeshInstances,
 	setLightPower,
 	setLightColor,
 	setName,
@@ -629,6 +633,21 @@ function nodeMisuse(name: string): boolean {
 	return true;
 }
 
+function meshColorMisuse(name: string): boolean {
+	const instanced: boolean = name == "instanced.setMeshColor";
+	if (!instanced && name != "coloured.setMeshInstances") { return false; }
+	const context: DrawContext = DrawContext.withUniformCapacity(0);
+	let scene: Scene3D = Scene3D.create(context);
+	const rows = addMesh(context, GpuMesh.streamMesh(8, 5, 1, VertexLayout.MeshInstances));
+	if (!rows.ok) { unreachable; }
+	const node: NodeId3D = meshNode(scene, scene.rootId(), meshOf(context), materialOf(context));
+	if (!instanced) { setMeshColor(scene, node, vec4(1.0, 0.0, 0.0, 1.0)); }
+	const run = setMeshInstances(scene, node, { stream: rows.value, first: 0, count: 0 });
+	if (!run.ok) { unreachable; }
+	setMeshColor(scene, node, null);
+	return true;
+}
+
 function animationMisuse(name: string): boolean {
 	let context: DrawContext = DrawContext.withUniformCapacity(0);
 	if (name == "closedTwice.closeMeshFrames") {
@@ -658,7 +677,7 @@ function run(name: string): void {
 		contextClosedCase(name) || pinTakenCase(name) || animationClosedCase(name) ||
 		otherSceneCase(name) || animationPinCase(name) || gltfCase(name) ||
 		lightColorCase(name) || staleCase(name) || nodeMisuse(name) ||
-		animationMisuse(name);
+		meshColorMisuse(name) || animationMisuse(name);
 	if (!known) {
 		console.log(`no case named '${name}'`);
 		process.exit(2);
