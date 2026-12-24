@@ -50,7 +50,7 @@ export function shadowBounds(
 	return rangedShadowBounds(basis, casters, cameraInverse, FULL_RANGE);
 }
 
-export function isFullRange(range: ShadowRange): boolean {
+export function isFullRange(this range: ShadowRange): boolean {
 	return range.minDist < 0.0 && range.maxDist < 0.0 && !range.autoHeightPlanes;
 }
 
@@ -149,7 +149,7 @@ export function rangedShadowBounds(
 	range: ShadowRange,
 ): Bounds3D {
 	if (casters.isEmpty()) { return casters; }
-	const view: Bounds3D = isFullRange(range) ?
+	const view: Bounds3D = range.isFullRange() ?
 		fullView(basis, cameraInverse) : rangedView(basis, cameraInverse, range);
 	const minX: float32 = casters.min.x > view.min.x ? casters.min.x : view.min.x;
 	const maxX: float32 = casters.max.x < view.max.x ? casters.max.x : view.max.x;

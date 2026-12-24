@@ -208,7 +208,7 @@ function sunLayers(
 	range: ShadowRange,
 ): SunLayers {
 	const config: CascadeConfig | null = shadow.cascades;
-	if (config !== null && !isFullRange(range)) {
+	if (config !== null && !range.isFullRange()) {
 		console.log("void3d: a sun map with cascades and minDist, maxDist or autoHeightPlanes; " +
 			"the cascades' own config bounds the view");
 		unreachable;
