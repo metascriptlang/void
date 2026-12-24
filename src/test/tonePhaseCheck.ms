@@ -22,6 +22,9 @@ import { PassList, collectVisible, collectVisibleCulled } from "../void3d/passLi
 import { added, litShape, materialAt } from "./drawHelpers";
 when (voidDummy) {
 	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
+	import { DistanceFog, FogFalloffKind, hazeOf } from "../void3d/fog";
+	import { FRAME_FOG_RANGE } from "../void3d/gpu3d/sceneBlocks";
+	import { setCameraPosition, setFog } from "../void3d/renderer";
 }
 
 const PHASES: Vec<Phase> = [
@@ -167,6 +170,27 @@ when (voidDummy) {
 		assert values[frame + FRAME_LINEAR] == 1.0 && values[late + FRAME_LINEAR] == 0.0;
 		assert values[frame + FRAME_EXPOSURE] > 2.7 && values[late + FRAME_EXPOSURE] == 1.0;
 		assert values[frame + FRAME_TONE_MODE] == 1.0 && values[late + FRAME_TONE_MODE] == 0.0;
+		doorShutdown();
+	}
+
+	test "a fogged frame needs its eye, and what is drawn over the tone map stays out of the fog" {
+		doorSetup(null, null, 2, 0, 1);
+		const scene = phaseScene();
+		let items: Vec<DrawItem> = [];
+		const _count = refresh(scene, items);
+		const core: Renderer = coreOf(scene, Preset.Core);
+		setFog(core, DistanceFog.hazeOf(vec3(1.0, 1.0, 1.0), { kind: FogFalloffKind.Linear, start: 5.0, end: 50.0 }));
+		let camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
+		camera[0] = 1.0; camera[5] = 1.0; camera[10] = 1.0; camera[15] = 1.0;
+		const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
+		const blind = beginFrame(core, items, camera, lights, scene.itemCulls);
+		assert !blind.ok && blind.error == RendererError.CameraPosition;
+		setCameraPosition(core, vec3(0.0, 0.0, 0.0));
+		assert beginFrame(core, items, camera, lights, scene.itemCulls).ok;
+		const values = core.context.uniforms.values;
+		const frame: int32 = core.frameBlock.offset + FRAME_FOG_RANGE;
+		assert values[frame] == 5.0 && values[frame + 1] == 50.0 && values[frame + 3] == 1.0;
+		assert values[core.lateFrameBlock.offset + FRAME_FOG_RANGE + 3] == 0.0;
 		doorShutdown();
 	}
 

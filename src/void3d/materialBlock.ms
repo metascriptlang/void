@@ -14,6 +14,8 @@ export const MATERIAL_DOUBLE_SIDED: int32 = 2;
 // Added to the value at MATERIAL_DOUBLE_SIDED by a surface that writes alpha 1 (glTF OPAQUE, and
 // MASK once its cut is made).
 export const MATERIAL_SOLID: float32 = 2.0;
+// Added there by a surface the renderer's distance fog leaves alone.
+export const MATERIAL_UNFOGGED: float32 = 4.0;
 export const MATERIAL_ALPHA_KILL: int32 = 3;
 export const MATERIAL_COLOR: int32 = 4;
 export const UNLIT_MATERIAL_UNIFORM_LENGTH: int32 = 8;

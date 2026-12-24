@@ -184,6 +184,7 @@ import {
 	recordsView,
 	uploadFrame,
 } from "./clusterFrame";
+import { DistanceFog, fogRefusal, writeFog } from "./fog";
 
 export interface Renderer {
 	readonly context: DrawContext;
@@ -222,6 +223,7 @@ export interface Renderer {
 	// 0 exposing nothing. Its toneMode is Linear, the one curve here (docs/VOID3D.md, M45).
 	exposure: float32;
 	toneMode: ToneMode;
+	fog: DistanceFog | null;
 	// The scene passes draw into an HDR target: scene programs write linear colour, and the
 	// preset that set this exposes and encodes it in its own pass.
 	linearOutput: boolean;
@@ -430,6 +432,7 @@ export function createDrawing(
 		timeWrap: 0.0,
 		exposure: 0.0,
 		toneMode: ToneMode.Linear,
+		fog: null,
 		linearOutput: false,
 		normalMrt: false,
 		frameValues: new Array(FRAME_UNIFORM_LENGTH),
@@ -669,6 +672,19 @@ export function setExposure(renderer: Renderer, stops: float32): void {
 	renderer.changed = true;
 }
 
+// Null clears it. A fogged frame without an eye (setCameraPosition) is refused.
+export function setFog(renderer: Renderer, fog: DistanceFog | null): void {
+	if (renderer.closed) { stopOnClosed("setFog"); }
+	const refusal: string = fog === null ? ""
+		: renderer.preset == Preset.PixelArt ? "the pixel-art look has a fog of its own" : fogRefusal(fog);
+	if (refusal != "") {
+		console.log(`void3d: setFog: ${refusal}`);
+		unreachable;
+	}
+	renderer.fog = fog;
+	renderer.changed = true;
+}
+
 export function setCameraPosition(renderer: Renderer, eye: Vec3): void {
 	if (renderer.closed) { stopOnClosed("setCameraPosition"); }
 	if (!Number.isFinite(eye.x) || !Number.isFinite(eye.y) || !Number.isFinite(eye.z)) {
@@ -902,6 +918,9 @@ export function beginFrame(
 	if ((camera.length as int32) != renderer.cameraBlock.length) {
 		return Result.err(RendererError.CameraBlockLength);
 	}
+	if (renderer.fog !== null && renderer.cameraPosition === null) {
+		return Result.err(RendererError.CameraPosition);
+	}
 	const counted: Result<int32, ClusterFrameError> = recordCountOf(lights);
 	if (!counted.ok) { return Result.err(RendererError.LightBlockLength); }
 	const records: int32 = counted.value;
@@ -987,10 +1006,12 @@ export function beginFrame(
 		renderer.frameValues[FRAME_CAMERA_POSITION + 2] = eye.z;
 	}
 	writeEnvironment(renderer);
+	writeFog(renderer.frameValues, renderer.fog, exposureMultiplier(renderer.exposure));
 	if (!writeUniforms(context, renderer.frameBlock, renderer.frameValues).ok) { unreachable; }
 	for (let i = 0; i < FRAME_UNIFORM_LENGTH; i++) {
 		renderer.lateFrameValues[i] = renderer.frameValues[i];
 	}
+	writeFog(renderer.lateFrameValues, null, 1.0);
 	renderer.lateFrameValues[FRAME_EXPOSURE] = 1.0;
 	renderer.lateFrameValues[FRAME_LINEAR] = 0.0;
 	renderer.lateFrameValues[FRAME_TONE_MODE] = ToneMode.Linear as float32;

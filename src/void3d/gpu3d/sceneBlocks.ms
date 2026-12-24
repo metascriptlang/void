@@ -107,7 +107,7 @@ export const SCENE_DEPTH_SCENE_SAMPLERS: uint32 = 1 << (SCENE_DEPTH_SAMPLER_SLOT
 // colour linear and unexposed; at FRAME_TONE_MODE the curve (renderer.ms ToneMode) the exposed
 // colour goes through.
 export const FRAME_UNIFORM_SLOT: int32 = 6;
-export const FRAME_UNIFORM_LENGTH: int32 = 12;
+export const FRAME_UNIFORM_LENGTH: int32 = 28;
 export const FRAME_TIME: int32 = 0;
 export const FRAME_EXPOSURE: int32 = 1;
 export const FRAME_LINEAR: int32 = 2;
@@ -124,3 +124,10 @@ export const FRAME_ENV_POWER: int32 = 8;
 export const FRAME_ENV_LEVELS: int32 = 9;
 export const FRAME_ENV_COS: int32 = 10;
 export const FRAME_ENV_SIN: int32 = 11;
+// The distance fog (fog.ms writeFog): its linear colour and strength; what each directional light
+// adds around itself, and the exponent of that glow; then its falloff's numbers with its
+// FogFalloffKind from 1, 0 for no fog, in the last float; and an atmospheric fog's inscattering.
+export const FRAME_FOG_COLOR: int32 = 12;
+export const FRAME_FOG_GLOW: int32 = 16;
+export const FRAME_FOG_RANGE: int32 = 20;
+export const FRAME_FOG_INSCATTERING: int32 = 24;

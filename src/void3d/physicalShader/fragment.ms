@@ -34,6 +34,7 @@ import {
 	splitSum,
 	srgbToLinear,
 	toneMapped,
+	fogged,
 	writtenAlpha,
 } from "../shader3d";
 import { PhysicalFragmentInput } from "./vertex";
@@ -245,7 +246,8 @@ export function physicalColor(
 	under = under + b.physicalParams.physEmissive.rgb * srgbToLinear(mapAt(texels, roles1.x).rgb);
 	const coatFresnel = schlick(vec3f(0.04), 1.0, saturate(dot(coatNormal, eye)));
 	const light = under * (vec3f(1.0) - surface.coat * coatFresnel) + coat * surface.coat;
-	return vec4f(toneMapped(linearToSrgb(light), b.frameParams.frame), writtenAlpha(flags, alpha));
+	const rgb = fogged(linearToSrgb(light), position, flags, b, key);
+	return vec4f(toneMapped(rgb, b.frameParams.frame), writtenAlpha(flags, alpha));
 }
 
 // A cutout caster: alpha as physicalFs cuts it. gltfPhysicalRead.ms gives the base map slot 1.

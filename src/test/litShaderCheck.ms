@@ -1,7 +1,7 @@
 // The lit family run on the CPU, held to the colour functions the engine already trusts
 // (src/math/math3d.ms) and to the identities a lit draw must keep.
 
-import { linearToSrgb as channelToSrgb, srgbToLinear as channelToLinear } from "../math/math3d";
+import { linearToSrgb as channelToSrgb, srgbToLinear as channelToLinear, vec3 } from "../math/math3d";
 import {
 	Mat4x4f,
 	Texture2d,
@@ -14,6 +14,7 @@ import {
 	vec4f,
 } from "../shader/std";
 import {
+	FrameParams,
 	LitBindings,
 	LitKey,
 	SampleUv,
@@ -46,7 +47,9 @@ import {
 	unlitTexturedVs,
 	uvFlipbook,
 } from "../void3d/shader3d";
-import { MATERIAL_SOLID } from "../void3d/materialBlock";
+import { MATERIAL_SOLID, MATERIAL_UNFOGGED } from "../void3d/materialBlock";
+import { DistanceFog, FogFalloffKind, hazeOf, writeFog } from "../void3d/fog";
+import { FRAME_FOG_COLOR, FRAME_FOG_RANGE, FRAME_UNIFORM_LENGTH } from "../void3d/gpu3d/sceneBlocks";
 import { oneCascade, oneLayer } from "./shadowHelpers";
 import { SceneLights, sceneLights } from "./lightHelpers";
 
@@ -273,6 +276,42 @@ test "a white texel leaves the lit and the unlit surface as the vertex colour" {
 		plainKey(),
 	);
 	assert near(unlit.color.rgb, colour.rgb) && within(unlit.color.a, 0.75);
+}
+
+test "every surface deep in the fog shows the fog, but one whose material is unfogged" {
+	const at = vec3f(0.0, 0.0, 900.0);
+	const normal = vec3f(0.0, 0.0, -1.0);
+	const surface = vec4f(0.8, 0.4, 0.1, 1.0);
+	const fog = DistanceFog.hazeOf(vec3(0.5, 0.6, 0.7), { kind: FogFalloffKind.Exponential, density: 0.1 });
+	let values: Vec<float32> = new Array(FRAME_UNIFORM_LENGTH);
+	writeFog(values, fog, 1.0);
+	const lane = (from: int32): Vec4f => vec4f(values[from], values[from + 1], values[from + 2], values[from + 3]);
+	const frame: FrameParams = {
+		frame: vec4f(0.0, 1.0, 0.0, 0.0), fogColor: lane(FRAME_FOG_COLOR), fogRange: lane(FRAME_FOG_RANGE),
+	};
+	for (const flags of [0.0, MATERIAL_UNFOGGED]) {
+		let b: LitBindings = plainBindings();
+		b.frameParams = frame;
+		b.materialParams.material = vec4f(0.0, 0.0, flags, 0.0);
+		let bare: UnlitBindings = plainUnlitBindings();
+		bare.frameParams = frame;
+		bare.unlitMaterialParams.material = vec4f(0.0, 0.0, flags, 0.0);
+		const key: LitKey = { cutout: false };
+		const shown = [
+			litFs({ worldPosition: at, worldNormal: normal, baseColor: surface, frontFacing: true }, b, key),
+			litTexturedFs({
+				worldTangent: none(), worldPosition: at, worldNormal: normal, surfaceUv: vec2f(0.5, 0.5),
+				baseColor: surface, frontFacing: true,
+			}, b, key),
+			unlitTexturedFs({
+				worldNormal: normal, worldPosition: at, surfaceUv: vec2f(0.5, 0.5), baseColor: surface,
+				frontFacing: true,
+			}, bare, key),
+		];
+		for (const drawn of shown) {
+			assert near(drawn.color.rgb, flags == 0.0 ? vec3f(0.5, 0.6, 0.7) : surface.rgb);
+		}
+	}
 }
 
 test "a solid surface writes alpha 1 past its cut, and any other its own alpha" {

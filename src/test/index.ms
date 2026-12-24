@@ -411,6 +411,7 @@ import "./shadyExamplesCheck";
 import "./shadyTestsCheck";
 import "./shadyPortsCheck";
 import "./litShaderCheck";
+import "./fogCheck";
 import "./pixelArtShaderCheck";
 import "./post3dCheck";
 when (voidShaper) {
