@@ -20,6 +20,7 @@ uint64_t voidVulkanSurfaceView(uint64_t surface);
 int32_t voidVulkanSurfaceWidth(uint64_t surface);
 int32_t voidVulkanSurfaceHeight(uint64_t surface);
 void voidVulkanSurfaceClose(uint64_t surface);
+double voidVulkanFrameMs(void);
 
 static const int32_t FORMAT_RGBA8_UNORM = 37;
 static const int32_t FORMAT_BGRA8_UNORM = 44;
@@ -100,6 +101,8 @@ void *vulkanAndroidSurfaceAdopt(uint64_t surface, int w, int h) {
 }
 
 void voidPlatformDeviceEnsure(void) { fatal(vulkanAndroidInstanceOpen()); }
+
+double voidAndroidFrameMs(void) { return voidVulkanFrameMs(); }
 
 void *voidPlatformSurfaceCreate(const void *native, int w, int h) {
 	if (native == NULL) {

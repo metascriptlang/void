@@ -51,9 +51,10 @@ public final class VoidAppView extends SurfaceView implements SurfaceHolder.Call
 	native void nativeRunning(boolean on);
 	native void nativeIntent(Intent intent);
 	native void nativeRun(long fn, long arg);
-	native boolean nativeSurface(Object surface, int width, int height);
+	native boolean nativeSurface(Object surface, int width, int height, float fastestRate);
 	native void nativeSurfaceGone();
-	native void nativeFrame();
+	// The rate to ask the display for from now on, 0 while the last one stands.
+	native float nativeFrame();
 	native void nativeTouch(int phase, long[] ids, float[] xs, float[] ys, int changed);
 	native void nativeKey(boolean down, int keyCode, int metaState, int repeat, int unicode);
 	native void nativeCommit(String text);
@@ -160,7 +161,8 @@ public final class VoidAppView extends SurfaceView implements SurfaceHolder.Call
 	public void doFrame(long frameTimeNanos) {
 		framePosted = false;
 		if (!drawable()) return;
-		nativeFrame();
+		final float rate = nativeFrame();
+		if (rate > 0 && Build.VERSION.SDK_INT >= 30) askForRate(getHolder().getSurface(), rate);
 		postFrame();
 	}
 
@@ -180,32 +182,40 @@ public final class VoidAppView extends SurfaceView implements SurfaceHolder.Call
 	}
 
 	// Android 15 holds a game that asks for no rate at 60 Hz; the system still lowers this for heat and power.
-	private void askForFastestRate(Surface surface) {
+	private float askForFastestRate(Surface surface) {
 		final Display display = getDisplay();
 		final Display.Mode fastest = display == null ? null : fastestMode(display);
 		final float rate = fastest == null ? UNREAD_RATE : fastest.getRefreshRate();
-		if (Build.VERSION.SDK_INT >= 31) {
-			surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, Surface.CHANGE_FRAME_RATE_ALWAYS);
-		} else if (Build.VERSION.SDK_INT >= 30) {
-			surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+		if (Build.VERSION.SDK_INT >= 30) {
+			askForRate(surface, rate);
 		} else if (fastest != null && getContext() instanceof Activity) {
 			final Window window = ((Activity) getContext()).getWindow();
 			final WindowManager.LayoutParams attributes = window.getAttributes();
-			if (attributes.preferredDisplayModeId == fastest.getModeId()) return;
+			if (attributes.preferredDisplayModeId == fastest.getModeId()) return rate;
 			attributes.preferredDisplayModeId = fastest.getModeId();
 			window.setAttributes(attributes);
+		}
+		return rate;
+	}
+
+	private static void askForRate(Surface surface, float rate) {
+		if (!surface.isValid()) return;
+		if (Build.VERSION.SDK_INT >= 31) {
+			surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, Surface.CHANGE_FRAME_RATE_ALWAYS);
+		} else {
+			surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
 		}
 	}
 
 	@Override
 	public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
 		final Surface surface = holder.getSurface();
-		askForFastestRate(surface);
+		final float fastestRate = askForFastestRate(surface);
 		hasSurface = true;
 		app.post(() -> {
 			if (!hasSurface) return;
 			if (shown != this) nativeSurfaceGone();
-			shown = nativeSurface(surface, width, height) ? this : null;
+			shown = nativeSurface(surface, width, height, fastestRate) ? this : null;
 			postFrame();
 		});
 	}

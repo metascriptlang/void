@@ -1,0 +1,17 @@
+// The refresh rate VoidAppView asks for, voted by the frames the app draws.
+
+import { FrameRateVote } from "./frameRateVote";
+
+let vote: FrameRateVote | null = null;
+
+@exportName("voidAndroidRateOpened")
+export function rateOpened(fastest: float32): void { vote = new FrameRateVote(fastest); }
+
+// The rate to ask for now, or 0 while the last one stands. A frame of no GPU time drew nothing, or
+// its backend cannot time it, and casts no vote.
+@exportName("voidAndroidRateFramed")
+export function rateFramed(atMs: float64, cpuMs: float64, gpuMs: float64): float32 {
+	if (vote === null || gpuMs <= 0.0) { return 0.0; }
+	const asked = vote.add(atMs, cpuMs, gpuMs);
+	return asked === null ? 0.0 : asked as float32;
+}

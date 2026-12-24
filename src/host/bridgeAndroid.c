@@ -198,6 +198,10 @@ void voidPlatformSurfaceDestroy(void *surface) {
 
 long long voidPlatformSurfaceNative(void *surface) { (void)surface; return 0; }
 
+#if !defined(VOID_ANDROID_SIDE)
+double voidAndroidFrameMs(void) { return 0; }
+#endif
+
 // Release the context from the calling thread (render thread teardown) so a future render
 // thread can make it current again.
 void voidEmbedDetach(void) {
