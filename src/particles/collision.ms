@@ -343,10 +343,9 @@ export function volumeWords(t: Borrow<Texture3d>): Vec<uint32> {
 export function depthRows(camera: DepthCamera, thickness: float32): DepthRows {
 	const w: float32 = camera.width as float32;
 	const h: float32 = camera.height as float32;
-	const deep: float32 = camera.depthZeroToOne ? 1.0 : 0.5;
 	const beside: float32 = camera.orthographic ? 32.0 : 2.0;
 	const toPixel: Mat4 = camera.toClip
-		* scaling(w * 0.5, camera.originTopLeft ? -h * 0.5 : h * 0.5, deep) * translation(w * 0.5, h * 0.5, 1.0 - deep);
+		* scaling(w * 0.5, camera.originTopLeft ? -h * 0.5 : h * 0.5, 1.0) * translation(w * 0.5, h * 0.5, 0.0);
 	const back: Mat4 = toPixel.inverse();
 	const there: AxisRows = axisRows(toPixel);
 	const here: AxisRows = axisRows(back);

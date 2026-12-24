@@ -71,7 +71,7 @@ export function shutdown(): void {
 
 export function adapterInfo(): GPUAdapterInfo {
 	return {
-		backend: "d3d12", originTopLeft: true, depthZeroToOne: true, device: deviceName,
+		backend: "d3d12", originTopLeft: true, device: deviceName,
 		isFallbackAdapter: dx12AdapterIsSoftware() == 1,
 	};
 }

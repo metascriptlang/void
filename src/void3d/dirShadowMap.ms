@@ -42,7 +42,6 @@ import {
 	endPass,
 	passState,
 	originTopLeft,
-	depthZeroToOne,
 } from "../gpu/door";
 import { FilterMode, Wrap, RenderState } from "../gpu/state";
 import { Feature, hasFeature } from "../gpu/feature";
@@ -532,15 +531,14 @@ function rangeOf(shadow: DirShadowMap, items: Readonly<Span<DrawItem>>, eye: Vec
 }
 
 // NDC to the map: x and y to texel space in the target's row order (row 0 is the top on D3D11
-// and Metal, the bottom on GL), z to the depth the backend stores ((z + 1) / 2 on GL).
+// and Metal, the bottom on GL).
 function mapMatrix(): Mat4 {
 	const rows: float32 = originTopLeft() ? -0.5 : 0.5;
-	const depth: float32 = depthZeroToOne() ? 1.0 : 0.5;
 	return {
 		m11: 0.5, m12: 0.0, m13: 0.0, m14: 0.0,
 		m21: 0.0, m22: rows, m23: 0.0, m24: 0.0,
-		m31: 0.0, m32: 0.0, m33: depth, m34: 0.0,
-		m41: 0.5, m42: 0.5, m43: 1.0 - depth, m44: 1.0,
+		m31: 0.0, m32: 0.0, m33: 1.0, m34: 0.0,
+		m41: 0.5, m42: 0.5, m43: 0.0, m44: 1.0,
 	};
 }
 

@@ -57,7 +57,6 @@ import {
 	doorPassState,
 	doorPassAttachesView,
 	doorOriginTopLeft,
-	doorDepthZeroToOne,
 	doorEnvironmentColorFormat,
 	doorEnvironmentDepthFormat,
 	doorEnvironmentSampleCount,
@@ -302,11 +301,6 @@ export function commit(): void {
 // Framebuffer and texture rows start at the top (D3D11, Metal) rather than the bottom (GL).
 export function originTopLeft(): boolean {
 	return doorOriginTopLeft() != 0;
-}
-
-// The depth buffer holds clip z as is (0..1); GL stores (z + 1) / 2 instead.
-export function depthZeroToOne(): boolean {
-	return doorDepthZeroToOne();
 }
 
 export function environmentColorFormat(): PixelFormat {

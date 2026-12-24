@@ -194,7 +194,6 @@ export struct PostParams {
 	fog: Vec4f;
 	fogColor: Vec4f;
 	features: Vec4f;
-	depthUnpack: Vec4f;
 	colorAdjust: Vec4f;
 }
 
@@ -679,14 +678,12 @@ function postNormalAt(b: PostBindings, p: Vec2i, size: Vec2i): Vec4f {
 	return textureLoad(b.normalTexture, clamp(p, vec2i(0, 0), size - vec2i(1, 1)), 0);
 }
 
-// features.z picks the depth: the scene's depth attachment, unpacked to the depth the scene
-// shaders write, or the 8-bit copy they pack into the normal target's alpha.
+// features.z picks the depth: the scene's depth attachment, or the 8-bit copy they pack into the normal target's alpha.
 function postDepthAt(b: PostBindings, normal: Vec4f, p: Vec2i, size: Vec2i): float32 {
 	let depth = normal.w;
 	if (b.postParams.features.z > 0.5) {
 		const q = clamp(p, vec2i(0, 0), size - vec2i(1, 1));
-		const stored = textureLoad(b.depthTexture, q, 0).x;
-		depth = stored * b.postParams.depthUnpack.x + b.postParams.depthUnpack.y;
+		depth = textureLoad(b.depthTexture, q, 0).x;
 	}
 	return depth;
 }

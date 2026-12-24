@@ -99,7 +99,7 @@ function plainPost(): PostBindings {
 	return {
 		postParams: {
 			edge: none(), fog: vec4f(0.5, 0.8, 0.0, 0.0), fogColor: none(), features: none(),
-			depthUnpack: none(), colorAdjust: none(),
+			colorAdjust: none(),
 		},
 		colorTexture: grid(3, 3, vec4f(0.5, 0.5, 0.5, 1.0)),
 		normalTexture: grid(3, 3, vec4f(0.5, 1.0, 0.5, 0.5)),
@@ -244,8 +244,7 @@ test "post darkens a depth edge, fogs by the unpacked depth and reads the palett
 	assert within(outlined.x, 0.25) && within(outlined.z, 0.25);
 	b = plainPost();
 	b.postParams.features = vec4f(0, 0, 1, 0);
-	b.depthTexture = grid(3, 3, vec4f(0.25, 0, 0, 0));
-	b.postParams.depthUnpack = vec4f(2, 0, 0, 0);
+	b.depthTexture = grid(3, 3, vec4f(0.5, 0, 0, 0));
 	b.postParams.fog = vec4f(0, 1, 1, 0);
 	b.postParams.fogColor = vec4f(1, 0, 0, 0);
 	const fogged = postFs(centre, b).color;

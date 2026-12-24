@@ -1094,9 +1094,8 @@ export function softParticleFs(
 	}
 	let pixel = b.billboardParams.billboardColor * texel * input.instanceColor;
 	pixel = billboardShaded(pixel, input.worldPosition, input.towardCamera, input.fragCoord.xy, b);
-	const stored = textureLoad(b.sceneDepth, vec2i(input.fragCoord.xy), 0).x;
 	const fade = softParticleFade(
-		input.depthLine, ndcDepthOf(stored, b.frameParams.cameraPosition.w),
+		input.depthLine, textureLoad(b.sceneDepth, vec2i(input.fragCoord.xy), 0).x,
 		b.billboardParams.billboard.z, b.billboardParams.billboard.w,
 	);
 	pixel = vec4f(pixel.rgb, pixel.a * fade);
@@ -2629,8 +2628,7 @@ function cubeTapAt(position: Vec3f, b: LitBindings, caster: int32): float32 {
 	const face = cubeFaceOf(toPosition);
 	const size = (b.shadowParams.cubeShadow.z + 0.5) as int32;
 	const at = pcfTexelOf(vec4f(cubeFaceUv(toPosition, face), 0.0, 1.0), size, vec2f(0.0));
-	const stored = textureLoad(b.cubeShadowMap, at, caster * 6 + face, 0).x;
-	const depth = ndcDepthOf(stored, b.frameParams.cameraPosition.w);
+	const depth = textureLoad(b.cubeShadowMap, at, caster * 6 + face, 0).x;
 	const distance = length(toPosition);
 	const along = near * far / (far - depth * (far - near)) * (distance / axis);
 	return mapLit(distance / far, along / far, b.shadowParams.cubeShadow.x / far,
@@ -3675,15 +3673,8 @@ export function decalVs(input: LitAttributes, b: VertexBindings): DecalVaryings 
 	};
 }
 
-// The depth the door's backend stores, in NDC: as is where clip depth spans 0..1, else from -1..1
-// (FrameParams.cameraPosition.w, gpu3d.ms FRAME_DEPTH_ZERO_TO_ONE).
-export function ndcDepthOf(stored: float32, zeroToOne: float32): float32 {
-	return zeroToOne == 1.0 ? stored : stored * 2.0 - 1.0;
-}
-
 function decalLocalAtPixel(b: DecalBindings, pixel: Vec2i, ndc: Vec2f, toLocal: Mat4x4f): Vec3f {
-	const stored = textureLoad(b.sceneDepth, pixel, 0).x;
-	return decalLocalAt(ndc, ndcDepthOf(stored, b.frameParams.cameraPosition.w), toLocal);
+	return decalLocalAt(ndc, textureLoad(b.sceneDepth, pixel, 0).x, toLocal);
 }
 
 // The fragment's NDC moves by dpdx and dpdy per pixel on every backend, whichever way its rows

@@ -14,7 +14,7 @@ import {
 	SAO_UNIFORM_SLOT,
 	SAO_VIEW_DEPTH,
 } from "./gpu3d";
-import { PixelFormat, LoadAction, depthZeroToOne } from "../gpu/door";
+import { PixelFormat, LoadAction } from "../gpu/door";
 import { dot, writeTo } from "../math/math3d";
 import { FilterMode, Wrap } from "../gpu/state";
 import { Texture, TextureError } from "../gpu/texture";
@@ -103,7 +103,6 @@ export function writeSaoBlock(
 	settings: ScalableAoSettings,
 	camera: Camera3D,
 	view: CameraView,
-	zeroToOne: boolean,
 	out: Span<float32>,
 ): void {
 	view.inverseViewProj.writeTo(out, SAO_INVERSE_VIEW_PROJ);
@@ -122,7 +121,7 @@ export function writeSaoBlock(
 	out[SAO_TAPS + 3] = settings.scalableBias ? 1.0 : 0.0;
 	out[SAO_NOISE] = settings.noiseScaleX;
 	out[SAO_NOISE + 1] = settings.noiseScaleY;
-	out[SAO_NOISE + 2] = zeroToOne ? 1.0 : 0.0;
+	out[SAO_NOISE + 2] = 0.0;
 	out[SAO_NOISE + 3] = 0.0;
 	out[SAO_EYE] = view.eye.x;
 	out[SAO_EYE + 1] = view.eye.y;
@@ -263,7 +262,7 @@ export function draw(
 	context.materials[index].texture2 = noiseOf(pass).asView();
 	context.materials[index].sampler0 = pass.pointSampler.asHandle();
 	context.materials[index].sampler1 = pass.noiseSampler.asHandle();
-	writeSaoBlock(settings, camera, view, depthZeroToOne(), pass.values);
+	writeSaoBlock(settings, camera, view, pass.values);
 	const written: Result<int32, UniformError> = writeUniforms(context, pass.block, pass.values);
 	if (!written.ok) { stopOnFailedWrite("ScalableAoPass.draw", written.error); }
 	pass.colors[0] = pass.occlusion.asColor(LoadAction.DontCare, NO_CLEAR);

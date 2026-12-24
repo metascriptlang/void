@@ -60,7 +60,6 @@ export function adapterInfo(): GPUAdapterInfo {
 	return {
 		backend: "webgpu",
 		originTopLeft: true,
-		depthZeroToOne: true,
 		device: "",
 		isFallbackAdapter,
 	};

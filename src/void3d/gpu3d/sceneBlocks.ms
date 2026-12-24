@@ -117,10 +117,8 @@ export const FRAME_EXPOSURE: int32 = 1;
 export const FRAME_LINEAR: int32 = 2;
 export const FRAME_TONE_MODE: int32 = 3;
 // The camera's world position at FRAME_CAMERA_POSITION (xyz): the view vector of a pbr key, as
-// Heaps' PropsDefinition `cameraPosition`; in its w, 1 where the backend stores clip depth 0..1 and
-// 0 where it maps -1..1 into the depth buffer (the door's depthZeroToOne), read by a decal.
+// Heaps' PropsDefinition `cameraPosition`.
 export const FRAME_CAMERA_POSITION: int32 = 4;
-export const FRAME_DEPTH_ZERO_TO_ONE: int32 = 7;
 // The attached environment (renderer.ms attachEnvironment), as Heaps' Renderer.hx:715-723 loads
 // pbrIndirect: irrPower (the power squared), irrSpecularLevels, and the cosine and sine of its
 // rotation; a power of 0 lights a pbr key by the flat ambient instead.

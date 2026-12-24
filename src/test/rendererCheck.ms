@@ -377,7 +377,7 @@ test "pixel-art frame refuses direct Fog mutations before changing context or ou
 		setLook(renderer, {
 			...look(), fog: { ...look().fog, start: 0.0, end: 1.0, strength: 0.0 },
 		});
-		renderer.look.writePostParams(renderer.settings, 16, true, values);
+		renderer.look.writePostParams(renderer.settings, 16, values);
 		assert values[4] == 0.0 && values[5] == 1.0 && values[6] == 0.0;
 		const retry = renderFrame(renderer, none, [], [], view(320, 240, 120, 0, 0));
 		assert !retry.ok;
@@ -385,38 +385,35 @@ test "pixel-art frame refuses direct Fog mutations before changing context or ou
 	}
 }
 
-test "post parameters carry the look, the switches and the depth unpack" {
+test "post parameters carry the look and the switches" {
 	let values: Vec<float32> = new Array(POST_UNIFORM_LENGTH);
-	look().writePostParams(PixelArtSettings.full(), 16, true, values);
+	look().writePostParams(PixelArtSettings.full(), 16, values);
 	const style: PixelArtLook = look();
 	assert values[0] == style.outline.depthThreshold && values[3] == style.outline.normalShade;
 	assert values[4] == style.fog.start && values[6] == style.fog.strength;
 	assert values[10] == style.fog.color.z;
 	assert values[12] == 1.0 && values[13] == 0.0 && values[14] == 0.0 && values[15] == 16.0;
-	assert values[16] == 1.0 && values[17] == 0.0;
 	const every: PixelArtSettings = {
 		...PixelArtSettings.preview(),
 		palette: true,
 		depthSource: DepthSource.DepthTexture,
 	};
-	look().writePostParams(every, 32, false, values);
+	look().writePostParams(every, 32, values);
 	assert values[12] == 0.0 && values[13] == 1.0 && values[14] == 1.0 && values[15] == 32.0;
-	// GL keeps (z + 1) / 2 in its depth buffer.
-	assert values[16] == 2.0 && values[17] == -1.0;
-	assert values[20] == 0.0;
+	assert values[16] == 0.0;
 	const grey: PixelArtLook = { ...look(), saturation: -0.75 };
-	grey.writePostParams(every, 32, false, values);
-	assert values[20] == -0.75 && values[21] == 1.0 && values[23] == 0.0;
+	grey.writePostParams(every, 32, values);
+	assert values[16] == -0.75 && values[17] == 1.0 && values[19] == 0.0;
 	const transparent: PixelArtLook = {
 		...look(), background: { x: 0, y: 0, z: 0, w: 0 },
 	};
-	transparent.writePostParams(every, 32, false, values);
-	assert values[21] == 1.0;
+	transparent.writePostParams(every, 32, values);
+	assert values[17] == 1.0;
 	const opaque: PixelArtLook = {
 		...look(), background: { x: 0, y: 0, z: 0, w: 1 },
 	};
-	opaque.writePostParams(every, 32, false, values);
-	assert values[21] == 0.0;
+	opaque.writePostParams(every, 32, values);
+	assert values[17] == 0.0;
 }
 
 test "an HDR pixel-art preset is refused by name without Rgba16f, and tone maps before post" {

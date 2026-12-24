@@ -40,9 +40,9 @@ function resolvedView(camera: Camera3D): CameraView {
 	return result.value;
 }
 
-function blockOf(settings: ScalableAoSettings, camera: Camera3D, zeroToOne: boolean): Vec<float32> {
+function blockOf(settings: ScalableAoSettings, camera: Camera3D): Vec<float32> {
 	let out: Vec<float32> = new Array(SAO_UNIFORM_LENGTH);
-	writeSaoBlock(settings, camera, resolvedView(camera), zeroToOne, out);
+	writeSaoBlock(settings, camera, resolvedView(camera), out);
 	return out;
 }
 
@@ -69,7 +69,7 @@ test "the settings start as SAO.new's and are refused past SAO's sample and turn
 test "the block carries the inverse viewProj, the view depth row and half the y scale as fovTan" {
 	const camera: Camera3D = perspective();
 	const view: CameraView = resolvedView(camera);
-	const out: Vec<float32> = blockOf(ScalableAoSettings.defaults(), camera, false);
+	const out: Vec<float32> = blockOf(ScalableAoSettings.defaults(), camera);
 	let matrix: Vec<float32> = new Array(16);
 	view.inverseViewProj.writeTo(matrix, 0);
 	for (let i = 0; i < 16; i++) { assert out[SAO_INVERSE_VIEW_PROJ + i] == matrix[i]; }
@@ -83,23 +83,23 @@ test "the block carries the inverse viewProj, the view depth row and half the y 
 	assert approx(out[SAO_RADIUS + 3], 0.5);
 	assert out[SAO_TAPS] == 20.0 && out[SAO_TAPS + 1] == 7.0;
 	assert out[SAO_TAPS + 2] == 0.0 && out[SAO_TAPS + 3] == 0.0;
-	assert out[SAO_NOISE] == 10.0 && out[SAO_NOISE + 1] == 10.0 && out[SAO_NOISE + 2] == 0.0;
+	assert out[SAO_NOISE] == 10.0 && out[SAO_NOISE + 1] == 10.0;
 	assert out[SAO_EYE] == 1.0 && out[SAO_EYE + 1] == 2.0 && out[SAO_EYE + 2] == 3.0;
 }
 
-test "an orthographic camera, the scalable bias and a zero-to-one depth set their flags" {
+test "an orthographic camera and the scalable bias set their flags" {
 	const ortho: Camera3D = {
 		...perspective(),
 		projection: { kind: ProjectionKind.Orthographic, worldPerTexel: 0.1, snap: false },
 	};
 	const settings: ScalableAoSettings = { ...ScalableAoSettings.defaults(), scalableBias: true };
-	const out: Vec<float32> = blockOf(settings, ortho, true);
-	assert out[SAO_TAPS + 2] == 1.0 && out[SAO_TAPS + 3] == 1.0 && out[SAO_NOISE + 2] == 1.0;
+	const out: Vec<float32> = blockOf(settings, ortho);
+	assert out[SAO_TAPS + 2] == 1.0 && out[SAO_TAPS + 3] == 1.0;
 	assert approx(out[SAO_RADIUS + 3], resolvedView(ortho).projectionY * 0.5);
 }
 
 test "a fade left off leaves the occlusion as it is, at any distance" {
-	const out: Vec<float32> = blockOf(ScalableAoSettings.defaults(), perspective(), false);
+	const out: Vec<float32> = blockOf(ScalableAoSettings.defaults(), perspective());
 	const fade = (distance: float32): float32 => saoFaded(0.25, distance, out[SAO_FADE],
 		out[SAO_FADE + 1], out[SAO_FADE + 2], out[SAO_FADE + 3]);
 	assert fade(0.0) == 0.25 && fade(1.0) == 0.25 && fade(1000.0) == 0.25;
@@ -109,7 +109,7 @@ test "a fade left off leaves the occlusion as it is, at any distance" {
 		startFade: { start: 1.0, end: 2.0 },
 		fade: { start: 10.0, end: 20.0 },
 	};
-	const set: Vec<float32> = blockOf(faded, perspective(), false);
+	const set: Vec<float32> = blockOf(faded, perspective());
 	assert set[SAO_FADE] == 1.0 && set[SAO_FADE + 1] == 2.0;
 	assert set[SAO_FADE + 2] == 10.0 && set[SAO_FADE + 3] == 20.0;
 }

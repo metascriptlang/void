@@ -4,7 +4,7 @@
 // same.
 
 import { Mat4 } from "../math/math3d";
-import { OutlineMaskParams } from "../void3d/post3d";
+import { OutlineMixParams } from "../void3d/post3d";
 import { VertexParams } from "../void3d/shader3d";
 import { TypedBlock, UniformBlock } from "../void3d/material";
 import {
@@ -22,7 +22,7 @@ import {
 	releaseBlock as releaseContextBlock,
 } from "../void3d/draw";
 import { uniformSize } from "../shader/uniform";
-import { Mat2x2f, Mat3x2f, Mat3x3f, Mat4x4f, Vec2f, Vec3f, Vec4f } from "../shader/std";
+import { Mat2x2f, Mat3x2f, Mat3x3f, Mat4x4f, Vec2f, Vec3f, Vec4f, vec4f } from "../shader/std";
 import { sameLanes } from "./helpers";
 
 struct Padded {
@@ -67,8 +67,8 @@ test "a block reserved from its struct holds the floats the shader's block refle
 	assert padded.value.block.slot == 4;
 	const wide: Result<TypedBlock<Wide>, UniformError> = reserveBlock<Wide>(pool, 5);
 	assert wide.ok && wide.value.block.length == 20 && wide.value.block.offset == 24;
-	const outline: Result<TypedBlock<OutlineMaskParams>, UniformError> =
-		reserveBlock<OutlineMaskParams>(pool, 6);
+	const outline: Result<TypedBlock<OutlineMixParams>, UniformError> =
+		reserveBlock<OutlineMixParams>(pool, 6);
 	assert outline.ok && outline.value.block.length == 8;
 	const vertex: Result<TypedBlock<VertexParams>, UniformError> =
 		reserveBlock<VertexParams>(pool, 7);
@@ -174,41 +174,30 @@ test "a call as the value runs once, however many lanes read it" {
 	]);
 }
 
-function outlineMaskOld(
-	ref values: Vec<float32>,
-	depthThreshold: float32,
-	normalThreshold: float32,
-	blend: float32,
-	zeroToOne: boolean,
-): void {
-	values[0] = 2.0;
-	values[1] = depthThreshold;
-	values[2] = normalThreshold;
-	values[3] = zeroToOne ? 1.0 : 2.0;
-	values[4] = zeroToOne ? 0.0 : -1.0;
-	values[5] = blend;
+function outlineMixOld(ref values: Vec<float32>, color: Vec4f, blend: float32): void {
+	values[0] = color.x;
+	values[1] = color.y;
+	values[2] = color.z;
+	values[3] = color.w;
+	values[4] = blend;
+	values[5] = 0.0;
 	values[6] = 0.0;
 	values[7] = 0.0;
 }
 
-test "the outline mask block comes out the way forwardOutline writes it by hand" {
-	assert uniformSize<OutlineMaskParams>() == 32;
-	for (const zeroToOne of [true, false]) {
-		let old = filledPool(8);
-		outlineMaskOld(old.values, 0.25, 0.5, 0.75, zeroToOne);
-		let made = filledPool(8);
-		const block: Result<TypedBlock<OutlineMaskParams>, UniformError> =
-			reserveBlock<OutlineMaskParams>(made, 0);
-		assert block.ok;
-		const depthMap: float32 = zeroToOne ? 0.0 : -1.0;
-		const near: float32 = zeroToOne ? 1.0 : 2.0;
-		const threshold: float32 = 0.25;
-		assert writeBlock(made, block.value, {
-			outlineEdge: { x: 2.0, y: threshold, z: 0.5, w: near },
-			outlineDepthMap: { x: depthMap, y: 0.75, z: 0.0, w: 0.0 },
-		}).ok;
-		assert sameLanes(old.values, made.values);
-	}
+test "the outline mix block comes out the way forwardOutline writes it by hand" {
+	assert uniformSize<OutlineMixParams>() == 32;
+	let old = filledPool(8);
+	outlineMixOld(old.values, vec4f(0.1, 0.2, 0.3, 0.5), 0.75);
+	let made = filledPool(8);
+	const block: Result<TypedBlock<OutlineMixParams>, UniformError> =
+		reserveBlock<OutlineMixParams>(made, 0);
+	assert block.ok;
+	assert writeBlock(made, block.value, {
+		outlineColor: { x: 0.1, y: 0.2, z: 0.3, w: 0.5 },
+		outlineMix: { x: 0.75, y: 0.0, z: 0.0, w: 0.0 },
+	}).ok;
+	assert sameLanes(old.values, made.values);
 }
 
 function vertexParamsOld(ref values: Vec<float32>, m: Mat4, right: Vec3f, up: Vec3f): void {
@@ -279,19 +268,19 @@ test "a block of another length is refused, so a write never leaves its range" {
 
 test "a draw context reserves, writes and releases a typed block in its own pool" {
 	let context: DrawContext = DrawContext.withUniformCapacity(16);
-	const block: Result<TypedBlock<OutlineMaskParams>, UniformError> =
-		reserveContextBlock<OutlineMaskParams>(context, 3);
+	const block: Result<TypedBlock<OutlineMixParams>, UniformError> =
+		reserveContextBlock<OutlineMixParams>(context, 3);
 	assert block.ok && block.value.block.slot == 3 && block.value.block.length == 8;
 	const written = writeContextBlock(context, block.value, {
-		outlineEdge: { x: 1.0, y: 2.0, z: 3.0, w: 4.0 },
-		outlineDepthMap: { x: 5.0, y: 6.0, z: 7.0, w: 8.0 },
+		outlineColor: { x: 1.0, y: 2.0, z: 3.0, w: 4.0 },
+		outlineMix: { x: 5.0, y: 6.0, z: 7.0, w: 8.0 },
 	});
 	assert written.ok && written.value == 8;
 	assert sameLanes(lanes(context.uniforms.values, 0, 8), [1, 2, 3, 4, 5, 6, 7, 8]);
 	assert releaseContextBlock(context, block.value).ok;
 	const stale = writeContextBlock(context, block.value, {
-		outlineEdge: { x: 0.0, y: 0.0, z: 0.0, w: 0.0 },
-		outlineDepthMap: { x: 0.0, y: 0.0, z: 0.0, w: 0.0 },
+		outlineColor: { x: 0.0, y: 0.0, z: 0.0, w: 0.0 },
+		outlineMix: { x: 0.0, y: 0.0, z: 0.0, w: 0.0 },
 	});
 	assert !stale.ok && stale.error == UniformError.Released;
 	assert sameLanes(lanes(context.uniforms.values, 0, 8), [1, 2, 3, 4, 5, 6, 7, 8]);

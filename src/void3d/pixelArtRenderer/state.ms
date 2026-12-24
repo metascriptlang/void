@@ -17,7 +17,7 @@ import { Stage, PixelArtSettings } from "./settings";
 import { PixelArtLook } from "./look";
 
 export const POST_UNIFORM_SLOT: int32 = 0;
-export const POST_UNIFORM_LENGTH: int32 = 24;
+export const POST_UNIFORM_LENGTH: int32 = 20;
 export const BLIT_UNIFORM_SLOT: int32 = 0;
 export const BLIT_UNIFORM_LENGTH: int32 = 8;
 

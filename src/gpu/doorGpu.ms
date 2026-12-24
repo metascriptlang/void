@@ -2809,7 +2809,6 @@ export function doorLivePipelines(): int32 { return device.liveCounts().pipeline
 export function doorBackendName(): string { return device.getAdapterInfo().backend; }
 export function doorDeviceName(): string { return device.getAdapterInfo().device; }
 export function doorOriginTopLeft(): int32 { return device.getAdapterInfo().originTopLeft ? 1 : 0; }
-export function doorDepthZeroToOne(): boolean { return device.getAdapterInfo().depthZeroToOne; }
 
 test "door tables hold one entry per member of the enum that indexes them" {
 	assert CULL_MODES.length as int32 == (Face.Front as int32) + 1;

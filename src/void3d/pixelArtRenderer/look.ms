@@ -41,22 +41,19 @@ export function requireFogRange(this look: PixelArtLook, call: string): void {
 const ON: float32 = 1.0;
 export const OFF: float32 = 0.0;
 
-// postFs `features` and `depthUnpack`, after edge, fog and fogColor.
+// postFs `features` and `colorAdjust`, after edge, fog and fogColor.
 const POST_FEATURES: int32 = 12;
-const POST_DEPTH_UNPACK: int32 = 16;
-const POST_COLOR_ADJUST: int32 = 20;
+const POST_COLOR_ADJUST: int32 = 16;
 
 export function flag(on: boolean): float32 {
 	return on ? ON : OFF;
 }
 
-// The post pass uniform block (pixelArt3d.ms PostParams). `zeroToOne` is gpu3d's
-// depthZeroToOne: GL stores clip z as (z + 1) / 2, which the unpack undoes.
+// The post pass uniform block (pixelArt3d.ms PostParams).
 export function writePostParams(
 	this look: PixelArtLook,
 	settings: PixelArtSettings,
 	paletteLevels: int32,
-	zeroToOne: boolean,
 	out: Span<float32>,
 ): void {
 	look.requireFogRange("writePostParams");
@@ -76,12 +73,6 @@ export function writePostParams(
 	out[POST_FEATURES + 1] = flag(settings.palette);
 	out[POST_FEATURES + 2] = flag(settings.depthSource == DepthSource.DepthTexture);
 	out[POST_FEATURES + 3] = paletteLevels as float32;
-	const scale: float32 = zeroToOne ? 1.0 : 2.0;
-	const bias: float32 = zeroToOne ? 0.0 : -1.0;
-	out[POST_DEPTH_UNPACK] = scale;
-	out[POST_DEPTH_UNPACK + 1] = bias;
-	out[POST_DEPTH_UNPACK + 2] = OFF;
-	out[POST_DEPTH_UNPACK + 3] = OFF;
 	out[POST_COLOR_ADJUST] = look.saturation;
 	out[POST_COLOR_ADJUST + 1] = flag(look.background.w < 1.0);
 	out[POST_COLOR_ADJUST + 2] = OFF;

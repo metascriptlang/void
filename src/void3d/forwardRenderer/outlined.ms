@@ -1,4 +1,4 @@
-import { PixelFormat, LoadAction, endPass, depthZeroToOne } from "../../gpu/door";
+import { PixelFormat, LoadAction, endPass } from "../../gpu/door";
 import { Compare } from "../../gpu/state";
 import { Material, Phase } from "../material";
 import { RenderTarget, TargetLayout, beginPass } from "../../gpu/target";
@@ -81,7 +81,7 @@ export function drawOutlined(
 	renderer.shown.at = outline.lit;
 	drawTail(renderer, items, outline.translucentDepth, outline.depth.asTexture());
 	outline.prepare(core.context, renderer.outlineSettings, renderer.outlineBlend,
-		depthZeroToOne(), renderer.sampler.asHandle(), renderer.shown.at.asTexture());
+		renderer.sampler.asHandle(), renderer.shown.at.asTexture());
 	renderer.shown.at = mixed;
 	outline.drawMask(core);
 	if (renderer.outlineSettings.pixelWidth != 2.0) { outline.drawWidth(core); }

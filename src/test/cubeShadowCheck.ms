@@ -249,7 +249,7 @@ function packed(
 
 function pointBindings(
 	values: Vec<float32>, opacity: float32, blocked: float32, pcf: float32 = 0.0,
-	normalBias: float32 = 0.0, zeroToOne: float32 = 1.0, blocks: int32 = 0,
+	normalBias: float32 = 0.0, blocks: int32 = 0,
 ): LitBindings {
 	const lights: SceneLights = withCasters(sceneLights(NONE, NONE, NONE, recordsOf(values)), values);
 	return {
@@ -269,7 +269,7 @@ function pointBindings(
 		clusterIndices: lights.clusterIndices,
 		frameParams: {
 			frame: vec4f(0.0, 1.0, 0.0, 0.0),
-			cameraPosition: vec4f(0.0, 5.0, 1.0, zeroToOne),
+			cameraPosition: vec4f(0.0, 5.0, 1.0, 0.0),
 		},
 		shadowParams: shadowParamsOf(packed(values, opacity, pcf, normalBias)),
 		shadowMap: oneLayer(white()),
@@ -311,14 +311,11 @@ const RECEIVER_DISTANCE: float32 = Math.sqrt(4.0 + 0.09 + 0.04) as float32;
 
 // The receiver's light behind a caster `radial` from the light on its ray, which the +X face
 // stores at the depth of the ray's x.
-function litBehind(radial: float32, glDepth: boolean = false): float32 {
+function litBehind(radial: float32): float32 {
 	const values: Vec<float32> = pointLights(true);
 	const x: float32 = radial * RECEIVER.x / RECEIVER_DISTANCE;
 	const depth: float32 = ndcOf(viewsOf(values)[0].viewProj, LIGHT_AT + vec3(x, 0, 0)).z;
 	const at: Vec3f = vec3f(LIGHT_AT.x, LIGHT_AT.y, LIGHT_AT.z) + RECEIVER;
-	if (glDepth) {
-		return cubeShadowAt(at, UP, pointBindings(values, 1.0, (depth + 1.0) / 2.0, 0.0, 0.0, 0.0), 0);
-	}
 	return cubeShadowAt(at, UP, pointBindings(values, 1.0, depth), 0);
 }
 
@@ -327,13 +324,6 @@ test "the cube compares world distances, its 0.01 bias in world units, as CubeSh
 	assert litBehind(RECEIVER_DISTANCE - 0.02) == 0.0;
 	assert litBehind(RECEIVER_DISTANCE - 0.005) == 1.0;
 	assert litBehind(RECEIVER_DISTANCE) == 1.0;
-}
-
-test "a GL-mapped depth, (d + 1) / 2, reads as the same distances" {
-	assert litBehind(1.0, true) == 0.0;
-	assert litBehind(RECEIVER_DISTANCE - 0.02, true) == 0.0;
-	assert litBehind(RECEIVER_DISTANCE - 0.005, true) == 1.0;
-	assert litBehind(RECEIVER_DISTANCE, true) == 1.0;
 }
 
 // The receiver's light behind a caster 0.02 nearer the light on its ray, its normal facing the
@@ -384,7 +374,7 @@ test "each caster of one map is shadowed by its own six layers, from its own pla
 	const besideSecond: Vec3f = besideFirst + vec3f(10.0, 0.0, 0.0);
 	const key: LitKey = { shadowed: true };
 	for (const blocks of [0, 1]) {
-		const b: LitBindings = pointBindings(values, 1.0, 0.0, 0.0, 0.0, 1.0, blocks);
+		const b: LitBindings = pointBindings(values, 1.0, 0.0, 0.0, 0.0, blocks);
 		assert recordShadowAt(besideFirst, UP, b, key, 0) == (blocks == 0 ? 0.0 : 1.0);
 		assert recordShadowAt(besideSecond, UP, b, key, 1) == (blocks == 1 ? 0.0 : 1.0);
 	}

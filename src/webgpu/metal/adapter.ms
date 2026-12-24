@@ -99,7 +99,6 @@ export function adapterInfo(): GPUAdapterInfo {
 	return {
 		backend: "metal",
 		originTopLeft: true,
-		depthZeroToOne: true,
 		device: deviceName,
 		isFallbackAdapter: false,
 	};

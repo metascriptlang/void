@@ -106,8 +106,7 @@ function leftSurfaceOf(width: float32): OutlineMaskBindings {
 		outlineNormal: normal,
 		outlineDepth: filled(4, 1, vec4f(0.5, 0.0, 0.0, 1.0)),
 		outlineMaskParams: {
-			outlineEdge: vec4f(width, 0.01, 0.9, 1.0),
-			outlineDepthMap: vec4f(0.0),
+			outlineEdge: vec4f(width, 0.01, 0.9, 0.0),
 		},
 	};
 }

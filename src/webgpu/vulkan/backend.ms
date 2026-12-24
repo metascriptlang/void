@@ -255,7 +255,7 @@ export function keepQuietPipelines(): void {
 
 export function adapterInfo(): GPUAdapterInfo {
 	return {
-		backend: "vulkan", originTopLeft: true, depthZeroToOne: true, device: deviceName,
+		backend: "vulkan", originTopLeft: true, device: deviceName,
 		isFallbackAdapter: vulkanAdapterIsCpu() == 1,
 	};
 }

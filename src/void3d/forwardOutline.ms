@@ -230,7 +230,6 @@ export function writeSettings(
 	context: DrawContext,
 	settings: ForwardOutlineSettings,
 	blend: float32,
-	zeroToOne: boolean,
 ): void {
 	const color: Vec4 = settings.color;
 	const masked = writeBlock(context, pass.maskBlock, {
@@ -238,9 +237,8 @@ export function writeSettings(
 			x: 2.0,
 			y: settings.depthThreshold,
 			z: settings.normalThreshold,
-			w: zeroToOne ? 1.0 : 2.0,
+			w: 0.0,
 		},
-		outlineDepthMap: { x: zeroToOne ? 0.0 : -1.0, y: blend, z: 0.0, w: 0.0 },
 	});
 	const mixed = writeBlock(context, pass.mixBlock, {
 		outlineColor: {
@@ -270,11 +268,10 @@ export function prepare(
 	context: DrawContext,
 	settings: ForwardOutlineSettings,
 	blend: float32,
-	zeroToOne: boolean,
 	pointSampler: uint32,
 	lit: uint32,
 ): void {
-	pass.writeSettings(context, settings, blend, zeroToOne);
+	pass.writeSettings(context, settings, blend);
 	context.materials[pass.maskMaterial.index].texture0 = pass.normal.asTexture();
 	context.materials[pass.maskMaterial.index].texture1 = pass.depth.asTexture();
 	context.materials[pass.maskMaterial.index].sampler0 = pointSampler;

@@ -4,7 +4,6 @@ import {
 	StoreAction,
 	endPass,
 	commit,
-	depthZeroToOne,
 	originTopLeft,
 	viewAlive,
 } from "../../gpu/door";
@@ -190,9 +189,7 @@ export function prepareFrame(
 		const depth: RenderTarget = outline !== null ? outline.depth : renderer.depthTarget;
 		renderer.seen = {
 			view: depth.asTexture(),
-			camera: depthCamera(
-				viewProjOf(camera), width, height, originTopLeft(), depthZeroToOne(),
-			),
+			camera: depthCamera(viewProjOf(camera), width, height, originTopLeft()),
 		};
 	}
 	closePrepare(renderer.core);

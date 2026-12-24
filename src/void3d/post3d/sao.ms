@@ -30,7 +30,6 @@ import {
 	vec3f,
 	vec4f,
 } from "../../shader/std";
-import { ndcDepthOf } from "../shader3d";
 import { FullscreenAttributes } from "./fullscreen";
 
 // ScalableAO's shader (h3d/shader/SAO.hx, McGuire's Scalable Ambient Obscurance): one tap's
@@ -85,8 +84,8 @@ export function saoFaded(
 
 // gpu3d.ms SAO_* offsets: the inverse viewProj; the camera row whose dot with a world point is
 // its view depth; sampleRadius, intensity, bias and fovTan (1 / ortho height when ORTHO);
-// numSamples, numSpiralTurns, ORTHO and USE_SCALABLE_BIAS; noiseScale and the door's
-// depthZeroToOne; the camera position; startFadeStart, startFadeEnd, fadeStart and fadeEnd.
+// numSamples, numSpiralTurns, ORTHO and USE_SCALABLE_BIAS; noiseScale; the
+// camera position; startFadeStart, startFadeEnd, fadeStart and fadeEnd.
 export struct SaoParams {
 	saoInverseViewProj: Mat4x4f;
 	saoViewDepth: Vec4f;
@@ -107,8 +106,7 @@ export struct SaoBindings {
 
 // SAO.getPosition on the stored depth under `pixel`, whose NDC is `ndc`.
 function saoPositionAt(b: SaoBindings, pixel: Vec2i, ndc: Vec2f): Vec3f {
-	const stored = textureLoad(b.saoDepth, pixel, 0).x;
-	const depth = ndcDepthOf(stored, b.saoParams.saoNoise.z);
+	const depth = textureLoad(b.saoDepth, pixel, 0).x;
 	const world = b.saoParams.saoInverseViewProj * vec4f(ndc.x, ndc.y, depth, 1.0);
 	return world.xyz / world.w;
 }

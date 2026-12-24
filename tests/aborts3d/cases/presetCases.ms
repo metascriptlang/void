@@ -308,7 +308,7 @@ function pixelArtCase(name: string): boolean {
 			setLook(pixelArtOn(context), style);
 		} else {
 			let values: Vec<float32> = new Array(POST_UNIFORM_LENGTH);
-			style.writePostParams(PixelArtSettings.full(), 16, true, values);
+			style.writePostParams(PixelArtSettings.full(), 16, values);
 		}
 	} else if (name == "pixelArt.bloom.ldr") {
 		let context: DrawContext = DrawContext.withUniformCapacity(PIXEL_ART_UNIFORM_LENGTH);

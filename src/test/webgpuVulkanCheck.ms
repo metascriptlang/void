@@ -243,7 +243,7 @@ function wordAt(bytes: Vec<uint8>, i: int32): uint32 {
 
 test "a Vulkan triangle takes its colour from the uniform block at the dynamic offset" {
 	const device = openDevice();
-	assert device.getAdapterInfo().originTopLeft && device.getAdapterInfo().depthZeroToOne;
+	assert device.getAdapterInfo().originTopLeft;
 	const pixels = drawTriangle(device, 1, 256);
 	assert pixel(pixels, 0, 0) == BLUE;
 	assert pixel(pixels, 32, 32) == GREEN;

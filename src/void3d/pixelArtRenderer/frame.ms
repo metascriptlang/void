@@ -5,7 +5,6 @@ import {
 	endPass,
 	commit,
 	originTopLeft,
-	depthZeroToOne,
 } from "../../gpu/door";
 import { Sampler, beginScreenPass } from "../../gpu/target";
 import { DrawContext, DrawItem, writeUniforms } from "../draw";
@@ -235,7 +234,6 @@ function writeScreenBlocks(renderer: PixelArtRenderer, view: LowResView): boolea
 	renderer.look.writePostParams(
 		renderer.settings,
 		renderer.palette.levels,
-		depthZeroToOne(),
 		renderer.postValues,
 	);
 	view.writeBlitParams(renderer.blitValues);

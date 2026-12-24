@@ -359,7 +359,7 @@ function looking(orthographic: boolean): DepthCamera {
 	}
 	return {
 		toClip: m, eye: vec3(0.0, 0.0, 0.0), forward: vec3(0.0, 0.0, 1.0), orthographic, width: SCREEN, height: SCREEN,
-		originTopLeft: true, depthZeroToOne: true,
+		originTopLeft: true,
 	};
 }
 

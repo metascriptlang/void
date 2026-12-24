@@ -65,7 +65,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 	import { Mat4, Vec3, Vec4, inverse, scaling, transformDirection, translation, vec3 } from "../math/math3d";
 	import { bitcastU32toF32 } from "../shader/std";
 	import {
-		PixelFormat, doorDepthZeroToOne, doorDestroyImage, doorDestroyView, doorMakeDataImage, doorMakeTextureView,
+		PixelFormat, doorDestroyImage, doorDestroyView, doorMakeDataImage, doorMakeTextureView,
 		doorOriginTopLeft, doorSubmitFrame, doorUpdateDataFloats,
 	} from "../gpu/doorGpu";
 	import {
@@ -309,13 +309,13 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 					depth = (p.x * viewProj.m13 + p.y * viewProj.m23 + p.z * viewProj.m33 + viewProj.m43)
 						/ (p.x * viewProj.m14 + p.y * viewProj.m24 + p.z * viewProj.m34 + viewProj.m44);
 				}
-				texels[(j * SCREEN + i) * 4] = doorDepthZeroToOne() ? depth : depth * 0.5 + 0.5;
+				texels[(j * SCREEN + i) * 4] = depth;
 			}
 		}
 		const image = doorMakeDataImage(SCREEN, SCREEN, PixelFormat.Rgba32f as int32);
 		if (doorUpdateDataFloats(image, texels) != 1) { throw new Error("particleParityCheck: the depth was refused"); }
 		return {
-			view: doorMakeTextureView(image), camera: depthCamera(viewProj, SCREEN, SCREEN, topLeft, doorDepthZeroToOne()),
+			view: doorMakeTextureView(image), camera: depthCamera(viewProj, SCREEN, SCREEN, topLeft),
 		};
 	}
 

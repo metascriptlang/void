@@ -27,11 +27,9 @@ import {
 } from "../../shader/std";
 import { PostInput } from "./fullscreen";
 
-// outlineEdge: width, clip-depth threshold, normal dot threshold, stored-depth scale;
-// outlineDepthMap.x: stored-depth bias.
+// outlineEdge: width, clip-depth threshold, normal dot threshold.
 export struct OutlineMaskParams {
 	outlineEdge: Vec4f;
-	outlineDepthMap: Vec4f;
 }
 
 export struct OutlineMaskBindings {
@@ -47,8 +45,7 @@ function outlinePixel(p: Vec2i, size: Vec2i): Vec2i {
 }
 
 function outlineDepthAt(b: OutlineMaskBindings, p: Vec2i, size: Vec2i): float32 {
-	return textureLoad(b.outlineDepth, outlinePixel(p, size), 0).x *
-		b.outlineMaskParams.outlineEdge.w + b.outlineMaskParams.outlineDepthMap.x;
+	return textureLoad(b.outlineDepth, outlinePixel(p, size), 0).x;
 }
 
 function outlineNormalAt(b: OutlineMaskBindings, p: Vec2i): Vec4f {

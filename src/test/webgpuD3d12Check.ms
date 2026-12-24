@@ -123,7 +123,7 @@ test "a D3D12 device on WARP says d3d12 with a top-left origin and depth in zero
 	const device = openDevice();
 	const info = device.getAdapterInfo();
 	const backend: string = info.backend;
-	assert backend == "d3d12" && info.originTopLeft && info.depthZeroToOne;
+	assert backend == "d3d12" && info.originTopLeft;
 	assert adapterDescription() == "Microsoft Basic Render Driver" && info.isFallbackAdapter;
 	assert debugLayerMessages() == 0;
 	device.destroy();

@@ -61,7 +61,6 @@ export function adapterInfo(): GPUAdapterInfo {
 	return {
 		backend: "dummy",
 		originTopLeft: true,
-		depthZeroToOne: true,
 		device: "",
 		isFallbackAdapter: false,
 	};

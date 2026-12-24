@@ -45,7 +45,6 @@ import {
 	FRAME_LINEAR,
 	FRAME_TONE_MODE,
 	FRAME_CAMERA_POSITION,
-	FRAME_DEPTH_ZERO_TO_ONE,
 	FRAME_ENV_POWER,
 	FRAME_ENV_LEVELS,
 	FRAME_ENV_COS,
@@ -108,7 +107,6 @@ import {
 	destroyView,
 	destroySampler,
 	originTopLeft,
-	depthZeroToOne,
 } from "../gpu/door";
 import { Blend, FilterMode, Wrap } from "../gpu/state";
 import { Environment, compute, isCurrent, specLevels } from "./environment";
@@ -998,7 +996,6 @@ export function beginFrame(
 	renderer.frameValues[FRAME_EXPOSURE] = exposureMultiplier(renderer.exposure);
 	renderer.frameValues[FRAME_LINEAR] = renderer.linearOutput ? 1.0 : 0.0;
 	renderer.frameValues[FRAME_TONE_MODE] = renderer.toneMode as float32;
-	renderer.frameValues[FRAME_DEPTH_ZERO_TO_ONE] = depthZeroToOne() ? 1.0 : 0.0;
 	const eye: Vec3 | null = renderer.cameraPosition;
 	if (eye !== null) {
 		renderer.frameValues[FRAME_CAMERA_POSITION] = eye.x;

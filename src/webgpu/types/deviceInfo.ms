@@ -51,7 +51,6 @@ export function featureBit(name: GPUFeatureName): uint32 {
 export struct GPUAdapterInfo {
 	backend: GPUBackend;
 	originTopLeft: boolean;
-	depthZeroToOne: boolean;
 	// WebGPU GPUAdapterInfo.device, from what Dawn reads: MTLDevice.name, GL_RENDERER,
 	// VkPhysicalDeviceProperties.deviceName, DXGI_ADAPTER_DESC.Description; "" with no device open.
 	device: string;

@@ -5,7 +5,7 @@ import { Vec3, Mat4, vec3, identity, scaling, translation } from "../math/math3d
 import { Mat4x4f, Vec3f, Vec4f, mat4x4f, vec2f, vec3f, vec4f } from "../shader/std";
 import { Camera3D, CameraError, CameraView, ProjectionKind } from "../void3d/camera";
 import {
-	decalFade, decalLocalAt, decalNormalFade, decalOverlayColor, decalSurfaceNormal, ndcDepthOf,
+	decalFade, decalLocalAt, decalNormalFade, decalOverlayColor, decalSurfaceNormal,
 	outsideDecal,
 } from "../void3d/shader3d";
 import { DecalOverlay, DecalError, DecalPass, decalBlock } from "../void3d/decal";
@@ -90,12 +90,6 @@ test "the overlay multiplies the tint, squares under gamma, lifts by the emissiv
 	assert nearVec4(
 		decalOverlayColor(tint, texel, 0.0, true, true, 1.0), 0.0625, 0.25, 0.0625, 0.25);
 	assert nearVec4(decalOverlayColor(tint, texel, 3.0, false, true, 1.0), 1.0, 2.0, 1.0, 1.0);
-}
-
-test "a stored depth is NDC as is on a 0..1 backend and mapped from 0..1 to -1..1 otherwise" {
-	assert ndcDepthOf(0.25, 1.0) == 0.25;
-	assert ndcDepthOf(0.25, 0.0) == -0.5;
-	assert ndcDepthOf(1.0, 0.0) == 1.0;
 }
 
 test "a decal's block holds DecalOverlay's defaults, and an empty fade range is refused" {
