@@ -1,5 +1,4 @@
 import { Mat4, Vec3, Vec4, vec3, vec4 } from "../math/math3d";
-import { stop } from "./stop";
 import { Bounds3D } from "./bounds";
 import { Sphere3D } from "./sphere";
 import { finiteVec } from "./colliderMath";
@@ -222,7 +221,8 @@ export function inFrustum(this collider: CullingCollider, frustum: Frustum3D): b
 		ColliderShape.OrientedBox => {
 			const inside = frustum.intersectsOrientedBounds(collider.oriented);
 			if (!inside.ok) {
-				stop("a culling collider's oriented box is invalid; setCullingCollider refuses it");
+				console.log("void3d: a culling collider's oriented box is invalid; setCullingCollider refuses it");
+				unreachable;
 			}
 			inside.value
 		},

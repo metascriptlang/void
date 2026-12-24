@@ -136,8 +136,9 @@ export function appendRows(context: DrawContext, count: int32): int32 {
 	reserveStream(context, floats);
 	const offset: int32 = appendBuffer(context.rowBuffer, context.rows[0..floats]);
 	if (offset < 0) {
-		stop(`drawItem appended ${floats} row floats past the ` +
+		console.log(`void3d: drawItem appended ${floats} row floats past the ` +
 			`${context.rowFloats} its buffer holds`);
+		unreachable;
 	}
 	context.rowsUsed = context.rowsUsed + floats;
 	return offset;
@@ -150,8 +151,9 @@ export function appendSlots(context: DrawContext, slots: Readonly<Span<uint32>>)
 	reserveStream(context, count);
 	const offset: int64 = doorAppendBufferOf(context.rowBuffer, slots);
 	if (offset < 0) {
-		stop(`appendSlots appended ${count} slots past the ` +
+		console.log(`void3d: appendSlots appended ${count} slots past the ` +
 			`${context.rowFloats} words its buffer holds`);
+		unreachable;
 	}
 	context.rowsUsed = context.rowsUsed + count;
 	context.listBuffer = context.rowBuffer;
@@ -172,7 +174,8 @@ function reserveStream(context: DrawContext, floats: int32): void {
 		doom(context, context.rowBuffer, context.rowGeneration);
 		context.rowBuffer = makeTransientBuffer(size);
 		if (context.rowBuffer == 0) {
-			stop(`drawItem could not make a row buffer of ${size} floats`);
+			console.log(`void3d: drawItem could not make a row buffer of ${size} floats`);
+			unreachable;
 		}
 		context.rowGeneration = generation;
 		context.rowFloats = size;

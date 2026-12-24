@@ -289,7 +289,8 @@ function requireDrawable(
 ): void {
 	if (!item.validRange(context.logicalElementCount(item.mesh.index)) ||
 		!item.validSkin(program)) {
-		stop("drawItem with invalid skin pose or element range");
+		console.log("void3d: drawItem with invalid skin pose or element range");
+		unreachable;
 	}
 	if (!item.validInstances(context, program)) { stopOnUntakenInstances(program, mesh.layout); }
 	if (staged > 1 && program.skinned && !program.jointStorage) { stopOnSharedPalette(program); }
@@ -342,7 +343,8 @@ function bindRows(
 	if (run !== null) {
 		if (context.meshStorage[run.stream.index] == VertexStorage.Pending &&
 			!uploadKeptRows(context, run.stream.index)) {
-			stop("drawItem could not upload a remade instance stream's kept rows");
+			console.log("void3d: drawItem could not upload a remade instance stream's kept rows");
+			unreachable;
 		}
 		const stream: GpuMesh = context.meshes[run.stream.index];
 		bindItem(context, mesh, stream.instanceBuffer, run.first * MESH_INSTANCE_STRIDE * 4,

@@ -1,4 +1,3 @@
-import { stop } from "../stop";
 import { TextureId, NO_TEXTURE } from "../texture";
 import { Material, NO_UNIFORMS, MATERIAL_TEXTURE_ROLES } from "../material";
 import { UniformError, ownRange, disownRange } from "../uniformPool";
@@ -159,7 +158,8 @@ export function unpinMaterial(
 export function tallyMaterialPin(context: DrawContext, id: MaterialId): boolean {
 	context.requireOpen("tallyMaterialPin");
 	if (!context.issuedMaterial(id)) {
-		stop("tallyMaterialPin through a context that did not issue the material");
+		console.log("void3d: tallyMaterialPin through a context that did not issue the material");
+		unreachable;
 	}
 	if (!context.hasMaterial(id)) { return true; }
 	context.materialTally[id.index] = context.materialTally[id.index] + 1;

@@ -1,4 +1,3 @@
-import { stop } from "../stop";
 import { DrawContext } from "../draw/context";
 import { MaterialId, hasMaterial } from "../draw/handles";
 import { NodeKind, Transform3D, NodeId3D } from "./node";
@@ -16,8 +15,9 @@ export function addOutlineNode(
 	const shown: MeshInstance = scene.meshes[scene.nodes[node].payload];
 	if (shown.lod !== null) { return Result.err(SceneError.MeshLod); }
 	if (shown.instances !== null) {
-		stop(`addOutlineNode on node ${node}, which draws instanced geometry its ` +
+		console.log(`void3d: addOutlineNode on node ${node}, which draws instanced geometry its ` +
 			"outline would not follow");
+		unreachable;
 	}
 	const geometry = shown.skinGeometry;
 	const morph = shown.morph;

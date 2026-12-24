@@ -63,7 +63,8 @@ function writeRows(resident: ResidentRows, culls: ItemCulls, first: int32, count
 	const to: int32 = (first + count) * MESH_INSTANCE_STRIDE;
 	if (doorUpdateBufferRangeOf(resident.buffer, (first as int64) * ROW_BYTES,
 		culls.worldRows[from..to]) != 1) {
-		stop(`the kept rows' buffer refused rows ${first} to ${first + count}`);
+		console.log(`void3d: the kept rows' buffer refused rows ${first} to ${first + count}`);
+		unreachable;
 	}
 	return (count as int64) * ROW_BYTES;
 }

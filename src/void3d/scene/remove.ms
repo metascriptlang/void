@@ -1,4 +1,3 @@
-import { stop } from "../stop";
 import { detachSkin } from "../skinPose";
 import { DrawContext } from "../draw/context";
 import { MaterialId } from "../draw/handles";
@@ -80,7 +79,10 @@ export function remove(scene: Scene3D, id: NodeId3D): int32 {
 
 function removeNode(scene: Scene3D, id: NodeId3D, call: string): int32 {
 	const row: int32 = scene.liveRow(id, call);
-	if (row == scene.root) { stop("remove asked of the scene root; removeChildren empties it"); }
+	if (row == scene.root) {
+		console.log("void3d: remove asked of the scene root; removeChildren empties it");
+		unreachable;
+	}
 	const count: int32 = collectSubtree(scene, row);
 	checkPins(scene, count, call);
 	unlink(scene, id.index);

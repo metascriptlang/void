@@ -1,4 +1,3 @@
-import { stop } from "../stop";
 import {
 	DrawContext,
 	DrawItem,
@@ -159,8 +158,9 @@ function drawKeptList(
 	resident: ResidentRows,
 ): void {
 	if (resident.capacity < (culls.rows.length as int32)) {
-		stop(`${culls.rows.length} cull rows and ${resident.capacity} kept rows; ` +
+		console.log(`void3d: ${culls.rows.length} cull rows and ${resident.capacity} kept rows; ` +
 			"prepareFrame uploads every row before the lists draw");
+		unreachable;
 	}
 	let stepStart: float64 = stepClock();
 	cutBinnedIndices(context, order, bins, culls, resident.slots);

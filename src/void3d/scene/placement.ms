@@ -1,5 +1,4 @@
 import { Vec3 } from "../../math/math3d";
-import { stop } from "../stop";
 import { NodeFlag, NO_NODE_3D, Transform3D, NodeId3D } from "./node";
 import { FollowLink } from "./tables";
 import { Scene3D, liveRow, requireOpen, requireOwn } from "./state";
@@ -45,7 +44,8 @@ export function followAt(scene: Scene3D, node: int32): int32 {
 	for (let k = 0; k < count; k++) {
 		if (scene.follows[k].node == node) { return k; }
 	}
-	stop(`node ${node} is marked as following but has no follow link`);
+	console.log(`void3d: node ${node} is marked as following but has no follow link`);
+	unreachable;
 }
 
 // True when `row`'s world is computed from `node`'s: `node` is `row` or above it, or above a
@@ -83,7 +83,8 @@ export function setFollow(scene: Scene3D, id: NodeId3D, target: NodeId3D | null)
 		scene.requireOwn(target, "setFollow");
 		const followed: int32 = scene.liveRow(target, "setFollow");
 		if (dependsOn(scene, followed, row)) {
-			stop("setFollow asked a node to follow itself or a node placed by it");
+			console.log("void3d: setFollow asked a node to follow itself or a node placed by it");
+			unreachable;
 		}
 		scene.follows.push({ node: row, target: followed, pass: 0, visiting: false });
 		scene.flags[row] = scene.flags[row].incl(NodeFlag.Follows);
