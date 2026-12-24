@@ -38,9 +38,11 @@ export struct ScreenEffect {
 	params: Vec<float32>;
 }
 
-// The renderer's own passes among an app's effects, drawn where the list has them and only while
-// setOutlineBlend or setBloom asks for them. Without a place in the list the outline is drawn after
-// every effect and the Overlay phase, and the bloom after every effect of its step.
+// The renderer's own full-frame passes among an app's effects, in the list's order as Heaps' effects
+// are, and drawn only while setOutlineBlend or setBloom asks for them. Without a place in the list the
+// line drawing comes last, over the Overlay phase too (docs/forwardOutline.md), and the bloom after
+// every effect of its step.
+// PENDING3D: bloom-mixes-where-it-stands
 const OUTLINE_PROGRAM: int32 = -2;
 const BLOOM_PROGRAM: int32 = -3;
 export const OUTLINE_EFFECT: ScreenEffect =
@@ -112,9 +114,9 @@ export function keptColors(this frame: FrameColours): Vec<ColorAttachment> {
 
 export function drawEffect(
 	program: int32, params: Readonly<Span<float32>>, frame: FrameColours, triangle: uint32,
-	sampler: uint32, depthView: uint32,
+	sampler: uint32, depthView: uint32, name: string,
 ): void {
-	beginPass(frame.nextColors(), NO_DEPTH, "app effect");
+	beginPass(frame.nextColors(), NO_DEPTH, name);
 	applyPipeline(pipelineFor(devicePipelines(), program, programLayout(program), false,
 		screenState(), layoutOf(frame.colors, NO_DEPTH)));
 	frame.bindings[BINDING_VERTEX_BUFFER] = triangle;

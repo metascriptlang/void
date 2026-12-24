@@ -116,11 +116,13 @@ const STAGES: Vec<Stage> = [
 	{ effects: [], fxaa: false, outline: false, object: "red", edge: "" },
 ];
 const PAINT_LIT: ScreenEffect = { ...PAINT, step: EffectStep.BeforeToneMap };
-// Drawn with bloom: what is painted after it leaves the glow of the red below.
+// Drawn with bloom: what is painted after it leaves the glow of the red below, and what turns the
+// colours after it turns the glow too.
 const BLOOM_STAGES: Vec<Stage> = [
 	{ effects: [PAINT_LIT], fxaa: false, outline: false, object: "cyan", edge: "cyan" },
 	{ effects: [PAINT_LIT, BLOOM_EFFECT], fxaa: true, outline: false, object: "cyan", edge: "cyan" },
 	{ effects: [BLOOM_EFFECT, PAINT_LIT], fxaa: false, outline: false, object: "cyan", edge: "red" },
+	{ effects: [BLOOM_EFFECT, BEFORE], fxaa: false, outline: false, object: "green", edge: "green" },
 ];
 const hdr: boolean = voidCaptureEnvInt("VOID_EFFECTS_HDR", 0) != 0;
 const stages: Vec<Stage> = hdr ? [...STAGES, ...BLOOM_STAGES] : STAGES;

@@ -145,7 +145,7 @@ function drawEffects(
 			continue;
 		}
 		drawEffect(renderer.effects[i].program, renderer.effects[i].params, frame,
-			screenTriangle(renderer), renderer.linearSampler.asHandle(), depthView);
+			screenTriangle(renderer), renderer.linearSampler.asHandle(), depthView, renderer.effectNames[i]);
 	}
 }
 
