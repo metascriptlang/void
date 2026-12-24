@@ -185,13 +185,13 @@ test "a mirrored model keeps its place and faces out" {
 	assert Math.abs(volumeOf(corners) - 0.000001 / 3.0) < 0.00000001;
 }
 
-// Three models of one shape under a group with `thresholds`.
+// Three models of one shape under a group with `thresholds`, the lowest hidden.
 function grouped(thresholds: string): ModelRead {
 	const models = `NodeAttribute: 5, "NodeAttribute::levels", "LodGroup" { Properties70: { ${thresholds} } }
 	Model: 1, "Model::levels", "LodGroup" { }
 	Model: 2, "Model::high", "Mesh" { Properties70: { ${vector("Lcl Translation", 3.0, 0.0, 0.0)} } }
 	Model: 3, "Model::middle", "Mesh" { Properties70: { ${vector("Lcl Translation", 3.0, 0.0, 0.0)} } }
-	Model: 4, "Model::low", "Mesh" { }`;
+	Model: 4, "Model::low", "Mesh" { Properties70: { P: "Visibility", "Visibility", "", "A",0 } }`;
 	return opened(ascii("", models, 'C: "OO",1,0\nC: "OO",5,1\nC: "OO",2,1\nC: "OO",3,1\nC: "OO",4,1\n' +
 		'C: "OO",10,2\nC: "OO",10,3\nC: "OO",10,4'));
 }
@@ -210,12 +210,24 @@ test "a group's children are levels of the first, changing at its percentages or
 			assert node.name == "high" && levels.nodes.length == 2 && levels.hiddenBelow == 0.0;
 			assert data.nodes[levels.nodes[0]].name == "middle" && data.nodes[levels.nodes[1]].name == "low";
 			assert Math.abs(levels.thresholds[0] - (thresholds == percent ? 0.44 : 0.5)) < 0.000001;
-			assert Math.abs(levels.thresholds[1] - (thresholds == percent ? 0.23 : 0.25)) < 0.000001;
+			assert Math.abs(levels.thresholds[1] - (thresholds == percent ? 0.23 : 0.2)) < 0.000001;
+			assert data.nodes[levels.nodes[1]].mesh >= 0;
 		}
 		assert leveled == 1;
 		const distances: boolean = thresholds != percent && thresholds != "";
 		assert model.leftOut.includes("the distances its levels of detail change at") == distances;
 	}
+}
+
+test "a hidden model is left out, unless its name makes it a level of one beside it" {
+	const hidden = 'Properties70: { P: "Visibility", "Visibility", "", "A",0 }';
+	const models = `Model: 1, "Model::rock_LOD0", "Mesh" { }
+	Model: 2, "Model::rock_LOD1", "Mesh" { ${hidden} }
+	Model: 3, "Model::sign_LOD1", "Mesh" { ${hidden} }`;
+	const model = opened(ascii("", models,
+		'C: "OO",1,0\nC: "OO",2,0\nC: "OO",3,0\nC: "OO",10,1\nC: "OO",10,2\nC: "OO",10,3'));
+	assert model.leftOut.includes('the hidden mesh "sign_LOD1"');
+	assert !model.leftOut.includes('the hidden mesh "rock_LOD1"');
 }
 
 test "a left-handed scene is turned right-handed, facing out" {

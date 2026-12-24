@@ -3,6 +3,7 @@
 // two differ and ufbx follows the format; each file says which.
 
 import { GltfImages, GltfMaterialImport } from "./gltf";
+import { namedLevels } from "./gltfLevels";
 import { childOf } from "./fbxNodes";
 import { FbxObject, FbxScene, readFbxScene, realProperty, realsIn, wholeProperty } from "./fbxScene";
 import { FbxCluster, FbxGeometry, geometryOf, shapeOf, skinOf } from "./fbxMesh";
@@ -275,6 +276,10 @@ function noteAttribute(build: FbxBuild, object: FbxObject): void {
 	else if (object.kind == "Deformer" && object.subtype == "VertexCacheDeformer") { build.document.leaveOut("vertex caches"); }
 }
 
+function isLodGroup(object: FbxObject): boolean {
+	return object.kind == "NodeAttribute" && object.subtype == "LodGroup";
+}
+
 // ufbx.h ufbx_lod_group: a group's children are its levels in order, with a threshold between two, a
 // percentage of the screen or a distance.
 function addLevels(build: FbxBuild, model: FbxModel): void {
@@ -282,7 +287,7 @@ function addLevels(build: FbxBuild, model: FbxModel): void {
 	if (model.children.length < 2) { return; }
 	for (const link of scene.objects[model.object].sources) {
 		const group = scene.objects[link.object];
-		if (group.kind != "NodeAttribute" || group.subtype != "LodGroup") { continue; }
+		if (!isLodGroup(group)) { continue; }
 		const finest = build.document.nodes[build.models[model.children[0]].inner];
 		let shares: Vec<float64> = [];
 		for (let level = 1; level < (model.children.length as int32); level++) {
@@ -301,9 +306,26 @@ function addLevels(build: FbxBuild, model: FbxModel): void {
 	}
 }
 
-function addModel(bytes: Readonly<Span<uint8>>, build: FbxBuild, model: FbxModel): Result<void, string> {
+// By model, whether it is a level of detail, which an artist hides to see another and the reader
+// draws all the same.
+function levelsAmong(scene: FbxScene, models: readonly FbxModel[]): boolean[] {
+	const leveled: boolean[] = new Array(models.length);
+	let names: Vec<string> = [];
+	for (const model of models) { names.push(scene.objects[model.object].name); }
+	for (const model of models) {
+		if (scene.objects[model.object].sources.some((link) => isLodGroup(scene.objects[link.object]))) {
+			for (const child of model.children) { leveled[child] = true; }
+		}
+		for (const group of namedLevels(model.children, names)) {
+			for (const level of [group.finest, ...group.lower]) { leveled[level] = true; }
+		}
+	}
+	return leveled;
+}
+
+function addModel(bytes: Readonly<Span<uint8>>, build: FbxBuild, model: FbxModel, isLevel: boolean): Result<void, string> {
 	const object = build.scene.objects[model.object];
-	const hidden = realProperty(build.scene, object, "Visibility", 1.0) == 0.0;
+	const hidden = !isLevel && realProperty(build.scene, object, "Visibility", 1.0) == 0.0;
 	for (const link of object.sources) {
 		const source = build.scene.objects[link.object];
 		if (source.kind != "Geometry" || source.subtype != "Mesh") { continue; }
@@ -326,9 +348,10 @@ function readModel(bytes: Readonly<Span<uint8>>, document: ModelDocument): Resul
 	};
 	for (let at = 0; at < (models.length as int32); at++) { build.modelOf.set(models[at].object, at); }
 	for (const object of scene.objects) { noteAttribute(build, object); }
-	for (const model of models) {
-		const _added = try addModel(bytes, build, model);
-		addLevels(build, model);
+	const leveled = levelsAmong(scene, models);
+	for (let at = 0; at < (models.length as int32); at++) {
+		const _added = try addModel(bytes, build, models[at], leveled[at]);
+		addLevels(build, models[at]);
 		if (!document.ok()) { return Result.ok(null); }
 	}
 	addClips(document, stacks, models, build.morphs);
