@@ -59,15 +59,39 @@ export function flushTargets(): void {
 	ctx.targetsFlushed = true;
 }
 
+function requirePrepared(ctx: DrawContext2D, call: string): void {
+	if (ctx.prepared) { return; }
+	console.log(`void2d: ${call} context ${ctx.id} with no prepared frame`);
+	unreachable;
+}
+
+function requireNoPass(ctx: DrawContext2D, call: string): void {
+	if (passState() == PassState.None) { return; }
+	console.log(`void2d: ${call} context ${ctx.id} with a pass already open`);
+	unreachable;
+}
+
+function requireThisFrame(ctx: DrawContext2D, call: string): void {
+	if (ctx.preparedFrame == frameIndex()) { return; }
+	console.log(`void2d: ${call} context ${ctx.id} after its prepared frame expired`);
+	unreachable;
+}
+
+function requirePreparedSize(ctx: DrawContext2D, call: string, w: int32, h: int32): void {
+	if (!(ctx.frameDpi > 0.0) || !Number.isFinite(ctx.frameDpi) ||
+		ctx.fbW != (w as float32) / ctx.frameDpi || ctx.fbH != (h as float32) / ctx.frameDpi) {
+		console.log(`void2d: ${call} ${w}x${h} does not match prepared ` +
+			`${ctx.fbW}x${ctx.fbH} at DPI ${ctx.frameDpi}`);
+		unreachable;
+	}
+}
+
 export function prepare(this ctx: DrawContext2D): void {
 	if (ctx.prepared) {
 		console.log(`void2d: prepare context ${ctx.id} again before drawScreen`);
 		unreachable;
 	}
-	if (passState() != PassState.None) {
-		console.log(`void2d: prepare context ${ctx.id} with a pass already open`);
-		unreachable;
-	}
+	requireNoPass(ctx, "prepare");
 	useContext(ctx);
 	flushTargets();
 	ctx.screenCursor = 0;
@@ -79,10 +103,7 @@ export function prepare(this ctx: DrawContext2D): void {
 // Opens the screen pass over the prepared list, cleared to the colour its opening boxes would
 // cover it with; the first replay leaves them out if nothing else has drawn in the pass by then.
 export function beginScreen(this ctx: DrawContext2D, clear: Color, folds: boolean): void {
-	if (!ctx.prepared) {
-		console.log(`void2d: beginScreen context ${ctx.id} with no prepared frame`);
-		unreachable;
-	}
+	requirePrepared(ctx, "beginScreen");
 	const fill: OpeningFill = openingFill(
 		ctx.commands, folds ? ctx.commandTotal : 0, ctx.scopeValues, ctx.scopeTotal, ctx.uiInstances,
 		{ width: fbWidth(), height: fbHeight(), dpi: ctx.frameDpi }, clear,
@@ -93,27 +114,13 @@ export function beginScreen(this ctx: DrawContext2D, clear: Color, folds: boolea
 }
 
 function requireScreenDraw(ctx: DrawContext2D, call: string): void {
-	if (!ctx.prepared) {
-		console.log(`void2d: ${call} context ${ctx.id} with no prepared frame`);
-		unreachable;
-	}
+	requirePrepared(ctx, call);
 	if (passState() != PassState.Screen) {
 		console.log(`void2d: ${call} context ${ctx.id} outside a screen pass`);
 		unreachable;
 	}
-	if (ctx.preparedFrame != frameIndex()) {
-		console.log(`void2d: ${call} context ${ctx.id} after its prepared frame expired`);
-		unreachable;
-	}
-	const screenW: int32 = fbWidth();
-	const screenH: int32 = fbHeight();
-	if (!(ctx.frameDpi > 0.0) || !Number.isFinite(ctx.frameDpi) ||
-		ctx.fbW != (screenW as float32) / ctx.frameDpi ||
-		ctx.fbH != (screenH as float32) / ctx.frameDpi) {
-		console.log(`void2d: ${call} ${screenW}x${screenH} does not match prepared ` +
-			`${ctx.fbW}x${ctx.fbH} at DPI ${ctx.frameDpi}`);
-		unreachable;
-	}
+	requireThisFrame(ctx, call);
+	requirePreparedSize(ctx, call, fbWidth(), fbHeight());
 }
 
 export function drawScreen(this ctx: DrawContext2D): void {
@@ -136,19 +143,10 @@ export function drawScreenUntil(this ctx: DrawContext2D, boundary: int32): void 
 	ctx.screenCursor = boundary;
 }
 
-export function drawTarget(this ctx: DrawContext2D, target: RenderTarget, clear: Color): void {
-	if (!ctx.prepared) {
-		console.log(`void2d: drawTarget context ${ctx.id} with no prepared frame`);
-		unreachable;
-	}
-	if (passState() != PassState.None) {
-		console.log(`void2d: drawTarget context ${ctx.id} with a pass already open`);
-		unreachable;
-	}
-	if (ctx.preparedFrame != frameIndex()) {
-		console.log(`void2d: drawTarget context ${ctx.id} after its prepared frame expired`);
-		unreachable;
-	}
+function requireTargetDraw(ctx: DrawContext2D, target: RenderTarget): void {
+	requirePrepared(ctx, "drawTarget");
+	requireNoPass(ctx, "drawTarget");
+	requireThisFrame(ctx, "drawTarget");
 	if (ctx.screenCursor > 0) {
 		console.log(`void2d: drawTarget context ${ctx.id} after drawScreenUntil`);
 		unreachable;
@@ -164,13 +162,10 @@ export function drawTarget(this ctx: DrawContext2D, target: RenderTarget, clear:
 		console.log("void2d: drawTarget on a render target that was released");
 		unreachable;
 	}
-	if (!(ctx.frameDpi > 0.0) || !Number.isFinite(ctx.frameDpi) ||
-		ctx.fbW != (target.width as float32) / ctx.frameDpi ||
-		ctx.fbH != (target.height as float32) / ctx.frameDpi) {
-		console.log(`void2d: drawTarget ${target.width}x${target.height} does not match prepared ` +
-			`${ctx.fbW}x${ctx.fbH} at DPI ${ctx.frameDpi}`);
-		unreachable;
-	}
+	requirePreparedSize(ctx, "drawTarget", target.width, target.height);
+}
+
+function wantTargetPipelines(ctx: DrawContext2D): void {
 	for (let i: int32 = 0; i < ctx.commandTotal; i++) {
 		const base: int32 = i * COMMAND_FLOATS;
 		if ((ctx.commands[base + CMD_KIND] as int32) != (CommandKind.Draw as int32)) { continue; }
@@ -178,6 +173,11 @@ export function drawTarget(this ctx: DrawContext2D, target: RenderTarget, clear:
 		wantPipelineSlot(commandPipelineSlot(program, ctx.commands, base, 1));
 	}
 	wantJoinedSprites(ctx.commands, ctx.commandTotal, 1);
+}
+
+export function drawTarget(this ctx: DrawContext2D, target: RenderTarget, clear: Color): void {
+	requireTargetDraw(ctx, target);
+	wantTargetPipelines(ctx);
 	resolvePipelines();
 	ctx.prepared = false;
 	useContext(ctx);

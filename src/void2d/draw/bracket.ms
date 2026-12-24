@@ -40,12 +40,15 @@ export function begin2d(w: float32, h: float32, dpi: float32): void {
 	beginContext(w, h, dpi);
 }
 
+function requireConsumed(ctx: DrawContext2D, act: string): void {
+	if (!ctx.prepared) { return; }
+	console.log(`void2d: ${act} context ${ctx.id} before drawScreen consumed its prepared frame`);
+	unreachable;
+}
+
 export function openBracket(w: float32, h: float32, dpi: float32): void {
 	const ctx: DrawContext2D = currentContext();
-	if (ctx.prepared) {
-		console.log(`void2d: record context ${ctx.id} before drawScreen consumed its prepared frame`);
-		unreachable;
-	}
+	requireConsumed(ctx, "record");
 	void2dSetDpiScale(dpi);
 	when (voidProfiler) { profilerCollect(); }
 	void2dFrameBegin();
@@ -67,10 +70,7 @@ export function beginContext(w: float32, h: float32, dpi: float32): void {
 
 export function startContext(): void {
 	const ctx: DrawContext2D = currentContext();
-	if (ctx.prepared) {
-		console.log(`void2d: reset context ${ctx.id} before drawScreen consumed its prepared frame`);
-		unreachable;
-	}
+	requireConsumed(ctx, "reset");
 	resetContext();
 	ctx.runOpen = false;
 	ctx.runStart = 0;
