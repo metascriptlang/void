@@ -9,15 +9,7 @@ import {
 	IndirectBindings, MeshInput, MeshRange, cullKernel, cullPlanesOf, indirectKernel, meshInputOf,
 	scatterKernel,
 } from "../void3d/gpuCull";
-
-function perspective(): Mat4 {
-	return {
-		m11: 1.0, m12: 0.0, m13: 0.0, m14: 0.0,
-		m21: 0.0, m22: 1.0, m23: 0.0, m24: 0.0,
-		m31: 0.0, m32: 0.0, m33: -1.125, m34: -1.0,
-		m41: 0.0, m42: 0.0, m43: -1.125, m44: 0.0,
-	};
-}
+import { perspective } from "./frustumHelpers";
 
 function cube(): Bounds3D {
 	return Bounds3D.fromValues(-0.25, -0.25, -0.25, 0.5, 0.5, 0.5);

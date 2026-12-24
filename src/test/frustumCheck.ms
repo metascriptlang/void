@@ -10,6 +10,7 @@ import {
 	PassList, filterFrustum, sortBackToFront, sortByLayer,
 } from "../void3d/passList";
 import { collect } from "./drawHelpers";
+import { backToFront, perspective } from "./frustumHelpers";
 
 function cube(): Bounds3D {
 	return Bounds3D.fromValues(-0.25, -0.25, -0.25, 0.5, 0.5, 0.5);
@@ -17,15 +18,6 @@ function cube(): Bounds3D {
 
 function point(): Bounds3D {
 	return Bounds3D.fromPoints(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 0.0));
-}
-
-function perspective(): Mat4 {
-	return {
-		m11: 1.0, m12: 0.0, m13: 0.0, m14: 0.0,
-		m21: 0.0, m22: 1.0, m23: 0.0, m24: 0.0,
-		m31: 0.0, m32: 0.0, m33: -1.125, m34: -1.0,
-		m41: 0.0, m42: 0.0, m43: -1.125, m44: 0.0,
-	};
 }
 
 function item(mesh: int32, material: int32, x: float32, z: float32): DrawItem {
@@ -320,13 +312,6 @@ test "every list draws lower layers first; alpha goes back to front inside a lay
 
 function ordered(base: DrawItem, order: int32): DrawItem {
 	return { ...base, order: order };
-}
-
-function backToFront(): Vec<float32> {
-	return [
-		1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
-		0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
-	];
 }
 
 test "a lower render order draws first in every list, after the layer and before the depth" {

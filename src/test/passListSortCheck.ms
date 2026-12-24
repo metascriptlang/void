@@ -18,6 +18,7 @@ import { ItemCulls, writeItemCull } from "../void3d/itemCull";
 import { Stencil } from "../gpu/state";
 import { collect } from "./drawHelpers";
 import { sameElements as same } from "./helpers";
+import { backToFront as farToNear } from "./frustumHelpers";
 
 const NONE: TextureId = { store: 0, index: 0, generation: 0 };
 
@@ -258,10 +259,6 @@ function insertionOracle(items: Vec<DrawItem>, table: Vec<Material>): Vec<int32>
 		depths[j + 1] = depth;
 	}
 	return out;
-}
-
-function farToNear(): Vec<float32> {
-	return [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 }
 
 test "back to front gives the insertion order, ties and layers included, over 3000 items" {

@@ -10,6 +10,7 @@ import {
 } from "../void3d/plane";
 import { Ray } from "../void3d/ray";
 import { Sphere3D } from "../void3d/sphere";
+import { perspective } from "./frustumHelpers";
 
 function near(a: float64, b: float64): boolean { return Math.abs(a - b) < 0.00001; }
 
@@ -50,15 +51,6 @@ function hit(b: OrientedBounds3D, origin: Vec3, direction: Vec3): float64 {
 	const distance = b.rayIntersection(ray);
 	if (!distance.ok) { unreachable; }
 	return distance.value;
-}
-
-function perspective(): Mat4 {
-	return {
-		m11: 1.0, m12: 0.0, m13: 0.0, m14: 0.0,
-		m21: 0.0, m22: 1.0, m23: 0.0, m24: 0.0,
-		m31: 0.0, m32: 0.0, m33: -1.125, m34: -1.0,
-		m41: 0.0, m42: 0.0, m43: -1.125, m44: 0.0,
-	};
 }
 
 test "an oriented box from a matrix takes half the row lengths and the unit rows" {

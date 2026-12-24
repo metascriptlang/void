@@ -24,6 +24,7 @@ import { Bounds3D } from "../void3d/bounds";
 import { keptWorld } from "../void3d/itemCull";
 import { Camera3D, ProjectionKind } from "../void3d/camera";
 import { collect, contextOf } from "./drawHelpers";
+import { backToFront } from "./frustumHelpers";
 
 function meshAt(scene: Scene3D, context: DrawContext, mesh: int32, z: float32): NodeId3D {
 	const added: Result<NodeId3D, SceneError> = addMeshNode(
@@ -31,13 +32,6 @@ function meshAt(scene: Scene3D, context: DrawContext, mesh: int32, z: float32): 
 		context.meshAt(mesh), context.materialAt(0),
 	);
 	return added.ok ? added.value : NO_NODE_ID;
-}
-
-function backToFront(): Vec<float32> {
-	return [
-		1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
-		0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
-	];
 }
 
 function alphaMaterials(): Vec<Material> {
