@@ -2703,7 +2703,7 @@ export function recordShadowAt(
 // the spot count.
 export function litClusterOf(frag: Vec2f, position: Vec3f, b: LitBindings): Vec4i {
 	const cluster = fragmentClusterOf(frag, position, b.lightParams.clusterGrid,
-		b.lightParams.clusterFactors, b.lightParams.clusterView, b.lightParams.clusterScreen);
+		b.lightParams.clusterFactors, b.lightParams.clusterView);
 	return vec4i(textureLoad(b.clusterRecords, dataTexelOf(cluster), 0));
 }
 
@@ -2727,7 +2727,7 @@ export function litShapeOf(b: LitBindings, key: LitKey, light: int32): Vec4f {
 
 export function billboardClusterOf(frag: Vec2f, position: Vec3f, b: BillboardBindings): Vec4i {
 	const cluster = fragmentClusterOf(frag, position, b.lightParams.clusterGrid,
-		b.lightParams.clusterFactors, b.lightParams.clusterView, b.lightParams.clusterScreen);
+		b.lightParams.clusterFactors, b.lightParams.clusterView);
 	return vec4i(textureLoad(b.clusterRecords, dataTexelOf(cluster), 0));
 }
 

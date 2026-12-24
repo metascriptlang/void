@@ -4,7 +4,6 @@ import {
 	StoreAction,
 	endPass,
 	commit,
-	originTopLeft,
 	viewAlive,
 } from "../../gpu/door";
 import { Phase } from "../material";
@@ -204,7 +203,7 @@ export function prepareFrame(
 		const depth: RenderTarget = outline !== null ? outline.depth : renderer.depthTarget;
 		renderer.seen = {
 			view: depth.asTexture(),
-			camera: depthCamera(viewProjOf(camera), width, height, originTopLeft()),
+			camera: depthCamera(viewProjOf(camera), width, height),
 		};
 	}
 	closePrepare(renderer.core);

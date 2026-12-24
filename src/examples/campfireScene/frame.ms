@@ -102,7 +102,6 @@ function frameForward(share: FrameShare): Result<int32, CampfireError> {
 	keepShown(
 		resolved.value,
 		{ width: width, height: height, scale: 1, offsetX: 0.0, offsetY: 0.0 },
-		height,
 	);
 	finishFrame();
 	return Result.ok(rendered.value);
@@ -147,7 +146,7 @@ function framePixelArt(share: FrameShare): Result<int32, CampfireError> {
 		const why = rendered.error.toString();
 		return Result.err(refused(CampfireError.PixelArtFrameRefused, "the frame", why));
 	}
-	keepShown(resolved.value, viewed.value, height);
+	keepShown(resolved.value, viewed.value);
 	finishFrame();
 	return Result.ok(rendered.value);
 }

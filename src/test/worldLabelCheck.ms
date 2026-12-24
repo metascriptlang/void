@@ -135,31 +135,17 @@ test "a label's target only grows: a smaller text keeps the capacity, a larger o
 }
 
 test "the sub-rect's uv is the used share of the capacity, from the target's top left" {
-	const whole: LabelUv = LabelUv.uvOfSubRect(40, 20, 40, 20, true);
-	assert whole.scaleU == 1.0 && whole.scaleV == 1.0 && whole.offsetV == 0.0;
-	const topLeft: LabelUv = LabelUv.uvOfSubRect(20, 10, 40, 40, true);
-	assert topLeft.scaleU == 0.5 && topLeft.scaleV == 0.25 && topLeft.offsetV == 0.0;
-	const bottomLeft: LabelUv = LabelUv.uvOfSubRect(20, 10, 40, 40, false);
-	assert bottomLeft.scaleU == 0.5 && bottomLeft.scaleV == 0.25 && bottomLeft.offsetV == 0.75;
-	const whole2: LabelUv = LabelUv.uvOfSubRect(40, 20, 40, 20, false);
-	assert whole2.scaleV == 1.0 && whole2.offsetV == 0.0;
+	const whole: LabelUv = LabelUv.uvOfSubRect(40, 20, 40, 20);
+	assert whole.scaleU == 1.0 && whole.scaleV == 1.0;
+	const part: LabelUv = LabelUv.uvOfSubRect(20, 10, 40, 40);
+	assert part.scaleU == 0.5 && part.scaleV == 0.25;
 }
 
 test "the moved quad shows the target's top rows and left columns and no others" {
-	for (const topLeft of [true, false]) {
-		const data: MeshData = quadOf(ANCHOR_CENTER, !topLeft);
-		const uv: LabelUv = LabelUv.uvOfSubRect(20, 10, 40, 40, topLeft);
-		const bottom: float32 = vOf(data, 0) * uv.scaleV + uv.offsetV;
-		const top: float32 = vOf(data, 2) * uv.scaleV + uv.offsetV;
-		const left: float32 = uOf(data, 0) * uv.scaleU;
-		const right: float32 = uOf(data, 2) * uv.scaleU;
-		assert left == 0.0 && right == 0.5;
-		if (topLeft) {
-			assert top == 0.0 && bottom == 0.25;
-		} else {
-			assert top == 1.0 && bottom == 0.75;
-		}
-	}
+	const data: MeshData = quadOf(ANCHOR_CENTER, false);
+	const uv: LabelUv = LabelUv.uvOfSubRect(20, 10, 40, 40);
+	assert uOf(data, 0) * uv.scaleU == 0.0 && uOf(data, 2) * uv.scaleU == 0.5;
+	assert vOf(data, 2) * uv.scaleV == 0.0 && vOf(data, 0) * uv.scaleV == 0.25;
 }
 
 function labelLanes(uv: LabelUv, tint: Rgba): Vec<float32> {
@@ -174,15 +160,15 @@ function labelLanes(uv: LabelUv, tint: Rgba): Vec<float32> {
 test "a label's block holds the tint, the sub-rect's uv and the identity back uv, the rest zero" {
 	const white: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 	const tint: Rgba = { red: 0.2, green: 0.4, blue: 0.6, alpha: 0.8 };
-	const still: LabelUv = { scaleU: 1.0, scaleV: 1.0, offsetV: 0.0 };
-	const used: LabelUv = LabelUv.uvOfSubRect(20, 10, 40, 40, false);
+	const still: LabelUv = { scaleU: 1.0, scaleV: 1.0 };
+	const used: LabelUv = LabelUv.uvOfSubRect(20, 10, 40, 40);
 	assert sameLanes(labelLanes(still, white), [
 		0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1,
 		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 		0, 0, 0, 0,
 	]);
 	assert sameLanes(labelLanes(used, tint), [
-		0, 0, 0, 0, 0.2, 0.4, 0.6, 0.8, 0.5, 0, 0, 0.25, 0, 0.75, 0, 0, 1, 0, 0, 1,
+		0, 0, 0, 0, 0.2, 0.4, 0.6, 0.8, 0.5, 0, 0, 0.25, 0, 0, 0, 0, 1, 0, 0, 1,
 		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 		0, 0, 0, 0,
 	]);
@@ -193,7 +179,7 @@ function labelMaterial(block: TypedBlock<MovingUnlitMaterialParams>, pass: Rende
 }
 
 function labelBlock(context: DrawContext): TypedBlock<MovingUnlitMaterialParams> {
-	const uv: LabelUv = { scaleU: 1.0, scaleV: 1.0, offsetV: 0.0 };
+	const uv: LabelUv = { scaleU: 1.0, scaleV: 1.0 };
 	const reserved: Result<TypedBlock<MovingUnlitMaterialParams>, UniformError> =
 		reserveContextBlock<MovingUnlitMaterialParams>(context, MATERIAL_UNIFORM_SLOT);
 	if (!reserved.ok) { unreachable; }

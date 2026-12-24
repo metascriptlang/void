@@ -87,8 +87,7 @@ struct GlassRay {
 	travelled: float32;
 }
 
-// getVolumeTransmissionRay, then where its end shows on screen, counted from this fragment so that
-// it holds whichever way the target's rows run (clusterScreen.x is 1 where they run up).
+// getVolumeTransmissionRay, then where its end shows on screen, counted from this fragment.
 function glassRay(
 	s: PhysicalSurface, input: PhysicalFragmentInput, b: LitBindings, thickness: float32,
 	ior: float32,
@@ -100,8 +99,7 @@ function glassRay(
 	const there = vec2f(dot(input.clipX, to), dot(input.clipY, to)) / dot(input.clipW, to);
 	const full = textureDimensions(b.specularTexture, 0);
 	const at = input.fragCoord.xy / vec2f(full.x as float32, full.y as float32);
-	const up: float32 = b.lightParams.clusterScreen.x > 0.5 ? 0.5 : -0.5;
-	return { uv: at + (there - here) * vec2f(0.5, up), travelled: length(ray) };
+	return { uv: at + (there - here) * vec2f(0.5, -0.5), travelled: length(ray) };
 }
 
 // getIBLVolumeRefraction. Dispersion reads the scene once per primary, each bent by its own index.

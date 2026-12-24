@@ -89,7 +89,6 @@ function fixture(): Fixture {
 	const camera: PointerCamera = {
 		view: resolved.value,
 		blit: { width: 320, height: 240, scale: 2, offsetX: 0.0, offsetY: 0.0 },
-		originTopLeft: true,
 		width: 640.0,
 		height: 480.0,
 	};
@@ -112,7 +111,7 @@ function fixture(): Fixture {
 
 function pixelOf(fixture: Fixture, x: float32): Vec3 {
 	const camera = fixture.camera;
-	return camera.view.project(vec3(x, 0.5, 0.0), camera.blit, camera.originTopLeft);
+	return camera.view.project(vec3(x, 0.5, 0.0), camera.blit);
 }
 
 function input(

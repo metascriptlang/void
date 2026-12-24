@@ -13,7 +13,7 @@ export function project(
 	this view: CameraView,
 	point: Vec3,
 	blit: LowResView,
-	originTopLeft: boolean,
+	originTopLeft: boolean = true,
 ): Vec3 {
 	const clip: Vec4 = pointAt(point) * view.viewProj;
 	const inverseW: float32 = 1.0 / clip.w;
@@ -32,7 +32,7 @@ export function rayFromScreen(
 	framebufferX: float32,
 	framebufferY: float32,
 	blit: LowResView,
-	originTopLeft: boolean,
+	originTopLeft: boolean = true,
 ): Ray {
 	const texel: ViewPoint = blit.texelAt(framebufferX, framebufferY);
 	const ndc: ViewPoint = ndcOf(texel, view.texelWidth, view.texelHeight, originTopLeft);
@@ -69,9 +69,7 @@ export function supportsScreenRays(this inverseViewProj: Mat4): boolean {
 }
 
 // Normalized device coordinates of a continuous low-res texel coordinate, and back. The texel
-// coordinate is in the target's row order, which is the framebuffer's: row 0 is the top on D3D11
-// and Metal and the bottom on GL (gpu3d `originTopLeft`), so this is the flag the blit already
-// takes.
+// coordinate is in the target's row order, which is the framebuffer's.
 function ndcOf(texel: ViewPoint, width: int32, height: int32, originTopLeft: boolean): ViewPoint {
 	const across: float32 = texel.x * 2.0 / (width as float32) - 1.0;
 	const down: float32 = texel.y * 2.0 / (height as float32);

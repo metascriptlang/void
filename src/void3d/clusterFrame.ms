@@ -252,25 +252,23 @@ function renumberRecordId(frame: ClusterFrame, block: Span<float32>, at: int32, 
 
 // The frame's assignment of `lights` (collectLights' span) to `view`'s clusters, with the light
 // block's cluster fields written into `block`. A frame with no positioned light needs no view: its
-// one cluster lists nothing. `rowsFromBottom` is the backend's (door.ms originTopLeft negated).
+// one cluster lists nothing.
 export function assignFrame(
 	this frame: ClusterFrame,
 	lights: Readonly<Span<float32>>,
 	view: CameraView | null,
-	rowsFromBottom: boolean,
 	block: Span<float32>,
 ): Result<ClusterAssignment, ClusterFrameError> {
 	if (frame.closed) { stopOnClosed("assignFrame"); }
 	const counted: Result<int32, ClusterFrameError> = recordCountOf(lights);
 	if (!counted.ok) { return Result.err(counted.error); }
 	const count: int32 = counted.value;
-	const bottom: float32 = rowsFromBottom ? 1.0 : 0.0;
 	if (count == 0) {
 		frame.keptRecords.shrink(0);
 		writeQuad(block, LIGHT_CLUSTER_GRID, 1.0, 1.0, 1.0, EMPTY_GRID_SLICES_LINEARLY);
 		writeQuad(block, LIGHT_CLUSTER_FACTORS, 0.0, 0.0, 0.0, 0.0);
 		writeQuad(block, LIGHT_CLUSTER_VIEW, 0.0, 0.0, 0.0, 0.0);
-		writeQuad(block, LIGHT_CLUSTER_SCREEN, bottom, (view === null ? 0 : view.texelHeight) as float32, 0.0, 0.0);
+		writeQuad(block, LIGHT_CLUSTER_SCREEN, 0.0, (view === null ? 0 : view.texelHeight) as float32, 0.0, 0.0);
 		return Result.ok(emptyAssignment());
 	}
 	if (view === null) { return Result.err(ClusterFrameError.NoView); }
@@ -292,7 +290,7 @@ export function assignFrame(
 	writeQuad(block, LIGHT_CLUSTER_GRID, grid.x, grid.y, grid.z, grid.w);
 	writeQuad(block, LIGHT_CLUSTER_FACTORS, factors.x, factors.y, factors.z, factors.w);
 	writeQuad(block, LIGHT_CLUSTER_VIEW, forward.x, forward.y, forward.z, -forward.dot(view.eye));
-	writeQuad(block, LIGHT_CLUSTER_SCREEN, bottom, view.texelHeight as float32,
+	writeQuad(block, LIGHT_CLUSTER_SCREEN, 0.0, view.texelHeight as float32,
 		(frame.keptRecords.length as int32) as float32, 0.0);
 	return Result.ok(assignment);
 }

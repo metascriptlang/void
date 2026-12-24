@@ -144,12 +144,12 @@ test "the record texture starts at the first record, past the header" {
 test "a frame with no record needs no view and lists one empty cluster" {
 	const frame: ClusterFrame = ClusterFrame.create(ClusterConfig.defaults());
 	let block: Vec<float32> = headerOnly();
-	const assigned = assignFrame(frame, block, null, true, block);
+	const assigned = assignFrame(frame, block, null, block);
 	assert assigned.ok;
 	if (!assigned.ok) { return; }
 	assert assigned.value.counts.length == 1 && assigned.value.lightIndices.length == 0;
 	assert block[LIGHT_CLUSTER_GRID] == 1.0 && block[LIGHT_CLUSTER_GRID + 3] == 1.0;
-	assert block[LIGHT_CLUSTER_SCREEN] == 1.0 && block[LIGHT_CLUSTER_SCREEN + 2] == 0.0;
+	assert block[LIGHT_CLUSTER_SCREEN + 2] == 0.0;
 	const g: int32 = LIGHT_CLUSTER_GRID;
 	const f: int32 = LIGHT_CLUSTER_FACTORS;
 	assert clusterIndexOf(vec2f(5.0, 7.0), 0.0,
@@ -160,7 +160,7 @@ test "a frame with no record needs no view and lists one empty cluster" {
 test "a frame with records and no view is refused" {
 	const frame: ClusterFrame = ClusterFrame.create(ClusterConfig.defaults());
 	let block: Vec<float32> = headerOnly();
-	const refused = assignFrame(frame, lightsOf(), null, false, block);
+	const refused = assignFrame(frame, lightsOf(), null, block);
 	assert !refused.ok && refused.error == ClusterFrameError.NoView;
 }
 
@@ -170,14 +170,13 @@ test "the block carries the view's depth plane, its screen and its projection ki
 		const view: CameraView = viewOf(orthographic, 0.5);
 		let block: Vec<float32> = headerOnly();
 		const assigned: Result<ClusterAssignment, ClusterFrameError> =
-			assignFrame(frame, lightsOf(), view, false, block);
+			assignFrame(frame, lightsOf(), view, block);
 		assert assigned.ok;
 		assert block[LIGHT_CLUSTER_GRID + 3] == (orthographic ? 1.0 : 0.0);
 		const forward: Vec3 = view.basis.forward;
 		assert near(vec3(block[LIGHT_CLUSTER_VIEW], block[LIGHT_CLUSTER_VIEW + 1],
 			block[LIGHT_CLUSTER_VIEW + 2]), forward);
 		assert approx(block[LIGHT_CLUSTER_VIEW + 3], -forward.dot(view.eye));
-		assert block[LIGHT_CLUSTER_SCREEN] == 0.0;
 		assert block[LIGHT_CLUSTER_SCREEN + 1] == HEIGHT as float32;
 		assert block[LIGHT_CLUSTER_SCREEN + 2] == 2.0;
 	}
@@ -245,12 +244,12 @@ test "a frame after the depth range settled grows none of the frame's scratch" {
 	const frame: ClusterFrame = ClusterFrame.create(ClusterConfig.defaults());
 	const view: CameraView = viewOf(false, 0.5);
 	let block: Vec<float32> = headerOnly();
-	assert assignFrame(frame, lightsOf(), view, false, block).ok;
-	const first = assignFrame(frame, lightsOf(), view, false, block);
+	assert assignFrame(frame, lightsOf(), view, block).ok;
+	const first = assignFrame(frame, lightsOf(), view, block);
 	assert first.ok;
 	const clusters: int32 = frame.scratch.known.length as int32;
 	const pairs: int32 = frame.scratch.pairClusters.length as int32;
-	const second = assignFrame(frame, lightsOf(), view, false, block);
+	const second = assignFrame(frame, lightsOf(), view, block);
 	assert second.ok;
 	if (!first.ok || !second.ok) { return; }
 	assert frame.scratch.known.length == clusters && frame.scratch.pairClusters.length == pairs;
@@ -312,7 +311,7 @@ test "the records kept are the ones the clusters list, each cluster listing the 
 	block[LIGHT_SPOT_CASTERS] = (listed + 1) as float32;
 	block[LIGHT_CUBE_CASTERS] = (unlisted + 1) as float32;
 	block[LIGHT_COOKIE] = (listed + 1) as float32;
-	const assigned = assignFrame(frame, lights, view, false, block);
+	const assigned = assignFrame(frame, lights, view, block);
 	assert assigned.ok;
 	if (!assigned.ok) { return; }
 	const got: ClusterAssignment = assigned.value;

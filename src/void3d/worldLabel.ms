@@ -2,7 +2,7 @@ import {
 	Vec3, Mat4, Quat, vec3, quatOfRotation, composeTransform, identityQuat,
 } from "../math/math3d";
 import { RenderState, BlendMode, FilterMode, Wrap } from "../gpu/state";
-import { PixelFormat, contextGeneration, originTopLeft } from "../gpu/door";
+import { PixelFormat, contextGeneration } from "../gpu/door";
 import { RenderTarget } from "../gpu/target";
 import { Scene2D, NodeRef } from "../void2d/node";
 import "../void2d/scene";
@@ -94,7 +94,6 @@ export function grown(have: int32, need: int32): int32 {
 export struct LabelUv {
 	scaleU: float32;
 	scaleV: float32;
-	offsetV: float32;
 }
 
 export function uvOfSubRect(
@@ -103,12 +102,10 @@ export function uvOfSubRect(
 	height: int32,
 	capacityWidth: int32,
 	capacityHeight: int32,
-	topLeft: boolean,
 ): LabelUv {
-	const scaleV: float32 = (height as float32) / (capacityHeight as float32);
 	return {
-		scaleU: (width as float32) / (capacityWidth as float32), scaleV: scaleV,
-		offsetV: topLeft ? 0.0 : 1.0 - scaleV,
+		scaleU: (width as float32) / (capacityWidth as float32),
+		scaleV: (height as float32) / (capacityHeight as float32),
 	};
 }
 
@@ -117,7 +114,7 @@ export function labelParams(uv: LabelUv, tint: Rgba): MovingUnlitMaterialParams 
 		material: { x: 0.0, y: 0.0, z: 0.0, w: 0.0 },
 		materialColor: { x: tint.red, y: tint.green, z: tint.blue, w: tint.alpha },
 		uvMatrix: { x: uv.scaleU, y: 0.0, z: 0.0, w: uv.scaleV },
-		uvMotion: { x: 0.0, y: uv.offsetV, z: 0.0, w: 0.0 },
+		uvMotion: { x: 0.0, y: 0.0, z: 0.0, w: 0.0 },
 		backUvMatrix: { x: 1.0, y: 0.0, z: 0.0, w: 1.0 },
 		backUvOffset: { x: 0.0, y: 0.0, z: 0.0, w: 0.0 },
 		dissolve: { x: 0.0, y: 0.0, z: 0.0, w: 0.0 },
@@ -129,7 +126,7 @@ export function labelKey(): ProgramKey {
 	return ProgramKey.of(Program.UnlitTextured).withPremultiplied().withUvTransform();
 }
 
-export function labelQuad(anchor: Anchor, flipV: boolean): Result<MeshData, MeshError> {
+export function labelQuad(anchor: Anchor, flipV: boolean = false): Result<MeshData, MeshError> {
 	let data: MeshData = MeshData.withUvs();
 	const left: float32 = -0.5 - anchor.x;
 	const right: float32 = 0.5 - anchor.x;
@@ -210,7 +207,7 @@ export function create(
 		ui.close();
 		return Result.err(WorldLabelError.Texture);
 	}
-	const shape: Result<MeshData, MeshError> = labelQuad(style.anchor, !originTopLeft());
+	const shape: Result<MeshData, MeshError> = labelQuad(style.anchor);
 	if (!shape.ok) { unreachable; }
 	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, shape.value);
 	if (!uploaded.ok) {
@@ -223,7 +220,7 @@ export function create(
 		dropMesh(context, ui, target, shown.value, uploaded.value);
 		return Result.err(WorldLabelError.Uniforms);
 	}
-	const uv: LabelUv = { scaleU: 1.0, scaleV: 1.0, offsetV: 0.0 };
+	const uv: LabelUv = { scaleU: 1.0, scaleV: 1.0 };
 	const written: Result<int32, UniformError> =
 		writeBlock(context, reserved.value, labelParams(uv, WHITE));
 	if (!written.ok) { stopOnFailedWrite("WorldLabel.create", written.error); }
@@ -270,7 +267,7 @@ export function redraw(this label: WorldLabel): void {
 	label.ui.drawTarget(label.target);
 	label.stale = label.ui.isDirty();
 	label.uv = LabelUv.uvOfSubRect(
-		label.width, label.height, label.target.width, label.target.height, originTopLeft(),
+		label.width, label.height, label.target.width, label.target.height,
 	);
 	label.writeParams();
 	if (label.posed) { label.place(); } else { label.fitQuad(); }

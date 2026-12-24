@@ -107,7 +107,6 @@ import {
 	destroyImage,
 	destroyView,
 	destroySampler,
-	originTopLeft,
 } from "../gpu/door";
 import { Blend, FilterMode, Wrap } from "../gpu/state";
 import { Environment, compute, isCurrent, specLevels } from "./environment";
@@ -994,7 +993,7 @@ export function beginFrame(
 	}
 	renderer.cookie = cookie;
 	const assigned: Result<ClusterAssignment, ClusterFrameError> = renderer.clusters.assignFrame(
-		lights, view, !originTopLeft(), renderer.lightValues);
+		lights, view, renderer.lightValues);
 	if (!assigned.ok) { return Result.err(RendererError.ClusterAssign); }
 	const lightsWritten: Result<int32, UniformError> =
 		writeUniforms(context, renderer.lightBlock, renderer.lightValues);

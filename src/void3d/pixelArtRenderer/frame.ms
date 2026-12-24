@@ -4,7 +4,6 @@ import {
 	StoreAction,
 	endPass,
 	commit,
-	originTopLeft,
 } from "../../gpu/door";
 import { Sampler, beginScreenPass } from "../../gpu/target";
 import { DrawContext, DrawItem, writeUniforms } from "../draw";
@@ -85,7 +84,7 @@ export function viewFor(
 		settings.resolutionDivisor,
 		settings.margin,
 	);
-	return Result.ok(view.withRemainder(remainderX, remainderY, originTopLeft()));
+	return Result.ok(view.withRemainder(remainderX, remainderY));
 }
 
 function adoptContext(renderer: PixelArtRenderer): void {

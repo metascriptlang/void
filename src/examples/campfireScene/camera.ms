@@ -1,4 +1,3 @@
-import { originTopLeft } from "../../gpu/door";
 import { LowResView } from "../../void3d/blit";
 import { Bounds3D } from "../../void3d/bounds";
 import { Vec3, vec3, identity } from "../../math/math3d";
@@ -22,7 +21,6 @@ let cameraSnap: boolean = true;
 let panTexelsPerFrame: float32 = 0.0;
 let shownView: CameraView = { viewProj: identity(), inverseViewProj: identity() };
 let shownBlit: LowResView = {};
-let shownHeight: int32 = 0;
 
 // For the M4 checks: whether the camera snaps to the texel grid, and how far it slides along its
 // right axis each frame, in low-res texels. The default is the pixel-perfect camera; the M2/M3
@@ -51,17 +49,9 @@ export function campfireCamera(texelWidth: int32, texelHeight: int32, frame: int
 	return camera;
 }
 
-export function keepShown(view: CameraView, blit: LowResView, framebufferHeight: int32): void {
+export function keepShown(view: CameraView, blit: LowResView): void {
 	shownView = view;
 	shownBlit = blit;
-	shownHeight = framebufferHeight;
-}
-
-// Host pixels count rows from the top (sokol_app events, Android MotionEvent); the blit's
-// framebuffer pixels count them from the bottom on GL.
-function flipRowIfGl(row: float32): float32 {
-	if (originTopLeft()) { return row; }
-	return (shownHeight as float32) - row;
 }
 
 // The host pixel under the centre of a mesh node's bounds in the last frame drawn.
@@ -76,12 +66,11 @@ export function campfirePixelOf(id: NodeId3D): Result<Vec3, PixelOfError> {
 	}
 	const box: Bounds3D = context.meshData[mesh].bounds;
 	const centre: Vec3 = box.center() * tree.worlds[id.index];
-	const pixel: Vec3 = shownView.project(centre, shownBlit, originTopLeft());
-	return Result.ok(vec3(pixel.x, flipRowIfGl(pixel.y), pixel.z));
+	const pixel: Vec3 = shownView.project(centre, shownBlit);
+	return Result.ok(pixel);
 }
 
 export function campfireTap(hostX: float32, hostY: float32): Result<PickHit, PickError> {
-	const ray: Ray =
-		shownView.rayFromScreen(hostX, flipRowIfGl(hostY), shownBlit, originTopLeft());
+	const ray: Ray = shownView.rayFromScreen(hostX, hostY, shownBlit);
 	return pickNearest(tree, ray);
 }

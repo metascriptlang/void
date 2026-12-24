@@ -3,7 +3,6 @@
 
 import { Vec3, vec3 } from "../../math/math3d";
 import { FilterMode, Wrap } from "../../gpu/state";
-import { originTopLeft } from "../../gpu/door";
 import {
 	MeshData, Rgba, Uv, addTexturedVertex, addTriangle, addTangents, addTexturedCube,
 } from "../../void3d/meshData";
@@ -99,7 +98,7 @@ export function boardMesh(): MeshId {
 
 // A unit quad facing +z, centred, with v flipped where a target's rows run bottom-up.
 export function cardQuad(): MeshId {
-	return mesh(made(labelQuad(ANCHOR_CENTER, !originTopLeft()), "the card's quad"));
+	return mesh(made(labelQuad(ANCHOR_CENTER), "the card's quad"));
 }
 
 export function cube(width: float32, height: float32, depth: float32): MeshId {

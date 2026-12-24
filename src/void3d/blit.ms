@@ -67,13 +67,12 @@ export function lowResView(
 // Applies the camera's snap remainder: the true camera position minus the snapped one, in
 // low-res texels along the camera's right and up axes, each in [0, 1). The image then shows
 // the scene as seen from the true position, so it moves opposite to the remainder: a fragment
-// samples `remainder` texels further right and up. Up is -y in top-left framebuffers (D3D11,
-// Metal) and +y in GL's bottom-left ones, so the caller says which (gpu3d originTopLeft).
+// samples `remainder` texels further right and up, which is -y in a framebuffer.
 export function withRemainder(
 	this view: LowResView,
 	remainderX: float32,
 	remainderY: float32,
-	originTopLeft: boolean,
+	originTopLeft: boolean = true,
 ): LowResView {
 	const scale: float32 = view.scale as float32;
 	const up: float32 = originTopLeft ? -remainderY * scale : remainderY * scale;

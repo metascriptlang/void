@@ -101,7 +101,7 @@ function frameOf(scene: Scene3D, view: CameraView | null, ref lights: Vec<float3
 	const frame: ClusterFrame = ClusterFrame.create(ClusterConfig.defaults());
 	let block: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 	for (let i = 0; i < LIGHT_UNIFORM_LENGTH; i++) { block[i] = lights[i]; }
-	const assigned = assignFrame(frame, lights, viewAt(), false, block);
+	const assigned = assignFrame(frame, lights, viewAt(), block);
 	if (!assigned.ok) { unreachable; }
 	let staged: RecordTexture = { width: 256, height: 0, floats: [] };
 	fillRecordTexture(staged, lights, LIGHT_UNIFORM_LENGTH, frame.keptRecords);

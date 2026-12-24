@@ -275,7 +275,7 @@ function rankedHits(
 	if (x < 0.0 || y < 0.0 || x > camera.width || y > camera.height) {
 		return Result.ok(move ranked);
 	}
-	const ray: Ray = camera.view.rayFromScreen(x, y, camera.blit, camera.originTopLeft);
+	const ray: Ray = camera.view.rayFromScreen(x, y, camera.blit);
 	const hits: Vec<PickHit> = try pickEachOn(scene, ray, DEFAULT_LAYERS);
 	let top: int32 = 0;
 	for (let i = 0; i < (hits.length as int32); i++) {

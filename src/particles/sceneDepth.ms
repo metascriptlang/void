@@ -13,8 +13,6 @@ export struct DepthCamera {
 	orthographic: boolean;
 	width: int32;
 	height: int32;
-	// Whether the buffer's first row is the top of the screen (door originTopLeft).
-	originTopLeft: boolean;
 }
 
 export struct SceneDepth {
@@ -28,16 +26,14 @@ export function noSceneDepth(): SceneDepth {
 	return {
 		view: 0,
 		camera: {
-			toClip: identity(), eye: zero, forward: zero, orthographic: false, width: 0, height: 0, originTopLeft: true,
+			toClip: identity(), eye: zero, forward: zero, orthographic: false, width: 0, height: 0,
 		},
 	};
 }
 
 // The camera of `viewProj`. A perspective one's eye is where w and both screen axes are 0 and it looks
 // where w grows; an orthographic one looks where depth grows, from its near plane's middle.
-export function depthCamera(
-	viewProj: Mat4, width: int32, height: int32, originTopLeft: boolean,
-): DepthCamera {
+export function depthCamera(viewProj: Mat4, width: int32, height: int32): DepthCamera {
 	const back: Mat4 = viewProj.inverse();
 	const orthographic: boolean = viewProj.m14 == 0.0 && viewProj.m24 == 0.0 && viewProj.m34 == 0.0;
 	const eye: Vec3 = orthographic
@@ -46,7 +42,7 @@ export function depthCamera(
 	const forward: Vec3 = orthographic
 		? vec3(viewProj.m13, viewProj.m23, viewProj.m33) : vec3(viewProj.m14, viewProj.m24, viewProj.m34);
 	return {
-		toClip: viewProj, eye, forward: forward.normalized(), orthographic, width, height, originTopLeft,
+		toClip: viewProj, eye, forward: forward.normalized(), orthographic, width, height,
 	};
 }
 

@@ -81,14 +81,12 @@ export function clusterDepthOf(position: Vec3f, view: Vec4f): float32 {
 	return dot(position, view.xyz) + view.w;
 }
 
-// The cluster of a fragment at `frag` pixels and world `position`. `screen` holds 1 when the
-// backend counts fragment rows from the bottom (GL), then the height in pixels. The textures are
-// read by the caller, as a shader helper takes no texture.
+// The cluster of a fragment at `frag` pixels and world `position`. The textures are read by the
+// caller, as a shader helper takes no texture.
 export function fragmentClusterOf(
-	frag: Vec2f, position: Vec3f, grid: Vec4f, factors: Vec4f, view: Vec4f, screen: Vec4f,
+	frag: Vec2f, position: Vec3f, grid: Vec4f, factors: Vec4f, view: Vec4f,
 ): int32 {
-	const row = screen.x > 0.5 ? screen.y - frag.y : frag.y;
-	return clusterIndexOf(vec2f(frag.x, row), clusterDepthOf(position, view), grid, factors);
+	return clusterIndexOf(frag, clusterDepthOf(position, view), grid, factors);
 }
 
 // The texel holding texel `texel` of light record `light`.

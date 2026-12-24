@@ -66,7 +66,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 	import { bitcastU32toF32 } from "../shader/std";
 	import {
 		PixelFormat, doorDestroyImage, doorDestroyView, doorMakeDataImage, doorMakeTextureView,
-		doorOriginTopLeft, doorSubmitFrame, doorUpdateDataFloats,
+		doorSubmitFrame, doorUpdateDataFloats,
 	} from "../gpu/doorGpu";
 	import {
 		Allowed, Around, EXACT, Written, bothTargets, closeDoor, differs, dropped, emitting, nothingAround, openDoor, placeAround, played, words,
@@ -286,7 +286,6 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 	// The depth a floor at FLOOR leaves in a buffer seen through `viewProj`.
 	function floorDepth(viewProj: Mat4): SceneDepth {
 		const back = viewProj.inverse();
-		const topLeft = doorOriginTopLeft() == 1;
 		const through = (x: float32, y: float32, z: float32): Vec3 => {
 			const w = x * back.m14 + y * back.m24 + z * back.m34 + back.m44;
 			return vec3(
@@ -299,7 +298,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		for (let j = 0; j < SCREEN; j++) {
 			for (let i = 0; i < SCREEN; i++) {
 				const x: float32 = ((i as float32) + 0.5) / (SCREEN as float32) * 2.0 - 1.0;
-				const y: float32 = (((j as float32) + 0.5) / (SCREEN as float32) * 2.0 - 1.0) * ((topLeft ? -1.0 : 1.0) as float32);
+				const y: float32 = 1.0 - ((j as float32) + 0.5) / (SCREEN as float32) * 2.0;
 				const a = through(x, y, 0.0);
 				const b = through(x, y, 1.0);
 				const t = (FLOOR - a.y) / (b.y - a.y);
@@ -315,7 +314,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		const image = doorMakeDataImage(SCREEN, SCREEN, PixelFormat.Rgba32f as int32);
 		if (doorUpdateDataFloats(image, texels) != 1) { throw new Error("particleParityCheck: the depth was refused"); }
 		return {
-			view: doorMakeTextureView(image), camera: depthCamera(viewProj, SCREEN, SCREEN, topLeft),
+			view: doorMakeTextureView(image), camera: depthCamera(viewProj, SCREEN, SCREEN),
 		};
 	}
 

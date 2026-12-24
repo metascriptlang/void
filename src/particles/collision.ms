@@ -345,7 +345,7 @@ export function depthRows(camera: DepthCamera, thickness: float32): DepthRows {
 	const h: float32 = camera.height as float32;
 	const beside: float32 = camera.orthographic ? 32.0 : 2.0;
 	const toPixel: Mat4 = camera.toClip
-		* scaling(w * 0.5, camera.originTopLeft ? -h * 0.5 : h * 0.5, 1.0) * translation(w * 0.5, h * 0.5, 0.0);
+		* scaling(w * 0.5, -h * 0.5, 1.0) * translation(w * 0.5, h * 0.5, 0.0);
 	const back: Mat4 = toPixel.inverse();
 	const there: AxisRows = axisRows(toPixel);
 	const here: AxisRows = axisRows(back);

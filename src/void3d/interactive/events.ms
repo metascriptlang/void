@@ -91,7 +91,6 @@ export struct InteractiveEvent {
 export struct PointerCamera {
 	view: CameraView;
 	blit: LowResView;
-	originTopLeft: boolean;
 	width: float32;
 	height: float32;
 }
