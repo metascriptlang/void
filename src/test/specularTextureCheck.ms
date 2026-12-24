@@ -20,7 +20,7 @@ import { RenderState } from "../gpu/state";
 import { LitBindings, LitKey, litTexturedFs } from "../void3d/shader3d";
 import { SceneLights, sceneLights } from "./lightHelpers";
 import { plainLitBindings } from "./litBindings";
-import { same, white } from "./shaderValues";
+import { same } from "./shaderValues";
 
 const BASE: Vec4f = vec4f(0.9, 0.5, 0.25, 1.0);
 const TEXEL: Vec3f = vec3f(0.5, 1.0, 0.25);

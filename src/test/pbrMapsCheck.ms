@@ -12,7 +12,7 @@ import {
 import { PbrDirectInput, PbrSurface, pbrDefaultDielectricF0 } from "../void3d/pbrResponse";
 import { SceneLights, sceneLights } from "./lightHelpers";
 import { plainLitBindings } from "./litBindings";
-import { near as nearColor, none } from "./shaderValues";
+import { near as nearColor } from "./shaderValues";
 import { CAMERA, POSITION, ambientChannel } from "./pbrOracle";
 
 function toVec3f(v: Vec3): Vec3f {
