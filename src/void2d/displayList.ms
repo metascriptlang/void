@@ -59,8 +59,12 @@ export {
 	NO_REPAINT, recordPaint, markPaintState, paintStateIn, paintStateOf, paintStartOf, paintEndOf,
 	setSpliceSource, currentSpliceSource, copyUiInstances, copyPainted,
 } from "./displayList/painted";
-import { Bounds2D, Color, Transform2D } from "./types";
-import { overlap } from "./boxInterior";
+export { pushVertex, repeatVertex } from "./displayList/vertices";
+export {
+	NO_INSTANCE_CLIP, pushUiInstance, pushUiInstancePart, pushGlyphInstance, recolourUiInstance,
+} from "./displayList/uiInstances";
+export { pushSpriteInstance, putSpriteInstance } from "./displayList/spriteInstances";
+import { Color } from "./types";
 import { Homography2D, identityHomography } from "./homography";
 import { Mat4 } from "../math/math3d";
 import { NO_COLOR_MATRIX, writeColorMatrix } from "./effect";
@@ -75,25 +79,21 @@ import {
 	CMD_CLIP_V_MIN, CMD_CLIP_V_MAX, CMD_VIEW_HIGH, CMD_SCOPE, CMD_CLIP_ROUND_U, CMD_CLIP_ROUND_V,
 	CMD_CLIP_RADII, CMD_HOMOGRAPHY, NO_SCOPE,
 } from "./commandFields";
-import { InstanceMode, UiInstance, packChannel } from "./instance";
-import { floatBits } from "./floatBits";
 import { copyFloats, copyWords, floatsMatch } from "./wordCopy";
-import { scissorMin, scissorMax } from "./coverage";
-import { WORD_UI_COLOR_FILL, UI_WORDS, REC_SPRITE_FLOATS } from "./instanceLayout";
+import { UI_WORDS, REC_SPRITE_FLOATS } from "./instanceLayout";
 import { CommandKind, BreakReason, Pipeline } from "./displayList/kinds";
 import {
-	EFFECT_FLOATS, SHADER_BLOCK_FLOATS, VERTEX_FLOATS, NO_EFFECT, EFFECT_GRADIENT_META,
-	EFFECT_GRADIENT_PARAMS, EFFECT_GRADIENT_COLOR0, EFFECT_GRADIENT_COLOR1, EFFECT_GRADIENT_COLOR2,
-	EFFECT_GRADIENT_STOPS,
+	EFFECT_FLOATS, SHADER_BLOCK_FLOATS, NO_EFFECT, EFFECT_GRADIENT_META, EFFECT_GRADIENT_PARAMS,
+	EFFECT_GRADIENT_COLOR0, EFFECT_GRADIENT_COLOR1, EFFECT_GRADIENT_COLOR2, EFFECT_GRADIENT_STOPS,
 } from "./displayList/rowFields";
 import { RoundClip, NO_ROUND_CLIP, Clip, NO_CLIP, PaintIndex } from "./displayList/records";
 import { resetContext, activeContext } from "./displayList/context";
 import { growTo, growWords } from "./displayList/grow";
 import {
-	commandCount, targetCommandCount, targetDepth, targetCommandField, vertexCount, pointCount,
-	commandField, commandView, targetCommandView, effectField, vertexField, drawCommandCount,
+	commandCount, targetCommandCount, targetDepth, targetCommandField, commandField, commandView,
+	targetCommandView, effectField, drawCommandCount,
 } from "./displayList/recorded";
-import { addDirtyUi, openRow, settleRow } from "./displayList/patch";
+import { openRow, settleRow } from "./displayList/patch";
 
 export const MAX_APP_TEXTURES: int32 = 4;
 export const SHADER_TEXTURE_FLOATS: int32 = 3;
@@ -210,55 +210,6 @@ function writeView(base: int32, view: uint32): void {
 	activeContext.commands[base + CMD_VIEW_HIGH] = (view >> 16) as float32;
 }
 
-export function recolourUiInstance(index: int32, fill: Color): void {
-	if (index < 0 || index >= activeContext.uiInstanceTotal) {
-		console.log(`void2d: recolour of UI record ${index} outside the ${activeContext.uiInstanceTotal} written`);
-		unreachable;
-	}
-	const at: int32 = index * UI_WORDS + WORD_UI_COLOR_FILL;
-	const packed: uint32 = packColor(fill);
-	if (activeContext.uiInstances[at] == packed) { return; }
-	activeContext.uiInstances[at] = packed;
-	addDirtyUi(index, index + 1);
-}
-
-function vertexSlot(): int32 {
-	if (!activeContext.limited || activeContext.vertexTotal < activeContext.limit.vertices) {
-		return activeContext.vertexTotal;
-	}
-	const at: int32 = activeContext.spill.vertices;
-	activeContext.spill = { ...activeContext.spill, vertices: at + 1 };
-	return at;
-}
-
-function pointSlot(): int32 {
-	if (!activeContext.limited || activeContext.pointTotal < activeContext.limit.points) {
-		return activeContext.pointTotal;
-	}
-	const at: int32 = activeContext.spill.points;
-	activeContext.spill = { ...activeContext.spill, points: at + 1 };
-	return at;
-}
-
-function uiSlot(): int32 {
-	if (!activeContext.limited || activeContext.uiInstanceTotal < activeContext.limit.uiInstances) {
-		return activeContext.uiInstanceTotal;
-	}
-	const at: int32 = activeContext.spill.uiInstances;
-	activeContext.spill = { ...activeContext.spill, uiInstances: at + 1 };
-	return at;
-}
-
-function spriteSlot(): int32 {
-	if (!activeContext.limited ||
-			activeContext.spriteInstanceTotal < activeContext.limit.spriteInstances) {
-		return activeContext.spriteInstanceTotal;
-	}
-	const at: int32 = activeContext.spill.spriteInstances;
-	activeContext.spill = { ...activeContext.spill, spriteInstances: at + 1 };
-	return at;
-}
-
 function effectSlot(): int32 {
 	if (!activeContext.limited || activeContext.effectTotal < activeContext.limit.effects) {
 		return activeContext.effectTotal;
@@ -284,164 +235,6 @@ function commandSlot(): int32 {
 	const at: int32 = activeContext.spill.commands;
 	activeContext.spill = { ...activeContext.spill, commands: at + 1 };
 	return at;
-}
-
-export const NO_INSTANCE_CLIP: float32 = 1.0e9;
-
-// The scissor's rect as x0 y0 x1 y1, snapped outward to device pixels as scissorRectOf snaps it;
-// a scope's shift is whole device pixels, so snapping before it lands on the same edges.
-function clipLane(): Bounds2D {
-	const c: Clip = activeContext.clip;
-	if (c.w < 0.0 || c.h < 0.0) { return { xMin: 0.0, yMin: 0.0, xMax: 0.0, yMax: 0.0 }; }
-	if (c.w <= 0.0 || c.h <= 0.0) {
-		const far: float32 = NO_INSTANCE_CLIP;
-		return { xMin: -far, yMin: -far, xMax: far, yMax: far };
-	}
-	const s: float32 = activeContext.renderTargetScale != 0.0
-		? activeContext.renderTargetScale
-		: activeContext.frameDpi;
-	return {
-		xMin: (scissorMin(c.x, s) as float32) / s, yMin: (scissorMin(c.y, s) as float32) / s,
-		xMax: (scissorMax(c.x + c.w, s) as float32) / s, yMax: (scissorMax(c.y + c.h, s) as float32) / s,
-	};
-}
-
-function packColor(c: Color): uint32 {
-	return (packChannel(c.r) as uint32) |
-		((packChannel(c.g) as uint32) << 8) |
-		((packChannel(c.b) as uint32) << 16) |
-		((packChannel(c.a) as uint32) << 24);
-}
-
-// Draw one more vertex: its record goes to `points`, and the answer names it for repeatVertex.
-export function pushVertex(
-	x: float32,
-	y: float32,
-	u: float32,
-	v: float32,
-	r: float32,
-	g: float32,
-	b: float32,
-	a: float32,
-): int32 {
-	const point: int32 = pointSlot();
-	const base: int32 = point * VERTEX_FLOATS;
-	growTo(activeContext.points, base + VERTEX_FLOATS);
-	const record: float32[8] = [x, y, u, v, r, g, b, a];
-	copyFloats(activeContext.points, base, record, 0, VERTEX_FLOATS);
-	activeContext.pointTotal = activeContext.pointTotal + 1;
-	repeatVertex(point);
-	return point;
-}
-
-export function repeatVertex(point: int32): void {
-	const at: int32 = vertexSlot();
-	growWords(activeContext.indices, at + 1);
-	activeContext.indices[at] = point as uint32;
-	activeContext.vertexTotal = activeContext.vertexTotal + 1;
-}
-
-// Append one UI instance as the words the GPU reads: float lanes by their bits and colours
-// packed to UBYTE4N here, once, instead of on every upload.
-export function pushUiInstance(inst: UiInstance, originX: float32, originY: float32): void {
-	pushClippedUi(inst, originX, originY, clipLane());
-}
-
-// The instance cut to `part`, a rect in the same units as its origin.
-export function pushUiInstancePart(
-	inst: UiInstance, part: Bounds2D, originX: float32, originY: float32,
-): void {
-	pushClippedUi(inst, originX, originY, overlap(clipLane(), {
-		xMin: part.xMin - originX, yMin: part.yMin - originY,
-		xMax: part.xMax - originX, yMax: part.yMax - originY,
-	}));
-}
-
-function pushClippedUi(
-	inst: UiInstance, originX: float32, originY: float32, clip: Bounds2D,
-): void {
-	const [u0, u1, u2, u3] = inst.uvRadii;
-	const [bl, bt, br, bb] = inst.borders;
-	const [p1, p2, p3] = inst.params;
-	const [q0, q1, q2, q3] = inst.params1;
-	const a: Transform2D = inst.affine;
-	pushUiWords([
-		floatBits(a.a), floatBits(a.b), floatBits(a.c), floatBits(a.d),
-		floatBits(inst.x - originX), floatBits(inst.y - originY), floatBits(inst.w), floatBits(inst.h),
-		floatBits(u0), floatBits(u1), floatBits(u2), floatBits(u3),
-		floatBits(bl), floatBits(bt), floatBits(br), floatBits(bb),
-		floatBits((inst.mode as int32) as float32), floatBits(p1), floatBits(p2), floatBits(p3),
-		floatBits(q0), floatBits(q1), floatBits(q2), floatBits(q3),
-		floatBits(clip.xMin), floatBits(clip.yMin), floatBits(clip.xMax), floatBits(clip.yMax),
-		packColor(inst.fill), packColor(inst.border), packColor(inst.extra),
-	]);
-}
-
-export function pushGlyphInstance(
-	mode: InstanceMode,
-	flag: float32,
-	image: float32,
-	affine: Transform2D,
-	x: float32,
-	y: float32,
-	w: float32,
-	h: float32,
-	u0: float32,
-	v0: float32,
-	u1: float32,
-	v1: float32,
-	fill: Color,
-	originX: float32,
-	originY: float32,
-): void {
-	const clip: Bounds2D = clipLane();
-	pushUiWords([
-		floatBits(affine.a), floatBits(affine.b), floatBits(affine.c), floatBits(affine.d),
-		floatBits(x - originX), floatBits(y - originY), floatBits(w), floatBits(h),
-		floatBits(u0), floatBits(v0), floatBits(u1), floatBits(v1),
-		0, 0, 0, 0,
-		floatBits((mode as int32) as float32), floatBits(flag), 0, 0,
-		0, floatBits(image), 0, 0,
-		floatBits(clip.xMin), floatBits(clip.yMin), floatBits(clip.xMax), floatBits(clip.yMax),
-		packColor(fill), 0, 0,
-	]);
-}
-
-// The words in instanceLayout.ms's order, WORD_UI_AFFINE to WORD_UI_COLOR_EXTRA.
-function pushUiWords(record: uint32[31]): void {
-	const base: int32 = uiSlot() * UI_WORDS;
-	growWords(activeContext.uiInstances, base + UI_WORDS);
-	copyWords(activeContext.uiInstances, base, record, 0, UI_WORDS);
-	activeContext.uiInstanceTotal = activeContext.uiInstanceTotal + 1;
-}
-
-// The sprite stream is separate rather than a wide record with unused lanes: guardrail 8
-// says a sprite-only scene must not pay for the UI pipeline, and paying 31 words to record
-// 16 is exactly that. It is also what makes B5 assertable - a sprite-only frame has
-// uiInstanceCount() == 0, which no mode count could prove.
-export function pushSpriteInstance(
-	a: float32, b: float32, c: float32, d: float32,
-	tx: float32, ty: float32, w: float32, h: float32,
-	u0: float32, v0: float32, u1: float32, v1: float32,
-	color: Color,
-): void {
-	const at: int32 = spriteSlot();
-	growTo(activeContext.spriteInstances, (at + 1) * REC_SPRITE_FLOATS);
-	putSpriteInstance(at, a, b, c, d, tx, ty, w, h, u0, v0, u1, v1, color);
-	activeContext.spriteInstanceTotal = activeContext.spriteInstanceTotal + 1;
-}
-
-export function putSpriteInstance(
-	index: int32,
-	a: float32, b: float32, c: float32, d: float32,
-	tx: float32, ty: float32, w: float32, h: float32,
-	u0: float32, v0: float32, u1: float32, v1: float32,
-	color: Color,
-): void {
-	const record: float32[REC_SPRITE_FLOATS] = [
-		a, b, c, d, tx, ty, w, h, u0, v0, u1, v1, color.r, color.g, color.b, color.a,
-	];
-	copyFloats(activeContext.spriteInstances, index * REC_SPRITE_FLOATS, record, 0, REC_SPRITE_FLOATS);
 }
 
 function textureTail(count: int32): int32 {
@@ -1377,30 +1170,6 @@ test "no color matrix records the identity" {
 	assert effectField(0, 15) == 1.0;
 	assert effectField(0, 1) == 0.0;
 	assert effectField(0, 4) == 0.0;
-}
-
-// Exact binary fractions only: a float32 field compared against a float64 literal such as
-// 0.4 fails on the last bit, and a harness test that fails for its own reasons is worse than
-// no test.
-test "vertices land where the offset says" {
-	resetContext();
-	pushVertex(1.0, 2.0, 0.25, 0.5, 0.125, 0.375, 0.625, 0.875);
-	assert vertexCount() == 1;
-	assert vertexField(0, 0) == 1.0;
-	assert vertexField(0, 1) == 2.0;
-	assert vertexField(0, 2) == 0.25;
-	assert vertexField(0, 3) == 0.5;
-	assert vertexField(0, 4) == 0.125;
-	assert vertexField(0, 7) == 0.875;
-}
-
-test "a vertex drawn twice is stored once" {
-	resetContext();
-	pushVertex(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-	const point: int32 = pushVertex(3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-	repeatVertex(point);
-	assert vertexCount() == 3 && pointCount() == 2;
-	assert vertexField(1, 0) == 3.0 && vertexField(2, 0) == 3.0;
 }
 
 test "drawCommandCount counts draws and not scissors" {
