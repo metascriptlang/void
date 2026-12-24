@@ -1,4 +1,5 @@
 import { PassState, passState } from "../../gpu/door";
+import { stop } from "../stop";
 import {
 	DrawContext, MeshId, NO_MESH, HandleError, MeshUploadError, addMeshData, pinMesh, unpinMesh,
 	tallyMeshPin, clearMeshTally, releaseMesh,
@@ -65,8 +66,7 @@ export function forMeshes(
 export function closeMeshFrames(animation: MeshFrameAnimation): void {
 	if (animation.closed) { stopOnClosed("closeMeshFrames"); }
 	if (passState() != PassState.None) {
-		console.log("void3d: closeMeshFrames with a pass open; endPass ends it");
-		unreachable;
+		stop("closeMeshFrames with a pass open; endPass ends it");
 	}
 	const context: DrawContext = animation.context;
 	let covered: boolean = true;
@@ -74,10 +74,7 @@ export function closeMeshFrames(animation: MeshFrameAnimation): void {
 		if (!tallyMeshPin(context, mesh)) { covered = false; }
 	}
 	for (const mesh of animation.meshes) { clearMeshTally(context, mesh); }
-	if (!covered) {
-		console.log("void3d: closeMeshFrames found a frame's pin taken through the context");
-		unreachable;
-	}
+	if (!covered) { stop("closeMeshFrames found a frame's pin taken through the context"); }
 	for (const mesh of animation.meshes) {
 		if (context.hasMesh(mesh) && !unpinMesh(context, mesh).ok) { unreachable; }
 	}
@@ -90,8 +87,7 @@ export function isClosed(this animation: MeshFrameAnimation): boolean {
 }
 
 function stopOnClosed(call: string): void {
-	console.log(`void3d: ${call} on mesh frames that were closed`);
-	unreachable;
+	stop(`${call} on mesh frames that were closed`);
 }
 
 function requirePaired(animation: MeshFrameAnimation, scene: Scene3D, call: string): void {
@@ -101,8 +97,7 @@ function requirePaired(animation: MeshFrameAnimation, scene: Scene3D, call: stri
 }
 
 function stopOnUnpaired(call: string): void {
-	console.log(`void3d: ${call} pairs mesh frames with a scene of another context`);
-	unreachable;
+	stop(`${call} pairs mesh frames with a scene of another context`);
 }
 
 export function bindMeshFrames(
@@ -125,8 +120,7 @@ export function bindMeshFrames(
 }
 
 function stopOnFrameError(error: SceneError): AnimationError {
-	console.log(`void3d: syncMeshFrame got ${error.toString()} from setMeshOf`);
-	unreachable;
+	stop(`syncMeshFrame got ${error.toString()} from setMeshOf`);
 }
 
 function frameError(error: SceneError): AnimationError {

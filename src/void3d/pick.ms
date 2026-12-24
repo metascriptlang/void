@@ -3,6 +3,7 @@
 // against its bounds and then its triangles, the nearest hit kept.
 
 import { Vec3, Mat4, vec3 } from "../math/math3d";
+import { stop } from "./stop";
 import { Bounds3D } from "./bounds";
 import { Sphere3D } from "./sphere";
 import { MeshData, MeshRayHit, Uv } from "./meshData";
@@ -270,9 +271,8 @@ export function pickedInstance(scene: Scene3D, ray: Ray, hit: Readonly<PickHit>)
 }
 
 function stopOnRange(range: Readonly<DrawRange>): void {
-	console.log(`void3d: pick of a mesh node whose draw range ${range.base}+${range.count} ` +
+	stop(`pick of a mesh node whose draw range ${range.base}+${range.count} ` +
 		"does not fit its mesh data");
-	unreachable;
 }
 
 function pickableOwner(this scene: Scene3D, index: int32): int32 {

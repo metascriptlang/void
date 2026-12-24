@@ -1,4 +1,5 @@
 import { Mat4, Vec3 } from "../../math/math3d";
+import { stop } from "../stop";
 import { Camera3D, CameraBasis, CameraProjection, OrthoBounds, ProjectionKind } from "./view";
 
 function floored(a: float32): float32 { return Math.floor(a) as float32; }
@@ -20,8 +21,7 @@ export function orthoBounds(
 ): OrthoBounds {
 	const projection: CameraProjection = camera.projection;
 	if (projection.kind != ProjectionKind.Orthographic) {
-		console.log("void3d: orthoBounds asked of a perspective camera");
-		unreachable;
+		stop("orthoBounds asked of a perspective camera");
 	}
 	const half: float32 = projection.worldPerTexel * 0.5;
 	const halfWidth: float32 = (texelWidth as float32) * half;

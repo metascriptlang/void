@@ -1,4 +1,5 @@
 import { MouseCursor } from "../../platform/appEvent";
+import { stop } from "../stop";
 import { Scene3D, NodeId3D, NodeFlag, NO_NODE_ID, NO_NODE_3D, setPickable } from "../scene";
 import {
 	ANY_POINTER, InteractiveEvent, InteractiveEventKind, InteractiveSettings, PointerInput,
@@ -130,8 +131,7 @@ export function isOver(this interactives: Interactives, pointer: int32, node: No
 }
 
 function stopOnUnregistered(call: string, node: NodeId3D): void {
-	console.log(`void3d: ${call} needs a live interactive node, got index ${node.index}`);
-	unreachable;
+	stop(`${call} needs a live interactive node, got index ${node.index}`);
 }
 
 export function blurInto(this interactives: Interactives, ref events: Vec<InteractiveEvent>): void {

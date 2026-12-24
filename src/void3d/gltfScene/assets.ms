@@ -1,4 +1,5 @@
 import { PassState, passState } from "../../gpu/door";
+import { stop } from "../stop";
 import {
 	DrawContext,
 	MeshId,
@@ -55,14 +56,10 @@ export function releaseHolds(assets: GltfAssets): Result<void, HandleError> {
 export function closeGltfAssets(assets: GltfAssets): void {
 	if (assets.closed) { stopOnClosed("closeGltfAssets"); }
 	if (passState() != PassState.None) {
-		console.log("void3d: closeGltfAssets with a pass open; endPass ends it");
-		unreachable;
+		stop("closeGltfAssets with a pass open; endPass ends it");
 	}
 	const released: Result<void, HandleError> = releaseHolds(assets);
-	if (!released.ok) {
-		console.log(`void3d: closeGltfAssets found a hold ${released.error.toString()}`);
-		unreachable;
-	}
+	if (!released.ok) { stop(`closeGltfAssets found a hold ${released.error.toString()}`); }
 	while ((assets.bindings.length as int32) > 0) { assets.bindings.pop(); }
 	while ((assets.meshes.length as int32) > 0) { assets.meshes.pop(); }
 	while ((assets.materials.length as int32) > 0) { assets.materials.pop(); }
@@ -72,6 +69,5 @@ export function closeGltfAssets(assets: GltfAssets): void {
 }
 
 function stopOnClosed(call: string): void {
-	console.log(`void3d: ${call} on glTF assets that were closed`);
-	unreachable;
+	stop(`${call} on glTF assets that were closed`);
 }

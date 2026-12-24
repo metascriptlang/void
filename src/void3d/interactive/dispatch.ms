@@ -1,4 +1,5 @@
 import { MouseButton } from "../../platform/appEvent";
+import { stop } from "../stop";
 import { rayFromScreen } from "../camera";
 import { DEFAULT_LAYERS } from "../layers";
 import { PickHit, PickError, pickEachOn } from "../pick";
@@ -232,8 +233,7 @@ function deliver(
 }
 
 function stopOnKind(kind: InteractiveEventKind): void {
-	console.log(`void3d: a hit is never delivered as ${kind.toString()}`);
-	unreachable;
+	stop(`a hit is never delivered as ${kind.toString()}`);
 }
 
 function kindOf(action: PointerAction): InteractiveEventKind {

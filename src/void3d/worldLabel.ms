@@ -9,6 +9,7 @@ import "../void2d/scene";
 import { textWidth, textHeight } from "../void2d/render";
 import { Color } from "../void2d/types";
 import { FontId, DEFAULT_FONT } from "../void2d/font";
+import { stop } from "./stop";
 import { Anchor, ANCHOR_CENTER } from "./billboard";
 import { CameraBasis, rotationOfBasis } from "./camera";
 import { Program, ProgramKey, MATERIAL_UNIFORM_SLOT } from "./gpu3d";
@@ -333,8 +334,7 @@ export function localFor(world: Mat4, parentWorld: Mat4): Transform3D {
 }
 
 function stopOnMirroredParent(): void {
-	console.log("void3d: faceCamera needs a parent that does not mirror");
-	unreachable;
+	stop("faceCamera needs a parent that does not mirror");
 }
 
 // A node's world matrix from its own and its ancestors' local transforms, one step per level,
@@ -371,10 +371,7 @@ export function faceCamera(label: WorldLabel, position: Vec3, basis: CameraBasis
 }
 
 export function closeLabel(label: WorldLabel): void {
-	if (label.closed) {
-		console.log("void3d: closeLabel on a label that was closed");
-		unreachable;
-	}
+	if (label.closed) { stop("closeLabel on a label that was closed"); }
 	const context: DrawContext = label.scene.context;
 	if (!label.scene.isClosed()) { const _nodes: int32 = remove(label.scene, label.node); }
 	const _material: Result<int32, HandleError> = releaseMaterial(context, label.material);

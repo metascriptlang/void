@@ -1,4 +1,5 @@
 import { Mat4, identity, multiplyAffine } from "../math/math3d";
+import { stop } from "./stop";
 import { isConnected } from "./scene/find";
 import { NodeFlag, NodeId3D } from "./scene/node";
 import { Scene3D, isLive } from "./scene/state";
@@ -84,10 +85,7 @@ export function attachSkin(this pose: SkinPose): void {
 
 // A mesh node stops drawing with the pose; the last one gives the pose's runs back.
 export function detachSkin(this pose: SkinPose): void {
-	if (pose.users < 1) {
-		console.log("void3d: detachSkin on a pose no node draws with");
-		unreachable;
-	}
+	if (pose.users < 1) { stop("detachSkin on a pose no node draws with"); }
 	pose.users -= 1;
 	if (pose.users > 0) { return; }
 	for (let part = 0; part < pose.palettes.length; part++) {
