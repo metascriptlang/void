@@ -42,11 +42,19 @@ export {
 	SAVED_RUN_FLOATS, DrawContext2D, setContextIssuedHook, contextCount, create, twin, useContext,
 	isDefaultContext, useDefaultContext, currentContext, retireContext, resetContext, contextSerial,
 } from "./displayList/context";
+export {
+	commandCount, targetCommandCount, targetDepth, targetCommandField, effectCount,
+	shaderBlockCount, shaderBlockField, vertexCount, pointCount, commandField, commandView,
+	targetCommandView, effectField, effectMatrix, vertexField, uiInstanceCount, spriteInstanceCount,
+	uiInstanceWord, uiInstanceField, uiInstanceChannel, spriteInstanceField, instanceUploadBytes,
+	uiModeCount, drawCommandCount,
+} from "./displayList/recorded";
+export { pushScope, resolveScopes, scopeRow, pushMaskClip, maskClipAt } from "./displayList/scopes";
 import { Bounds2D, Color, Transform2D } from "./types";
 import { overlap } from "./boxInterior";
 import { Homography2D, identityHomography } from "./homography";
 import { Mat4 } from "../math/math3d";
-import { NO_COLOR_MATRIX, writeColorMatrix, readColorMatrix } from "./effect";
+import { NO_COLOR_MATRIX, writeColorMatrix } from "./effect";
 import { BlendMode } from "../gpu/state";
 import { zeroFlags } from "./zeros";
 import {
@@ -56,15 +64,13 @@ import {
 	CMD_CLEAR_G, CMD_CLEAR_B, CMD_CLEAR_A, CMD_PIPELINE, CMD_INSTANCE_OFFSET, CMD_INSTANCE_COUNT,
 	CMD_CLIP_U_X, CMD_CLIP_U_Y, CMD_CLIP_U_MIN, CMD_CLIP_U_MAX, CMD_CLIP_V_X, CMD_CLIP_V_Y,
 	CMD_CLIP_V_MIN, CMD_CLIP_V_MAX, CMD_VIEW_HIGH, CMD_SCOPE, CMD_CLIP_ROUND_U, CMD_CLIP_ROUND_V,
-	CMD_CLIP_RADII, CMD_HOMOGRAPHY, SCOPE_FLOATS, NO_SCOPE,
+	CMD_CLIP_RADII, CMD_HOMOGRAPHY, NO_SCOPE,
 } from "./commandFields";
-import { InstanceMode, UI_PARAM_MODE, UiInstance, packChannel } from "./instance";
-import { floatBits, floatOfBits } from "./floatBits";
+import { InstanceMode, UiInstance, packChannel } from "./instance";
+import { floatBits } from "./floatBits";
 import { copyFloats, copyWords, floatsMatch } from "./wordCopy";
 import { scissorMin, scissorMax } from "./coverage";
-import {
-	UI_STRIDE, SPRITE_STRIDE, WORD_UI_PARAMS0, WORD_UI_COLOR_FILL, UI_WORDS, REC_SPRITE_FLOATS,
-} from "./instanceLayout";
+import { WORD_UI_COLOR_FILL, UI_WORDS, REC_SPRITE_FLOATS } from "./instanceLayout";
 import { CommandKind, BreakReason, Pipeline } from "./displayList/kinds";
 import {
 	EFFECT_FLOATS, SHADER_BLOCK_FLOATS, VERTEX_FLOATS, NO_EFFECT, EFFECT_GRADIENT_META,
@@ -72,11 +78,14 @@ import {
 	EFFECT_GRADIENT_STOPS,
 } from "./displayList/rowFields";
 import {
-	RoundClip, NO_ROUND_CLIP, Clip, NO_CLIP, MaskClip, PaintState, PaintIndex, ScopeRecord,
-	NO_PAINT,
+	RoundClip, NO_ROUND_CLIP, Clip, NO_CLIP, PaintState, PaintIndex, NO_PAINT,
 } from "./displayList/records";
 import { NO_WATCHED_ROW, DrawContext2D, resetContext, activeContext } from "./displayList/context";
 import { growTo, growWords } from "./displayList/grow";
+import {
+	commandCount, targetCommandCount, targetDepth, targetCommandField, vertexCount, pointCount,
+	commandField, commandView, targetCommandView, effectField, vertexField, drawCommandCount,
+} from "./displayList/recorded";
 
 export const MAX_APP_TEXTURES: int32 = 4;
 export const SHADER_TEXTURE_FLOATS: int32 = 3;
@@ -182,78 +191,6 @@ export function commandHomography(cmds: Readonly<Span<float32>>, base: int32): H
 }
 
 export const NO_REPAINT: int32 = -1;
-
-export function pushScope(record: ScopeRecord): int32 {
-	const at: int32 = activeContext.scopeTotal;
-	if (at < (activeContext.scopes.length as int32)) {
-		activeContext.scopes[at] = record;
-	} else {
-		activeContext.scopes.push(record);
-	}
-	activeContext.scopeTotal = at + 1;
-	return at;
-}
-
-export function resolveScopes(): void {
-	const floats: int32 = activeContext.scopeTotal * SCOPE_FLOATS;
-	while ((activeContext.scopeValues.length as int32) < floats) {
-		activeContext.scopeValues.push(0.0);
-	}
-	for (let k: int32 = 0; k < activeContext.scopeTotal; k++) {
-		const r: ScopeRecord = activeContext.scopes[k];
-		const base: int32 = k * SCOPE_FLOATS;
-		let x: float32 = r.x;
-		let y: float32 = r.y;
-		let right: float32 = r.x + r.w;
-		let bottom: float32 = r.y + r.h;
-		let sx: float32 = r.dx;
-		let sy: float32 = r.dy;
-		if (r.parent != NO_SCOPE) {
-			const up: int32 = r.parent * SCOPE_FLOATS;
-			const px: float32 = activeContext.scopeValues[up];
-			const py: float32 = activeContext.scopeValues[up + 1];
-			x = x + px;
-			y = y + py;
-			right = right + px;
-			bottom = bottom + py;
-			const vx: float32 = activeContext.scopeValues[up + 2];
-			const vy: float32 = activeContext.scopeValues[up + 3];
-			if (vx > x) { x = vx; }
-			if (vy > y) { y = vy; }
-			if (vx + activeContext.scopeValues[up + 4] < right) {
-				right = vx + activeContext.scopeValues[up + 4];
-			}
-			if (vy + activeContext.scopeValues[up + 5] < bottom) {
-				bottom = vy + activeContext.scopeValues[up + 5];
-			}
-			sx = sx + px;
-			sy = sy + py;
-		}
-		activeContext.scopeValues[base] = sx;
-		activeContext.scopeValues[base + 1] = sy;
-		activeContext.scopeValues[base + 2] = x;
-		activeContext.scopeValues[base + 3] = y;
-		activeContext.scopeValues[base + 4] = right > x ? right - x : 0.0;
-		activeContext.scopeValues[base + 5] = bottom > y ? bottom - y : 0.0;
-	}
-}
-
-export function scopeRow(l: DrawContext2D, scope: int32): int32 {
-	return scope == NO_SCOPE ? NO_SCOPE : l.scopes[scope].row;
-}
-
-export function pushMaskClip(c: MaskClip): int32 {
-	const at: int32 = activeContext.maskTotal;
-	if (at < (activeContext.masks.length as int32)) {
-		activeContext.masks[at] = c;
-	} else {
-		activeContext.masks.push(c);
-	}
-	activeContext.maskTotal = at + 1;
-	return at;
-}
-
-export function maskClipAt(index: int32): MaskClip { return activeContext.masks[index]; }
 
 function growPaint(row: int32): void {
 	while ((activeContext.paintStates.length as int32) <= row) {
@@ -429,54 +366,9 @@ export function setRenderTargetMode(on: boolean): void {
 }
 export function renderTargetScaleNow(): float32 { return activeContext.renderTargetScale; }
 
-export function commandCount(): int32 { return activeContext.commandTotal; }
-export function targetCommandCount(): int32 { return activeContext.targetCommandTotal; }
-export function targetDepth(): int32 { return activeContext.targetDepthNow; }
-
-export function targetCommandField(index: int32, field: int32): float32 {
-	return activeContext.targetCommands[index * COMMAND_FLOATS + field];
-}
-export function effectCount(): int32 { return activeContext.effectTotal; }
-export function shaderBlockCount(): int32 { return activeContext.blockTotal; }
-
-export function shaderBlockField(row: int32, field: int32): float32 {
-	return activeContext.blocks[row * SHADER_BLOCK_FLOATS + field];
-}
-// Vertices drawn, three a triangle; pointCount is how many different ones are stored for them.
-export function vertexCount(): int32 { return activeContext.vertexTotal; }
-export function pointCount(): int32 { return activeContext.pointTotal; }
-
-export function commandField(index: int32, field: int32): float32 {
-	return activeContext.commands[index * COMMAND_FLOATS + field];
-}
-
-export function commandView(index: int32): uint32 {
-	return joinView(commandField(index, CMD_VIEW), commandField(index, CMD_VIEW_HIGH));
-}
-
-export function targetCommandView(index: int32): uint32 {
-	return joinView(targetCommandField(index, CMD_VIEW), targetCommandField(index, CMD_VIEW_HIGH));
-}
-
-function joinView(low: float32, high: float32): uint32 {
-	return ((high as uint32) << 16) | (low as uint32);
-}
-
 function writeView(base: int32, view: uint32): void {
 	activeContext.commands[base + CMD_VIEW] = (view & 0xFFFF) as float32;
 	activeContext.commands[base + CMD_VIEW_HIGH] = (view >> 16) as float32;
-}
-
-export function effectField(index: int32, field: int32): float32 {
-	return activeContext.effects[index * EFFECT_FLOATS + field];
-}
-
-export function effectMatrix(index: int32): Mat4 {
-	return readColorMatrix(activeContext.effects, index * EFFECT_FLOATS);
-}
-
-export function vertexField(index: int32, field: int32): float32 {
-	return activeContext.points[(activeContext.indices[index] as int32) * VERTEX_FLOATS + field];
 }
 
 // Grown in place and never shrunk, so a frame that peaked once does not reallocate again.
@@ -789,45 +681,6 @@ export function putSpriteInstance(
 		a, b, c, d, tx, ty, w, h, u0, v0, u1, v1, color.r, color.g, color.b, color.a,
 	];
 	copyFloats(activeContext.spriteInstances, index * REC_SPRITE_FLOATS, record, 0, REC_SPRITE_FLOATS);
-}
-
-export function uiInstanceCount(): int32 { return activeContext.uiInstanceTotal; }
-export function spriteInstanceCount(): int32 { return activeContext.spriteInstanceTotal; }
-
-export function uiInstanceWord(index: int32, word: int32): uint32 {
-	return activeContext.uiInstances[index * UI_WORDS + word];
-}
-
-export function uiInstanceField(index: int32, word: int32): float32 {
-	if (word >= WORD_UI_COLOR_FILL) {
-		console.log(`void2d: UI word ${word} is a packed colour, not a float lane`);
-		unreachable;
-	}
-	return floatOfBits(uiInstanceWord(index, word));
-}
-
-export function uiInstanceChannel(index: int32, word: int32, channel: int32): int32 {
-	return ((uiInstanceWord(index, word) >> ((channel * 8) as uint32)) & 0xFF) as int32;
-}
-
-export function spriteInstanceField(index: int32, field: int32): float32 {
-	return activeContext.spriteInstances[index * REC_SPRITE_FLOATS + field];
-}
-
-// What the frame will upload for its instances, in GPU bytes.
-export function instanceUploadBytes(): int32 {
-	return activeContext.uiInstanceTotal * UI_STRIDE +
-		activeContext.spriteInstanceTotal * SPRITE_STRIDE;
-}
-
-// How many instances carry each mode. The counter A4 asks for a negative control on: it
-// moves when an emitter changes mode, and a sprite-only frame reads zero across the board.
-export function uiModeCount(mode: int32): int32 {
-	let n: int32 = 0;
-	for (let i: int32 = 0; i < activeContext.uiInstanceTotal; i++) {
-		if ((uiInstanceField(i, WORD_UI_PARAMS0 + UI_PARAM_MODE) as int32) == mode) { n = n + 1; }
-	}
-	return n;
 }
 
 function textureTail(count: int32): int32 {
@@ -1646,27 +1499,10 @@ export function laneSourceOffsetOf(command: int32, c0: int32): int32 {
 	return activeContext.laneSourceOffsets[command - c0];
 }
 
-// How many Draw commands are in the stream — the draw-call count, known before a single
-// sg_* call is made, which is what lets T4 gate it with no GPU.
-export function drawCommandCount(): int32 {
-	let count: int32 = 0;
-	for (let i: int32 = 0; i < activeContext.commandTotal; i++) {
-		if ((commandField(i, CMD_KIND) as int32) == (CommandKind.Draw as int32)) { count = count + 1; }
-	}
-	return count;
-}
-
 test "spriteRunsJoin's ranges skip exactly break, view, view high and the instance range" {
 	assert CMD_KIND == 0 && CMD_KIND < CMD_BREAK && CMD_BREAK < CMD_VIEW;
 	assert CMD_VIEW < CMD_INSTANCE_OFFSET && CMD_INSTANCE_COUNT == CMD_INSTANCE_OFFSET + 1;
 	assert CMD_INSTANCE_COUNT < CMD_VIEW_HIGH && CMD_VIEW_HIGH < COMMAND_FLOATS;
-}
-
-test "a fresh activeContext is empty" {
-	resetContext();
-	assert commandCount() == 0;
-	assert vertexCount() == 0;
-	assert effectCount() == 0;
 }
 
 test "a view id past 2^24 reaches the replay whole, in the stream and in a target" {
