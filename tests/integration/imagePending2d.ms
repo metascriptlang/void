@@ -1,6 +1,7 @@
 // A sprite of an image that is still loading draws nothing, its scene asks for a frame when the
 // image arrives, and then it draws the image: beside a sprite that never changed, in a filtered
-// group, after the retained frames in between, and across a context lost before and after it arrives.
+// group, after the retained frames in between, and across a context lost before it arrives. Lost after,
+// it is clear until its file loads again (docs/ASSETS.md), and this one has no file.
 when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 	import { PixelFormat, doorSetup, doorShutdown, doorSubmitFrame, doorReadTexture } from "../../src/gpu/doorGpu";
 	import { RenderTarget } from "../../src/gpu/target";
@@ -111,9 +112,9 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		expect(scene, target, "arrived", shown);
 		expect(scene, target, "kept", shown);
 		target.close();
-		expectAfterLoss(scene, "lost once shown", shown);
+		expectAfterLoss(scene, "lost once shown", without);
 		made.value.release();
-		console.log("PASS image pending 2d: clear while loading, then the image in a sprite and in a filtered group, across a lost context before and after");
+		console.log("PASS image pending 2d: clear while loading, then the image in a sprite and in a filtered group, clear again once the context is lost");
 	}
 
 	run();
