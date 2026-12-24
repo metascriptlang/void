@@ -41,8 +41,8 @@ function morxPlatform(bytes: FaceBytes): Ptr<void> | null {
 			return null;
 		}
 		const table = platformInfo(data, start);
-		const name: string = postScriptName(data, start);
-		if (table == null || name == "") { return null; }
+		const name: string | null = postScriptName(data, start);
+		if (table == null || name == null) { return null; }
 		return platformOpen(null, data, name, table.glyphCount, table.unitsPerEm);
 	} else {
 		return null;

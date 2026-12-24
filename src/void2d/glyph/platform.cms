@@ -97,11 +97,11 @@ export function platformInfo(
 	);
 }
 
-export function postScriptName(bytes: uint8[], offset: int32): string {
+export function postScriptName(bytes: uint8[], offset: int32): string | null {
 	const data = bytes as Span<uint8>;
 	const name = findTable(data, offset, "name");
 	if (name == 0) {
-		return "";
+		return null;
 	}
 	const count = data.u16At((name as int64) + 2);
 	const strings: int64 = (name as int64) + data.u16At((name as int64) + 4);
@@ -126,7 +126,7 @@ export function postScriptName(bytes: uint8[], offset: int32): string {
 			return result;
 		}
 	}
-	return "";
+	return null;
 }
 
 export function platformOpen(

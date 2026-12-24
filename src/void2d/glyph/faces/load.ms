@@ -95,7 +95,7 @@ when (c && (macos || ios || emcc)) {
 		face.layout = table.layout;
 		face.glyphCount = table.glyphCount;
 		const name = postScriptName(data, offset);
-		if (name != "") {
+		if (name != null) {
 			face.platform = platformOpen(
 				path,
 				data,

@@ -61,7 +61,7 @@ when (c && (macos || ios || emcc)) {
 			return FACE_NOT_A_FONT;
 		}
 		const name = postScriptName(f.bytes.data, f.info.fontstart);
-		if (name == "") {
+		if (name == null) {
 			return FACE_NOT_A_FONT;
 		}
 		const platform = platformOpen(
