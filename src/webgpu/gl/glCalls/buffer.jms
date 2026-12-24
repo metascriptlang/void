@@ -2,7 +2,7 @@ import { elementKind } from "../../js/elementKind";
 import { GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER } from "../constants";
 import { bytesOf, newBytes, writeBytes } from "./bytes";
 import { context } from "./context";
-import { Js, NONE, num } from "./native";
+import { NONE, num } from "./native";
 import { handle, objects, register, release } from "./objects";
 
 export function oglCreateBuffer(): uint32 {

@@ -1,5 +1,5 @@
 import { context } from "./context";
-import { Js, num } from "./native";
+import { num } from "./native";
 import { handle, objects, register, release } from "./objects";
 
 export function oglCreateVertexArray(): uint32 {

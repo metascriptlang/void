@@ -1,4 +1,4 @@
-import { GlyphPage, NO_GLYPH_PAGE } from "../glyphAtlas";
+import { GlyphPage } from "../glyphAtlas";
 import { Clip, NO_CLIP } from "../displayList";
 import { TextDirection } from "../textDirection";
 import {
