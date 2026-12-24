@@ -22,7 +22,6 @@ import {
 	irErrors,
 	literal,
 	matrixType,
-	samplerType,
 	stmtOf,
 	structType,
 } from "../shader/ir";
@@ -35,17 +34,14 @@ import {
 	MAT4,
 	U32,
 	UVEC3,
-	VEC2,
 	VEC3,
 	VEC4,
 	block,
 	blurModule,
 	column,
-	comparisonSampler,
+	compared,
 	computeBuiltinsModule,
-	depthCompare,
 	depthModule,
-	depthTexture,
 	everyModule,
 	field,
 	io,
@@ -374,16 +370,6 @@ test "depth comparison prints on every depth shape" {
 	]) {
 		assert fs.includes(fragment);
 	}
-}
-
-function compared(stage: ShaderStage, op: Intrinsic, shape: TextureShape,
-	comparison: boolean): ShaderModule {
-	let m = tiny(stage, exprOf(ExprKind.Construct, VEC4, -1,
-		[depthCompare(op, 1, 2, shape, literal(VEC2, 0.5))]));
-	m.resources.push(depthTexture("shadowMap", 0, shape));
-	m.resources.push(comparison ? comparisonSampler("shadowSmp", 0) :
-		resource(ResourceKind.Sampler, "shadowSmp", 0, samplerType()));
-	return m;
 }
 
 test "depth comparison is refused by name where it cannot print" {

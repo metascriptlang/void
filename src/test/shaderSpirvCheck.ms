@@ -36,15 +36,15 @@ import {
 	VEC2,
 	VEC4,
 	blurModule,
+	calledConditional,
 	column,
-	comparisonSampler,
+	compared,
 	computeBuiltinsModule,
 	constantOf,
-	depthCompare,
 	depthModule,
-	depthTexture,
 	everyModule,
 	field,
+	helperCall,
 	io,
 	model,
 	prepend,
@@ -55,6 +55,7 @@ import {
 	swizzle,
 	tiny,
 	unaryOf,
+	withHelper,
 } from "./shaderProbeModules";
 import { sameElements as sameWords } from "./helpers";
 
@@ -344,19 +345,6 @@ test "a discard in a called function raises a private flag the entry kills on be
 	assert killerOf(list) == entryId;
 }
 
-function helperCall(): ShaderExpr { return exprOf(ExprKind.Call, VEC4, 1, []); }
-
-function withHelper(m: ShaderModule): ShaderModule {
-	let helper = shaderFunction("helper", [], [stmtOf(StmtKind.Return, literal(VEC4, 1.0), [])]);
-	helper.result = VEC4;
-	m.functions.push(helper);
-	return m;
-}
-
-function calledConditional(type: ShaderType, called: ShaderExpr, other: ShaderExpr): ShaderExpr {
-	return exprOf(ExprKind.Conditional, type, -1, [literal(BOOL, 1.0), called, other]);
-}
-
 test "a conditional that calls a function in an arm becomes a branch and a phi" {
 	const called = calledConditional(VEC4, helperCall(), literal(VEC4, 0.0));
 	const m = withHelper(tiny(ShaderStage.Fragment, binaryOf(BinaryOp.Mul, VEC4, called,
@@ -371,16 +359,6 @@ test "a conditional that calls a function in an arm becomes a branch and a phi" 
 	const chosen = withHelper(tiny(ShaderStage.Fragment, exprOf(ExprKind.Conditional, VEC4, -1,
 		[guarded, literal(VEC4, 1.0), literal(VEC4, 0.0)])));
 	assert count(instructions(wordsOf(chosen, 0, slotsOf(chosen, [0]))), 245) == 1;
-}
-
-function compared(stage: ShaderStage, op: Intrinsic, shape: TextureShape,
-	comparison: boolean): ShaderModule {
-	let m = tiny(stage, exprOf(ExprKind.Construct, VEC4, -1,
-		[depthCompare(op, 1, 2, shape, literal(VEC2, 0.5))]));
-	m.resources.push(depthTexture("shadowMap", 0, shape));
-	m.resources.push(comparison ? comparisonSampler("shadowSmp", 0) :
-		resource(ResourceKind.Sampler, "shadowSmp", 0, samplerType()));
-	return m;
 }
 
 test "a module constant array with negated literals is a composite read at a dynamic index" {

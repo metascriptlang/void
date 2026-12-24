@@ -154,6 +154,31 @@ export function update(target: ShaderExpr, op: AssignOp, value: ShaderExpr): Sha
 	return s;
 }
 
+export function compared(stage: ShaderStage, op: Intrinsic, shape: TextureShape,
+	comparison: boolean): ShaderModule {
+	let m = tiny(stage, exprOf(ExprKind.Construct, VEC4, -1,
+		[depthCompare(op, 1, 2, shape, literal(VEC2, 0.5))]));
+	m.resources.push(depthTexture("shadowMap", 0, shape));
+	m.resources.push(comparison ? comparisonSampler("shadowSmp", 0) :
+		resource(ResourceKind.Sampler, "shadowSmp", 0, samplerType()));
+	return m;
+}
+
+export function helperCall(): ShaderExpr { return exprOf(ExprKind.Call, VEC4, 1, []); }
+
+export function withHelper(m: ShaderModule): ShaderModule {
+	let helper = shaderFunction("helper", [], [stmtOf(StmtKind.Return, literal(VEC4, 1.0), [])]);
+	helper.result = VEC4;
+	m.functions.push(helper);
+	return m;
+}
+
+export function calledConditional(
+	type: ShaderType, called: ShaderExpr, other: ShaderExpr,
+): ShaderExpr {
+	return exprOf(ExprKind.Conditional, type, -1, [literal(BOOL, 1.0), called, other]);
+}
+
 // blurVs and blurFs of src/void2d/shader2d.ms, the blur weights left out.
 export function blurModule(): ShaderModule {
 	let m = new ShaderModule();

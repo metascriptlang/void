@@ -12,7 +12,6 @@ import {
 	ShaderExpr,
 	ShaderModule,
 	ShaderStage,
-	ShaderType,
 	StmtKind,
 	TextureShape,
 	binaryOf,
@@ -35,23 +34,22 @@ import {
 	IVEC2,
 	MAT4,
 	TEXTURE,
-	VEC2,
 	VEC4,
 	blurModule,
+	calledConditional,
 	column,
-	comparisonSampler,
+	compared,
 	computeBuiltinsModule,
-	depthCompare,
 	depthModule,
-	depthTexture,
 	everyModule,
+	helperCall,
 	io,
 	model,
 	prepend,
 	resource,
-	shaderFunction,
 	swizzle,
 	tiny,
+	withHelper,
 } from "./shaderProbeModules";
 
 function slotsOf(m: ShaderModule, entries: int32[]): BindingSlot[] {
@@ -320,16 +318,6 @@ test "depth comparison prints on every depth shape" {
 	}
 }
 
-function compared(stage: ShaderStage, op: Intrinsic, shape: TextureShape,
-	comparison: boolean): ShaderModule {
-	let m = tiny(stage, exprOf(ExprKind.Construct, VEC4, -1,
-		[depthCompare(op, 1, 2, shape, literal(VEC2, 0.5))]));
-	m.resources.push(depthTexture("shadowMap", 0, shape));
-	m.resources.push(comparison ? comparisonSampler("shadowSmp", 0) :
-		resource(ResourceKind.Sampler, "shadowSmp", 0, samplerType()));
-	return m;
-}
-
 test "depth comparison is refused by name where it cannot print" {
 	const COMPARE = Intrinsic.TextureSampleCompare;
 	const LEVEL = Intrinsic.TextureSampleCompareLevel;
@@ -349,19 +337,6 @@ test "a depth comparison through a plain sampler, or of a colour texture, is ref
 		"sampler binding");
 	const colour = irErrors(compared(ShaderStage.Fragment, COMPARE, TextureShape.D2, true)).join("\n");
 	assert colour.includes("TextureSampleCompare of a D2 texture, which holds no depth");
-}
-
-function helperCall(): ShaderExpr { return exprOf(ExprKind.Call, VEC4, 1, []); }
-
-function withHelper(m: ShaderModule): ShaderModule {
-	let helper = shaderFunction("helper", [], [stmtOf(StmtKind.Return, literal(VEC4, 1.0), [])]);
-	helper.result = VEC4;
-	m.functions.push(helper);
-	return m;
-}
-
-function calledConditional(type: ShaderType, called: ShaderExpr, other: ShaderExpr): ShaderExpr {
-	return exprOf(ExprKind.Conditional, type, -1, [literal(BOOL, 1.0), called, other]);
 }
 
 test "a conditional that calls a function in an arm becomes an if/else ahead of its statement" {
