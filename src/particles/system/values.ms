@@ -8,7 +8,7 @@ import { Vec3f, vec3f } from "../../shader/std";
 	return v;
 }
 
-export function fract(v: float32): float32 {
+@inline export function fract(v: float32): float32 {
 	return v - (Math.floor(v) as float32);
 }
 

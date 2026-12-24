@@ -21,7 +21,9 @@ export struct Spaces {
 	local: boolean;
 }
 
-export function intoSimulation(spaces: Spaces, moduleSpace: SimulationSpace, v: Vec3): Vec3 {
+@inline export function intoSimulation(
+	spaces: Spaces, moduleSpace: SimulationSpace, v: Vec3,
+): Vec3 {
 	if (spaces.local && moduleSpace == SimulationSpace.World) {
 		return v.transformDirection(spaces.toLocal);
 	}
@@ -31,7 +33,9 @@ export function intoSimulation(spaces: Spaces, moduleSpace: SimulationSpace, v: 
 	return v;
 }
 
-export function outOfSimulation(spaces: Spaces, moduleSpace: SimulationSpace, v: Vec3): Vec3 {
+@inline export function outOfSimulation(
+	spaces: Spaces, moduleSpace: SimulationSpace, v: Vec3,
+): Vec3 {
 	if (spaces.local && moduleSpace == SimulationSpace.World) {
 		return v.transformDirection(spaces.toWorld);
 	}
