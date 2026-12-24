@@ -20,7 +20,7 @@ function lifted(v: VertexWorld, b: LiftBindings): VertexWorld {
 appMaterial(liftedFamily, ["lit", "litCutout"], [lifted]);
 
 when (voidDummy) {
-	import { Vec4, identity, vec3 } from "../math/math3d";
+	import { Vec4, identity } from "../math/math3d";
 	import { Face, RenderState, withCulling } from "../gpu/state";
 	import { livePipelines } from "../gpu/door";
 	import { askedPipelinesFinished, finishAskedPipelines, holdAskedPipelines } from "../webgpu/dummy/backend.ms";
@@ -30,13 +30,13 @@ when (voidDummy) {
 		MATERIAL_UNIFORM_LENGTH,
 	} from "../void3d/gpu3d";
 	import {
-		DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, addMaterial, addMeshData,
+		DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMaterial,
 		reserveBlock, reserveUniforms, writeUniforms,
 	} from "../void3d/draw";
 	import { Material, Phase, TypedBlock, UniformBlock, withSegments } from "../void3d/material";
 	import { MATERIAL_ALPHA_KILL } from "../void3d/materialBlock";
 	import { UniformError } from "../void3d/uniformPool";
-	import { MeshData, MeshError, Rgba, addQuad } from "../void3d/meshData";
+	import { quad } from "./meshHelpers";
 	import {
 		ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, endPrepared, precompileFrame, prepareFrame,
 	} from "../void3d/forwardRenderer";
@@ -67,19 +67,6 @@ when (voidDummy) {
 		const made: Result<MaterialId, MaterialError> = addMaterial(context, whole);
 		if (!made.ok) { console.error("addMaterial: " + made.error.toString()); unreachable; }
 		return made.value;
-	}
-
-	function quad(context: DrawContext): MeshId {
-		let data: MeshData = MeshData.empty();
-		const white: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
-		const built: Result<int32, MeshError> = addQuad(
-			data, vec3(-1.0, -1.0, 0.0), vec3(1.0, -1.0, 0.0), vec3(1.0, 1.0, 0.0),
-			vec3(-1.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), white,
-		);
-		if (!built.ok) { unreachable; }
-		const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, data);
-		if (!uploaded.ok) { unreachable; }
-		return uploaded.value;
 	}
 
 	interface Shown { renderer: ForwardRenderer; items: Vec<DrawItem>; culls: ItemCulls; }

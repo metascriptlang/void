@@ -1,29 +1,9 @@
-import {
-	MeshData, MeshError, Rgba, addVertex, addTexturedVertex, addTriangle, addGivenTangents,
-	addSkinAttributes, recomputeBounds, scaleUniform,
-} from "../void3d/meshData";
+import { MeshData, MeshError, recomputeBounds, scaleUniform } from "../void3d/meshData";
 import { vec3 } from "../math/math3d";
 import { Ray } from "../void3d/ray";
 import { Face } from "../gpu/state";
 import { isEmpty } from "../void3d/bounds";
-
-function scaleTriangle(layout: int32, skinned: boolean, encoding: int32): MeshData {
-	let data = layout == 0 ? MeshData.empty() : MeshData.withUvs();
-	const color: Rgba = { red: 0.25, green: 0.5, blue: 0.75, alpha: 1.0 };
-	for (let i = 0; i < 3; i++) {
-		const point = vec3(i == 1 ? 1.0 : 0.0, i == 2 ? 1.0 : 0.0, 0.0);
-		const added = layout == 0 ? addVertex(data, point, vec3(0, 0, 1), color) :
-			addTexturedVertex(data, point, vec3(0, 0, 1), { u: 0.25, v: 0.75 }, color);
-		if (!added.ok) { unreachable; }
-	}
-	if (layout == 2 && !addGivenTangents(data, [1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0,
-		1.0, 0.0, 0.0, 1.0]).ok) { unreachable; }
-	if (skinned && !addSkinAttributes(data, [0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0],
-		[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]).ok) { unreachable; }
-	if (encoding == 2) { data.wideIndices = []; }
-	if (encoding > 0 && !addTriangle(data, 0, 1, 2).ok) { unreachable; }
-	return move data;
-}
+import { encodedTriangle as scaleTriangle } from "./meshHelpers";
 
 test "uniform scale preserves attributes and topology across signed or zero factors" {
 	for (const factor of [2.0 as float32, -2.0 as float32, 0.0 as float32, 1.0 as float32]) {

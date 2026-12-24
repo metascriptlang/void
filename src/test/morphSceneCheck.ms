@@ -12,7 +12,6 @@ import {
 import {
 	GltfMorphPose, GltfMorphPoseError, bindMorphPose, sampleMorphPose,
 } from "../void3d/gltfScene";
-import { MeshData, addVertex, addTriangle } from "../void3d/meshData";
 import {
 	DrawContext, DrawItem, MESH_INSTANCE_STRIDE, VertexStorage, MeshWriteError, addMaterial,
 	addMeshData, addStreamMesh, liveMeshes, localBounds, releaseMesh, sameBatch, setMeshVertices,
@@ -26,18 +25,7 @@ import { PickError, pickNearest } from "../void3d/pick";
 import { vec3 } from "../math/math3d";
 import { Face, RenderState } from "../gpu/state";
 import { meshAt, materialAt } from "./drawHelpers";
-
-function triangle(): MeshData {
-	let mesh = MeshData.empty();
-	for (const point of [vec3(0, 0, 0), vec3(1, 0, 0), vec3(0, 1, 0)]) {
-		const added = addVertex(
-			mesh, point, vec3(0, 0, 1), { red: 1, green: 1, blue: 1, alpha: 1 },
-		);
-		if (!added.ok) { unreachable; }
-	}
-	if (!addTriangle(mesh, 0, 1, 2).ok) { unreachable; }
-	return move mesh;
-}
+import { triangle } from "./meshHelpers";
 
 // Two targets: target 0 moves every vertex by +10 in x, target 1 by +5 in y.
 function primitive(): MorphPrimitiveInput {

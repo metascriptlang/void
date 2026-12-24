@@ -46,6 +46,7 @@ import {
 } from "../void3d/draw";
 import { MeshLod, MeshLodRanges } from "../void3d/meshLod";
 import { nearVec } from "./near";
+import { unitBox } from "./meshHelpers";
 
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 const UNCULLED: int32 = 0;
@@ -93,19 +94,6 @@ function materials(): Vec<Material> {
 		Material.plain(Program.Lit, state.withCulling(Face.Back), Phase.Opaque),
 		Material.plain(Program.Lit, state.withCulling(Face.Front), Phase.Opaque),
 	];
-}
-
-// A unit box standing on the origin: top at y = 1, sides at +-0.5.
-function unitBox(): MeshData {
-	let data: MeshData = MeshData.empty();
-	const _box: int32 = try addBox(data, {
-		base: vec3(0.0, 0.0, 0.0),
-		size: vec3(1.0, 1.0, 1.0),
-		yaw: 0.0,
-		tilt: 0.0,
-		color: WHITE,
-	}) catch -1;
-	return data;
 }
 
 // One triangle in the z = `depth` plane, counter-clockwise seen from +z.

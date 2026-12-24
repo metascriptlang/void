@@ -1,36 +1,9 @@
-import {
-	MeshData, MeshError, Rgba, addVertex, addTexturedVertex, addTriangle, addGivenTangents,
-	addSkinAttributes, recomputeBounds, translate,
-} from "../void3d/meshData";
+import { MeshData, MeshError, recomputeBounds, translate } from "../void3d/meshData";
 import { vec3 } from "../math/math3d";
 import { Ray } from "../void3d/ray";
 import { isEmpty } from "../void3d/bounds";
 import { Face } from "../gpu/state";
-
-function triangle(layout: int32, skinned: boolean, encoding: int32): MeshData {
-	let data = layout == 0 ? MeshData.empty() : MeshData.withUvs();
-	const normal = vec3(0.0, 0.0, 1.0);
-	const color: Rgba = { red: 0.25, green: 0.5, blue: 0.75, alpha: 1.0 };
-	for (let i = 0; i < 3; i++) {
-		const point = vec3(i == 1 ? 1.0 : 0.0, i == 2 ? 1.0 : 0.0, 0.0);
-		const added = layout == 0 ? addVertex(data, point, normal, color) :
-			addTexturedVertex(data, point, normal, { u: 0.25, v: 0.75 }, color);
-		if (!added.ok) { unreachable; }
-	}
-	if (layout == 2) {
-		if (!addGivenTangents(data, [1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0,
-			1.0, 0.0, 0.0, 1.0]).ok) { unreachable; }
-	}
-	if (skinned) {
-		if (!addSkinAttributes(data, [0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0],
-			[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]).ok) {
-			unreachable;
-		}
-	}
-	if (encoding == 2) { data.wideIndices = []; }
-	if (encoding > 0 && !addTriangle(data, 0, 1, 2).ok) { unreachable; }
-	return move data;
-}
+import { encodedTriangle as triangle } from "./meshHelpers";
 
 test "mesh translation bakes positions and bounds without changing attributes or topology" {
 	for (const layout of [0, 1, 2]) {

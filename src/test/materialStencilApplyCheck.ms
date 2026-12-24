@@ -3,7 +3,7 @@
 // whatever the texture started with. The device is the dummy one.
 
 when (voidDummy) {
-	import { Vec4, identity, vec3 } from "../math/math3d";
+	import { Vec4, identity } from "../math/math3d";
 	import { RenderState, Stencil, StencilOp, Compare } from "../gpu/state";
 	import { LoadAction } from "../gpu/door";
 	import { doorSetup, doorShutdown, doorStencilReference } from "../gpu/doorGpu.ms";
@@ -12,11 +12,11 @@ when (voidDummy) {
 		MATERIAL_UNIFORM_LENGTH,
 	} from "../void3d/gpu3d";
 	import {
-		DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, addMaterial, addMeshData, reserveUniforms, 
+		DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMaterial, reserveUniforms,
 	} from "../void3d/draw";
 	import { Material, Phase, UniformBlock } from "../void3d/material";
 	import { UniformError } from "../void3d/uniformPool";
-	import { MeshData, MeshError, Rgba, addQuad } from "../void3d/meshData";
+	import { quad } from "./meshHelpers";
 	import {
 		ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, prepareFrame, endPrepared,
 	} from "../void3d/forwardRenderer";
@@ -38,19 +38,6 @@ when (voidDummy) {
 		});
 		if (!made.ok) { unreachable; }
 		return made.value;
-	}
-
-	function quad(context: DrawContext): MeshId {
-		let data: MeshData = MeshData.empty();
-		const white: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
-		const built: Result<int32, MeshError> = addQuad(
-			data, vec3(-1.0, -1.0, 0.0), vec3(1.0, -1.0, 0.0), vec3(1.0, 1.0, 0.0),
-			vec3(-1.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), white,
-		);
-		if (!built.ok) { unreachable; }
-		const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, data);
-		if (!uploaded.ok) { unreachable; }
-		return uploaded.value;
 	}
 
 	function referenceAfterDraw(reference: uint8): int32 {

@@ -21,17 +21,7 @@ import { Mat4, Vec3, identity, vec3, translation, multiplyAffine } from "../math
 import { Face } from "../gpu/state";
 import { Ray } from "../void3d/ray";
 import { Bounds3D, addPoint } from "../void3d/bounds";
-
-function triangle(): MeshData {
-	let mesh = MeshData.empty();
-	for (const point of [vec3(0, 0, 0), vec3(1, 0, 0), vec3(0, 1, 0)]) {
-		const _vertex = addVertex(
-			mesh, point, vec3(0, 0, 1), { red: 1, green: 1, blue: 1, alpha: 1 },
-		);
-	}
-	const _triangle = addTriangle(mesh, 0, 1, 2);
-	return move mesh;
-}
+import { triangle } from "./meshHelpers";
 
 function influences(): SkinInfluences {
 	return { joints: [0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0],

@@ -1,5 +1,4 @@
 import { Vec3, vec3 } from "../math/math3d";
-import { MeshData, Rgba, addBox } from "../void3d/meshData";
 import { Material, Phase } from "../void3d/material";
 import { RenderState, Face } from "../gpu/state";
 import { Program } from "../void3d/gpu3d";
@@ -44,8 +43,7 @@ import { contextOf, writeTables } from "./drawHelpers";
 import { DrawContext } from "../void3d/draw";
 import { Ray } from "../void3d/ray";
 import { Sphere3D, rayIntersection } from "../void3d/sphere";
-
-const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
+import { unitBox } from "./meshHelpers";
 
 struct Fixture {
 	context: DrawContext;
@@ -56,18 +54,6 @@ struct Fixture {
 	b: NodeId3D;
 	f: NodeId3D;
 	k: NodeId3D;
-}
-
-function unitBox(): MeshData {
-	let data: MeshData = MeshData.empty();
-	const _box: int32 = try addBox(data, {
-		base: vec3(0.0, 0.0, 0.0),
-		size: vec3(1.0, 1.0, 1.0),
-		yaw: 0.0,
-		tilt: 0.0,
-		color: WHITE,
-	}) catch -1;
-	return data;
 }
 
 function boxAt(scene: Scene3D, context: DrawContext, at: Vec3): NodeId3D {
