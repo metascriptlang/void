@@ -5,6 +5,7 @@ import {
 import { DrawContext } from "../void3d/draw";
 import { LIGHT_RECORD_COLOR, LIGHT_UNIFORM_LENGTH } from "../void3d/gpu3d";
 import { Vec3, vec3 } from "../math/math3d";
+import { block } from "./lightHelpers";
 
 function light(scene: Scene3D, kind: LightKind, color: Vec3): NodeId3D {
 	const value: LightInstance = {
@@ -12,12 +13,6 @@ function light(scene: Scene3D, kind: LightKind, color: Vec3): NodeId3D {
 	};
 	return addLightNode(scene, scene.rootId(),
 		Transform3D.fromTranslation(vec3(1, 2, 3)), value);
-}
-
-function block(): Vec<float32> {
-	let values: Vec<float32> = [];
-	for (let i = 0; i < LIGHT_UNIFORM_LENGTH; i++) { values.push(0); }
-	return move values;
 }
 
 test "light color remains a value and repeated edits replace only selected color" {

@@ -27,6 +27,7 @@ import {
 	renderFrame,
 } from "../void3d/pixelArtRenderer";
 import { look } from "./pixelArtLook";
+import { block, errorOf } from "./lightHelpers";
 
 const NO_SHAPE: LightShape = {
 	angle: 0.0, verticalAngle: 0.0, falloff: 0.0, width: 0.0, height: 0.0, length: 0.0,
@@ -35,12 +36,6 @@ const NO_SHAPE: LightShape = {
 
 function near(a: float32, b: float32): boolean {
 	return Math.abs(a - b) <= 1e-5;
-}
-
-function block(): Vec<float32> {
-	let values: Vec<float32> = [];
-	for (let i = 0; i < LIGHT_UNIFORM_LENGTH; i++) { values.push(0); }
-	return move values;
 }
 
 function lightOf(kind: LightKind, shape: LightShape): LightInstance {
@@ -67,10 +62,6 @@ function slot(values: Vec<float32>, array: int32, i: int32, k: int32): float32 {
 
 function holdsRecords(values: Vec<float32>, count: int32): boolean {
 	return (values.length as int32) == LIGHT_UNIFORM_LENGTH + count * LIGHT_RECORD_LENGTH;
-}
-
-function errorOf(result: Result<int32, LightError>): LightError | null {
-	return result.ok ? null : result.error;
 }
 
 const SPOT: LightShape = { ...NO_SHAPE, angle: 1.5707963268, falloff: 0.3490658504 };

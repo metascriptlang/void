@@ -63,7 +63,9 @@ import {
 } from "../void3d/shader3d";
 import { CascadeError, MAX_CASCADES } from "../void3d/cascades";
 import { oneLayer, shadowParamsOf } from "./shadowHelpers";
-import { SceneLights, recordsOf, sceneLights, withCasters, withTexel } from "./lightHelpers";
+import {
+	SceneLights, block, errorOf, recordsOf, sceneLights, withCasters, withTexel,
+} from "./lightHelpers";
 import { Compare, Wrap } from "../gpu/state";
 import { plainLitBindings } from "./litBindings";
 import { within as near } from "./near";
@@ -80,12 +82,6 @@ const SHAPE: int32 = LIGHT_UNIFORM_LENGTH + LIGHT_RECORD_SHAPE;
 const CONE: int32 = SHAPE + 4;
 const UNIT: Vec3 = vec3(1, 1, 1);
 const DOWN: Quat = axisAngle(vec3(1, 0, 0), RIGHT_ANGLE);
-
-function block(): Vec<float32> {
-	let values: Vec<float32> = [];
-	for (let i = 0; i < LIGHT_UNIFORM_LENGTH; i++) { values.push(0); }
-	return move values;
-}
 
 function spotOf(range: float32, shadows: boolean): LightInstance {
 	return {
@@ -108,10 +104,6 @@ function otherOf(kind: LightKind, shadows: boolean): LightInstance {
 function place(scene: Scene3D, light: LightInstance, position: Vec3, rotation: Quat): NodeId3D {
 	return addLightNode(scene, scene.rootId(),
 		{ position: position, rotation: rotation, scale: UNIT }, light);
-}
-
-function errorOf(result: Result<int32, LightError>): LightError | null {
-	return result.ok ? null : result.error;
 }
 
 function downSpot(shadows: boolean): Vec<float32> {

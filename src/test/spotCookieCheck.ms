@@ -28,7 +28,7 @@ import {
 	Renderer, RendererError, RENDERER_UNIFORM_LENGTH, beginFrame, cookieMapOf,
 } from "../void3d/renderer";
 import { LitBindings, cookieAt, recordCookieAt, litFs } from "../void3d/shader3d";
-import { SceneLights, recordsOf, sceneLights } from "./lightHelpers";
+import { SceneLights, errorOf, recordsOf, sceneLights } from "./lightHelpers";
 import { plainLitBindings } from "./litBindings";
 import { within as near } from "./near";
 import { asMat4x4f } from "./shaderValues";
@@ -53,10 +53,6 @@ function lightOf(kind: LightKind, cookie: TextureId): LightInstance {
 function place(scene: Scene3D, light: LightInstance, position: Vec3): NodeId3D {
 	return addLightNode(scene, scene.rootId(),
 		{ position: position, rotation: DOWN, scale: UNIT }, light);
-}
-
-function errorOf(result: Result<int32, LightError>): LightError | null {
-	return result.ok ? null : result.error;
 }
 
 // A plain spot, then a spot four above the origin pointing down whose cookie is `cookie`.

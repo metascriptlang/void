@@ -6,6 +6,7 @@ import {
 } from "../void3d/gpu3d";
 import { LightParams } from "../void3d/shader3d";
 import { quadAt } from "./shaderValues";
+import { LightError } from "../void3d/scene";
 
 export struct LightRecord {
 	at: Vec4f;
@@ -26,6 +27,16 @@ export struct SceneLights {
 
 function zero(): Vec4f {
 	return vec4f(0.0, 0.0, 0.0, 0.0);
+}
+
+export function block(): Vec<float32> {
+	let values: Vec<float32> = [];
+	for (let i = 0; i < LIGHT_UNIFORM_LENGTH; i++) { values.push(0); }
+	return move values;
+}
+
+export function errorOf(result: Result<int32, LightError>): LightError | null {
+	return result.ok ? null : result.error;
 }
 
 // `lights` with the casters collectLights' block `values` names.
