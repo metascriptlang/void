@@ -12,8 +12,8 @@ import { MeshData, Rgba, addQuad } from "../../src/void3d/meshData";
 import {
 	Program, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
-import { DrawContext, DrawItem, MaterialId, addMeshData, addMaterial } from "../../src/void3d/draw";
-import { Scene3D, Transform3D, addMeshNode, setAmbient, refresh, collectLights } from "../../src/void3d/scene";
+import { DrawContext, DrawItem, MaterialId, addMaterial } from "../../src/void3d/draw";
+import { Scene3D, Transform3D, setAmbient, refresh, collectLights } from "../../src/void3d/scene";
 import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { BloomCompositeMode, BloomSettings } from "../../src/void3d/bloom";
@@ -29,6 +29,7 @@ import {
 import { flatView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { placedMesh } from "../harness/placedMesh";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -164,12 +165,7 @@ function addSquare(middle: Vec3, phase: Phase): void {
 		vec3(middle.x + s, s, 0.0), vec3(middle.x - s, s, 0.0), vec3(0.0, 0.0, 1.0), RED).ok) {
 		unreachable;
 	}
-	const mesh = addMeshData(context, data);
-	if (!mesh.ok) { unreachable; }
-	if (!addMeshNode(
-		scene, scene.rootId(), Transform3D.identity(), mesh.value, materialIn(phase)).ok) {
-		unreachable;
-	}
+	const _placed = placedMesh(scene, Transform3D.identity(), data, materialIn(phase));
 }
 
 function init(): void {

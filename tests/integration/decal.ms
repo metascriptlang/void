@@ -3,7 +3,7 @@ import {
 	Vec3, Vec4, vec3, scaling, rotationX, translation, srgbToLinear, linearToSrgb,
 } from "../../src/math/math3d";
 import { RenderState } from "../../src/gpu/state";
-import { MeshData, MeshError, Rgba, addQuad, addTexturedQuad } from "../../src/void3d/meshData";
+import { MeshData, Rgba, addQuad } from "../../src/void3d/meshData";
 import { Material, MaterialKind, Phase } from "../../src/void3d/material";
 import { TextureId } from "../../src/void3d/texture";
 import {
@@ -11,8 +11,7 @@ import {
 	VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, NO_MESH,
-	addMeshData, addMaterial,
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, NO_MESH, addMeshData, addMaterial,
 } from "../../src/void3d/draw";
 import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { DecalOverlay, DecalError, DecalPass, decalBlock } from "../../src/void3d/decal";
@@ -26,6 +25,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { materialBlock } from "../harness/materialBlock";
 import { texelRow } from "../harness/texels";
+import { addFacingSquare } from "../harness/squares";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -145,18 +145,12 @@ function fail(message: string): void {
 }
 
 function upload(data: MeshData): MeshId {
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
+	return accepted(addMeshData(context, data), "a mesh");
 }
 
 function unitQuad(): MeshId {
 	let data: MeshData = MeshData.withUvs();
-	const built: Result<int32, MeshError> = addTexturedQuad(
-		data, vec3(-0.5, -0.5, 0.0), vec3(0.5, -0.5, 0.0), vec3(0.5, 0.5, 0.0),
-		vec3(-0.5, 0.5, 0.0), vec3(0.0, 0.0, 1.0), WHITE,
-	);
-	if (!built.ok) { unreachable; }
+	addFacingSquare(data, 0.5, WHITE);
 	return upload(data);
 }
 

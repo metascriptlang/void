@@ -1,17 +1,16 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, Quat, vec3, axisAngle } from "../../src/math/math3d";
 import { Material, MaterialKind, ShadowCasting } from "../../src/void3d/material";
-import { MeshData, MeshError, Rgba, addQuad } from "../../src/void3d/meshData";
+import { MeshData, Rgba } from "../../src/void3d/meshData";
 import {
 	Program, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial,
+	DrawContext, DrawItem, MaterialId, MaterialError, addMaterial,
 } from "../../src/void3d/draw";
 import {
-	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError, LightShape,
-	addMeshNode, addLightNode, setAmbient, refresh, collectLights,
+	Scene3D, Transform3D, NodeId3D, LightKind, LightInstance, LightError, LightShape, addLightNode,
+	setAmbient, refresh, collectLights,
 } from "../../src/void3d/scene";
 import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
@@ -31,6 +30,8 @@ import { accepted } from "../harness/accepted";
 import { tiltedView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { addFloorSquare } from "../harness/squares";
+import { placedMesh } from "../harness/placedMesh";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -111,16 +112,8 @@ function material(): MaterialId {
 
 function horizontal(half: float32, y: float32, color: Rgba, made: MaterialId): void {
 	let mesh: MeshData = MeshData.empty();
-	const built: Result<int32, MeshError> = addQuad(
-		mesh, vec3(-half, y, half), vec3(half, y, half), vec3(half, y, -half),
-		vec3(-half, y, -half), vec3(0.0, 1.0, 0.0), color,
-	);
-	if (!built.ok) { unreachable; }
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
-	if (!uploaded.ok) { unreachable; }
-	const placed: Result<NodeId3D, SceneError> =
-		addMeshNode(scene, scene.rootId(), Transform3D.identity(), uploaded.value, made);
-	if (!placed.ok) { unreachable; }
+	addFloorSquare(mesh, half, y, color);
+	const _placed = placedMesh(scene, Transform3D.identity(), mesh, made);
 }
 
 function kindOf(): LightKind {

@@ -10,8 +10,7 @@ import {
 	Program, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, addMeshData,
-	addMaterial,
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMeshData, addMaterial,
 } from "../../src/void3d/draw";
 import { setCameraPosition, setFog } from "../../src/void3d/renderer";
 import { DistanceFog, FogFalloff, FogFalloffKind, hazeOf } from "../../src/void3d/fog";
@@ -81,9 +80,7 @@ function fail(message: string): void {
 }
 
 function upload(data: MeshData): MeshId {
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
+	return accepted(addMeshData(context, data), "a mesh");
 }
 
 function face(ref data: MeshData, a: Vec3, b: Vec3, c: Vec3, d: Vec3, toward: Vec3): void {

@@ -7,8 +7,7 @@ import {
 	Program, ProgramKey, PBR_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial,
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMeshData, addMaterial,
 } from "../../src/void3d/draw";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError,
@@ -94,9 +93,7 @@ function cube(): MeshId {
 		);
 		if (!built.ok) { unreachable; }
 	}
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
+	return accepted(addMeshData(context, data), "a mesh");
 }
 
 function placedAt(i: int32, shift: float32): Transform3D {

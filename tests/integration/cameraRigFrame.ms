@@ -7,13 +7,11 @@ import {
 	Program, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, addMeshData,
-	addMaterial,
+	DrawContext, DrawItem, MaterialId, MaterialError, addMaterial,
 } from "../../src/void3d/draw";
 import {
-	Scene3D, Transform3D, NodeId3D, SceneError, LightError, NO_NODE_ID,
-	addGroup, addMeshNode, addCameraNode, setCameraOf, setActiveCamera, cameraOf,
-	setLocal, setAmbient, refresh, collectLights, remove,
+	Scene3D, Transform3D, NodeId3D, LightError, NO_NODE_ID, addGroup, addCameraNode, setCameraOf,
+	setActiveCamera, cameraOf, setLocal, setAmbient, refresh, collectLights, remove,
 } from "../../src/void3d/scene";
 import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
@@ -30,6 +28,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { materialBlock } from "../harness/materialBlock";
+import { placedMesh } from "../harness/placedMesh";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -103,12 +102,7 @@ export function initCameraRig(): void {
 			size: vec3(0.8, 1.0, 0.8), yaw: 0.0, tilt: 0.0, color: colours[i],
 		});
 		if (!box.ok) { unreachable; }
-		const mesh: Result<MeshId, MeshUploadError> = addMeshData(context, data);
-		if (!mesh.ok) { unreachable; }
-		const placed: Result<NodeId3D, SceneError> = addMeshNode(
-			scene, scene.rootId(), Transform3D.identity(), mesh.value, material.value,
-		);
-		if (!placed.ok) { unreachable; }
+		const _placed = placedMesh(scene, Transform3D.identity(), data, material.value);
 	}
 	parent = addGroup(scene, scene.rootId(), Transform3D.fromTranslation(vec3(0.0, 0.0, 5.0)));
 	cameraNode = boundCamera();

@@ -3,7 +3,7 @@ import { Vec3, Vec4, vec3, quatBetween, linearToSrgb } from "../../src/math/math
 import { RenderState, FilterMode, Wrap } from "../../src/gpu/state";
 import { makeImage, makeSampler, makeTextureView } from "../../src/gpu/door";
 import { Material, Phase, pbrBlock } from "../../src/void3d/material";
-import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
+import { MeshData, Rgba } from "../../src/void3d/meshData";
 import {
 	PbrResponseError, PbrSurface, pbrDielectricF0,
 } from "../../src/void3d/pbrResponse";
@@ -12,12 +12,11 @@ import {
 	PBR_SPECULAR, PBR_REFLECTANCE,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial,
+	DrawContext, DrawItem, MaterialId, MaterialError, addMaterial,
 } from "../../src/void3d/draw";
 import {
-	Scene3D, Transform3D, NodeId3D, SceneError, LightError, LightInstance, LightKind,
-	addMeshNode, addLightNode, setAmbient, refresh, collectLights,
+	Scene3D, Transform3D, NodeId3D, LightError, LightInstance, LightKind, addLightNode, setAmbient,
+	refresh, collectLights,
 } from "../../src/void3d/scene";
 import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
@@ -34,6 +33,8 @@ import { channelsWithin } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
 import { texelRow } from "../harness/texels";
+import { addFacingSquare } from "../harness/squares";
+import { placedMesh } from "../harness/placedMesh";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -132,17 +133,8 @@ function init(): void {
 	console.log(`specular texture: expected highlight ${litBytes.x} ${litBytes.y} ${litBytes.z}`);
 	gfxSetup();
 	let mesh: MeshData = MeshData.withUvs();
-	const built: Result<int32, MeshError> = addTexturedQuad(
-		mesh, vec3(-HALF, -HALF, 0.0), vec3(HALF, -HALF, 0.0), vec3(HALF, HALF, 0.0),
-		vec3(-HALF, HALF, 0.0), vec3(0.0, 0.0, 1.0), BLACK,
-	);
-	if (!built.ok) { unreachable; }
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
-	if (!uploaded.ok) { unreachable; }
-	const placed: Result<NodeId3D, SceneError> = addMeshNode(
-		scene, scene.rootId(), Transform3D.identity(), uploaded.value, material(),
-	);
-	if (!placed.ok) { unreachable; }
+	addFacingSquare(mesh, HALF, BLACK);
+	const _placed = placedMesh(scene, Transform3D.identity(), mesh, material());
 	const sun: LightInstance = {
 		kind: LightKind.Directional, color: vec3(1.0, 1.0, 1.0),
 		radius: 0.0, power: 1.0, priority: 0,

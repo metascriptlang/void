@@ -19,8 +19,8 @@ import {
 	LIGHT_UNIFORM_LENGTH, ProgramKey,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, HandleError,
-	addMeshData, addMaterial, addTargetTexture, releaseMaterial, releaseTexture, releaseUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, HandleError, addMeshData,
+	addMaterial, addTargetTexture, releaseMaterial, releaseTexture, releaseUniforms,
 } from "../../src/void3d/draw";
 import { loseTextureAt } from "../../src/test/drawHelpers";
 import {
@@ -127,9 +127,7 @@ function quad(x: float32, z: float32, half: float32, left: float32): MeshId {
 		vec3(x + half, half, z), vec3(x + left, half, z), vec3(0.0, 0.0, 1.0), WHITE,
 	);
 	if (!built.ok) { unreachable; }
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
+	return accepted(addMeshData(context, mesh), "a mesh");
 }
 
 function place(mesh: MeshId, material: MaterialId): void {

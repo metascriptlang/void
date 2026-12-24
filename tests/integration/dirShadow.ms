@@ -4,8 +4,7 @@ import {
 	Material, MaterialKind, Phase, ShadowCasting, ShadowCulling, movingDefaults, withShadowCulling,
 } from "../../src/void3d/material";
 import {
-	MeshData, MeshError, Rgba, LIT_VERTEX_STRIDE, addQuad, addTexturedQuad,
-	addSkinAttributes, vertexCount,
+	MeshData, Rgba, LIT_VERTEX_STRIDE, addQuad, addSkinAttributes, vertexCount,
 } from "../../src/void3d/meshData";
 import {
 	Program, ProgramKey, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
@@ -13,17 +12,16 @@ import {
 	EMISSIVE_STRENGTH, MATERIAL_ALPHA_KILL, emissiveBase, withSkin,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial, rebuildMeshes,
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMeshData, addMaterial,
+	rebuildMeshes,
 } from "../../src/void3d/draw";
 import { NO_TEXTURE } from "../../src/void3d/texture";
 import { RenderState, BlendMode } from "../../src/gpu/state";
 import { contextGeneration } from "../../src/gpu/door";
 import { textureViewAt } from "../../src/test/drawHelpers";
 import {
-	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError,
-	addMeshNode, addLightNode, addGroup, addSkinMeshNode, setLocal,
-	setAmbient, refresh, collectLights,
+	Scene3D, Transform3D, NodeId3D, LightKind, LightInstance, LightError, addLightNode, addGroup,
+	addSkinMeshNode, setLocal, setAmbient, refresh, collectLights,
 } from "../../src/void3d/scene";
 import { SkinPose, bind as bindSkinPose } from "../../src/void3d/skinPose";
 import { SkinGeometry, bind as bindSkinGeometry } from "../../src/void3d/skinGeometry";
@@ -49,6 +47,8 @@ import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
 import { texelRow } from "../harness/texels";
+import { addFloorSquare } from "../harness/squares";
+import { placedMesh } from "../harness/placedMesh";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -164,21 +164,13 @@ function horizontal(
 	facingUp: boolean,
 ): void {
 	let mesh: MeshData = MeshData.empty();
-	const built: Result<int32, MeshError> = facingUp ?
-		addQuad(
-			mesh, vec3(-half, y, half), vec3(half, y, half), vec3(half, y, -half),
-			vec3(-half, y, -half), vec3(0.0, 1.0, 0.0), color,
-		) :
-		addQuad(
-			mesh, vec3(-half, y, -half), vec3(half, y, -half), vec3(half, y, half),
-			vec3(-half, y, half), vec3(0.0, -1.0, 0.0), color,
-		);
-	if (!built.ok) { unreachable; }
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
-	if (!uploaded.ok) { unreachable; }
-	const placed: Result<NodeId3D, SceneError> =
-		addMeshNode(scene, scene.rootId(), Transform3D.identity(), uploaded.value, made);
-	if (!placed.ok) { unreachable; }
+	if (facingUp) {
+		addFloorSquare(mesh, half, y, color);
+	} else if (!addQuad(
+		mesh, vec3(-half, y, -half), vec3(half, y, -half), vec3(half, y, half),
+		vec3(-half, y, half), vec3(0.0, -1.0, 0.0), color,
+	).ok) { unreachable; }
+	const _placed = placedMesh(scene, Transform3D.identity(), mesh, made);
 }
 
 // A LitTextured caster whose noise is low on its left half: a dissolve at 0.5 removes that half.
@@ -211,18 +203,8 @@ function dissolvingCaster(): void {
 	if (!added.ok) { fail(`the caster was refused: ${added.error.toString()}`); }
 	if (!added.ok) { return; }
 	let mesh: MeshData = MeshData.withUvs();
-	const half: float32 = CASTER_HALF;
-	const y: float32 = CASTER_HEIGHT;
-	const built: Result<int32, MeshError> = addTexturedQuad(
-		mesh, vec3(-half, y, half), vec3(half, y, half), vec3(half, y, -half),
-		vec3(-half, y, -half), vec3(0.0, 1.0, 0.0), RED,
-	);
-	if (!built.ok) { unreachable; }
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
-	if (!uploaded.ok) { unreachable; }
-	const placed: Result<NodeId3D, SceneError> =
-		addMeshNode(scene, scene.rootId(), Transform3D.identity(), uploaded.value, added.value);
-	if (!placed.ok) { unreachable; }
+	addFloorSquare(mesh, CASTER_HALF, CASTER_HEIGHT, RED);
+	const _placed = placedMesh(scene, Transform3D.identity(), mesh, added.value);
 }
 
 // An unlit premultiplied card, whose base texture is a raw view because a context texture is
@@ -256,18 +238,8 @@ function premultipliedCard(): void {
 	if (!added.ok) { fail(`the card was refused: ${added.error.toString()}`); }
 	if (!added.ok) { return; }
 	let mesh: MeshData = MeshData.withUvs();
-	const half: float32 = CASTER_HALF;
-	const y: float32 = CASTER_HEIGHT;
-	const built: Result<int32, MeshError> = addTexturedQuad(
-		mesh, vec3(-half, y, half), vec3(half, y, half), vec3(half, y, -half),
-		vec3(-half, y, -half), vec3(0.0, 1.0, 0.0), WHITE,
-	);
-	if (!built.ok) { unreachable; }
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
-	if (!uploaded.ok) { unreachable; }
-	const placed: Result<NodeId3D, SceneError> =
-		addMeshNode(scene, scene.rootId(), Transform3D.identity(), uploaded.value, added.value);
-	if (!placed.ok) { unreachable; }
+	addFloorSquare(mesh, CASTER_HALF, CASTER_HEIGHT, WHITE);
+	const _placed = placedMesh(scene, Transform3D.identity(), mesh, added.value);
 }
 
 function isUnlitGround(): boolean {
@@ -288,17 +260,8 @@ function unlitGround(): void {
 	if (!added.ok) { fail(`the unlit ground was refused: ${added.error.toString()}`); }
 	if (!added.ok) { return; }
 	let mesh: MeshData = MeshData.withUvs();
-	const built: Result<int32, MeshError> = addTexturedQuad(
-		mesh, vec3(-GROUND_HALF, 0.0, GROUND_HALF), vec3(GROUND_HALF, 0.0, GROUND_HALF),
-		vec3(GROUND_HALF, 0.0, -GROUND_HALF), vec3(-GROUND_HALF, 0.0, -GROUND_HALF),
-		vec3(0.0, 1.0, 0.0), WHITE,
-	);
-	if (!built.ok) { unreachable; }
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
-	if (!uploaded.ok) { unreachable; }
-	const placed: Result<NodeId3D, SceneError> =
-		addMeshNode(scene, scene.rootId(), Transform3D.identity(), uploaded.value, added.value);
-	if (!placed.ok) { unreachable; }
+	addFloorSquare(mesh, GROUND_HALF, 0.0, WHITE);
+	const _placed = placedMesh(scene, Transform3D.identity(), mesh, added.value);
 }
 
 function isSkin(): boolean {
@@ -310,9 +273,7 @@ function skinnedCasters(): void {
 	if (shadowCase == Case.SkinWide) {
 		data.vertices = new Array(65536 * LIT_VERTEX_STRIDE);
 	}
-	if (!addQuad(data, vec3(-SKIN_HALF, 1, SKIN_HALF), vec3(SKIN_HALF, 1, SKIN_HALF),
-		vec3(SKIN_HALF, 1, -SKIN_HALF), vec3(-SKIN_HALF, 1, -SKIN_HALF),
-		vec3(0, 1, 0), RED).ok) { unreachable; }
+	addFloorSquare(data, SKIN_HALF, 1.0, RED);
 	let influences: SkinInfluences = {
 		joints: new Array(data.vertexCount() * 4), weights: new Array(data.vertexCount() * 4),
 	};

@@ -6,13 +6,11 @@ import {
 	Program, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial,
+	DrawContext, DrawItem, MaterialId, MaterialError, addMaterial,
 } from "../../src/void3d/draw";
 import {
-	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError,
-	addMeshNode, addLightNode, setAmbient, refresh, collectLights, setCastShadows,
-	setReceiveShadows,
+	Scene3D, Transform3D, NodeId3D, LightKind, LightInstance, LightError, addLightNode, setAmbient,
+	refresh, collectLights, setCastShadows, setReceiveShadows,
 } from "../../src/void3d/scene";
 import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
@@ -28,6 +26,7 @@ import { accepted } from "../harness/accepted";
 import { tiltedView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { placedMesh } from "../harness/placedMesh";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -90,12 +89,7 @@ function horizontal(
 		vec3(x - half, y, -half), vec3(0.0, 1.0, 0.0), color,
 	);
 	if (!built.ok) { unreachable; }
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
-	if (!uploaded.ok) { unreachable; }
-	const placed: Result<NodeId3D, SceneError> =
-		addMeshNode(scene, scene.rootId(), Transform3D.identity(), uploaded.value, made);
-	if (placed.ok) { return placed.value; }
-	unreachable;
+	return placedMesh(scene, Transform3D.identity(), mesh, made);
 }
 
 function init(): void {

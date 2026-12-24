@@ -100,9 +100,7 @@ function cubeData(): MeshData {
 }
 
 function uploaded(data: MeshData): MeshId {
-	const mesh = addMeshData(context, data);
-	if (mesh.ok) { return mesh.value; }
-	unreachable;
+	return accepted(addMeshData(context, data), "a mesh");
 }
 
 function added(key: ProgramKey, values: Vec<float32>): MaterialId {

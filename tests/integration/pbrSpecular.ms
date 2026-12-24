@@ -4,7 +4,7 @@ import {
 } from "../../src/math/math3d";
 import { RenderState } from "../../src/gpu/state";
 import { Material, Phase, pbrBlock, appendColorTransform } from "../../src/void3d/material";
-import { MeshData, MeshError, Rgba, addQuad } from "../../src/void3d/meshData";
+import { MeshData, Rgba } from "../../src/void3d/meshData";
 import {
 	PbrResponseError, PbrSurface, pbrDielectricF0, pbrDefaultDielectricF0,
 } from "../../src/void3d/pbrResponse";
@@ -14,12 +14,11 @@ import {
 	PBR_MATERIAL_UNIFORM_LENGTH, PBR_SPECULAR, PBR_REFLECTANCE, COLOR_TRANSFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial,
+	DrawContext, DrawItem, MaterialId, MaterialError, addMaterial,
 } from "../../src/void3d/draw";
 import {
-	Scene3D, Transform3D, NodeId3D, SceneError, LightKind, LightInstance, LightError,
-	addMeshNode, addLightNode, setAmbient, refresh, collectLights,
+	Scene3D, Transform3D, NodeId3D, LightKind, LightInstance, LightError, addLightNode, setAmbient,
+	refresh, collectLights,
 } from "../../src/void3d/scene";
 import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
@@ -35,6 +34,8 @@ import { flatView } from "../harness/views";
 import { apart, channelsWithin } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { addFacingSquare } from "../harness/squares";
+import { placedMesh } from "../harness/placedMesh";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -165,16 +166,8 @@ function litMaterial(transformed: boolean): MaterialId {
 
 function facing(at: Vec3, color: Rgba, made: MaterialId): void {
 	let mesh: MeshData = MeshData.empty();
-	const built: Result<int32, MeshError> = addQuad(
-		mesh, vec3(-HALF, -HALF, 0.0), vec3(HALF, -HALF, 0.0), vec3(HALF, HALF, 0.0),
-		vec3(-HALF, HALF, 0.0), vec3(0.0, 0.0, 1.0), color,
-	);
-	if (!built.ok) { unreachable; }
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
-	if (!uploaded.ok) { unreachable; }
-	const placed: Result<NodeId3D, SceneError> =
-		addMeshNode(scene, scene.rootId(), Transform3D.fromTranslation(at), uploaded.value, made);
-	if (!placed.ok) { unreachable; }
+	addFacingSquare(mesh, HALF, color);
+	const _placed = placedMesh(scene, Transform3D.fromTranslation(at), mesh, made);
 }
 
 function rgba(color: Vec4): Rgba {

@@ -9,8 +9,7 @@ import {
 	OUTLINE_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial,
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMeshData, addMaterial,
 } from "../../src/void3d/draw";
 import {
 	Scene3D, Transform3D, NodeId3D, SceneError, LightError,
@@ -86,9 +85,7 @@ function cube(): MeshId {
 		vec3(-HALF, -HALF, HALF), vec3(0.0, -1.0, 0.0), RED,
 	);
 	if (!boxed.ok || !bottom.ok) { unreachable; }
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
+	return accepted(addMeshData(context, mesh), "a mesh");
 }
 
 function init(): void {

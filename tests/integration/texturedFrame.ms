@@ -23,12 +23,9 @@ import {
 import {
 	DrawContext,
 	DrawItem,
-	MeshId,
 	MaterialId,
 	MaterialError,
-	MeshUploadError,
 	HandleError,
-	addMeshData,
 	addMaterial,
 	addTexture,
 	retainTexture,
@@ -43,11 +40,9 @@ import {
 	Transform3D,
 	Scene3D,
 	NodeId3D,
-	SceneError,
 	LightError,
 	LightKind,
 	LightInstance,
-	addMeshNode,
 	addLightNode,
 	setLocal,
 	setPickable,
@@ -87,6 +82,7 @@ import { accepted } from "../harness/accepted";
 import { channelOf, rgbOf } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { placedMesh } from "../harness/placedMesh";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -275,14 +271,9 @@ export function initTextured(): void {
 	const built: Result<int32, MeshError> =
 		addTexturedCube(data, vec3(edge, edge, edge), true, WHITE);
 	if (!built.ok) { unreachable; }
-	const mesh: Result<MeshId, MeshUploadError> = addMeshData(context, data);
-	if (!mesh.ok) { unreachable; }
 	const material: MaterialId = texturedMaterial(texture);
-	const placed: Result<NodeId3D, SceneError> = addMeshNode(
-		scene, scene.rootId(), Transform3D.identity(), mesh.value, material,
-	);
-	if (!placed.ok) { unreachable; }
-	cube = placed.value;
+	const placed = placedMesh(scene, Transform3D.identity(), data, material);
+	cube = placed;
 	setPickable(scene, cube, true);
 	if (holders(releaseTexture(context, texture)) != 1) { fail("the loader's hold was not one"); }
 	const light: LightInstance = {

@@ -10,7 +10,7 @@ import {
 import { BlendMode, FilterMode, RenderState, Wrap } from "../../src/gpu/state";
 import { LoadAction, PixelFormat, endPass } from "../../src/gpu/door";
 import { ColorAttachment, NO_DEPTH, RenderTarget, beginPass } from "../../src/gpu/target";
-import { MeshData, addTexturedQuad } from "../../src/void3d/meshData";
+import { MeshData } from "../../src/void3d/meshData";
 import { Material, MaterialKind, Phase } from "../../src/void3d/material";
 import { TextureAlpha, TextureId } from "../../src/void3d/texture";
 import {
@@ -40,6 +40,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { capturedAt } from "../capture3d/viewPixels";
+import { addFacingSquare } from "../harness/squares";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -145,14 +146,8 @@ function premultipliedWhite(): TextureId {
 
 function quadMesh(): MeshId {
 	let data: MeshData = MeshData.withUvs();
-	const built = addTexturedQuad(
-		data, vec3(-0.5, -0.5, 0.0), vec3(0.5, -0.5, 0.0), vec3(0.5, 0.5, 0.0), vec3(-0.5, 0.5, 0.0),
-		vec3(0.0, 0.0, 1.0), { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 },
-	);
-	if (!built.ok) { unreachable; }
-	const mesh = addMeshData(context, data);
-	if (!mesh.ok) { unreachable; }
-	return mesh.value;
+	addFacingSquare(data, 0.5, { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 });
+	return accepted(addMeshData(context, data), "a mesh");
 }
 
 function init(): void {

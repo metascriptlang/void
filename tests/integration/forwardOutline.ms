@@ -17,8 +17,8 @@ import {
 	Program, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, addMeshData,
-	addMaterial, writeUniforms,
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMeshData, addMaterial,
+	writeUniforms,
 } from "../../src/void3d/draw";
 import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
@@ -99,9 +99,7 @@ function quad(ref mesh: MeshData, left: float32, right: float32, bottom: float32
 }
 
 function upload(mesh: MeshData): MeshId {
-	const added: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
-	if (!added.ok) { unreachable; }
-	return added.value;
+	return accepted(addMeshData(context, mesh), "a mesh");
 }
 
 function init(): void {

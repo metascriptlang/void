@@ -10,8 +10,7 @@ import {
 	LIGHT_UNIFORM_LENGTH, storesMorphs,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial,
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMeshData, addMaterial,
 } from "../../src/void3d/draw";
 import { MorphData, MorphTarget, create as createMorph, rebased } from "../../src/void3d/morphGeometry";
 import {
@@ -108,9 +107,7 @@ function cube(): MeshData {
 }
 
 function uploaded(data: MeshData): MeshId {
-	const mesh: Result<MeshId, MeshUploadError> = addMeshData(context, data);
-	if (mesh.ok) { return mesh.value; }
-	unreachable;
+	return accepted(addMeshData(context, data), "a mesh");
 }
 
 function geometryAt(at: int32, data: MeshData, slots: Vec<int32>, weights: Vec<float32>): SkinGeometry {

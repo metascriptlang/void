@@ -4,15 +4,14 @@ import { RenderState, FilterMode } from "../../src/gpu/state";
 import { beginScreenPass } from "../../src/gpu/target";
 import { endPass, commit } from "../../src/gpu/door";
 import { Texture, TextureError } from "../../src/gpu/texture";
-import { MeshData, MeshError, Rgba, addQuad } from "../../src/void3d/meshData";
+import { MeshData, Rgba } from "../../src/void3d/meshData";
 import { Material, Phase, pbrBlock } from "../../src/void3d/material";
 import { PbrResponseError } from "../../src/void3d/pbrResponse";
 import {
 	Program, ProgramKey, PBR_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, addMeshData,
-	addMaterial,
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMeshData, addMaterial,
 } from "../../src/void3d/draw";
 import { Camera3D, CameraView, CameraError, ProjectionKind } from "../../src/void3d/camera";
 import { attachEnvironment, markChanged, setCameraPosition } from "../../src/void3d/renderer";
@@ -28,6 +27,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { materialBlock } from "../harness/materialBlock";
+import { addFacingSquare } from "../harness/squares";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -62,14 +62,8 @@ function fail(message: string): void {
 
 function facingQuad(): MeshId {
 	let data: MeshData = MeshData.empty();
-	const built: Result<int32, MeshError> = addQuad(
-		data, vec3(-1.0, -1.0, 0.0), vec3(1.0, -1.0, 0.0), vec3(1.0, 1.0, 0.0),
-		vec3(-1.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), DARK,
-	);
-	if (!built.ok) { unreachable; }
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
+	addFacingSquare(data, 1.0, DARK);
+	return accepted(addMeshData(context, data), "a mesh");
 }
 
 function pbrMaterial(): MaterialId {

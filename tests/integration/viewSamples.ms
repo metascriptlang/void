@@ -19,22 +19,17 @@ import { MeshData, MeshError, Rgba, addBox } from "../../src/void3d/meshData";
 import {
 	DrawContext,
 	DrawItem,
-	MeshId,
 	MaterialId,
 	MaterialError,
-	MeshUploadError,
-	addMeshData,
 	addMaterial,
 } from "../../src/void3d/draw";
 import {
 	Transform3D,
 	Scene3D,
 	NodeId3D,
-	SceneError,
 	LightError,
 	LightKind,
 	LightInstance,
-	addMeshNode,
 	addLightNode,
 	refresh,
 	collectLights,
@@ -57,6 +52,7 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { materialBlock } from "../harness/materialBlock";
+import { placedMesh } from "../harness/placedMesh";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -120,11 +116,7 @@ function buildScene(): void {
 		color: BOX_COLOR,
 	});
 	if (!boxed.ok) { unreachable; }
-	const mesh: Result<MeshId, MeshUploadError> = addMeshData(context, data);
-	if (!mesh.ok) { unreachable; }
-	const placed: Result<NodeId3D, SceneError> =
-		addMeshNode(scene, scene.rootId(), Transform3D.identity(), mesh.value, litMaterial());
-	if (!placed.ok) { unreachable; }
+	const _placed = placedMesh(scene, Transform3D.identity(), data, litMaterial());
 	const sun: LightInstance = {
 		kind: LightKind.Directional,
 		color: vec3(1.0, 1.0, 1.0),

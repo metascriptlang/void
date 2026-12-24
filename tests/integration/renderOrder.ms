@@ -1,18 +1,16 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec4, vec3 } from "../../src/math/math3d";
 import { Material, MaterialKind } from "../../src/void3d/material";
-import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
+import { MeshData, Rgba } from "../../src/void3d/meshData";
 import { TextureId } from "../../src/void3d/texture";
 import {
 	Program, UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial,
+	DrawContext, DrawItem, MaterialId, MaterialError, addMaterial,
 } from "../../src/void3d/draw";
 import {
-	Scene3D, Transform3D, NodeId3D, SceneError, LightError, NO_NODE_ID, addMeshNode, refresh,
-	collectLights, setRenderOrder,
+	Scene3D, Transform3D, NodeId3D, LightError, NO_NODE_ID, refresh, collectLights, setRenderOrder,
 } from "../../src/void3d/scene";
 import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
@@ -32,6 +30,8 @@ import { green, red } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
 import { texelRow } from "../harness/texels";
+import { addFacingSquare } from "../harness/squares";
+import { placedMesh } from "../harness/placedMesh";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -103,18 +103,8 @@ function material(kind: MaterialKind, color: Vec4, image: TextureId): MaterialId
 
 function quad(x: float32, z: float32, made: MaterialId): NodeId3D {
 	let mesh: MeshData = MeshData.withUvs();
-	const built: Result<int32, MeshError> = addTexturedQuad(
-		mesh, vec3(-HALF, -HALF, 0.0), vec3(HALF, -HALF, 0.0),
-		vec3(HALF, HALF, 0.0), vec3(-HALF, HALF, 0.0), vec3(0.0, 0.0, 1.0), WHITE,
-	);
-	if (!built.ok) { unreachable; }
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
-	if (!uploaded.ok) { unreachable; }
-	const at: Transform3D = Transform3D.fromTranslation(vec3(x, 0.0, z));
-	const placed: Result<NodeId3D, SceneError> =
-		addMeshNode(scene, scene.rootId(), at, uploaded.value, made);
-	if (!placed.ok) { unreachable; }
-	return placed.value;
+	addFacingSquare(mesh, HALF, WHITE);
+	return placedMesh(scene, Transform3D.fromTranslation(vec3(x, 0.0, z)), mesh, made);
 }
 
 function init(): void {

@@ -2,7 +2,7 @@ import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { FilterMode, Wrap, RenderState } from "../../src/gpu/state";
 import { Material, Phase } from "../../src/void3d/material";
-import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
+import { MeshData, Rgba } from "../../src/void3d/meshData";
 import { TextureId, TextureUploadError } from "../../src/void3d/texture";
 import { TextureMipFilter } from "../../src/void3d/textureMip";
 import {
@@ -10,12 +10,10 @@ import {
 	LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial, addTexture,
+	DrawContext, DrawItem, MaterialId, MaterialError, addMaterial, addTexture,
 } from "../../src/void3d/draw";
 import {
-	Scene3D, Transform3D, NodeId3D, SceneError, LightError,
-	addMeshNode, setAmbient, refresh, collectLights,
+	Scene3D, Transform3D, LightError, setAmbient, refresh, collectLights,
 } from "../../src/void3d/scene";
 import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
@@ -28,6 +26,8 @@ import {
 import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
 import { materialBlock } from "../harness/materialBlock";
+import { addFacingSquare } from "../harness/squares";
+import { placedMesh } from "../harness/placedMesh";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -94,17 +94,8 @@ function init(): void {
 	});
 	if (!added.ok) { unreachable; }
 	let mesh: MeshData = MeshData.withUvs();
-	const built: Result<int32, MeshError> = addTexturedQuad(
-		mesh, vec3(-HALF, -HALF, 0.0), vec3(HALF, -HALF, 0.0), vec3(HALF, HALF, 0.0),
-		vec3(-HALF, HALF, 0.0), vec3(0.0, 0.0, 1.0), WHITE,
-	);
-	if (!built.ok) { unreachable; }
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
-	if (!uploaded.ok) { unreachable; }
-	const placed: Result<NodeId3D, SceneError> = addMeshNode(
-		scene, scene.rootId(), Transform3D.identity(), uploaded.value, added.value,
-	);
-	if (!placed.ok) { unreachable; }
+	addFacingSquare(mesh, HALF, WHITE);
+	const _placed = placedMesh(scene, Transform3D.identity(), mesh, added.value);
 	setAmbient(scene, vec3(0.5, 0.5, 0.5));
 }
 

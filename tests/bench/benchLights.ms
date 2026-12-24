@@ -32,8 +32,7 @@ import {
 	Program, ProgramKey, PBR_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, addMeshData,
-	addMaterial,
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMeshData, addMaterial,
 } from "../../src/void3d/draw";
 import { CameraView } from "../../src/void3d/camera";
 import { setCameraPosition, setCameraView } from "../../src/void3d/renderer";
@@ -205,9 +204,7 @@ function sphereMesh(): MeshId {
 }
 
 function upload(data: MeshData): MeshId {
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
+	return accepted(addMeshData(context, data), "a mesh");
 }
 
 // StandardMaterial: metallic 0, perceptual roughness 0.5; the base colour is the vertex colour.

@@ -7,15 +7,15 @@ import { setup2d } from "../../src/void2d/draw";
 import { rgba } from "../../src/void2d/types";
 import "../../src/void2d/render";
 import { Material, Phase } from "../../src/void3d/material";
-import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
+import { MeshData, Rgba } from "../../src/void3d/meshData";
 import { TextureId } from "../../src/void3d/texture";
 import {
 	Program, ProgramKey, MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_UNIFORM_LENGTH,
 	MOVING_UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, HandleError,
-	addMeshData, addMaterial, releaseMaterial, releaseMesh, releaseTexture,
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, HandleError, addMeshData,
+	addMaterial, releaseMaterial, releaseMesh, releaseTexture,
 } from "../../src/void3d/draw";
 import { liveRanges } from "../../src/void3d/uniformPool";
 import {
@@ -44,6 +44,7 @@ import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { channel } from "../capture/pixels";
 import { materialBlock } from "../harness/materialBlock";
 import { texelRow } from "../harness/texels";
+import { addFacingSquare } from "../harness/squares";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -126,14 +127,8 @@ function viewOf(): CameraView {
 
 function unitQuad(): MeshId {
 	let data: MeshData = MeshData.withUvs();
-	const built: Result<int32, MeshError> = addTexturedQuad(
-		data, vec3(-0.5, -0.5, 0.0), vec3(0.5, -0.5, 0.0), vec3(0.5, 0.5, 0.0),
-		vec3(-0.5, 0.5, 0.0), vec3(0.0, 0.0, 1.0), WHITE,
-	);
-	if (!built.ok) { unreachable; }
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
+	addFacingSquare(data, 0.5, WHITE);
+	return accepted(addMeshData(context, data), "a mesh");
 }
 
 function theLabel(): WorldLabel {

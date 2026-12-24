@@ -9,21 +9,17 @@ import { AppMaterialFamily, appMaterial, blockSlot } from "../../src/void3d/appM
 import {
 	Material, Phase, TypedBlock, withSegments, withSegmentTextures,
 } from "../../src/void3d/material";
-import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
+import { MeshData, Rgba } from "../../src/void3d/meshData";
 import { TextureId } from "../../src/void3d/texture";
 import {
 	Program, ProgramKey, UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH,
 	LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MeshUploadError, MaterialError, addMeshData,
-	addMaterial, reserveBlock, writeBlock,
+	DrawContext, DrawItem, MaterialId, MaterialError, addMaterial, reserveBlock, writeBlock,
 } from "../../src/void3d/draw";
 import { UniformError } from "../../src/void3d/uniformPool";
-import {
-	Scene3D, Transform3D, NodeId3D, SceneError, LightError,
-	addMeshNode, refresh, collectLights,
-} from "../../src/void3d/scene";
+import { Scene3D, Transform3D, LightError, refresh, collectLights } from "../../src/void3d/scene";
 import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import {
@@ -36,6 +32,8 @@ import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
 import { materialBlock } from "../harness/materialBlock";
 import { texelGrid } from "../harness/texels";
+import { addFacingSquare } from "../harness/squares";
+import { placedMesh } from "../harness/placedMesh";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -154,17 +152,8 @@ function init(): void {
 		stock.withSegments(raysFamily, glow.value.block).withSegmentTextures([rays, border]));
 	if (!added.ok) { fail(`addMaterial refused: ${added.error.toString()}`); return; }
 	let mesh: MeshData = MeshData.withUvs();
-	const built: Result<int32, MeshError> = addTexturedQuad(
-		mesh, vec3(-HALF, -HALF, 0.0), vec3(HALF, -HALF, 0.0), vec3(HALF, HALF, 0.0),
-		vec3(-HALF, HALF, 0.0), vec3(0.0, 0.0, 1.0), WHITE,
-	);
-	if (!built.ok) { unreachable; }
-	const meshId: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
-	if (!meshId.ok) { unreachable; }
-	const placed: Result<NodeId3D, SceneError> = addMeshNode(
-		scene, scene.rootId(), Transform3D.identity(), meshId.value, added.value,
-	);
-	if (!placed.ok) { unreachable; }
+	addFacingSquare(mesh, HALF, WHITE);
+	const _placed = placedMesh(scene, Transform3D.identity(), mesh, added.value);
 }
 
 function viewOf(): CameraView {

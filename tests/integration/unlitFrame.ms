@@ -3,7 +3,7 @@ import { Vec3, Vec4, vec3, srgbToLinear, linearToSrgb } from "../../src/math/mat
 import { RenderState, BlendMode } from "../../src/gpu/state";
 import { PipelineCache, declaresBlock } from "../../src/gpu/pipeline";
 import { Material, Phase } from "../../src/void3d/material";
-import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
+import { MeshData, Rgba } from "../../src/void3d/meshData";
 import { TextureId, NO_TEXTURE } from "../../src/void3d/texture";
 import {
 	Program, MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_UNIFORM_LENGTH, UNLIT_MATERIAL_COLOR,
@@ -37,6 +37,8 @@ import { channel } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
 import { texelGrid } from "../harness/texels";
+import { addFacingSquare } from "../harness/squares";
+import { placedMesh } from "../harness/placedMesh";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -102,18 +104,10 @@ function madeUntextured(): MaterialId {
 
 function placeUntextured(): void {
 	let mesh: MeshData = MeshData.withUvs();
-	const built: Result<int32, MeshError> = addTexturedQuad(
-		mesh, vec3(-HALF, -HALF, 0.0), vec3(HALF, -HALF, 0.0),
-		vec3(HALF, HALF, 0.0), vec3(-HALF, HALF, 0.0), vec3(0.0, 0.0, 1.0), WHITE,
+	addFacingSquare(mesh, HALF, WHITE);
+	const _placed = placedMesh(
+		scene, Transform3D.fromTranslation(UNTEXTURED_CENTRE), mesh, madeUntextured(),
 	);
-	if (!built.ok) { unreachable; }
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
-	if (!uploaded.ok) { unreachable; }
-	const placed: Result<NodeId3D, SceneError> = addMeshNode(
-		scene, scene.rootId(), Transform3D.fromTranslation(UNTEXTURED_CENTRE), uploaded.value,
-		madeUntextured(),
-	);
-	if (!placed.ok) { unreachable; }
 }
 
 function checkUntextured(view: CameraView): void {
@@ -168,12 +162,7 @@ export function initUnlit(): void {
 	for (let i = 0; i < 3; i++) {
 		const tinted: boolean = i == 1;
 		let mesh: MeshData = MeshData.withUvs();
-		const built: Result<int32, MeshError> = addTexturedQuad(
-			mesh, vec3(-HALF, -HALF, 0.0), vec3(HALF, -HALF, 0.0),
-			vec3(HALF, HALF, 0.0), vec3(-HALF, HALF, 0.0), vec3(0.0, 0.0, 1.0),
-			tinted ? VERTEX_TINT : WHITE,
-		);
-		if (!built.ok) { unreachable; }
+		addFacingSquare(mesh, HALF, tinted ? VERTEX_TINT : WHITE);
 		const uploadedMesh: Result<MeshId, MeshUploadError> = addMeshData(context, mesh);
 		if (!uploadedMesh.ok) { unreachable; }
 		const lit: boolean = i == 2 ||

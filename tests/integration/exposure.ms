@@ -3,13 +3,13 @@ import {
 	Vec4, vec3, scaling, translation, srgbToLinear, linearToSrgb,
 } from "../../src/math/math3d";
 import { RenderState, BlendMode } from "../../src/gpu/state";
-import { MeshData, MeshError, Rgba, addTexturedQuad } from "../../src/void3d/meshData";
+import { MeshData, Rgba } from "../../src/void3d/meshData";
 import { Phase } from "../../src/void3d/material";
 import { TextureId } from "../../src/void3d/texture";
 import {
 	UNLIT_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
-import { DrawContext, DrawItem, MeshId, MeshUploadError, addMeshData } from "../../src/void3d/draw";
+import { DrawContext, DrawItem, MeshId, addMeshData } from "../../src/void3d/draw";
 import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { ToneMode, setExposure, setToneMode } from "../../src/void3d/renderer";
@@ -29,6 +29,7 @@ import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
 import { unlitMaterial } from "../harness/unlitMaterial";
 import { texelRow } from "../harness/texels";
+import { addFacingSquare } from "../harness/squares";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -69,14 +70,8 @@ function fail(message: string): void {
 
 function unitQuad(): MeshId {
 	let data: MeshData = MeshData.withUvs();
-	const built: Result<int32, MeshError> = addTexturedQuad(
-		data, vec3(-0.5, -0.5, 0.0), vec3(0.5, -0.5, 0.0), vec3(0.5, 0.5, 0.0),
-		vec3(-0.5, 0.5, 0.0), vec3(0.0, 0.0, 1.0), WHITE,
-	);
-	if (!built.ok) { unreachable; }
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, data);
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
+	addFacingSquare(data, 0.5, WHITE);
+	return accepted(addMeshData(context, data), "a mesh");
 }
 
 function init(): void {

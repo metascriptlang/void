@@ -31,8 +31,7 @@ import {
 	Program, ProgramKey, PBR_MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import {
-	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, MeshUploadError, addMeshData,
-	addMaterial,
+	DrawContext, DrawItem, MeshId, MaterialId, MaterialError, addMeshData, addMaterial,
 } from "../../src/void3d/draw";
 import { CameraView } from "../../src/void3d/camera";
 import { setCameraPosition } from "../../src/void3d/renderer";
@@ -163,9 +162,7 @@ function layoutOf(name: string): Layout {
 }
 
 function cuboid(half: Vec3): MeshId {
-	const uploaded: Result<MeshId, MeshUploadError> = addMeshData(context, cuboidData(half, WHITE));
-	if (uploaded.ok) { return uploaded.value; }
-	unreachable;
+	return accepted(addMeshData(context, cuboidData(half, WHITE)), "a mesh");
 }
 
 // StandardMaterial::from(Color::WHITE): metallic 0, perceptual roughness 0.5.
