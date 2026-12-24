@@ -122,16 +122,13 @@ function stopOnEffect(at: int32, why: string): void {
 export function setEffects(renderer: ForwardRenderer, effects: Readonly<Span<ScreenEffect>>): void {
 	if (renderer.closed) { stopOnClosed("setEffects"); }
 	let kept: Vec<ScreenEffect> = [];
-	let names: Vec<string> = [];
 	for (let i = 0; i < effects.length; i++) {
 		const why = effects[i].isOwnPass() ? ownPassRefusal(renderer, effects[i], kept)
 			: effectRefusal(effects[i].program, effects[i].params.length as int32);
 		if (why !== null) { stopOnEffect(i, why); }
 		kept.push({ ...effects[i], params: [...effects[i].params] });
-		names.push(`app effect ${i}`);
 	}
 	renderer.effects = move kept;
-	renderer.effectNames = move names;
 	releaseSpares(renderer);
 	renderer.core.changed = true;
 }

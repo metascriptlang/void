@@ -129,6 +129,16 @@ function mixOutline(renderer: ForwardRenderer, outline: ForwardOutlinePass): voi
 	frame.handOn();
 }
 
+// What the GPU timer calls the effect at `place` of the list setEffects was given: a literal, because a
+// frame builds no string.
+function effectName(place: int32): string {
+	return match (place) {
+		0 => "app effect 0", 1 => "app effect 1", 2 => "app effect 2", 3 => "app effect 3",
+		4 => "app effect 4", 5 => "app effect 5", 6 => "app effect 6", 7 => "app effect 7",
+		_ => "app effect past 7",
+	};
+}
+
 function drawEffects(
 	renderer: ForwardRenderer, step: EffectStep, frame: FrameColours, depthView: uint32,
 	outline: ForwardOutlinePass | null,
@@ -145,7 +155,7 @@ function drawEffects(
 			continue;
 		}
 		drawEffect(renderer.effects[i].program, renderer.effects[i].params, frame,
-			screenTriangle(renderer), renderer.linearSampler.asHandle(), depthView, renderer.effectNames[i]);
+			screenTriangle(renderer), renderer.linearSampler.asHandle(), depthView, effectName(i));
 	}
 }
 

@@ -58,8 +58,6 @@ export interface ForwardRenderer {
 	// The ambient occlusion setScalableAo turned on, drawn before the scene.
 	ambientOcclusion: AmbientOcclusion | null;
 	effects: Vec<ScreenEffect>;
-	// What the GPU timer calls each effect, by its place in the list setEffects was given.
-	effectNames: Vec<string>;
 	// The encoded colour and, in an HDR preset, the lit one, as the passes after the scene hand
 	// them on. `spare` and `hdrSpare` are their second targets, allocated with the first pass that
 	// needs one.

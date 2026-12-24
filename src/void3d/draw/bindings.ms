@@ -33,7 +33,6 @@ import {
 } from "../../gpu/door";
 import { Texture } from "../../gpu/texture";
 import { TextureId } from "../texture";
-import { MorphStore } from "../morphStore";
 import {
 	BINDING_VERTEX_BUFFER as GPU3D_BINDING_VERTEX_BUFFER,
 	BINDING_VERTEX_OFFSET as GPU3D_BINDING_VERTEX_OFFSET,
@@ -192,10 +191,11 @@ export function bindItem(
 		return;
 	}
 	context.storage[KEPT_ROWS_SLOT] = { buffer: kept, offset: 0, size: 0 };
-	const morphs: MorphStore = context.morphs;
-	context.storage[MORPH_WEIGHTS_SLOT].buffer = morph === null ? 0 : morphs.weights.buffer;
-	context.storage[MORPH_OFFSETS_SLOT].buffer = morph === null ? 0 : morphs.slabs[morph.slab].offsets.buffer;
-	context.storage[MORPH_DESCRIPTORS_SLOT].buffer = morph === null ? 0 : morphs.descriptors.buffer;
+	context.storage[MORPH_WEIGHTS_SLOT].buffer = morph === null ? 0 : context.morphs.weights.buffer;
+	context.storage[MORPH_OFFSETS_SLOT].buffer = morph === null ? 0 :
+		context.morphs.slabs[morph.slab].offsets.buffer;
+	context.storage[MORPH_DESCRIPTORS_SLOT].buffer = morph === null ? 0 :
+		context.morphs.descriptors.buffer;
 	applyStorageBindings(context.bindings, context.storage);
 }
 

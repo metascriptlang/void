@@ -126,7 +126,7 @@ function make(
 		hdrColors: new Array(1),
 		fxaa: null,
 		ambientOcclusion: null,
-		effects: [], effectNames: [],
+		effects: [],
 		shown: coloursBetween(colorTarget, spare),
 		hdr: coloursBetween(toneMap === null ? hdrSpare : toneMap.target, hdrSpare),
 		spare: spare,
