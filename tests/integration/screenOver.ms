@@ -2,7 +2,7 @@ import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { beginScreenPass } from "../../src/gpu/target";
 import { endPass, commit } from "../../src/gpu/door";
 import { Compare, RenderState } from "../../src/gpu/state";
-import { identityQuat, Vec4, vec3 } from "../../src/math/math3d";
+import { Vec4, vec3 } from "../../src/math/math3d";
 import {
 	Program,
 	MATERIAL_UNIFORM_LENGTH,
@@ -10,7 +10,7 @@ import {
 	LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
 import { Material, Phase } from "../../src/void3d/material";
-import { MeshData, MeshError, Rgba, addBox } from "../../src/void3d/meshData";
+import { Rgba } from "../../src/void3d/meshData";
 import {
 	DrawContext,
 	DrawItem,
@@ -19,9 +19,7 @@ import {
 	addMaterial,
 } from "../../src/void3d/draw";
 import {
-	Transform3D,
 	Scene3D,
-	LightError,
 	refresh,
 	collectLights,
 } from "../../src/void3d/scene";
@@ -54,8 +52,8 @@ import {
 	voidCaptureExit,
 } from "../capture/capture.h";
 import { materialBlock } from "../harness/materialBlock";
-import { placedMesh } from "../harness/placedMesh";
-import { addSun } from "../harness/sun";
+import { addLitBox } from "../harness/litBox";
+import { accepted } from "../harness/accepted";
 
 @include("../../src/host/bridge.h");
 
@@ -143,20 +141,12 @@ function litMaterial(): MaterialId {
 function buildScene(
 	scene: Scene3D, ref items: Vec<DrawItem>, ref lights: Vec<float32>, x: float32, color: Rgba,
 ): void {
-	let data: MeshData = MeshData.empty();
-	const boxed: Result<int32, MeshError> = addBox(data, {
-		base: vec3(x, -0.5, 0.0),
-		size: vec3(1.0, 1.0, 1.0),
-		yaw: 0.6,
-		tilt: 0.0,
+	addLitBox(scene, {
+		base: vec3(x, -0.5, 0.0), size: vec3(1.0, 1.0, 1.0), yaw: 0.6, tilt: 0.0,
 		color: color,
-	});
-	if (!boxed.ok) { unreachable; }
-	const _placed = placedMesh(scene, Transform3D.identity(), data, litMaterial());
-	const _lit = addSun(scene, identityQuat(), 1.0);
+	}, litMaterial());
 	const _drawn: int32 = refresh(scene, items);
-	const collected: Result<int32, LightError> = collectLights(scene, lights);
-	if (!collected.ok) { unreachable; }
+	const _collected = accepted(collectLights(scene, lights), "the lights");
 }
 
 function writeCamera(): void {

@@ -1,5 +1,5 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
-import { identityQuat, Vec4, vec3 } from "../../src/math/math3d";
+import { Vec4, vec3 } from "../../src/math/math3d";
 import { RenderState, BlendMode } from "../../src/gpu/state";
 import { SWAPCHAIN_LAYOUT, beginScreenPass } from "../../src/gpu/target";
 import {
@@ -32,16 +32,14 @@ import {
 import {
 	DrawContext,
 	DrawItem,
-	MaterialId,
 } from "../../src/void3d/draw";
-import { MeshData, MeshError, Rgba, addBox } from "../../src/void3d/meshData";
+import { Rgba } from "../../src/void3d/meshData";
 import {
-	Transform3D,
 	Scene3D,
-	LightError,
 	refresh,
 	collectLights,
 } from "../../src/void3d/scene";
+import { writeCameraBlock } from "../../src/void3d/camera";
 import {
 	ForwardRenderer,
 	ForwardError,
@@ -49,7 +47,6 @@ import {
 	prepareFrame,
 	drawToScreen,
 } from "../../src/void3d/forwardRenderer";
-import { Camera3D, ProjectionKind, CameraView, CameraError } from "../../src/void3d/camera";
 import {
 	voidCaptureBackend,
 	voidCaptureGrab,
@@ -59,9 +56,8 @@ import {
 	voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
-import { placedMesh } from "../harness/placedMesh";
 import { litMaterial } from "../harness/materials";
-import { addSun } from "../harness/sun";
+import { addLitBox, boxView } from "../harness/litBox";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -181,36 +177,13 @@ function check(axis: string, ok: boolean, detail: string): void {
 }
 
 function buildScene(): void {
-	let data: MeshData = MeshData.empty();
-	const boxed: Result<int32, MeshError> = addBox(data, {
-		base: vec3(0.0, -0.5, 0.0),
-		size: vec3(1.2, 1.0, 1.2),
-		yaw: 0.6,
-		tilt: 0.0,
+	addLitBox(scene, {
+		base: vec3(0.0, -0.5, 0.0), size: vec3(1.2, 1.0, 1.2), yaw: 0.6, tilt: 0.0,
 		color: BOX_COLOR,
-	});
-	if (!boxed.ok) { unreachable; }
-	const material: MaterialId = litMaterial(contextB);
-	const _placed = placedMesh(scene, Transform3D.identity(), data, material);
-	const _lit = addSun(scene, identityQuat(), 1.0);
+	}, litMaterial(contextB));
 	const _drawn: int32 = refresh(scene, items);
-	const collected: Result<int32, LightError> = collectLights(scene, lights);
-	if (!collected.ok) { unreachable; }
-	const view: Camera3D = {
-		position: vec3(0.0, 0.0, 0.0),
-		yaw: 0.5,
-		pitch: 0.5,
-		projection: {
-			kind: ProjectionKind.Orthographic,
-			worldPerTexel: 3.0 / (HEIGHT as float32),
-			snap: false,
-		},
-		nearPlane: -10.0,
-		farPlane: 10.0,
-	};
-	const resolved: Result<CameraView, CameraError> = view.resolve(WIDTH, HEIGHT);
-	if (!resolved.ok) { unreachable; }
-	resolved.value.writeCameraBlock(camera);
+	const _collected = accepted(collectLights(scene, lights), "the lights");
+	boxView(3.0, WIDTH, HEIGHT).writeCameraBlock(camera);
 }
 
 function init(): void {

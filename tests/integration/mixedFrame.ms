@@ -17,7 +17,7 @@ import {
 } from "../../src/void2d/draw";
 import { currentContext } from "../../src/void2d/displayList";
 import { vec2, rgba } from "../../src/void2d/types";
-import { identityQuat, Vec4, vec3 } from "../../src/math/math3d";
+import { Vec4, vec3 } from "../../src/math/math3d";
 import {
 	Program,
 	VertexLayout,
@@ -31,20 +31,17 @@ import {
 } from "../../src/void3d/gpu3d";
 import { endPass, commit } from "../../src/gpu/door";
 import { BlendMode } from "../../src/gpu/state";
-import { MeshData, MeshError, Rgba, addBox } from "../../src/void3d/meshData";
+import { Rgba } from "../../src/void3d/meshData";
 import {
 	DrawContext,
 	DrawItem,
-	MaterialId,
 } from "../../src/void3d/draw";
 import {
-	Transform3D,
 	Scene3D,
-	LightError,
 	refresh,
 	collectLights,
 } from "../../src/void3d/scene";
-import { Camera3D, ProjectionKind, CameraView, CameraError } from "../../src/void3d/camera";
+import { writeCameraBlock } from "../../src/void3d/camera";
 import { beginScreenPass } from "../../src/gpu/target";
 import { markChanged } from "../../src/void3d/renderer";
 import {
@@ -65,9 +62,8 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { channel } from "../capture/pixels";
-import { placedMesh } from "../harness/placedMesh";
 import { litMaterial } from "../harness/materials";
-import { addSun } from "../harness/sun";
+import { addLitBox, boxView } from "../harness/litBox";
 
 @include("../../src/host/bridge.h");
 
@@ -115,36 +111,13 @@ function fail(message: string): void {
 }
 
 function buildScene(): void {
-	let data: MeshData = MeshData.empty();
-	const boxed: Result<int32, MeshError> = addBox(data, {
-		base: vec3(0.0, -0.5, 0.0),
-		size: vec3(1.2, 1.0, 1.2),
-		yaw: 0.6,
-		tilt: 0.0,
+	addLitBox(scene, {
+		base: vec3(0.0, -0.5, 0.0), size: vec3(1.2, 1.0, 1.2), yaw: 0.6, tilt: 0.0,
 		color: BOX_COLOR,
-	});
-	if (!boxed.ok) { unreachable; }
-	const material: MaterialId = litMaterial(context);
-	const _placed = placedMesh(scene, Transform3D.identity(), data, material);
-	const lit = addSun(scene, identityQuat(), 1.0);
+	}, litMaterial(context));
 	const _drawn: int32 = refresh(scene, items);
-	const collected: Result<int32, LightError> = collectLights(scene, lights);
-	if (!collected.ok) { unreachable; }
-	const view: Camera3D = {
-		position: vec3(0.0, 0.0, 0.0),
-		yaw: 0.5,
-		pitch: 0.5,
-		projection: {
-			kind: ProjectionKind.Orthographic,
-			worldPerTexel: WORLD_ON_HEIGHT / (HEIGHT as float32),
-			snap: false,
-		},
-		nearPlane: -10.0,
-		farPlane: 10.0,
-	};
-	const resolved: Result<CameraView, CameraError> = view.resolve(WIDTH, HEIGHT);
-	if (!resolved.ok) { unreachable; }
-	resolved.value.writeCameraBlock(camera);
+	const _collected = accepted(collectLights(scene, lights), "the lights");
+	boxView(WORLD_ON_HEIGHT, WIDTH, HEIGHT).writeCameraBlock(camera);
 }
 
 // The last row of programKeys.txt: void3d's highest door id.
