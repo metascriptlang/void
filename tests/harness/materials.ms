@@ -6,6 +6,13 @@ import { DrawContext, MaterialId, addMaterial } from "../../src/void3d/draw";
 import { accepted } from "./accepted";
 import { materialBlock } from "./materialBlock";
 
+export function litMaterial(context: DrawContext): MaterialId {
+	return accepted(addMaterial(context, {
+		...Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque),
+		uniforms: materialBlock(context, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]),
+	}), "a material");
+}
+
 export function unlitMaterial(
 	context: DrawContext, texture: TextureId, grey: float32, alpha: float32, pass: RenderState,
 	phase: Phase,

@@ -27,7 +27,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
-import { unlitMaterial } from "../harness/unlitMaterial";
+import { unlitMaterial } from "../harness/materials";
 import { texelRow } from "../harness/texels";
 import { addFacingSquare } from "../harness/squares";
 

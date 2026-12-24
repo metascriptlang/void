@@ -1,14 +1,10 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, Mat4, vec3, eulerQuat } from "../../src/math/math3d";
-import { RenderState } from "../../src/gpu/state";
-import { Material, Phase } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addBox } from "../../src/void3d/meshData";
 import {
-	Program, MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
+	MATERIAL_UNIFORM_LENGTH, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH,
 } from "../../src/void3d/gpu3d";
-import {
-	DrawContext, DrawItem, MaterialId, MaterialError, addMaterial,
-} from "../../src/void3d/draw";
+import { DrawContext, DrawItem } from "../../src/void3d/draw";
 import {
 	Scene3D, Transform3D, NodeId3D, LightError, NO_NODE_ID, addGroup, addCameraNode, setCameraOf,
 	setActiveCamera, cameraOf, setLocal, setAmbient, refresh, collectLights, remove,
@@ -27,8 +23,8 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
-import { materialBlock } from "../harness/materialBlock";
 import { placedMesh } from "../harness/placedMesh";
+import { litMaterial } from "../harness/materials";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -86,11 +82,7 @@ export function initCameraRig(): void {
 		voidCaptureExit(3);
 	}
 	gfxSetup();
-	const block = materialBlock(context, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
-	const material: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque), uniforms: block,
-	});
-	if (!material.ok) { unreachable; }
+	const material = litMaterial(context);
 	const colours: Vec<Rgba> = [
 		{ red: 0.9, green: 0.3, blue: 0.15, alpha: 1.0 },
 		{ red: 0.1, green: 0.8, blue: 0.4, alpha: 1.0 },
@@ -102,7 +94,7 @@ export function initCameraRig(): void {
 			size: vec3(0.8, 1.0, 0.8), yaw: 0.0, tilt: 0.0, color: colours[i],
 		});
 		if (!box.ok) { unreachable; }
-		const _placed = placedMesh(scene, Transform3D.identity(), data, material.value);
+		const _placed = placedMesh(scene, Transform3D.identity(), data, material);
 	}
 	parent = addGroup(scene, scene.rootId(), Transform3D.fromTranslation(vec3(0.0, 0.0, 5.0)));
 	cameraNode = boundCamera();

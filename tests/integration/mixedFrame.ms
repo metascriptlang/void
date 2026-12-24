@@ -30,15 +30,12 @@ import {
 	Preset,
 } from "../../src/void3d/gpu3d";
 import { endPass, commit } from "../../src/gpu/door";
-import { RenderState, BlendMode } from "../../src/gpu/state";
-import { Material, Phase } from "../../src/void3d/material";
+import { BlendMode } from "../../src/gpu/state";
 import { MeshData, MeshError, Rgba, addBox } from "../../src/void3d/meshData";
 import {
 	DrawContext,
 	DrawItem,
 	MaterialId,
-	MaterialError,
-	addMaterial,
 } from "../../src/void3d/draw";
 import {
 	Transform3D,
@@ -72,8 +69,8 @@ import {
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { channel } from "../capture/pixels";
-import { materialBlock } from "../harness/materialBlock";
 import { placedMesh } from "../harness/placedMesh";
+import { litMaterial } from "../harness/materials";
 
 @include("../../src/host/bridge.h");
 
@@ -120,15 +117,6 @@ function fail(message: string): void {
 	voidCaptureExit(1);
 }
 
-function litMaterial(): MaterialId {
-	const block = materialBlock(context, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
-	const plain: Material = Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque);
-	const added: Result<MaterialId, MaterialError> =
-		addMaterial(context, { ...plain, uniforms: block });
-	if (!added.ok) { unreachable; }
-	return added.value;
-}
-
 function buildScene(): void {
 	let data: MeshData = MeshData.empty();
 	const boxed: Result<int32, MeshError> = addBox(data, {
@@ -139,7 +127,7 @@ function buildScene(): void {
 		color: BOX_COLOR,
 	});
 	if (!boxed.ok) { unreachable; }
-	const material: MaterialId = litMaterial();
+	const material: MaterialId = litMaterial(context);
 	const _placed = placedMesh(scene, Transform3D.identity(), data, material);
 	const sun: LightInstance = {
 		kind: LightKind.Directional,

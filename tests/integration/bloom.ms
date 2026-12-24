@@ -27,7 +27,7 @@ import {
 } from "../capture/capture.h";
 import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
-import { unlitMaterial } from "../harness/unlitMaterial";
+import { unlitMaterial } from "../harness/materials";
 import { texelRow } from "../harness/texels";
 import { addFacingSquare } from "../harness/squares";
 import { accepted } from "../harness/accepted";

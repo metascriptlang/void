@@ -1,12 +1,9 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3, srgbToLinear, linearToSrgb } from "../../src/math/math3d";
-import { RenderState } from "../../src/gpu/state";
 import { beginScreenPass } from "../../src/gpu/target";
 import { endPass, commit } from "../../src/gpu/door";
-import { Material, Phase } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addBox } from "../../src/void3d/meshData";
 import {
-	Program,
 	MATERIAL_UNIFORM_LENGTH,
 	VERTEX_UNIFORM_LENGTH,
 	LIGHT_UNIFORM_LENGTH,
@@ -16,10 +13,8 @@ import {
 	DrawItem,
 	MeshId,
 	MaterialId,
-	MaterialError,
 	MeshUploadError,
 	addMeshData,
-	addMaterial,
 } from "../../src/void3d/draw";
 import {
 	Transform3D,
@@ -59,7 +54,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { channel } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
-import { materialBlock } from "../harness/materialBlock";
+import { litMaterial } from "../harness/materials";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -89,15 +84,6 @@ function fail(message: string): void {
 	voidCaptureExit(1);
 }
 
-function litMaterial(): MaterialId {
-	const block = materialBlock(context, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
-	const plain: Material = Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque);
-	const added: Result<MaterialId, MaterialError> =
-		addMaterial(context, { ...plain, uniforms: block });
-	if (!added.ok) { unreachable; }
-	return added.value;
-}
-
 export function initPerspective(): void {
 	if (voidCaptureBackend() != 7 && voidCaptureBackend() != 5) {
 		console.log("SKIP perspective frame: this consumer requires D3D12 or Metal readback");
@@ -115,7 +101,7 @@ export function initPerspective(): void {
 	if (!boxed.ok) { unreachable; }
 	const mesh: Result<MeshId, MeshUploadError> = addMeshData(context, data);
 	if (!mesh.ok) { unreachable; }
-	const material: MaterialId = litMaterial();
+	const material: MaterialId = litMaterial(context);
 	for (let position of positions) {
 		const placed: Result<NodeId3D, SceneError> = addMeshNode(
 			scene, scene.rootId(), Transform3D.fromTranslation(position),

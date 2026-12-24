@@ -33,10 +33,7 @@ import {
 	DrawContext,
 	DrawItem,
 	MaterialId,
-	MaterialError,
-	addMaterial,
 } from "../../src/void3d/draw";
-import { Material, Phase } from "../../src/void3d/material";
 import { MeshData, MeshError, Rgba, addBox } from "../../src/void3d/meshData";
 import {
 	Transform3D,
@@ -66,8 +63,8 @@ import {
 	voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
-import { materialBlock } from "../harness/materialBlock";
 import { placedMesh } from "../harness/placedMesh";
+import { litMaterial } from "../harness/materials";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -186,15 +183,6 @@ function check(axis: string, ok: boolean, detail: string): void {
 	console.log(`FAIL pipeline cache owner ${axis}: ${detail}`);
 }
 
-function litMaterial(): MaterialId {
-	const block = materialBlock(contextB, [4.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
-	const plain: Material = Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque);
-	const added: Result<MaterialId, MaterialError> =
-		addMaterial(contextB, { ...plain, uniforms: block });
-	if (!added.ok) { unreachable; }
-	return added.value;
-}
-
 function buildScene(): void {
 	let data: MeshData = MeshData.empty();
 	const boxed: Result<int32, MeshError> = addBox(data, {
@@ -205,7 +193,7 @@ function buildScene(): void {
 		color: BOX_COLOR,
 	});
 	if (!boxed.ok) { unreachable; }
-	const material: MaterialId = litMaterial();
+	const material: MaterialId = litMaterial(contextB);
 	const _placed = placedMesh(scene, Transform3D.identity(), data, material);
 	const sun: LightInstance = {
 		kind: LightKind.Directional,
