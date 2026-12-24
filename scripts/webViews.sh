@@ -34,14 +34,16 @@ if [ "${1:-}" != "--run" ]; then
 	for backend in wgpu gl js-wgpu js-gl; do cp tests/web/textFocus.html "$OUT/$backend/"; done
 	root=$(pwd)
 	outside=$(mktemp -d)
-	if (. "${EMSDK_DIR:-$HOME/projects/emsdk}/emsdk_env.sh" >/dev/null 2>&1; cd "$outside" && "${MSC:-msc}" build "$root/src/examples/webViews.ms" --os=emcc -d:webgl2 \
+	if (cd "${EMSDK_DIR:-$HOME/projects/emsdk}" && . ./emsdk_env.sh >/dev/null 2>&1; cd "$outside" && "${MSC:-msc}" build "$root/src/examples/webViews.ms" --os=emcc -d:webgl2 \
 		--output="$outside/webViews.js" > "$root/$OUT.outside.log" 2>&1); then
 		echo "PASS webViews builds from outside the repo"
 	else
 		echo "FAIL webViews does not build from outside the repo — see $OUT.outside.log"
+		failed=1
 	fi
 	rm -rf "$outside"
 fi
 
 serveDir "$OUT" "$OUT.port"
-node scripts/webViews.mjs "http://127.0.0.1:$PORT" wgpu gl js-wgpu js-gl
+node scripts/webViews.mjs "http://127.0.0.1:$PORT" wgpu gl js-wgpu js-gl || failed=1
+exit "${failed:-0}"
