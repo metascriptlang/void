@@ -45,6 +45,7 @@ export function layoutOf(
 		color3: formatAt(colors, 3),
 		depth: depth.format,
 		sampleCount: 1,
+		reversedDepth: depth.reversed,
 	};
 }
 
@@ -71,6 +72,7 @@ export function resolvedIn(this layout: TargetLayout, environment: TargetLayout)
 		color3: resolvedFormat(layout.color3, environment.color0),
 		depth: resolvedFormat(layout.depth, environment.depth),
 		sampleCount: layout.sampleCount == 0 ? environment.sampleCount : layout.sampleCount,
+		reversedDepth: layout.reversedDepth,
 	};
 }
 

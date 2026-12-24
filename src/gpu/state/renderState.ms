@@ -63,6 +63,20 @@ export function withDepthBias(this state: RenderState, bias: int32, slope: float
 	return { ...state, depthBias: bias, depthSlope: slope };
 }
 
+const REVERSED: Compare[8] = [
+	Compare.Always, Compare.Never, Compare.Equal, Compare.NotEqual,
+	Compare.Less, Compare.LessEqual, Compare.Greater, Compare.GreaterEqual,
+];
+
+// Pass.reverseDepthTest: the state that keeps the same pixels in a target whose depth runs from 1
+// at the near plane to 0 at the far one.
+export function withReversedDepth(this state: RenderState): RenderState {
+	return {
+		...state, depthTest: REVERSED[state.depthTest as int32],
+		depthBias: -state.depthBias, depthSlope: -state.depthSlope,
+	};
+}
+
 export function withDepthClamp(this state: RenderState, clamp: boolean): RenderState {
 	return { ...state, depthClamp: clamp };
 }

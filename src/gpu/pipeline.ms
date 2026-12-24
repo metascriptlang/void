@@ -261,14 +261,15 @@ export function pipelineAhead(
 	if (!registered(program)) { stopOnUnregisteredProgram(program); }
 	adoptContext(cache);
 	const concrete: TargetLayout = targets.resolved();
-	const key: PipelineKey = pipelineKey(program, layout, indexed, state, concrete, format);
+	const drawn: RenderState = targets.reversedDepth ? state.withReversedDepth() : state;
+	const key: PipelineKey = pipelineKey(program, layout, indexed, drawn, concrete, format);
 	const found: int32 = cache.indexOf(key);
 	if (found >= 0 && cache.entries[found].pipeline != 0) { return PipelineStanding.Made; }
 	if (found >= 0 && cache.entries[found].ticket != 0) {
 		const waits = pipelineWaits(cache.entries[found].ticket);
 		return waits ? PipelineStanding.Waits : PipelineStanding.Missing;
 	}
-	const ticket: int32 = askPipeline(describe(cache, program, layout, state, concrete, key));
+	const ticket: int32 = askPipeline(describe(cache, program, layout, drawn, concrete, key));
 	if (ticket == 0) { return PipelineStanding.Missing; }
 	record(cache, key, 0);
 	cache.entries[cache.indexOf(key)].ticket = ticket;
@@ -289,10 +290,11 @@ export function pipelineFor(
 	if (!registered(program)) { stopOnUnregisteredProgram(program); }
 	adoptContext(cache);
 	const concrete: TargetLayout = targets.resolved();
-	const key: PipelineKey = pipelineKey(program, layout, indexed, state, concrete, format);
+	const drawn: RenderState = targets.reversedDepth ? state.withReversedDepth() : state;
+	const key: PipelineKey = pipelineKey(program, layout, indexed, drawn, concrete, format);
 	const found: int32 = cache.indexOf(key);
 	if (found >= 0 && cache.entries[found].pipeline != 0) { return cache.entries[found].pipeline; }
-	return buildPipeline(cache, program, layout, state, concrete, key);
+	return buildPipeline(cache, program, layout, drawn, concrete, key);
 }
 
 function describe(

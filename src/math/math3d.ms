@@ -13,7 +13,8 @@ export {
 } from "./math3d/vector";
 export {
 	Mat4, zeroMatrix, identity, translation, scaling, rotationX, rotationY, rotationZ,
-	rotationEuler, multiplyAffine, transposed, position, writeTo, transformDirection, project,
+	rotationEuler, multiplyAffine, withReversedDepth, transposed, position, writeTo,
+	transformDirection, project,
 } from "./math3d/mat4";
 export { determinant3x3, inverse, inverseAffine, normalMatrix } from "./math3d/inverse";
 export {

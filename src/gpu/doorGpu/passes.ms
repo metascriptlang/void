@@ -74,6 +74,8 @@ export struct DepthAttachment {
 	// The value a DepthStencil view's stencil is cleared to; null loads it. The store follows
 	// `store`.
 	stencilClear: uint8 | null;
+	// RenderTarget.reversed of the target it is of; `clear` is as the device takes it.
+	reversed: boolean;
 	generation: int32;
 }
 

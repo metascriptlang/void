@@ -49,6 +49,8 @@ export interface RenderTarget {
 	sampled: boolean;
 	// Has every level down to one texel; `attachment` is the first, and makeLevelView gives the others.
 	mipped: boolean;
+	// A depth target that runs from 1 at the near plane to 0 at the far one.
+	reversed: boolean;
 	image: uint32;
 	attachment: uint32;
 	texture: uint32;
@@ -63,6 +65,7 @@ export const NO_DEPTH: DepthAttachment = {
 	store: StoreAction.DontCare,
 	clear: 1.0,
 	stencilClear: null,
+	reversed: false,
 	generation: 0,
 };
 
@@ -138,6 +141,7 @@ export function unallocated(
 		format: format,
 		sampled: sampled,
 		mipped: mipped,
+		reversed: false,
 		image: 0,
 		attachment: 0,
 		texture: 0,
@@ -200,6 +204,7 @@ export function asColor(
 	};
 }
 
+// `clear` is 1 for the far plane, reversed target or not.
 export function asDepth(
 	this target: RenderTarget,
 	load: LoadAction,
@@ -213,8 +218,9 @@ export function asDepth(
 		format: target.format,
 		load: load,
 		store: store,
-		clear: clear,
+		clear: target.reversed ? 1.0 - clear : clear,
 		stencilClear: stencilClear,
+		reversed: target.reversed,
 		generation: target.generation,
 	};
 }

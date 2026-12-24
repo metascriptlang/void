@@ -45,6 +45,9 @@ export struct TargetLayout {
 	color3: PixelFormat;
 	depth: PixelFormat;
 	sampleCount: int32;
+	// The depth runs from 1 at the near plane to 0 at the far one: pipelineFor turns each state's
+	// test and bias, so a pipeline key holds the state as the device takes it and not this.
+	reversedDepth: boolean;
 }
 
 export struct PipelineDescriptor {

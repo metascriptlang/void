@@ -34,6 +34,7 @@ export {
 	defaults,
 	withDepth,
 	withDepthBias,
+	withReversedDepth,
 	withDepthClamp,
 	withWireframe,
 	withStencil,

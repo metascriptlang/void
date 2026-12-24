@@ -119,6 +119,14 @@ export function `*`(this a: Mat4, b: Mat4): Mat4 {
 	};
 }
 
+// h3d.Camera's reverseDepth: the projection with depth 1 at the near plane and 0 at the far one,
+// where a float32 depth has its precision.
+export function withReversedDepth(this m: Mat4): Mat4 {
+	return {
+		...m, m13: m.m14 - m.m13, m23: m.m24 - m.m23, m33: m.m34 - m.m33, m43: m.m44 - m.m43,
+	};
+}
+
 export function transposed(this m: Mat4): Mat4 {
 	return {
 		m11: m.m11, m12: m.m21, m13: m.m31, m14: m.m41,
