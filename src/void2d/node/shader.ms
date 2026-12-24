@@ -13,6 +13,18 @@ import { NodeRef, liveRow, markChanged } from "./nodeRef";
 
 export const SMOOTH_CLAMP_SAMPLER: int32 = 2;
 
+export function samplerAt(
+	call: string, shader: Shader2D, samplers: Readonly<Span<int32>>, k: int32,
+): int32 {
+	const sampler: int32 = samplers.length > 0 ? samplers[k] : SMOOTH_CLAMP_SAMPLER;
+	if (sampler < 0 || sampler > 3) {
+		console.log(`void2d: ${call} '${shaderName(shader.index)}' given sampler ${sampler}; ` +
+			"a sampler index is 0 to 3");
+		unreachable;
+	}
+	return sampler;
+}
+
 function claimShaderRow(this s: Scene2D): int32 {
 	const free: int32 = s.freeShaderRows.length as int32;
 	if (free > 0) {
@@ -48,12 +60,7 @@ export function setShader(
 	}
 	const bound: AppTexture[] = [];
 	for (let t: int32 = 0; t < count; t++) {
-		const sampler: int32 = samplers.length > 0 ? samplers[t] : SMOOTH_CLAMP_SAMPLER;
-		if (sampler < 0 || sampler > 3) {
-			console.log(`void2d: shader '${shaderName(shader.index)}' given sampler ${sampler}; ` +
-				"a sampler index is 0 to 3");
-			unreachable;
-		}
+		const sampler: int32 = samplerAt("shader", shader, samplers, t);
 		bound.push({ view: textures[t].view(), sampler: sampler });
 	}
 	let row: int32 = s.paints[i].shaderRow;

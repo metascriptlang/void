@@ -4,7 +4,7 @@ import { Shader2D, shaderBlockFloats, shaderName, shaderTextureCount } from "../
 import { Changed } from "./records";
 import { Scene2D } from "./store";
 import { NodeRef, liveRow, markChanged } from "./nodeRef";
-import { SMOOTH_CLAMP_SAMPLER } from "./shader";
+import { SMOOTH_CLAMP_SAMPLER, samplerAt } from "./shader";
 
 export function filterChain(this n: NodeRef): FilterChain {
 	return n.scene.filters[n.liveRow("filterChain")];
@@ -73,12 +73,7 @@ export function shaderFilter(
 			smoothing.push(SMOOTH_CLAMP_SAMPLER);
 			continue;
 		}
-		const sampler: int32 = samplers.length > 0 ? samplers[next] : SMOOTH_CLAMP_SAMPLER;
-		if (sampler < 0 || sampler > 3) {
-			console.log(`void2d: shaderFilter '${shaderName(shader.index)}' given sampler ` +
-				`${sampler}; a sampler index is 0 to 3`);
-			unreachable;
-		}
+		const sampler: int32 = samplerAt("shaderFilter", shader, samplers, next);
 		views.push(textures[next].view());
 		smoothing.push(sampler);
 		next++;
