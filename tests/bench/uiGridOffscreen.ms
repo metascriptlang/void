@@ -8,29 +8,13 @@ import { DEFAULT_FONT } from "../../src/void2d/font";
 import { RenderTarget } from "../../src/gpu/target";
 import { PixelFormat, doorSetup, doorSubmitFrame } from "../../src/gpu/doorGpu.ms";
 import { void2dFrameEnd } from "../../src/void2d/batcher";
+import { hsl } from "./hsl";
 
 const WIDTH: int32 = 1800;
 const HEIGHT: int32 = 1080;
 const BUTTONS: int32 = 110;
 const FONT_SIZE: float32 = 7.0;
 const DT: float32 = (1.0 / 60.0) as float32;
-
-function channel(p: float32, q: float32, t0: float32): float32 {
-	let t: float32 = t0;
-	if (t < 0.0) { t = t + 1.0; }
-	if (t > 1.0) { t = t - 1.0; }
-	if (t < 1.0 / 6.0) { return p + (q - p) * 6.0 * t; }
-	if (t < 0.5) { return q; }
-	if (t < 2.0 / 3.0) { return p + (q - p) * (2.0 / 3.0 - t) * 6.0; }
-	return p;
-}
-
-function hsl(hue: float32, s: float32, l: float32): Color {
-	const q: float32 = l < 0.5 ? l * (1.0 + s) : l + s - l * s;
-	const p: float32 = 2.0 * l - q;
-	const h: float32 = hue / 360.0;
-	return rgba(channel(p, q, h + 1.0 / 3.0), channel(p, q, h), channel(p, q, h - 1.0 / 3.0), 1.0);
-}
 
 function run(len: int32, color: Color): TextRun {
 	const clear: Color = rgba(0.0, 0.0, 0.0, 0.0);
