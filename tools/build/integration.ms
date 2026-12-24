@@ -193,6 +193,16 @@ function checks(hostOs: string): Check[] {
 			],
 		},
 		{
+			name: "nodeDepth",
+			release: true,
+			runs: [
+				...passes("node depth:"),
+				...(hostOs == "macos" ? [
+					refused(["with a depth buffer, which setScreenDepth"], ["VOID_NODE_DEPTH_UNASKED=1"]),
+				] : []),
+			],
+		},
+		{
 			name: "paintedSlots",
 			release: true,
 			runs: [

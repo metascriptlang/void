@@ -3,6 +3,7 @@
 // expect indirectWithoutUsage: dispatchWorkgroupsIndirect: GPUBuffer 65537 was created without INDIRECT
 // expect uniformOverrun: dynamic offset 512 at index 0 overruns its uniform buffer
 // expect groupFromOtherPipeline: was made for GPURenderPipeline 65538, not the bound pipeline 65537
+// expect depthInTarget: void2d: node 2 has a depth inside a node drawn through a target, which has no scene behind it
 // expect shaderDestroyed: the shader module of GPURenderPipeline 65537 was destroyed
 // expect indexRangeOverrun: drawIndexed index range (first 0, count 9, uint16) needs 18 bytes of the index buffer, which has 16 bound
 // expect afterGroupSwap: was made for GPURenderPipeline 65538, not the bound pipeline 65537
@@ -34,6 +35,11 @@ import {
 	GPUTextureView,
 } from "../../../src/webgpu/types.ms";
 import "../../../src/webgpu/device.ms";
+import { doorSetup } from "../../../src/gpu/doorGpu";
+import { setup2d } from "../../../src/void2d/draw";
+import { Scene2D, addChild, setDepth, setFilter } from "../../../src/void2d/node";
+import { add, paint } from "../../../src/void2d/scene";
+import { blurFilter, rgba } from "../../../src/void2d/types";
 import { openTestDevice } from "../../../src/test/testDevice";
 import {
 	clearingPass,
@@ -43,6 +49,16 @@ import {
 } from "../../../src/test/webgpuFixtures.ms";
 
 function run(name: string): void {
+	if (name == "depthInTarget") {
+		doorSetup(null, null, 2, 0, 1);
+		setup2d();
+		const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+		const card = s.add(s.rect(20.0, 20.0, rgba(1.0, 1.0, 1.0, 1.0)).setFilter(blurFilter(2.0)));
+		card.addChild(s.rect(10.0, 10.0, rgba(1.0, 0.0, 0.0, 1.0)).setDepth(0.5));
+		s.paint(100.0, 100.0, 1.0);
+		console.log("a node with a depth was drawn into a filter's target");
+		return;
+	}
 	const device = openTestDevice();
 	if (name == "offThread") {
 		onOtherThread(() => { device.createCommandEncoder(); });
