@@ -74,7 +74,8 @@ export function draw(
 		if (hides(context.materials[items[at].material.index])) { pass.order.push(at); }
 	}
 	pass.depth.resize(width, height);
-	beginPass(NO_COLORS, pass.depth.asDepth(LoadAction.Clear, FAR_DEPTH, StoreAction.Store));
+	beginPass(NO_COLORS, pass.depth.asDepth(LoadAction.Clear, FAR_DEPTH, StoreAction.Store),
+		"occlusion depth");
 	drawDepths(context, items, pass.order[0..pass.order.length], pass.programs, [core.cameraBlock],
 		(material) => RenderState.defaults().withCulling(material.pass.culling));
 	endPass();

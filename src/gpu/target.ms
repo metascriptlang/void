@@ -245,7 +245,10 @@ function stopOnStaleAttachment(index: int32, generation: int32): never {
 		`${contextGeneration()}`);
 }
 
-export function beginPass(colors: Readonly<Span<ColorAttachment>>, depth: DepthAttachment): void {
+// `name` is what the GPU timer and a frame capture call the pass.
+export function beginPass(
+	colors: Readonly<Span<ColorAttachment>>, depth: DepthAttachment, name: string = "target",
+): void {
 	stopOnTooManyColors("beginPass", colors);
 	const generation: int32 = contextGeneration();
 	for (let i = 0; i < (colors.length as int32); i++) {
@@ -256,7 +259,7 @@ export function beginPass(colors: Readonly<Span<ColorAttachment>>, depth: DepthA
 	if (depth.view != 0 && depth.generation != generation) {
 		stopOnStaleAttachment(-1, depth.generation);
 	}
-	beginPassWith(colors, depth);
+	beginPassWith(colors, depth, name);
 }
 
 // The host's swapchain, color cleared to `clear` and depth to 1; pipelines use SWAPCHAIN_LAYOUT.

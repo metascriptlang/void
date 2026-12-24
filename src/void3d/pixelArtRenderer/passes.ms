@@ -24,11 +24,11 @@ export function drawScene(renderer: PixelArtRenderer, items: Readonly<Span<DrawI
 	renderer.translucentDepth.store = storeWhen(sampled);
 	const scene: TargetLayout = renderer.sceneLayout(false);
 	const blended: TargetLayout = renderer.sceneLayout(true);
-	beginPass(renderer.sceneColors, renderer.sceneDepth);
+	beginPass(renderer.sceneColors, renderer.sceneDepth, "scene");
 	drawPhase(core, Phase.Opaque, items, scene);
 	endPass();
 	if (!translucent) { return; }
-	beginPass(renderer.translucentColors, renderer.translucentDepth);
+	beginPass(renderer.translucentColors, renderer.translucentDepth, "blended");
 	drawPhase(core, Phase.Alpha, items, blended);
 	drawPhase(core, Phase.Additive, items, blended);
 	endPass();
@@ -37,7 +37,7 @@ export function drawScene(renderer: PixelArtRenderer, items: Readonly<Span<DrawI
 // prepareFrame refused the frame before any pass if either screen material, its texture, its block
 // or the screen mesh were gone.
 export function drawPost(renderer: PixelArtRenderer): void {
-	beginPass(renderer.postColors, NO_DEPTH);
+	beginPass(renderer.postColors, NO_DEPTH, "pixel-art post");
 	finishScreenPass(renderer.core, renderer.postMaterial, POST_LAYOUT);
 }
 

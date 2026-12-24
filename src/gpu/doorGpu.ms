@@ -2565,14 +2565,14 @@ export function frameEncoder(): GPUCommandEncoder {
 }
 
 export function doorBeginPass(
-	colors: Readonly<Span<ColorAttachment>>, depth: DepthAttachment,
+	colors: Readonly<Span<ColorAttachment>>, depth: DepthAttachment, name: string,
 ): void {
 	if ((colors.length as int32) > DOOR_MAX_COLOR_ATTACHMENTS) {
 		stop("beginPass takes at most " + String(DOOR_MAX_COLOR_ATTACHMENTS) +
 			" color attachments, given " + String(colors.length));
 	}
 	stopOnOpenPass("beginPass");
-	let descriptor = { label: null } as GPURenderPassDescriptor;
+	let descriptor = { label: name } as GPURenderPassDescriptor;
 	for (let i = 0; i < (colors.length as int32); i++) {
 		const view = colors[i].view;
 		if (view == 0) { continue; }
@@ -2610,7 +2610,7 @@ export function doorBeginPass(
 			depthStoreOp: STORE_OPS[depth.store as int32],
 		}, depthImage, depth.stencilClear);
 	}
-	descriptor.timestampWrites = timestampsOf("target");
+	descriptor.timestampWrites = timestampsOf(name);
 	pass = frameEncoder().beginRenderPass(descriptor);
 	frameStats[DOOR_STAT_PASSES]++;
 	openPass = PassState.Target;

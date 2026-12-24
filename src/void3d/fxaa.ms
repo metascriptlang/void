@@ -58,7 +58,7 @@ export function draw(
 	context.materials[pass.material.index].texture0 = source.asTexture();
 	context.materials[pass.material.index].sampler0 = pass.sampler.asHandle();
 	pass.colors[0] = target.asColor(LoadAction.DontCare, NO_CLEAR);
-	beginPass(pass.colors, NO_DEPTH);
+	beginPass(pass.colors, NO_DEPTH, "fxaa");
 	finishScreenPass(core, pass.material, layoutOf(pass.colors, NO_DEPTH));
 }
 

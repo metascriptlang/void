@@ -294,7 +294,7 @@ function drawMip(
 		paramsOf(source.width, source.height, target.width, target.height, blend, threshold));
 	if (!written.ok) { stopOnFailedWrite("BloomPass.draw", written.error); }
 	pass.colors[0] = target.asColor(load, NO_CLEAR);
-	beginPass(pass.colors, NO_DEPTH);
+	beginPass(pass.colors, NO_DEPTH, "bloom");
 	finishScreenPass(core, material, BLOOM_LAYOUT);
 }
 

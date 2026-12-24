@@ -60,19 +60,19 @@ export function drawOutlined(
 		outline.sceneColors[0] = renderer.sceneColors[0];
 		outline.translucentColors[0] = renderer.shown.at.asColor(LoadAction.Load, SCREEN_CLEAR);
 	}
-	beginPass(outline.sceneColors, outline.sceneDepth);
+	beginPass(outline.sceneColors, outline.sceneDepth, "scene");
 	drawPhase(core, Phase.Opaque, items, opaqueLayout);
 	endPass();
 	if (core.phaseCount(Phase.Alpha) + core.phaseCount(Phase.Additive) > 0 ||
 		renderer.sky.shows()) {
 		const depthView: uint32 = core.softParticles ? copySoftDepth(renderer, outline.depth) : 0;
-		beginPass(outline.translucentColors, outline.translucentDepth);
+		beginPass(outline.translucentColors, outline.translucentDepth, "blended");
 		const layout: TargetLayout = hdr ? FORWARD_HDR_LAYOUT : FORWARD_LAYOUT;
 		drawSkyPass(renderer, layout);
 		if (looksThrough(core, items)) {
 			endPass();
 			takeBehind(renderer, toneMap === null ? renderer.shown.at : toneMap.target);
-			beginPass(outline.translucentColors, outline.translucentDepth);
+			beginPass(outline.translucentColors, outline.translucentDepth, "blended");
 		}
 		drawPhase(core, Phase.Alpha, items, layout, depthView);
 		drawPhase(core, Phase.Additive, items, layout, depthView);

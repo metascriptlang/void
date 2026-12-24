@@ -262,7 +262,7 @@ export function draw(
 	const written: Result<int32, UniformError> = writeUniforms(context, pass.block, pass.values);
 	if (!written.ok) { stopOnFailedWrite("ScalableAoPass.draw", written.error); }
 	pass.colors[0] = pass.occlusion.asColor(LoadAction.DontCare, NO_CLEAR);
-	beginPass(pass.colors, NO_DEPTH);
+	beginPass(pass.colors, NO_DEPTH, "occlusion");
 	finishScreenPass(core, pass.material, SAO_LAYOUT);
 }
 

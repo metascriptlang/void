@@ -30,7 +30,7 @@ export function drawSceneLists(
 ): void {
 	const core: Renderer = renderer.core;
 	const layout: TargetLayout = renderer.sceneLayout();
-	beginPass(colors, renderer.sceneDepth);
+	beginPass(colors, renderer.sceneDepth, "scene");
 	drawPhase(core, Phase.Opaque, items, layout);
 	drawSkyPass(renderer, layout);
 	let depthView: uint32 = 0;
@@ -38,7 +38,7 @@ export function drawSceneLists(
 		endPass();
 		if (core.softParticles) { depthView = copySoftDepth(renderer, renderer.depthTarget); }
 		if (behind !== null) { takeBehind(renderer, behind); }
-		beginPass(renderer.litColours().keptColors(), renderer.blendedDepth);
+		beginPass(renderer.litColours().keptColors(), renderer.blendedDepth, "blended");
 	}
 	drawPhase(core, Phase.Alpha, items, layout, depthView);
 	drawPhase(core, Phase.Additive, items, layout, depthView);
@@ -48,7 +48,7 @@ export function drawSceneLists(
 export function copySoftDepth(renderer: ForwardRenderer, depth: RenderTarget): uint32 {
 	renderer.softDepth.resize(depth.width, depth.height);
 	beginPass(NO_COLORS,
-		renderer.softDepth.asDepth(LoadAction.DontCare, FAR_DEPTH, StoreAction.Store));
+		renderer.softDepth.asDepth(LoadAction.DontCare, FAR_DEPTH, StoreAction.Store), "depth copy");
 	drawSceneDepthCopy(renderer.softDepthCopy, depth.asTexture(), SOFT_DEPTH_LAYOUT);
 	endPass();
 	return renderer.softDepth.asTexture();

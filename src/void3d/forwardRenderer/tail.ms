@@ -34,7 +34,7 @@ function drawSceneDecals(
 	if (core.phaseCount(phase) == 0) { return; }
 	const layout: TargetLayout = phase == Phase.Decal && core.linearOutput ?
 		FORWARD_HDR_DECAL_LAYOUT : FORWARD_DECAL_LAYOUT;
-	beginPass(frame.keptColors(), NO_DEPTH);
+	beginPass(frame.keptColors(), NO_DEPTH, "decals");
 	drawDecals(core, phase, items, layout, depthView, renderer.sampler.asHandle());
 	endPass();
 }
@@ -165,7 +165,7 @@ function drawToneMapPhase(
 		...(linear ? FORWARD_HDR_LAYOUT : FORWARD_LAYOUT),
 		depth: sceneDepthFormat(core.depthStencil),
 	};
-	beginPass(frame.keptColors(), depth);
+	beginPass(frame.keptColors(), depth, "late items");
 	drawPhase(core, phase, items, layout);
 	endPass();
 }

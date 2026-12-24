@@ -286,12 +286,12 @@ export function refusal(this pass: ForwardOutlinePass, context: DrawContext): Re
 }
 
 export function drawMask(this pass: ForwardOutlinePass, core: Renderer): void {
-	beginPass(pass.maskColors, NO_DEPTH);
+	beginPass(pass.maskColors, NO_DEPTH, "outline mask");
 	finishScreenPass(core, pass.maskMaterial, OUTLINE_SCREEN_LAYOUT);
 }
 
 export function drawWidth(this pass: ForwardOutlinePass, core: Renderer): void {
-	beginPass(pass.widthColors, NO_DEPTH);
+	beginPass(pass.widthColors, NO_DEPTH, "outline width");
 	finishScreenPass(core, pass.widthMaterial, OUTLINE_SCREEN_LAYOUT);
 }
 
@@ -300,7 +300,7 @@ export function drawMix(
 	core: Renderer,
 	colors: Vec<ColorAttachment>,
 ): void {
-	beginPass(colors, NO_DEPTH);
+	beginPass(colors, NO_DEPTH, "outline");
 	finishScreenPass(core, pass.mixMaterial, OUTLINE_SCREEN_LAYOUT);
 }
 

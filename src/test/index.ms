@@ -161,6 +161,7 @@ import "./debugShapesCheck";
 import "./dirShadowRangeCheck";
 import "./animationEventsCheck";
 import "./fileClipCheck";
+import "./passNamesCheck";
 import "./colliderHeapsCheck";
 import "./sceneHeapsCheck";
 import "./sceneSyncReferenceCheck";

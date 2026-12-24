@@ -101,7 +101,7 @@ export function drawOver(
 		view: target, format: format, load: LoadAction.DontCare, clear: CLEAR,
 		generation: contextGeneration(),
 	}];
-	beginPass(colors, NO_DEPTH);
+	beginPass(colors, NO_DEPTH, "mips");
 	applyPipeline(pipelineFor(pipelines, program, programLayout(program), false,
 		screenState(), layoutOf(colors, NO_DEPTH)));
 	let bindings: Vec<uint32> = new Array(BINDING_LENGTH);

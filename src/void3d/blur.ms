@@ -213,7 +213,7 @@ function blurInto(
 	const written: Result<int32, UniformError> = writeUniforms(context, pass.block, pass.values);
 	if (!written.ok) { stopOnFailedWrite("BlurPass.draw", written.error); }
 	pass.colors[0] = target.asColor(LoadAction.DontCare, NO_CLEAR);
-	beginPass(pass.colors, NO_DEPTH);
+	beginPass(pass.colors, NO_DEPTH, "blur");
 	finishScreenPass(core, pass.material, layoutOf(pass.colors, NO_DEPTH));
 }
 

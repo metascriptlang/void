@@ -276,9 +276,9 @@ export function passAttachesView(view: uint32): boolean {
 }
 
 export function beginPassWith(
-	colors: Readonly<Span<ColorAttachment>>, depth: DepthAttachment,
+	colors: Readonly<Span<ColorAttachment>>, depth: DepthAttachment, name: string,
 ): void {
-	doorBeginPass(colors, depth);
+	doorBeginPass(colors, depth, name);
 }
 
 export function beginScreenPassWith(

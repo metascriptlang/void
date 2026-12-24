@@ -114,7 +114,7 @@ export function drawEffect(
 	program: int32, params: Readonly<Span<float32>>, frame: FrameColours, triangle: uint32,
 	sampler: uint32, depthView: uint32,
 ): void {
-	beginPass(frame.nextColors(), NO_DEPTH);
+	beginPass(frame.nextColors(), NO_DEPTH, "app effect");
 	applyPipeline(pipelineFor(devicePipelines(), program, programLayout(program), false,
 		screenState(), layoutOf(frame.colors, NO_DEPTH)));
 	frame.bindings[BINDING_VERTEX_BUFFER] = triangle;

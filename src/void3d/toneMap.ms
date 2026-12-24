@@ -216,7 +216,7 @@ export function draw(
 	colors: Readonly<Span<ColorAttachment>>,
 ): void {
 	core.context.materials[pass.material.index].texture0 = lit.asTexture();
-	beginPass(colors, NO_DEPTH);
+	beginPass(colors, NO_DEPTH, "tone map");
 	finishScreenPass(core, pass.material, TONE_MAP_LAYOUT);
 }
 

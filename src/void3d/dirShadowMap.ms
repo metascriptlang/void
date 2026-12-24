@@ -75,6 +75,7 @@ export enum ShadowKind {
 	Spot,
 	Cube,
 }
+const SHADOW_PASS_NAMES: readonly string[] = ["sun shadow", "spot shadow", "cube shadow"];
 
 // Static draws the staticShadows casters once into a cached map and samples it until
 // invalidateStatic; Mixed starts each frame from that map and draws the other casters over it,
@@ -1028,7 +1029,7 @@ function drawLayers(
 		if (!cameraWritten.ok) { stopOnLostBlocks(); }
 		beginPass(NO_COLORS, target.asDepth(
 			layer, LoadAction.Clear, FAR_DEPTH, StoreAction.Store,
-		));
+		), SHADOW_PASS_NAMES[shadow.kind as int32]);
 		if (copied) {
 			drawDepthCopy(shadow.copy, shadow.staticTarget.asTexture(), layer, DEPTH_LAYOUT);
 		}

@@ -230,7 +230,7 @@ function bakeFace(
 ): void {
 	writeFace(environment, face);
 	const colors: ColorAttachment[] = [target.asColor(face, level, LoadAction.DontCare, CLEAR)];
-	beginPass(colors, NO_DEPTH);
+	beginPass(colors, NO_DEPTH, "environment");
 	const id: int32 = programOf(program);
 	const pipeline: uint32 = pipelineFor(environment.pipelines, id, programLayout(id), false,
 		screenState(), layoutOf(colors, NO_DEPTH));
