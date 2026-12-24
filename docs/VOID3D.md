@@ -6921,7 +6921,7 @@ into a temporary before each call and hands the callee a view of the copy (`Draw
 before `prepareFrame` in the emitted bench; 24-28 ms of a 33-40 ms prepareFrame on Metal). Writes
 the callee makes to the items land in the copy on C and not on JS. Compiler card
 `~/metascript/.inbox/compiler/2026-11-25-a-span-whose-source-the-callee-grows-loses-the-write-on-c.md`
-(second sighting); `src/examples/campfireScene.ms` passes its module-level `sceneItems` the same
+(second sighting); `src/examples/campfireScene/frame.ms` passes its module-level `sceneItems` the same
 way. Until it is delivered, only the named steps of a benchCubes prepareFrame are a measurement.
 
 **many_lights and many_foxes, void3d side alone (2026-11-30).** Both are ported as benches:

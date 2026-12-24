@@ -714,8 +714,8 @@ The Unity manual text available here is ambiguous.
 | sortMode | renderer.sortMode |
 
 **What breaks**:
-- **Callers of `EmitterState`**: `src/examples/campfireScene.ms` (snow and ember states,
-  `:361-394`), `src/examples/cardTableScene.ms` (flame with turbulence, `:268-292`),
+- **Callers of `EmitterState`**: `src/examples/campfireScene/particles.ms` (snow and ember
+  states), `src/examples/cardTableScene.ms` (flame with turbulence, `:268-292`),
   `src/test/particlesCheck.ms` (11 `EmitterState` sites; per `VOID3D.md:2563` the file holds 345
   tests over `ParticleValue`, shapes, forces and sorting), `src/test/particleVisualCheck.ms`
   (17 sites), `tests/integration/particleFade.ms:60` and `tests/integration/particleVisual.ms:75`.

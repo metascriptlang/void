@@ -259,7 +259,7 @@ copy would. One allocation counter around `updateEmitter` on a `Poly` curve sett
    one `updateBuffer` (`void3d/draw.ms:710`), refuses a second write in a frame
    (`:706-709`, mirroring sokol's `VALIDATE_UPDATEBUF_ONCE`, `sokol_gfx.h:5199`), and has a fixed
    `instanceCapacity` (`:694`). The campfire wires one stream mesh per emitter
-   (`examples/campfireScene.ms:1021-1037`). N emitters = N buffers, N uploads, N draws, and on
+   (`examples/campfireScene/particles.ms`). N emitters = N buffers, N uploads, N draws, and on
    WebGPU at least 256 B of uniform buffer per `sg_apply_uniforms` (VOID2D.md "Web and WebGPU").
 8. **Per-particle `float64` time and life factor** (`:148-149`) exist for oracle parity with
    Heaps (VOID3D.md:383 records the measured drift with `float32`). That is 16 of the 96 bytes
