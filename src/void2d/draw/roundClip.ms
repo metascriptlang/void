@@ -2,9 +2,8 @@ import { RoundClip, NO_ROUND_CLIP } from "../displayList";
 import { Vec2 } from "../types";
 import { CornerRadii } from "../boxStyle";
 import { roundedRectDistance } from "../sdf";
+import { absf } from "../../math/scalar";
 import { maxFour } from "./extent";
-
-@inline export function absf(v: float32): float32 { return v < 0.0 ? -v : v; }
 
 // A point's fraction along each edge is its cross product with the other edge over the
 // determinant, which stays exact under shear, where projecting on a normalised axis does not.

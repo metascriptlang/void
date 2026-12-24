@@ -3,9 +3,10 @@ import {
 	NO_MASK_CLIP, NO_MASK, pushMaskClip, RoundClip, NO_ROUND_CLIP, EMPTY_CLIP, instanceClipped,
 } from "../displayList";
 import { Vec2 } from "../types";
+import { absf } from "../../math/scalar";
 import { closeRun, openRun } from "./run";
 import { minFour, maxFour } from "./extent";
-import { absf, rounded, roundInside, quadInside } from "./roundClip";
+import { rounded, roundInside, quadInside } from "./roundClip";
 
 // A scroll scope starts with no clip of its own and keeps the ones outside it below this depth, for
 // the rows after it.
