@@ -14,12 +14,7 @@ import { rgba, tile, targetTile } from "../../src/void2d/types";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 struct Holder { target: RenderTarget; }
 const target: RenderTarget = RenderTarget.unallocated(PixelFormat.Rgba8, true);

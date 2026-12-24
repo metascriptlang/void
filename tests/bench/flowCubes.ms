@@ -56,12 +56,7 @@ import { accepted } from "../harness/accepted";
 import { materialBlock } from "../harness/materialBlock";
 import { addSunToward } from "../harness/sun";
 import { median } from "./median";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 let context: DrawContext =
 	DrawContext.withUniformCapacity(RENDERER_UNIFORM_LENGTH + PBR_MATERIAL_UNIFORM_LENGTH);

@@ -6,12 +6,7 @@ import { LoadState, settleLoads } from "../../src/loader/load";
 import { voidCaptureExit } from "../capture/capture.h";
 import { voidCheckBlockWorkers, voidCheckFrameWarnings, voidCheckGltfWorkers, voidCheckWatchWarnings } from "./gltfOffFrame.h";
 import { voidCheckCutPicture, voidCheckLargePicture, voidCheckMakePictures } from "./pictureOffFrame.h";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // As gltfOffFrame.ms for the pictures no browser decodes: each is loaded through a Worker, then with none to
 // be had, which is how every one was decoded before. The two must give the same texels or the same error, and

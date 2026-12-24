@@ -18,12 +18,7 @@ import {
 } from "../capture/capture.h";
 import { channel } from "../capture/pixels";
 import { cssTilt } from "../harness/cssTilt";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, samples: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 200;

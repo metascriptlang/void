@@ -14,12 +14,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCaptureSlotsDiffer, voidCaptureWritePng,
 	voidCaptureExit,
 } from "../capture/capture.h";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 const WIDTH: int32 = 160;
 const HEIGHT: int32 = 120;

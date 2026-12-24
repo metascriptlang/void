@@ -17,12 +17,7 @@ import { FORWARD_UNIFORM_LENGTH, ForwardRenderer, renderFrame } from "../../src/
 import { voidCaptureBackend, voidCaptureExit, voidCaptureGrab, voidCapturePixel } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { perspectiveView } from "../harness/views";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // The materials of physicalPanels.gltf against three.js, which draws the same document in
 // web/physicalThree.html. That page says what makes the two scenes equal and where they cannot be.

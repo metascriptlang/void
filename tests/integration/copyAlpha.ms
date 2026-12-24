@@ -17,12 +17,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 console.log("copy alpha diagnostic: entering global context construction");
 const context: DrawContext = DrawContext.withUniformCapacity(RENDERER_UNIFORM_LENGTH);

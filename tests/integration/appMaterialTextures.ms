@@ -34,12 +34,7 @@ import { materialBlock } from "../harness/materialBlock";
 import { texelGrid } from "../harness/texels";
 import { addFacingSquare } from "../harness/squares";
 import { placedMesh } from "../harness/placedMesh";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // An appMaterial segment that samples two textures of its own, one through a UV turned by the
 // time its block carries, drawn additive on the stock unlit row. Each quadrant's pixel is the

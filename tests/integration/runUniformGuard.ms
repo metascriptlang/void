@@ -8,12 +8,7 @@ import { Texture } from "../../src/gpu/texture";
 import { loadImageFile } from "../../src/assets/imageFile";
 import { doorFrameStat, DOOR_STAT_UNIFORM_APPLIES } from "../../src/gpu/doorGpu.ms";
 import { voidCaptureExit } from "../capture/capture.h";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // One pipeline, runs split by the sampler (runs split only by the view join into one draw): the
 // params block is equal for every run, so a run applies it only when the previous run's block is

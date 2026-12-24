@@ -26,17 +26,7 @@ import { DEFAULT_FONT } from "../../src/void2d/font";
 import { PresentMode, setPresentMode } from "../../src/host/window";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick as logFrameTime } from "./frameTimeLog";
 import { hsl } from "./hsl";
-
-@include("../../src/host/bridge.h");
-
-extern function voidRunConfigured(
-	w: int32,
-	h: int32,
-	sampleCount: int32,
-	highDpi: int32,
-	init: () => void,
-	frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // 1800, not Bevy's 1920: the macOS window driver on m1m clamps a 1920-wide window to 1800 (the
 // drawable reads 1800x1080), and the Bevy side is patched to the same size.

@@ -30,12 +30,7 @@ import { materialBlock } from "../harness/materialBlock";
 import { addFloorSquare } from "../harness/squares";
 import { placedMesh } from "../harness/placedMesh";
 import { addSunToward } from "../harness/sun";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // A sun with cascades whose first slice starts at the camera, 4 up from the ground; the caster
 // is a quad 6 up, in front of that slice's light-space near side, so only a caster that draws

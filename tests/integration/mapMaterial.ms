@@ -36,12 +36,7 @@ import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
 import { texelRow } from "../harness/texels";
 import { addSunToward } from "../harness/sun";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // The quads, left to right.
 enum Quad {

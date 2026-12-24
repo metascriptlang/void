@@ -42,12 +42,7 @@ import { materialBlock } from "../harness/materialBlock";
 import { texelRow } from "../harness/texels";
 import { addFacingSquare } from "../harness/squares";
 import { placedMesh } from "../harness/placedMesh";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // Three rows of eight quads. The first row is one pipeline. The second alternates two pipelines
 // (the second turns culling off) through a layer per quad, so no sort can group them. The third

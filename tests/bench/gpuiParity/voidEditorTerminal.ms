@@ -13,11 +13,7 @@ import { TextRun, UnderlineStyle } from "../../../src/void2d/textLayout";
 import { BorderWidths, BoxStyle, CornerRadii, castShadow } from "../../../src/void2d/boxStyle";
 import { glyphRasterizations, glyphRefusals } from "../../../src/void2d/labelText";
 import { hostSeconds, processCpuNs, processCycles, processInstructions } from "./cpuTime.h";
-
-@include("../../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, samples: int32, highDpi: int32, init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../../harness/window";
 
 const WARMUP: int32 = 20;
 const MEASURED: int32 = 120;

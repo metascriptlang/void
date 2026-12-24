@@ -33,12 +33,7 @@ import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
 import { addSunToward } from "../harness/sun";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 const WIDTH: int32 = 384;
 const HEIGHT: int32 = 288;

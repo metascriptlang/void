@@ -28,12 +28,7 @@ import { ForwardRenderer, ForwardError, renderFrame } from "../../src/void3d/for
 import { voidCaptureBackend, voidCaptureGrab, voidCaptureExit } from "../capture/capture.h";
 import { flatView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 const GPU_ASKED: SimTarget = AUTO_GPU_BACKEND ? SimTarget.Auto : SimTarget.Gpu;
 const ASKED: string = AUTO_GPU_BACKEND ? "Auto" : "a forced Gpu";

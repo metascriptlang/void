@@ -23,12 +23,7 @@ import { accepted } from "../harness/accepted";
 import { flatView } from "../harness/views";
 import { materialBlock } from "../harness/materialBlock";
 import { placedMesh } from "../harness/placedMesh";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // A 256 by 256 texture of upright lines, two texels black and two white, drawn a texel to a pixel
 // across and 16 texels to a pixel up and down. One sample takes the level that suits the height,

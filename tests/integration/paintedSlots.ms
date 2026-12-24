@@ -7,12 +7,7 @@ import { create } from "../../src/void2d/scene";
 import { setup2d } from "../../src/void2d/draw";
 import { rgba, blurFilter } from "../../src/void2d/types";
 import { voidCaptureExit } from "../capture/capture.h";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 const s: Scene2D = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
 const card: NodeRef = s.rect(40.0, 40.0, rgba(1.0, 0.0, 0.0, 1.0)).at(10.0, 10.0);

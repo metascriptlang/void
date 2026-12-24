@@ -28,12 +28,7 @@ import { flatView } from "../harness/views";
 import { materialBlock } from "../harness/materialBlock";
 import { addFacingSquare } from "../harness/squares";
 import { placedMesh } from "../harness/placedMesh";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // A 256 by 256 texture of one-texel checks, coloured above and white below, drawn at a quarter of
 // its size. Its generated mips hold the mean of a check and black in decoded light, 188 encoded;

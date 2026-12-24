@@ -17,17 +17,7 @@ import { Color, Vec2, rgba, vec2 } from "../../src/void2d/types";
 import { GradientSpace } from "../../src/void2d/gradient";
 import { fillGradientPolygonStops } from "../../src/void2d/graphics";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick as logFrameTime } from "./frameTimeLog";
-
-@include("../../src/host/bridge.h");
-
-extern function voidRunConfigured(
-	w: int32,
-	h: int32,
-	sampleCount: int32,
-	highDpi: int32,
-	init: () => void,
-	frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 const STARS: int32 = 2000;
 const DOWN: float32 = 1.5707964;

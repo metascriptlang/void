@@ -25,12 +25,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureEnvInt, voidCaptureExit,
 } from "../capture/capture.h";
 import { channel } from "../capture/pixels";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // What the sample draws is checked at three frames, every fact a relation between two places in
 // one image, so no number is a golden: frame 8 is before the first render-order swap, frame 16

@@ -18,12 +18,7 @@ import { PickError, PickHit } from "../../src/void3d/pick";
 import { PixelArtSettings } from "../../src/void3d/pixelArtRenderer";
 import { NodeId3D } from "../../src/void3d/scene";
 import { voidCaptureExit } from "../capture/capture.h";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 const TAP_FRAME: int32 = 12;
 let frames: int32 = 0;

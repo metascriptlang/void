@@ -14,12 +14,7 @@ import {
 } from "../../src/examples/campfireScene";
 import { PixelArtSettings } from "../../src/void3d/pixelArtRenderer";
 import { voidCaptureEnvInt, voidCaptureExit } from "../capture/capture.h";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 const WARMUP: int32 = 30;
 const MEASURED: int32 = 300;

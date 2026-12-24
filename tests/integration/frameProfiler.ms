@@ -25,12 +25,7 @@ import { fixtureProfiler, FIXTURE_BACKEND } from "../harness/profilerFixture";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 const FRAMES: int32 = 120;
 const WHITE: Color = rgba(1.0, 1.0, 1.0, 1.0);

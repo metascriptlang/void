@@ -16,12 +16,7 @@ import { Renderer, create, closePrepare, openScreen } from "../../src/void3d/ren
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 const WIDTH: int32 = 128;
 const HEIGHT: int32 = 96;

@@ -6,12 +6,7 @@ import { beginScreenPass } from "../../src/gpu/target";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit, voidCaptureEnvInt,
 } from "../capture/capture.h";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 const grabOpen: boolean = voidCaptureEnvInt("VOID_READBACK_OPEN", 0) != 0;
 

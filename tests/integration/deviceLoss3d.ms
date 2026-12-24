@@ -2,12 +2,7 @@ import { env } from "std/process";
 import { contextGeneration, loseContext } from "../../src/gpu/door";
 import { initTextured, frameTextured, configureTextured } from "./texturedFrame";
 import { voidCaptureBackend, voidCaptureExit } from "../capture/capture.h";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 const LOST_AT: int32 = 2;
 const LAST: int32 = 16;

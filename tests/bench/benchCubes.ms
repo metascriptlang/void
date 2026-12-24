@@ -44,12 +44,7 @@ import { accepted } from "../harness/accepted";
 import { addSunToward } from "../harness/sun";
 import { median, windowMedian } from "./median";
 import { litMaterial, pbrMaterial } from "../harness/materials";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // many_cubes.rs: a 1920x1080 window at scale factor 1, Bevy's default 4x MSAA.
 const WIDTH: int32 = 1920;

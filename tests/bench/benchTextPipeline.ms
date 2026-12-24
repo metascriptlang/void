@@ -17,17 +17,7 @@ import { addFont, DEFAULT_FONT, FontId } from "../../src/void2d/font";
 import { Align, TextRun } from "../../src/void2d/textLayout";
 import { PresentMode, setPresentMode } from "../../src/host/window";
 import { positiveEnv } from "./frameTimeLog";
-
-@include("../../src/host/bridge.h");
-
-extern function voidRunConfigured(
-	w: int32,
-	h: int32,
-	sampleCount: int32,
-	highDpi: int32,
-	init: () => void,
-	frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 const WIDTH: int32 = 1800;
 const HEIGHT: int32 = 1080;

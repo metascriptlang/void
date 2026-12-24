@@ -36,17 +36,7 @@ import { Sampler, Texture2d, Vec4f, vec4f, textureSample } from "../../src/shade
 import { loadImageFile } from "../../src/assets/imageFile";
 import { PresentMode, setPresentMode } from "../../src/host/window";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick as logFrameTime } from "./frameTimeLog";
-
-@include("../../src/host/bridge.h");
-
-extern function voidRunConfigured(
-	w: int32,
-	h: int32,
-	sampleCount: int32,
-	highDpi: int32,
-	init: () => void,
-	frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // 1800, not Bevy's 1920: the macOS window driver on m1m clamps a 1920-wide window to 1800 (the
 // drawable reads 1800x1080), and the Bevy side is patched to the same size.

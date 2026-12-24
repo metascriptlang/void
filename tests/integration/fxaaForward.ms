@@ -21,12 +21,7 @@ import {
 } from "../capture/capture.h";
 import { flatView } from "../harness/views";
 import { materialBlock } from "../harness/materialBlock";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // One white triangle with a slanted side on black. Drawn plainly each pixel is black or white; with
 // FXAA those along the side are between. The third frame turns it off and must draw the first again.

@@ -9,12 +9,7 @@ import { voidExternalImageLive } from "../../src/webgpu/externalImage.h";
 import { voidCheckWatchTextures, voidCheckExit } from "./externalImageCopy.h";
 import { voidCheckCountFetches, voidCheckFetchCount } from "./imageLoad.h";
 import { readCopiedTexels } from "./externalImageRead";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // The same file as IMAGE, spelled out.
 const SPELLED = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAGUlEQVR4nGP4z8DwHwgbGE6kGDlwicgxAAA77wVY8GzMKgAAAABJRU5ErkJggg==";

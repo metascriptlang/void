@@ -14,12 +14,7 @@ import {
 	voidCaptureExit,
 } from "../capture/capture.h";
 import { channel } from "../capture/pixels";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, samples: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 const RED: int32 = 0xFF0000;
 const BLUE: int32 = 0x0000FF;

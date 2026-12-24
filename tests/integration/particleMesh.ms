@@ -34,12 +34,7 @@ import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
 import { red } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // Two quads, a red and a blue mesh, drawn as Mesh-mode particles: grouped by mesh for an opaque
 // material, in draw order with a run per mesh for a blended one (docs/PARTICLES-RENDER.md A.2.1).

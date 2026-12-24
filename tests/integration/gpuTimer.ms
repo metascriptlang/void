@@ -17,12 +17,7 @@ import { create } from "../../src/void2d/scene";
 import { setup2d } from "../../src/void2d/draw";
 import { rgba, outlineFilter } from "../../src/void2d/types";
 import { voidCaptureBackend, voidCaptureExit } from "../capture/capture.h";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 const FIRST_FRAME_PASSES: int32 = 3;
 const FRAMES: int32 = 8;

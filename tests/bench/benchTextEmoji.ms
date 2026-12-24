@@ -2,17 +2,7 @@
 // for the colour pages and rasterizations after a zoom sweep (docs/VOID2D.md P6 "Colour emoji").
 
 import { benchInit, benchFrame, BenchKind } from "../../src/examples/bench2d";
-
-@include("../../src/host/bridge.h");
-
-extern function voidRunConfigured(
-	w: int32,
-	h: int32,
-	sampleCount: int32,
-	highDpi: int32,
-	init: () => void,
-	frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 function init(): void { benchInit(BenchKind.TextEmoji); }
 

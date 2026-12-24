@@ -11,12 +11,7 @@ import { ScaledCopy, drawScaledCopy, empty, makeScreenTriangle } from "../../src
 import {
 	voidCaptureBackend, voidCaptureExit, voidCaptureGrab, voidCapturePixel,
 } from "../capture/capture.h";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // KTX2 files loaded by URL and stretched over the screen, one a frame: a gradient whose red is
 // 16 a texel to the right and green 32 a texel down, so the middle of the screen is 120, 112, 128.

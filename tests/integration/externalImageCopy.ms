@@ -6,12 +6,7 @@ import {
 	voidCheckWatchTextures, voidCheckMakeBitmap, voidCheckBitmapState, voidCheckExit,
 } from "./externalImageCopy.h";
 import { readCopiedTexels } from "./externalImageRead";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 const BITMAP: int32 = 7;
 const LABEL = "externalImageCopy";

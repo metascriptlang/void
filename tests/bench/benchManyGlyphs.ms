@@ -17,17 +17,7 @@ import { addFont, DEFAULT_FONT, FontId } from "../../src/void2d/font";
 import { clearShapeCache } from "../../src/void2d/textLayout";
 import { PresentMode, setPresentMode } from "../../src/host/window";
 import { positiveEnv } from "./frameTimeLog";
-
-@include("../../src/host/bridge.h");
-
-extern function voidRunConfigured(
-	w: int32,
-	h: int32,
-	sampleCount: int32,
-	highDpi: int32,
-	init: () => void,
-	frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // 1800 for the window driver on m1m, as benchUiGrid.ms: the Bevy side is patched to the same size.
 const WIDTH: int32 = 1800;

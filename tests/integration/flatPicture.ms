@@ -7,12 +7,7 @@ import { Scene2D, setScale, sprite } from "../../src/void2d/node";
 import { create, present } from "../../src/void2d/scene";
 import { rgba, tile } from "../../src/void2d/types";
 import { voidCaptureBackend, voidCaptureExit, voidCaptureGrab, voidCapturePixel } from "../capture/capture.h";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // Two texels of red over two of blue, drawn by void2d as high as the canvas: a loaded picture that is
 // taken for a render target is drawn upside down where the GL origin is at the bottom.

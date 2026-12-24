@@ -9,12 +9,7 @@ import { CHAIN_COLOURS, SOLID_BLOCKS, chainTexture, solidTexture } from "../../s
 import {
 	voidCaptureBackend, voidCaptureExit, voidCaptureGrab, voidCapturePixel,
 } from "../capture/capture.h";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // One compressed image a frame, stretched over the screen: every format this device has, then each
 // level of a BC1 chain. The colour read back is the one its blocks were written for.

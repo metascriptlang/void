@@ -34,12 +34,7 @@ import {
 import { accepted } from "../harness/accepted";
 import { materialBlock } from "../harness/materialBlock";
 import { cubeMesh } from "../harness/cubes";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 struct Stage {
 	name: string;

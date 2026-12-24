@@ -35,12 +35,7 @@ import { accepted } from "../harness/accepted";
 import { channel } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 const FACTOR: int32 = voidCaptureEnvInt("VOID_OUTLINE_FRAMEBUFFER_FACTOR", 1);
 // VOID_OUTLINE_STENCIL=1: the renderer draws into a DepthStencil scene depth, which the mask samples.

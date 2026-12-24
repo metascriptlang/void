@@ -29,12 +29,7 @@ import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
 import { addFloorSquare } from "../harness/squares";
 import { placedMesh } from "../harness/placedMesh";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // A spot 3 above white ground, pointing down with a 90-degree cone, through a 2x2 cookie. The
 // control draws the same spot without one.

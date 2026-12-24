@@ -31,12 +31,7 @@ import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
 import { addFacingSquare } from "../harness/squares";
 import { placedMesh } from "../harness/placedMesh";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // VOID_LOD_LIT=1 draws a LitTextured biased program under full ambient light instead of the unlit one.
 // A 64 by 64 texture whose seven mip levels are each a flat colour (level 0 red, 1 green,

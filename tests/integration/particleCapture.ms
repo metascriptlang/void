@@ -13,12 +13,7 @@ import { ParticleSystem, capturedSlots, playSystem, updateSystem } from "../../s
 import { rotationY, translation, vec3 } from "../../src/math/math3d";
 import { STEP, looked } from "../../src/test/particlePairs";
 import { voidCaptureBackend, voidCaptureExit } from "../capture/capture.h";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 const STEPS: int32 = 150;
 const SLOT: int32 = 32;

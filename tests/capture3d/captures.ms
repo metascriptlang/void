@@ -33,18 +33,10 @@ import { configureTextured, frameTextured, initTextured } from "../integration/t
 import { configureUnlit, frameUnlit, initUnlit } from "../integration/unlitFrame";
 import { GREY_GROUND } from "./greyGround";
 import { env, exit } from "std/process";
+import { voidRunConfigured } from "../harness/window";
 
-@include("../../src/host/bridge.h");
 @include("capture3d.h");
 @compile("./capture3d.c");
-extern function voidRunConfigured(
-	w: int32,
-	h: int32,
-	sampleCount: int32,
-	highDpi: int32,
-	init: () => void,
-	frame: () => void,
-): void;
 extern function captureSwapchain(frame: int32): void;
 extern function captureQuit(): void;
 

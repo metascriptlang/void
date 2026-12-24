@@ -11,12 +11,7 @@ import {
 	voidCheckBlockWorkers, voidCheckCutGlb, voidCheckFrameWarnings, voidCheckGltfWorkers, voidCheckLargeGlb,
 	voidCheckStopGltfWorker, voidCheckWatchWarnings,
 } from "./gltfOffFrame.h";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // Each document is loaded twice in one page: through a Worker, then with none to be had, which is how
 // every document was decoded before. The two must give the same data or the same error, and while the

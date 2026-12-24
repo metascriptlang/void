@@ -19,12 +19,7 @@ import { voidCaptureBackend, voidCaptureExit, voidCaptureGrab } from "../capture
 import { accepted } from "../harness/accepted";
 import { capturedAt } from "../capture3d/viewPixels";
 import { perspectiveView } from "../harness/views";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // A glTF quad whose only image is KTX2, beside the document and then inside a .glb. The image is a
 // gradient, red 16 a texel to the right and green 32 a texel down (blockImage.ms), so one that is

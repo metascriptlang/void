@@ -31,12 +31,7 @@ import { flatView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
 import { addSunToward } from "../harness/sun";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 // One lit box drawn at three rows of a MeshInstances stream in one draw; frame 1 moves row 1 by a
 // partial write and reads that it moved while rows 0 and 2 stayed; pick names the row under a ray.

@@ -17,12 +17,7 @@ import {
 } from "../../src/void3d/pixelArtRenderer";
 import { LowResView } from "../../src/void3d/blit";
 import { voidCaptureBackend, voidCaptureExit } from "../capture/capture.h";
-
-@include("../../src/host/bridge.h");
-extern function voidRunConfigured(
-	w: int32, h: int32, sampleCount: int32, highDpi: int32,
-	init: () => void, frame: () => void,
-): void;
+import { voidRunConfigured } from "../harness/window";
 
 struct Storage {
 	owner: RenderTarget;
