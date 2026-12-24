@@ -109,12 +109,12 @@ function stopOnColourSpace(renderer: Renderer, targets: TargetLayout): void {
 
 // fwd.Renderer's renderPass(output, get(name)): one of the lists into the current pass, for a
 // preset that sends its lists to different targets. The tone-map phases are pbr.Renderer's
-// draw("beforeTonemapping"), draw("afterTonemapping") and draw("overlay") (Renderer.hx:704,713,717):
-// BeforeToneMap into the colour the scene passes write, AfterToneMap and Overlay into the
-// tone-mapped one, which is encoded, never Rgba16f; each with the scene depth attached, which they
-// test and write as a mesh drawn into the pass does (the targets carry the depth the scene
-// pass stored). `depthView` is the opaque scene's depth, a texture the pass does not attach, which
-// Alpha and Additive need in a frame with `softParticles`.
+// draw("beforeTonemapping"), draw("afterTonemapping") and draw("overlay")
+// (Renderer.hx:704,713,717): BeforeToneMap into the colour the scene passes write, AfterToneMap
+// and Overlay into the tone-mapped one, which is encoded, never Rgba16f; each with the scene depth
+// attached, which they test and write as a mesh drawn into the pass does (the targets carry the
+// depth the scene pass stored). `depthView` is the opaque scene's depth, a texture the pass does
+// not attach, which Alpha and Additive need in a frame with `softParticles`.
 export function drawPhase(
 	renderer: Renderer,
 	phase: Phase,
@@ -143,7 +143,8 @@ export function drawPhase(
 	if (renderer.occluded && phase == Phase.Opaque) { scene.occlusion = renderer.occlusion; }
 	const count: int32 = renderer.phaseCount(phase);
 	drawPassList(
-		renderer.context, renderer.listOf(phase).indices[0..count], renderer.listOf(phase).bins[0..count], items,
+		renderer.context, renderer.listOf(phase).indices[0..count],
+		renderer.listOf(phase).bins[0..count], items,
 		renderer.drawn, targets, late ? renderer.lateGlobals : renderer.sceneGlobals,
 		scene, renderer.frameCulls, renderer.resident,
 	);
@@ -156,8 +157,8 @@ function stopOnLinearTarget(phase: Phase, targets: TargetLayout): void {
 }
 
 function stopOnMissingSceneDepth(phase: Phase): void {
-	console.log(`void3d: drawPhase(${phase.toString()}) with a soft particle and no scene depth to ` +
-		"bind; pass a copy of the depth the opaque list left");
+	console.log(`void3d: drawPhase(${phase.toString()}) with a soft particle and no scene depth ` +
+		"to bind; pass a copy of the depth the opaque list left");
 	unreachable;
 }
 
@@ -207,7 +208,8 @@ export function drawDecals(
 	};
 	const count: int32 = renderer.phaseCount(phase);
 	drawPassList(
-		renderer.context, renderer.listOf(phase).indices[0..count], renderer.listOf(phase).bins[0..count], items,
+		renderer.context, renderer.listOf(phase).indices[0..count],
+		renderer.listOf(phase).bins[0..count], items,
 		renderer.drawn, targets,
 		renderer.sceneGlobals, scene, renderer.frameCulls, renderer.resident,
 	);
@@ -226,7 +228,9 @@ export function phaseReads(
 	const count: int32 = renderer.phaseCount(phase);
 	for (let i = 0; i < count; i++) {
 		const material: MaterialId = items[renderer.listOf(phase).indices[i]].material;
-		if (renderer.context.materials[material.index].appTextures.includes(texture)) { return true; }
+		if (renderer.context.materials[material.index].appTextures.includes(texture)) {
+			return true;
+		}
 	}
 	return false;
 }

@@ -6,8 +6,8 @@
 // does, by Pass.layer, then the item's render order, then its pipeline and texture, then its
 // material, mesh and range, and `sortBackToFront` reorders them the way Renderer.depthSort does
 // for the "alpha" pass. Each sort builds its keys per item and merge-sorts positions by them, so
-// equal keys keep their order. The storage grows only when the item count does (a structural change), so a frame
-// allocates nothing.
+// equal keys keep their order. The storage grows only when the item count does (a structural
+// change), so a frame allocates nothing.
 
 export { stageBinnedRows, cutBinnedRows, cutBinnedIndices, drawPassList } from "./passList/draw";
 export { PassList, forPhase } from "./passList/list";

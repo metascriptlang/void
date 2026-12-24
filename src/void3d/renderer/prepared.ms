@@ -9,8 +9,8 @@ export function markChanged(renderer: Renderer): void {
 }
 
 // Whether the next frame could differ from the last one drawn: something was marked changed,
-// the GPU context is new, an image arrived, or time passes under a key that reads it. A preset adds its own
-// inputs (the view, its settings).
+// the GPU context is new, an image arrived, or time passes under a key that reads it. A preset
+// adds its own inputs (the view, its settings).
 export function needsFrame(this renderer: Renderer): boolean {
 	if (renderer.closed) { return false; }
 	const moving: boolean = renderer.readsTime && renderer.elapsedTime != 0.0;

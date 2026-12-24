@@ -9,7 +9,6 @@ import { VisibleRange } from "../visibleRange";
 import { cullRanges } from "../cullFanOut";
 import { PassList, reserve } from "./list";
 
-// The "shadow" pass list: the items whose material casts, in item order.
 // Which casters a shadow map's pass draws: every one, or by their material's staticShadows.
 export enum CasterSet {
 	All,
@@ -25,6 +24,7 @@ function takes(set: CasterSet, isStatic: boolean): boolean {
 	};
 }
 
+// The "shadow" pass list: the items whose material casts, in item order.
 export function collectCasters(
 	ref list: PassList,
 	items: Readonly<Span<DrawItem>>,
@@ -105,7 +105,13 @@ export function filterFrustumInto(
 	return from.count - count;
 }
 
-export function place(ref list: PassList, index: int32, layer: int32, order: int32, bin: int32): void {
+export function place(
+	ref list: PassList,
+	index: int32,
+	layer: int32,
+	order: int32,
+	bin: int32,
+): void {
 	if (list.count == (list.indices.length as int32)) {
 		list.indices.push(index);
 		list.bins.push(bin);

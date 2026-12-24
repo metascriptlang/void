@@ -31,7 +31,8 @@ export enum RendererError {
 	ShapedLightPreset,
 	// The pixel-art preset has no decal pass, so a Decal-phase item would not be drawn.
 	DecalPreset,
-	// The pixel-art preset draws none of the tone-map phases (BeforeToneMap, AfterToneMap, Overlay).
+	// The pixel-art preset draws none of the tone-map phases (BeforeToneMap, AfterToneMap,
+	// Overlay).
 	TonePhasePreset,
 	// The light block's spot caster is no spot record of it, or makes no camera
 	// (lightShape.ms perspectiveCamera).
