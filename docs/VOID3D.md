@@ -7933,6 +7933,27 @@ back to the material, so a node never makes a non-casting material cast.
   `tests/integration/shadowFlags.ms` (gate3d stage `shadow-flags`), whose control fails on both
   named messages. D3D11, GL and the web builds have not run it.
 
+### Per-node colour (2026-12-24)
+
+`scene/meshSettings.ms` `setMeshColor(scene, node, color)` multiplies one mesh node's vertex colours, so
+nodes that differ in colour alone share a material and draw at once. Before it, each colour was a
+material: nine cubes in nine colours took ten draws with their floor, and take two with the nodes coloured,
+rigid or skinned, pixel for pixel the same picture (`tests/integration/skinJoints.ms` frames 5 to 9, Metal
+on m1m).
+
+- The surface is Heaps' `h3d.shader.ColorMult`, whose `@perInstance color` goes to a `MeshBatch`'s
+  instance buffer (`61ac399b` `h3d/shader/ColorMult.hx:8`, `hxsl/Cache.hx:643`). In Heaps a mesh outside
+  a batch still draws by itself; here every mesh node has a row.
+- The row already carried a colour that was always white, so nothing grew: `writeItemRow` writes it, and
+  a skinned vertex, which had ignored it, multiplies by it as the others do.
+- A mesh the GPU morphs keeps its descriptor in that colour's x. A coloured morph node is morphed on the
+  CPU instead, and draws by itself.
+- An instanced node's rows hold their own colours, so `setMeshColor` and `setMeshInstances` on one node stop
+  by name, in either order.
+- Not built: a flipbook's start per node (`h3d/shader/AnimatedTexture.hx:25,29`), and a value an app's
+  own shader reads, as Bevy's `MeshTag` (`451aa55b1` `bevy_mesh/src/components.rs:216`). The row has no
+  free float for either.
+
 ### Pulse against syncPose, per joint (2026-12-02)
 
 Asked by the Pulse arc (Pulse `docs/ANIMATION.md` milestone I: a skinned glTF driven by the core

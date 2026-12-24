@@ -135,7 +135,7 @@ is an id here, not an object, so each member is a function of `Scene3D` and the 
 | `getRelPos`, `ignoreBounds`, `forceBounds`, `getMaterialByName`, `parent`, `getChildAt` | not built | The first is `worldOf` times an inverse; a node's parent and children read from `Scene3D.parents` and `nodes[i].children` |
 | `Mesh.primitive`, `material`, `inheritLod`, `forcedLod`, `getMeshMaterials` | `setMeshOf`, `setMaterialOf`, `setInheritLod`, `setForcedLod`, one mesh node a primitive | |
 | `Mesh.setBlendshapeWeight(name, w)`, `setBlendshapeWeights` | `setMorphWeights` | By index only: glTF's `targetNames` are not read |
-| `Material.texture`, `normalMap`, `specularTexture`, `color`, `specularAmount`, `specularPower`, `blendMode` | the `Material` fields, `ProgramKey` features and the material block; `MaterialKind` for the blend | |
+| `Material.texture`, `normalMap`, `specularTexture`, `color`, `specularAmount`, `specularPower`, `blendMode` | the `Material` fields, `ProgramKey` features and the material block; `MaterialKind` for the blend; `setMeshColor` for a colour of one node | |
 | `ctx.useReverseDepth`, `Camera.reverseDepth` | `setReverseDepth(renderer, on)` ([VOID3D.md](VOID3D.md#reversed-depth-as-built-2026-12-25)) | The app's camera stays as it is. No outline, `Line` or `Outline` material with it yet; GL gains less |
 | `hxd.res.TextureStream`, `MEMORY_BUDGET` | `keepTexturesWithin(bytes)` once a frame ([ASSETS.md](ASSETS.md)) | KTX2 for DDS; also on GL and in a browser. No driver query (`MIN_GPU_FREE`) and no `REDUCE_VISIBLE` |
 | `castShadows`, `receiveShadows`, `staticShadows` | `withShadows`, `withStaticShadows`; per node `setCastShadows`, `setReceiveShadows` | |
