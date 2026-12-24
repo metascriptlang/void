@@ -20,6 +20,14 @@ export function approx(a: float32, b: float32): boolean {
 	return d < 0.005;
 }
 
+export function sameElements<T>(a: Readonly<Span<T>>, b: Readonly<Span<T>>): boolean {
+	if (a.length != b.length) { return false; }
+	for (let i = 0; i < a.length; i++) {
+		if (a[i] != b[i]) { return false; }
+	}
+	return true;
+}
+
 export function sameLanes(
 	made: Readonly<Span<float32>>,
 	expected: Readonly<Span<float32>>,

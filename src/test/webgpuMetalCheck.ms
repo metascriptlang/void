@@ -54,6 +54,7 @@ import {
 	drawMaskedTriangle, drawOverLoadedStencil, drawTriangleIn, flatDescriptor, flatPipeline, pixel,
 	readCounters, resolveBuffer, steppedDepth, u32At, uniformGroup, uniformGroupAt, vertexBuffer,
 } from "./webgpuFixtures.ms";
+import { sameElements as same } from "./helpers";
 
 @compile("./metalDevice.m");
 
@@ -1361,12 +1362,6 @@ function mappedRead(buffer: GPUBuffer, offset: int64, size: int64): Vec<uint8> {
 	const bytes = buffer.getMappedRange(offset, size);
 	buffer.unmap();
 	return bytes;
-}
-
-function same(actual: Vec<uint8>, expected: Vec<uint8>): boolean {
-	if (actual.length != expected.length) { return false; }
-	for (let i = 0; i < expected.length; i++) { if (actual[i] != expected[i]) { return false; } }
-	return true;
 }
 
 function readTexels(device: GPUDevice, texture: GPUTexture, mip: int32, x: int32, y: int32, z: int32, width: int32, height: int32, bytesPerPixel: int32): Vec<uint8> {

@@ -83,6 +83,7 @@ function look(): PixelArtLook {
 		saturation: 0.0,
 	};
 }
+import { sameElements as sameStages } from "./helpers";
 
 function view(
 	width: int32,
@@ -100,14 +101,6 @@ function table(levels: int32): PaletteLut {
 	const made: Result<PaletteLut, PaletteError> = PaletteLut.withLevels(levels);
 	if (!made.ok) { unreachable; }
 	return made.value;
-}
-
-function sameStages(stages: Readonly<Span<Stage>>, expected: Readonly<Span<Stage>>): boolean {
-	if (stages.length != expected.length) { return false; }
-	for (let i = 0; i < (stages.length as int32); i++) {
-		if (stages[i] != expected[i]) { return false; }
-	}
-	return true;
 }
 
 // The low-res texel a framebuffer pixel samples (blitFs).

@@ -56,6 +56,7 @@ import {
 	tiny,
 	unaryOf,
 } from "./shaderProbeModules";
+import { sameElements as sameWords } from "./helpers";
 
 class Instruction {
 	opcode: int32 = 0;
@@ -113,14 +114,6 @@ function encoded(text: string): uint32[] {
 	}
 	out.push(word);
 	return out;
-}
-
-function sameWords(a: uint32[], b: uint32[]): boolean {
-	if (a.length != b.length) { return false; }
-	for (let i = 0; i < a.length; i++) {
-		if (a[i] != b[i]) { return false; }
-	}
-	return true;
 }
 
 function named(list: Instruction[], text: string): uint32 {

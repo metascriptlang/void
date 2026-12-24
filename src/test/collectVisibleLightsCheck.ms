@@ -10,6 +10,7 @@ import {
 import {
 	LightError, LightInstance, LightKind, Scene3D, Transform3D, addLightNode, collectLights,
 } from "../void3d/scene";
+import { sameElements as sameFloats, sameElements as sameInts } from "./helpers";
 import { resolvedView } from "./cameraHelpers";
 
 const WIDTH: int32 = 320;
@@ -67,22 +68,6 @@ function seededScene(): Scene3D {
 	add(scene, vec3(1.0, 0.0, -6.0), { ...POINT, shadows: true });
 	add(scene, vec3(-80.0, 0.0, 30.0), { ...shaped(LightKind.Spot), shadows: true });
 	return scene;
-}
-
-function sameFloats(a: Readonly<Span<float32>>, b: Readonly<Span<float32>>): boolean {
-	if (a.length != b.length) { return false; }
-	for (let i = 0; i < a.length; i++) {
-		if (a[i] != b[i]) { return false; }
-	}
-	return true;
-}
-
-function sameInts(a: Readonly<Span<int32>>, b: Readonly<Span<int32>>): boolean {
-	if (a.length != b.length) { return false; }
-	for (let i = 0; i < a.length; i++) {
-		if (a[i] != b[i]) { return false; }
-	}
-	return true;
 }
 
 struct Frame {

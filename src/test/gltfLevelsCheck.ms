@@ -7,7 +7,7 @@ import { levelsFrom } from "../void3d/gltfLevels";
 import { rangeFor, screenRatioFor } from "../void3d/meshLod";
 import { Scene3D, refresh, rootId, worldOf } from "../void3d/scene";
 import { contextOf, meshAt, materialAt } from "./drawHelpers";
-import { approx } from "./helpers";
+import { approx, sameElements as same } from "./helpers";
 
 const TRIANGLE: Vec<float32> = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 const NORMALS: Vec<float32> = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0];
@@ -80,14 +80,6 @@ function drawnFrom(scene: Scene3D, depth: float32): Vec<int32> {
 		if (range.value !== null) { drawn.push(item.mesh.index); }
 	}
 	return move drawn;
-}
-
-function same(a: Vec<int32>, b: Vec<int32>): boolean {
-	if (a.length != b.length) { return false; }
-	for (let i = 0; i < a.length; i++) {
-		if (a[i] != b[i]) { return false; }
-	}
-	return true;
 }
 
 test "MSFT_lod draws one level at a time, by its coverage, and nothing past the last" {

@@ -18,6 +18,7 @@ import { PassList, CasterSet, collectCasters } from "../void3d/passList";
 import { Bounds3D } from "../void3d/bounds";
 import { CameraBasis, Camera3D, CameraView, ProjectionKind } from "../void3d/camera";
 import { added, litShape } from "./drawHelpers";
+import { sameElements as same } from "./helpers";
 import { resolvedView } from "./cameraHelpers";
 when (voidDummy) {
 	import { commit } from "../gpu/door";
@@ -28,7 +29,6 @@ when (voidDummy) {
 	import {
 		LightKind, NodeId3D, Scene3D, Transform3D, addLightNode, collectLights, setLocal, setLightShadows,
 	} from "../void3d/scene";
-
 
 	function lampAt(scene: Scene3D, kind: LightKind, x: float32): NodeId3D {
 		return addLightNode(scene, scene.rootId(), Transform3D.fromTranslation(vec3(x, 4.0, 0.0)), {
@@ -129,14 +129,6 @@ function collected(context: DrawContext, items: Vec<DrawItem>, set: CasterSet): 
 	let indices: Vec<int32> = [];
 	for (let i = 0; i < list.count; i++) { indices.push(list.indices[i]); }
 	return indices;
-}
-
-function same(a: Vec<int32>, b: Vec<int32>): boolean {
-	if (a.length != b.length) { return false; }
-	for (let i = 0; i < (a.length as int32); i++) {
-		if (a[i] != b[i]) { return false; }
-	}
-	return true;
 }
 
 test "a material is dynamic until it opts into static shadows" {

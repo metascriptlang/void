@@ -4,6 +4,7 @@ import { frameEnd } from "../void2d/draw";
 import { spriteInstanceCount, spriteInstanceField } from "../void2d/displayList";
 import { REC_SPRITE_FLOATS } from "../void2d/instanceLayout";
 import { rgba, whiteTile } from "../void2d/types";
+import { sameElements as identical } from "./helpers";
 
 const W: float32 = 400.0;
 const H: float32 = 300.0;
@@ -24,14 +25,6 @@ function fullFrame(s: Scene2D): Vec<float64> {
 	s.view.context.painted = false;
 	s.view.viewInit = false;
 	return frame(s);
-}
-
-function identical(a: Vec<float64>, b: Vec<float64>): boolean {
-	if (a.length != b.length) { return false; }
-	for (let k: int32 = 0; k < (a.length as int32); k++) {
-		if (a[k] != b[k]) { return false; }
-	}
-	return true;
 }
 
 function build(): [Scene2D, Vec<NodeRef>] {

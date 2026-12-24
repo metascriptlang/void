@@ -20,7 +20,7 @@ import {
 	gridFor,
 	zSliceToDepth,
 } from "../void3d/clusters";
-import { approx } from "./helpers";
+import { approx, sameElements as sameInts } from "./helpers";
 import { resolvedView } from "./cameraHelpers";
 
 const WIDTH: int32 = 1920;
@@ -426,14 +426,6 @@ test "input Bevy would clamp or turn into NaN is refused by name" {
 	const nan: float32 = zero / zero;
 	const stale = assignLights(defaults, camera(false), WIDTH, HEIGHT, nan, [light]);
 	assert !stale.ok && stale.error == ClusterError.FarDepth;
-}
-
-function sameInts(a: Readonly<Span<int32>>, b: Readonly<Span<int32>>): boolean {
-	if (a.length != b.length) { return false; }
-	for (let i = 0; i < a.length; i++) {
-		if (a[i] != b[i]) { return false; }
-	}
-	return true;
 }
 
 function sameAssignment(a: ClusterAssignment, b: ClusterAssignment): boolean {

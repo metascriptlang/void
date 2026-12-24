@@ -17,6 +17,7 @@ import {
 import { ItemCulls, writeItemCull } from "../void3d/itemCull";
 import { Stencil } from "../gpu/state";
 import { collect } from "./drawHelpers";
+import { sameElements as same } from "./helpers";
 
 const NONE: TextureId = { store: 0, index: 0, generation: 0 };
 
@@ -70,12 +71,6 @@ function indicesOf(list: PassList): Vec<int32> {
 	let out: Vec<int32> = [];
 	for (let i = 0; i < list.count; i++) { out.push(list.indices[i]); }
 	return out;
-}
-
-function same(a: Vec<int32>, b: Vec<int32>): boolean {
-	if (a.length != b.length) { return false; }
-	for (let i = 0; i < (a.length as int32); i++) { if (a[i] != b[i]) { return false; } }
-	return true;
 }
 
 function switches(list: PassList, items: Vec<DrawItem>): int32 {

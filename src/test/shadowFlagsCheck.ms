@@ -18,6 +18,7 @@ import {
 	Scene3D, NodeId3D, Transform3D, addMeshNode, refresh, setCastShadows, setReceiveShadows,
 } from "../void3d/scene";
 import { added, litShape } from "./drawHelpers";
+import { sameElements as same } from "./helpers";
 
 function sharedContext(): DrawContext {
 	const context: DrawContext = DrawContext.withUniformCapacity(
@@ -47,14 +48,6 @@ function sharedItem(context: DrawContext): DrawItem {
 		material: { store: context.serial, index: 0, generation: 1 },
 		world: identity(),
 	};
-}
-
-function same(a: Vec<int32>, b: Vec<int32>): boolean {
-	if (a.length != b.length) { return false; }
-	for (let i = 0; i < (a.length as int32); i++) {
-		if (a[i] != b[i]) { return false; }
-	}
-	return true;
 }
 
 function casterIndices(items: Readonly<Span<DrawItem>>, context: DrawContext): Vec<int32> {

@@ -5,6 +5,7 @@ import { ClusterAssignment } from "../void3d/clusters";
 import {
 	DATA_TEXTURE_WIDTH, DataTexture, clusterTexture, fillClusterTexture,
 } from "../void3d/clusterTextures";
+import { sameElements as sameWords } from "./helpers";
 
 function assignment(clusters: int32): ClusterAssignment {
 	let offsets: Vec<int32> = [];
@@ -61,14 +62,6 @@ test "the index list fills four indices a texel from the row after the clusters"
 	}
 	const empty: DataTexture = clusterTexture(assignment(1));
 	assert empty.height == 1 && empty.words.length == DATA_TEXTURE_WIDTH * 4;
-}
-
-function sameWords(a: Readonly<Span<uint32>>, b: Readonly<Span<uint32>>): boolean {
-	if (a.length != b.length) { return false; }
-	for (let i = 0; i < a.length; i++) {
-		if (a[i] != b[i]) { return false; }
-	}
-	return true;
 }
 
 test "a staging texture refilled with a smaller assignment holds no word of the larger one" {

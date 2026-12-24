@@ -31,7 +31,7 @@ import {
 	LightError, LightInstance, LightKind, Scene3D, Transform3D, addLightNode, collectLights,
 } from "../void3d/scene";
 import { vec2f, vec4f } from "../shader/std";
-import { approx } from "./helpers";
+import { approx, sameElements as sameInts } from "./helpers";
 import { nearVec as near } from "./near";
 import { resolvedView } from "./cameraHelpers";
 when (voidDummy) {
@@ -263,14 +263,6 @@ test "a refused frame leaves the pass lists as the last frame left them" {
 	const began: Result<boolean, RendererError> = beginFrame(core, items, camera, lightsOf());
 	assert !began.ok && began.error == RendererError.ClusterViewStale;
 	assert core.opaque.count == 2 && core.opaque.indices[1] == 7 && core.culledCount == 5;
-}
-
-function sameInts(a: Readonly<Span<int32>>, b: Readonly<Span<int32>>): boolean {
-	if (a.length != b.length) { return false; }
-	for (let i = 0; i < a.length; i++) {
-		if (a[i] != b[i]) { return false; }
-	}
-	return true;
 }
 
 test "refilled cluster lights keep their storage and drop the records that went away" {

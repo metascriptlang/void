@@ -19,6 +19,7 @@ import {
 	uniformBlockBytes,
 	uniformSlotMask,
 } from "../gpu/door";
+import { sameElements as sameBytes } from "./helpers";
 
 struct CrateInput {
 	position: Vec2f;
@@ -101,12 +102,6 @@ test "each effect adds its block, view and sampler past the base's bindings" {
 		"block bytes";
 	assert textureSlotMask(detailedCrate) == 1, "the detail view takes texture slot 0";
 	assert samplerSlotMask(detailedCrate) == 1, "the detail sampler takes sampler slot 0";
-}
-
-function sameBytes(a: Vec<uint8>, b: Vec<uint8>): boolean {
-	if (a.length != b.length) { return false; }
-	for (let i = 0; i < a.length; i++) { if (a[i] != b[i]) { return false; } }
-	return true;
 }
 
 test "the effects chain at the hook site in the author's order" {
