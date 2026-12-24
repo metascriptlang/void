@@ -122,7 +122,7 @@ function textureError(error: TextureError): ImageTextureError {
 	return match (error) {
 		TextureError.ViewRefused => ImageTextureError.ViewRefused,
 		TextureError.FormatNotSupported => ImageTextureError.FormatNotSupported,
-		_ => ImageTextureError.ImageRefused,
+		TextureError.BadSize | TextureError.ImageRefused => ImageTextureError.ImageRefused,
 	};
 }
 

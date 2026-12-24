@@ -59,7 +59,8 @@ function refusal(error: ImageError): string {
 	return match (error) {
 		ImageError.UnknownFormat => "not a PNG, JPEG, WebP, KTX2, Radiance or OpenEXR picture",
 		ImageError.TooLarge => `longer than ${MAX_IMAGE_SIDE} pixels a side`,
-		_ => "undecodable",
+		ImageError.Undecodable | ImageError.NotGif | ImageError.UnsupportedDisposal |
+			ImageError.FloatPixels => "undecodable",
 	};
 }
 

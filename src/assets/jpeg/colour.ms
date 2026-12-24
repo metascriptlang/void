@@ -122,7 +122,7 @@ function lumaAt(colours: Colours, rows: Plane[], i: int32): int32 {
 			computeY(blinn8x8(first, k), green, blinn8x8(rows[2].sample(i), k))
 		},
 		Colours.Ycck => blinn8x8(255 - first, rows[3].sample(i)),
-		_ => first,
+		Colours.Grey | Colours.Ycc => first,
 	};
 }
 

@@ -136,7 +136,8 @@ function blockBytes(format: BlockFormat): int32 {
 	return match (format) {
 		BlockFormat.Bc1 | BlockFormat.Bc4 | BlockFormat.Etc2Rgb8 | BlockFormat.EacR11 => 8,
 		BlockFormat.Rgba8 => 4,
-		_ => 16,
+		BlockFormat.Bc3 | BlockFormat.Bc5 | BlockFormat.Bc7 | BlockFormat.Etc2Rgba8 |
+			BlockFormat.EacRg11 | BlockFormat.Astc4x4 => 16,
 	};
 }
 
