@@ -1,4 +1,5 @@
 import { Vec3, Mat4, vec3, vec4, identity } from "../../math/math3d";
+import { stop } from "../stop";
 import { SHADOW_SPOT_BASE, SHADOW_SPOT_BIAS, SHADOW_SPOT_RECEIVERS } from "../gpu3d";
 import { DrawItem } from "../draw";
 import { CameraBasis, CameraView } from "../camera";
@@ -14,21 +15,16 @@ export function drawSpotShadows(
 	lights: Readonly<Span<float32>>,
 ): int32 {
 	const casters: Result<Vec<int32>, SpotShadowError> = spotCasters(lights);
-	if (!casters.ok) {
-		console.log(`void3d: drawShadows found a spot caster bad (${casters.error.toString()})`);
-		unreachable;
-	}
+	if (!casters.ok) { stop(`drawShadows found a spot caster bad (${casters.error.toString()})`); }
 	let clips: Vec<Mat4> = [];
 	let bases: Vec<CameraBasis> = [];
 	const map: Mat4 = mapMatrix();
 	for (const light of casters.value) {
 		const view: Result<CameraView, SpotShadowError> = spotShadowView(lights, light);
 		if (!view.ok) {
-			console.log(
-				"void3d: drawShadows found the shadowing spot unplaceable (" +
-					view.error.toString() + ")",
+			stop(
+				"drawShadows found the shadowing spot unplaceable (" + view.error.toString() + ")",
 			);
-			unreachable;
 		}
 		const layer: int32 = clips.length as int32;
 		const at: int32 = SHADOW_SPOT_BASE + layer * 16;

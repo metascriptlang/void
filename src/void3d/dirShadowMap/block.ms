@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { ShadowSamplingKind } from "../shadowSamplingKind";
 import { Vec4 } from "../../math/math3d";
 import { SHADOW_UNIFORM_LENGTH, SHADOW_SPOT_BASE, SHADOW_CUBE_BASE } from "../gpu3d";
@@ -11,14 +12,12 @@ export const TEXEL_DIAGONAL: float32 = Math.SQRT2 as float32;
 export function filterScaleOf(shadow: DirShadowMap): float32 {
 	if (shadow.samplingKind == ShadowSamplingKind.None) { return 0.0; }
 	if (shadow.samplingKind == ShadowSamplingKind.Pcf5 && shadow.kind != ShadowKind.Sun) {
-		console.log(`void3d: a ${shadow.kind.toString()} shadow map samples with Pcf5, which ` +
+		stop(`a ${shadow.kind.toString()} shadow map samples with Pcf5, which ` +
 			"only a sun map has; a spot or cube map takes None or Pcf");
-		unreachable;
 	}
 	if (!(shadow.pcfScale > 0.0) || !Number.isFinite(shadow.pcfScale)) {
-		console.log(`void3d: a Pcf shadow map with pcfScale ${shadow.pcfScale}; it must be ` +
+		stop(`a Pcf shadow map with pcfScale ${shadow.pcfScale}; it must be ` +
 			"a positive number of texels");
-		unreachable;
 	}
 	return shadow.pcfScale;
 }

@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { ShadowSamplingKind } from "../shadowSamplingKind";
 import { identity } from "../../math/math3d";
 import {
@@ -116,10 +117,7 @@ function buildMap(
 
 export function closeDirShadow(shadow: DirShadowMap): void {
 	if (shadow.closed) { stopOnClosed("closeDirShadow"); }
-	if (passState() != PassState.None) {
-		console.log("void3d: closeDirShadow with a pass open; endPass ends it");
-		unreachable;
-	}
+	if (passState() != PassState.None) { stop("closeDirShadow with a pass open; endPass ends it"); }
 	shadow.depthTarget.close();
 	shadow.staticTarget.close();
 	closeDepthCopy(shadow.copy);

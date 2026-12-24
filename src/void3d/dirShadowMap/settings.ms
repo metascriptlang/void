@@ -1,4 +1,5 @@
 import { isCurrent } from "../../gpu/arrayTarget";
+import { stop } from "../stop";
 import { CasterSet } from "../passList";
 import { CascadeConfig, CascadeError, validate } from "../cascades";
 import { ShadowKind, ShadowMode, DirShadowMap, stopOnClosed } from "./state";
@@ -11,8 +12,7 @@ export function setCascades(
 ): Result<int32, CascadeError> {
 	if (shadow.closed) { stopOnClosed("setCascades"); }
 	if (shadow.kind != ShadowKind.Sun && config !== null) {
-		console.log(`void3d: setCascades on a ${shadow.kind.toString()} map: no cascades`);
-		unreachable;
+		stop(`setCascades on a ${shadow.kind.toString()} map: no cascades`);
 	}
 	if (config === null) {
 		shadow.cascades = null;
@@ -25,9 +25,8 @@ export function setCascades(
 }
 
 function stopOnCachedCascades(mode: ShadowMode): void {
-	console.log(`void3d: a sun map with cascades in ${mode.toString()} mode; cascades follow ` +
+	stop(`a sun map with cascades in ${mode.toString()} mode; cascades follow ` +
 		"the camera every frame, so only Dynamic draws them");
-	unreachable;
 }
 
 export function setShadowMode(this shadow: DirShadowMap, mode: ShadowMode): void {

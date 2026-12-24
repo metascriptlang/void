@@ -1,4 +1,5 @@
 import { Vec3, Mat4, vec3, vec4, identity } from "../../math/math3d";
+import { stop } from "../stop";
 import {
 	SHADOW_CUBE_BASE,
 	SHADOW_CUBE_FACES,
@@ -28,20 +29,13 @@ export function drawCubeShadows(
 	lights: Readonly<Span<float32>>,
 ): int32 {
 	const casters: Result<Vec<int32>, CubeShadowError> = cubeCasters(lights);
-	if (!casters.ok) {
-		console.log(`void3d: drawShadows found a cube caster bad (${casters.error.toString()})`);
-		unreachable;
-	}
+	if (!casters.ok) { stop(`drawShadows found a cube caster bad (${casters.error.toString()})`); }
 	let clips: Vec<Mat4> = [];
 	let bases: Vec<CameraBasis> = [];
 	for (const light of casters.value) {
 		const views: Result<Vec<CameraView>, CubeShadowError> = cubeShadowViews(lights, light);
 		if (!views.ok) {
-			console.log(
-				"void3d: drawShadows found the cube caster unplaceable (" +
-					views.error.toString() + ")",
-			);
-			unreachable;
+			stop("drawShadows found the cube caster unplaceable (" + views.error.toString() + ")");
 		}
 		for (const view of views.value) {
 			clips.push(view.viewProj);

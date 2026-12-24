@@ -1,4 +1,5 @@
 import { PassState, passState } from "../../gpu/door";
+import { stop } from "../stop";
 import { DrawItem } from "../draw";
 import { ShadowKind, DirShadowMap, stopOnClosed } from "./state";
 import { drawSunShadows } from "./sun";
@@ -6,8 +7,7 @@ import { drawSpotShadows } from "./spot";
 import { drawCubeShadows } from "./cube";
 
 function stopOnPassOpen(): void {
-	console.log("void3d: the shadow pass with a pass already open; it would nest inside it");
-	unreachable;
+	stop("the shadow pass with a pass already open; it would nest inside it");
 }
 
 // DirShadowMap.draw, or SpotShadowMap.draw (SpotShadowMap.hx:107-171) for a map made with

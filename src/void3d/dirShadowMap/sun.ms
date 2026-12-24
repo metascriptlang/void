@@ -1,4 +1,5 @@
 import { Vec3, Mat4, vec3 } from "../../math/math3d";
+import { stop } from "../stop";
 import { STEP_SHADOW_SETUP, stepClock, endStep } from "../frameSteps";
 import {
 	SHADOW_CASCADE_FAR,
@@ -71,9 +72,8 @@ function casterBounds(
 function rangeOf(shadow: DirShadowMap, items: Readonly<Span<DrawItem>>, eye: Vec3): ShadowRange {
 	if (Number.isNaN(shadow.minDist) || Number.isNaN(shadow.maxDist) ||
 		shadow.minDist == Infinity || shadow.maxDist == Infinity) {
-		console.log(`void3d: a sun map with minDist ${shadow.minDist} and maxDist ` +
+		stop(`a sun map with minDist ${shadow.minDist} and maxDist ` +
 			`${shadow.maxDist}; each is a finite distance, or below 0 for the camera's own`);
-		unreachable;
 	}
 	let world: Bounds3D = Bounds3D.empty();
 	if (shadow.autoHeightPlanes) {
@@ -178,8 +178,7 @@ export function packSun(
 	if (shadow.closed) { stopOnClosed("packSun"); }
 	const count: int32 = layers.clips.length as int32;
 	if (count < 1 || count > MAX_CASCADES || (layers.far.length as int32) != count) {
-		console.log(`void3d: packSun with ${count} clips and ${layers.far.length} far bounds`);
-		unreachable;
+		stop(`packSun with ${count} clips and ${layers.far.length} far bounds`);
 	}
 	for (let i = 0; i < MAX_CASCADES; i++) {
 		const clip: Mat4 = i < count ? layers.clips[i] * map : NO_MAP;
@@ -209,9 +208,8 @@ function sunLayers(
 ): SunLayers {
 	const config: CascadeConfig | null = shadow.cascades;
 	if (config !== null && !range.isFullRange()) {
-		console.log("void3d: a sun map with cascades and minDist, maxDist or autoHeightPlanes; " +
+		stop("a sun map with cascades and minDist, maxDist or autoHeightPlanes; " +
 			"the cascades' own config bounds the view");
-		unreachable;
 	}
 	if (config === null) {
 		const bounds: Bounds3D = rangedShadowBounds(basis, casters, cameraInverse, range);
@@ -226,10 +224,7 @@ function sunLayers(
 		casters.isEmpty() ? 0.0 : casters.min.z;
 	const made: Result<Vec<Cascade>, CascadeError> =
 		cascadesOf(config, cameraInverse, range.eye, basis, shadow.size, casterNear);
-	if (!made.ok) {
-		console.log(`void3d: drawShadows found its cascades refused (${made.error.toString()})`);
-		unreachable;
-	}
+	if (!made.ok) { stop(`drawShadows found its cascades refused (${made.error.toString()})`); }
 	let layers: SunLayers = { clips: [], far: [] };
 	for (const cascade of made.value) {
 		layers.clips.push(cascade.clipFromWorld);

@@ -1,3 +1,4 @@
+import { stop } from "../stop";
 import { ShadowSamplingKind } from "../shadowSamplingKind";
 import { Mat4 } from "../../math/math3d";
 import { Sampler } from "../../gpu/target";
@@ -81,11 +82,9 @@ export function isClosed(this shadow: DirShadowMap): boolean {
 }
 
 export function stopOnClosed(call: string): void {
-	console.log(`void3d: ${call} on a shadow map that was closed`);
-	unreachable;
+	stop(`${call} on a shadow map that was closed`);
 }
 
 export function stopOnLostBlocks(): void {
-	console.log("void3d: drawShadows found its uniform blocks given back");
-	unreachable;
+	stop("drawShadows found its uniform blocks given back");
 }
