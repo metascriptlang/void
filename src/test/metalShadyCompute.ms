@@ -1,4 +1,3 @@
-import { computeModule, programSource } from "../shader/descriptor";
 import { ShaderTarget } from "../shader/layout";
 import { GPUShaderModuleDescriptor } from "../webgpu/types.ms";
 import {
@@ -11,6 +10,7 @@ import {
 	builtin,
 	vec2i,
 } from "../shader/std";
+import { computeDescriptor } from "./computeDescriptor";
 
 export const WORKGROUP = 32;
 
@@ -71,15 +71,5 @@ export function scaledKernel(input: KernelInput, b: ScaledBindings): void {
 }
 
 export function shadyComputeDescriptor(label: string, text: string): GPUShaderModuleDescriptor {
-	const module = computeModule(text, []);
-	if (!module.ok) { console.log(`${label}: ${module.error}`); unreachable; }
-	const source = programSource(module.value, ShaderTarget.Msl);
-	if (!source.ok) { console.log(`${label}: ${source.error}`); unreachable; }
-	if (source.value.refusal != "") { console.log(`${label}: ${source.value.refusal}`); unreachable; }
-	let descriptor: GPUShaderModuleDescriptor = { label: label, computeCode: source.value.computeCode, computeEntryPoint: source.value.entryPoint };
-	descriptor.workgroupSize = [source.value.reflection.workgroupSize[0], source.value.reflection.workgroupSize[1], source.value.reflection.workgroupSize[2]];
-	for (let i = 0; i < source.value.reflection.bindings.length; i++) {
-		descriptor.bindings.push(source.value.reflection.bindings[i]);
-	}
-	return descriptor;
+	return computeDescriptor(label, text, ShaderTarget.Msl);
 }

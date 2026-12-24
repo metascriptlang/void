@@ -2,12 +2,12 @@
 // program draws, and the pass state refuses a draw call inside a compute pass and a compute call
 // outside one. The dispatch result is read back on d3d11 and d3d12, which execute it.
 
-import { computeModule, programSource } from "../shader/descriptor";
 import { glslComputeIr } from "../shader/emit";
 import { ShaderTarget } from "../shader/layout";
 import { AtomicI32, Vec3u, access, atomicStore, binding, builtin } from "../shader/std";
 import { GPUComputePipeline, GPUShaderModuleDescriptor } from "../webgpu/types.ms";
 import { PassState, computeCallRefusal, openPassRefusal, renderCallRefusal } from "../gpu/doorGpu.ms";
+import { computeDescriptor } from "./computeDescriptor";
 
 when (voidDummy || (windows && !voidVulkan)) {
 	import {
@@ -93,25 +93,7 @@ function scaledDescriptor(index: int32): GPUShaderModuleDescriptor {
 }
 
 function kernelDescriptor(label: string, text: string): GPUShaderModuleDescriptor {
-	const module = computeModule(text, []);
-	if (!module.ok) { console.log(`${label}: ${module.error}`); unreachable; }
-	const source = programSource(module.value, ShaderTarget.Hlsl5);
-	if (!source.ok) { console.log(`${label}: ${source.error}`); unreachable; }
-	if (source.value.refusal != "") { console.log(`${label}: ${source.value.refusal}`); unreachable; }
-	let descriptor: GPUShaderModuleDescriptor = {
-		label,
-		computeCode: source.value.computeCode,
-		computeEntryPoint: source.value.entryPoint,
-	};
-	descriptor.workgroupSize = [
-		source.value.reflection.workgroupSize[0],
-		source.value.reflection.workgroupSize[1],
-		source.value.reflection.workgroupSize[2],
-	];
-	for (let i = 0; i < source.value.reflection.bindings.length; i++) {
-		descriptor.bindings.push(source.value.reflection.bindings[i]);
-	}
-	return descriptor;
+	return computeDescriptor(label, text, ShaderTarget.Hlsl5);
 }
 
 test "a pass state names the call and the pass that would end it" {
