@@ -342,7 +342,9 @@ reaches `src/gpu`, `src/webgpu`, `src/host`, `src/shader`, `src/void2d`, `src/vo
 `LocalFile` (src/loader/file/native.ms) let an image take part in a cycle, `msc check` was green, and every native
 program that draws an image stopped at the closure of src/assets/imageTexture.ms (95b46db2c, msc a38983e36ac8,
 2026-12-23). `msc check --full tests/integration/gltfLoad.ms` runs them, in 40 to 110 s on a busy Mac: run it before a
-land that changes src/loader or src/assets.
+land that changes src/loader or src/assets. The gate's `backends` step checks Android, iOS and both web targets with
+`--full`, about 20 s more each on d87 (2026-12-24), because no host of the gate builds them; the desktop systems keep
+the plain check, because the gate builds the tests on each.
 
 A part that opens a window draws with the system's own backend: GL core on Linux, into `xvfb-run`'s
 display, which Mesa's software device draws; Metal on a Mac; D3D12 on Windows, from the console session

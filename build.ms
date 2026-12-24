@@ -81,12 +81,12 @@ const BACKENDS: string[][] = [
 	["--os=windows", "-d:voidVulkan"],
 	["--os=linux"],
 	["--os=linux", "-d:voidVulkan"],
-	["--os=android"],
-	["--os=android", "-d:voidVulkan"],
+	["--full", "--os=android", "--cpu=arm64", "--cc=clang"],
+	["--full", "--os=android", "--cpu=arm64", "--cc=clang", "-d:voidVulkan"],
 	["--os=macos"],
-	["--os=ios"],
-	["--os=emcc", "-d:webgpu"],
-	["--os=emcc", "-d:webgl2"],
+	["--full", "--os=ios", "--cpu=arm64", "--cc=clang"],
+	["--full", "--os=emcc", "-d:webgpu"],
+	["--full", "--os=emcc", "-d:webgl2"],
 	[DUMMY],
 ];
 
