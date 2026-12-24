@@ -41,6 +41,7 @@ import {
 	applyComputeBindings, applyComputePipeline, applyComputeUniformsOf, beginComputePass,
 	computeDispatch, computePipelineFor, endComputePass, makeStorageBuffer, registerComputePrograms,
 } from "../../src/gpu/doorCompute";
+import { positiveEnv } from "./frameTimeLog";
 
 when (macos) {
 	import { metalSystemDevice } from "../../src/test/metalDevice.h";
@@ -119,14 +120,6 @@ when (macos) { const BACKEND: string = "metal"; } else { const BACKEND: string =
 let draws: int32 = 1024;
 let frames: int32 = 300;
 let failed = false;
-
-function envInt(name: string, fallback: int32): int32 {
-	const given = env.get(name);
-	if (given == "") { return fallback; }
-	const parsed = parseInt(given) as int32;
-	if (parsed <= 0) { console.log(`${name} must be positive, got ${given}`); unreachable; }
-	return parsed;
-}
 
 function fail(scenario: string, message: string): void {
 	console.log(`FAIL uniforms.${BACKEND}.${scenario}: ${message}`);
@@ -429,8 +422,8 @@ function drawScenarios(): void {
 }
 
 function main(): void {
-	draws = envInt("BENCH_UNIFORMS_DRAWS", 1024);
-	frames = envInt("BENCH_UNIFORMS_FRAMES", 300);
+	draws = positiveEnv("BENCH_UNIFORMS_DRAWS", 1024);
+	frames = positiveEnv("BENCH_UNIFORMS_FRAMES", 300);
 	if (draws > CELLS_PER_ROW * CELLS_PER_ROW) {
 		console.log(`BENCH_UNIFORMS_DRAWS is at most ${CELLS_PER_ROW * CELLS_PER_ROW}`);
 		unreachable;

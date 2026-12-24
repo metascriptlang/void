@@ -12,16 +12,9 @@ import { Scene3D } from "../../src/void3d/scene";
 import { GltfData, GltfDiagnostic, loadGlbDetailed, describe } from "../../src/void3d/gltf";
 import { VoidClock } from "../../src/motion/clock";
 import { BakedClip, Skeleton, bakeClip, compareRuns, pulseInstances, skeletonOf, syncInstances } from "./pulseJointsRig";
+import { positiveEnv } from "./frameTimeLog";
 
 const DT: float64 = 1.0 / 50.0;
-
-function positiveEnv(name: string, fallback: int32): int32 {
-	const text: string = env.get(name);
-	if (text == "") { return fallback; }
-	const value: int32 = parseInt(text) as int32;
-	if (value <= 0) { console.log(`benchPulseJoints: ${name} must be positive, got ${text}`); unreachable; }
-	return value;
-}
 
 function loadFox(): GltfData {
 	const path: string = env.get("BENCH_PULSE_GLB");
