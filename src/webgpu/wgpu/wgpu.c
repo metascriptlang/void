@@ -555,13 +555,11 @@ static WGPURenderPipeline createPipeline(
 		}
 		desc.multisample.count = (uint32_t)state[PL_SAMPLE_COUNT];
 		WGPUFragmentState fragmentState = WGPU_FRAGMENT_STATE_INIT;
-		if (targetCount > 0) {
-			fragmentState.module = (WGPUShaderModule)fragment;
-			fragmentState.entryPoint = text(fragmentEntry);
-			fragmentState.targetCount = (size_t)targetCount;
-			fragmentState.targets = colorTargets;
-			desc.fragment = &fragmentState;
-		}
+		fragmentState.module = (WGPUShaderModule)fragment;
+		fragmentState.entryPoint = text(fragmentEntry);
+		fragmentState.targetCount = (size_t)targetCount;
+		fragmentState.targets = colorTargets;
+		desc.fragment = &fragmentState;
 		if (ticket > 0) {
 			WGPUCreateRenderPipelineAsyncCallbackInfo answer = WGPU_CREATE_RENDER_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
 			answer.mode = WGPUCallbackMode_AllowSpontaneous;

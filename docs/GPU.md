@@ -151,6 +151,11 @@ sokol's WebGPU backend does for it:
   because nothing calls them. The pins draw one solid block of each format and read its colour back:
   `src/test/compressedTextureCheck.ms` on Metal, Vulkan and D3D12, `tests/integration/blockFrame.ms`
   on WebGL2 and WebGPU.
+- **A pipeline that draws depth alone keeps its fragment stage** on WebGPU as on every other backend: a
+  caster that is cut out or dissolves casts only what it keeps. sokol leaves the stage out when a
+  pipeline has no colour target (`:19608-19613`), and Void did until 2026-12-25, so in a browser with
+  WebGPU a cut-out card cast its whole quad. Bevy keeps it for a material that may discard
+  (`bevy_pbr/src/prepass/mod.rs:626` @451aa55b1). The pin is `tests/integration/pbrEffects.ms` on WebGPU.
 - **Frame statistics** (draws, pipelines, passes, uploaded bytes) are counted through a frame and
   handed over at commit, sokol's `prev_frame` (`_sg_update_stats`); `src/void2d/frameClock.ms`
   reads them through `doorFrameStat`.

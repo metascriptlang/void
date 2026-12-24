@@ -262,14 +262,11 @@ function toJs(this descriptor: GPURenderPipelineDescriptor): Js {
 	const multisample = jsNew();
 	setNumber(multisample, "count", descriptor.multisample.count);
 	setObject(native, "multisample", multisample);
-	const targets = descriptor.colorTargets();
-	if (targets.length > 0) {
-		const fragment = jsNew();
-		setObject(fragment, "module", shaders[shaderIndex].fragment);
-		setText(fragment, "entryPoint", shaders[shaderIndex].fragmentEntry);
-		setObject(fragment, "targets", targets);
-		setObject(native, "fragment", fragment);
-	}
+	const fragment = jsNew();
+	setObject(fragment, "module", shaders[shaderIndex].fragment);
+	setText(fragment, "entryPoint", shaders[shaderIndex].fragmentEntry);
+	setObject(fragment, "targets", descriptor.colorTargets());
+	setObject(native, "fragment", fragment);
 	return labelled(native, descriptor.label);
 }
 
