@@ -309,8 +309,8 @@ test "two read views at one slot are refused by name" {
 	m.resources[4].binding = 1;
 	assert slots(m, ShaderTarget.Wgsl) ==
 		"resource 'detail': @binding(1) is also 'albedo', and this program reads both";
-	m.resources[4].binding = 20;
-	assert slots(m, ShaderTarget.Wgsl) == "resource 'detail': @binding(20) is outside 0..19";
+	m.resources[4].binding = 19;
+	assert slots(m, ShaderTarget.Wgsl) == "resource 'detail': @binding(19) is outside 0..18";
 }
 
 test "a stage that reads more textures than WebGPU gives one is refused by name" {

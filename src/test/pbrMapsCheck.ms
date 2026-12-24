@@ -322,7 +322,7 @@ test "a parallax key samples every map at the moved uv" {
 	b.pbrMaterialParams.material = vec4f(0.1, 0.0, 0.0, 0.5);
 	b.baseTexture = twoTexels(red, blue);
 	b.normalTexture = texel(0.5, 0.5, 1.0);
-	b.frameParams.cameraPosition = vec4f(POSITION.x + 0.6, POSITION.y, POSITION.z + 0.8, 1.0);
+	b.frameParams.cameraPosition = vec4f(POSITION.x + 0.6, POSITION.y, POSITION.z + 0.8, 0.0);
 	const mapped: LitKey = { pbr: true, pbrMaps: true, normalMap: true };
 	const stepped: Vec3f = tangentColor(b, vec2f(0.52, 0.5), { ...mapped, parallax: true });
 	assert nearColor(stepped, tangentColor(b, vec2f(0.4825, 0.5), mapped));

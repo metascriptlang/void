@@ -403,8 +403,14 @@ test "only the record the header names reads the spot map, and only in a shadowe
 		...blocked,
 		lightParams: {
 			...blocked.lightParams,
-			ambient: vec4f(0.0, 0.0, 0.0, 0.0),
-			dirColor: vec4f(0.0, 0.0, 0.0, 1.0),
+			spotCasters: vec4f(0.0, 0.0, 0.0, 0.0),
+			cubeCasters: vec4f(1.0, 0.0, 0.0, 0.0),
+		},
+		shadowParams: {
+			...blocked.shadowParams,
+			cubeLights: [vec4f(-2.0, 2.0, 0.0, 0.1), NONE, NONE, NONE],
+			cubeRanges: [vec4f(8.0, 0.0, 0.0, 0.0), NONE, NONE, NONE],
+			cubeShadow: vec4f(0.0, 1.0, 1.0, 0.0),
 		},
 	};
 	assert firstShadowAt(under, cube, { shadowed: true }) == 1.0;

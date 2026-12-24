@@ -1039,9 +1039,10 @@ test "a premultiplied billboard blends ONE, ONE_MINUS_SRC_ALPHA and only that" {
 	assert kept.ok;
 }
 
-test "unlit textured programs require colour data and no light uniform block" {
+test "unlit textured programs require colour data, and the light block only for the fog's glow" {
 	for (const program of [ProgramKey.of(Program.UnlitTextured), pixelArt(Program.UnlitTextured)]) {
-		assert uniformBlockLength(program, LIGHT_UNIFORM_SLOT) == 0;
+		assert uniformBlockLength(program, LIGHT_UNIFORM_SLOT) ==
+			(program.preset == Preset.Core ? LIGHT_UNIFORM_LENGTH : 0);
 		assert uniformBlockLength(program, VERTEX_UNIFORM_SLOT) == VERTEX_UNIFORM_LENGTH;
 		assert uniformBlockLength(program, MATERIAL_UNIFORM_SLOT) == 8;
 	}
