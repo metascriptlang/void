@@ -75,7 +75,9 @@ function linePattern(kind: DecorationKind): float32 {
 		DecorationKind.WavyUnderline => LINE_WAVY,
 		DecorationKind.DottedUnderline => LINE_DOTTED,
 		DecorationKind.DashedUnderline => LINE_DASHED,
-		_ => LINE_SOLID,
+		DecorationKind.Underline | DecorationKind.DoubleUnderline => LINE_SOLID,
+		DecorationKind.Strikethrough | DecorationKind.Overline => LINE_SOLID,
+		DecorationKind.Background => LINE_SOLID,
 	};
 }
 
