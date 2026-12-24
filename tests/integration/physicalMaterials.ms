@@ -12,10 +12,11 @@ import { setCameraPosition } from "../../src/void3d/renderer";
 import {
 	Scene3D, collectLights, findByName, refresh, setAmbient, setVisible,
 } from "../../src/void3d/scene";
-import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
+import { CameraView } from "../../src/void3d/camera";
 import { FORWARD_UNIFORM_LENGTH, ForwardRenderer, renderFrame } from "../../src/void3d/forwardRenderer";
 import { voidCaptureBackend, voidCaptureExit, voidCaptureGrab, voidCapturePixel } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
+import { perspectiveView } from "../harness/views";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -103,11 +104,7 @@ function init(): void {
 }
 
 function viewOf(): CameraView {
-	const camera: Camera3D = {
-		position: EYE, yaw: 0.0, pitch: 0.0, nearPlane: 0.5, farPlane: 10.0,
-		projection: { kind: ProjectionKind.Perspective, fovY: 1.0471975512 },
-	};
-	return accepted(camera.resolve(WIDTH, HEIGHT), "the camera");
+	return perspectiveView(EYE, 10.0, WIDTH, HEIGHT);
 }
 
 function mount(loaded: GltfEntry): void {

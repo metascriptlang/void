@@ -30,7 +30,7 @@ import {
 	refresh,
 	collectLights,
 } from "../../src/void3d/scene";
-import { Camera3D, ProjectionKind, CameraView, CameraError } from "../../src/void3d/camera";
+import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { PickHit, PickError, pickNearest } from "../../src/void3d/pick";
 import {
@@ -53,6 +53,7 @@ import { channel } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
 import { litMaterial } from "../harness/materials";
 import { addSun } from "../harness/sun";
+import { perspectiveView } from "../harness/views";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -121,17 +122,7 @@ export function initPerspective(): void {
 
 function viewAt(x: float32): CameraView {
 	if (voidCaptureEnvInt("VOID_PERSPECTIVE_SHIFT_CONTROL", 0) != 0) { x = 200.0; }
-	const camera: Camera3D = {
-		position: vec3(x, 0.0, 0.0),
-		yaw: 0.0,
-		pitch: 0.0,
-		nearPlane: 0.5,
-		farPlane: 30.0,
-		projection: { kind: ProjectionKind.Perspective, fovY: 1.0471975512 },
-	};
-	const resolved: Result<CameraView, CameraError> = camera.resolve(WIDTH, HEIGHT);
-	if (resolved.ok) { return resolved.value; }
-	unreachable;
+	return perspectiveView(vec3(x, 0.0, 0.0), 30.0, WIDTH, HEIGHT);
 }
 
 function checkPick(view: CameraView, sample: Vec3, expected: NodeId3D): int32 {

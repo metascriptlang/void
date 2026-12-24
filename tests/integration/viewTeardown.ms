@@ -39,7 +39,7 @@ import {
 	refresh,
 	collectLights,
 } from "../../src/void3d/scene";
-import { Camera3D, ProjectionKind, CameraView } from "../../src/void3d/camera";
+import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { upload } from "../../src/void3d/palette";
 import {
@@ -66,9 +66,9 @@ import {
 	voidCaptureExit,
 } from "../capture/capture.h";
 import { plainLook } from "../harness/pixelArt";
-import { accepted } from "../harness/accepted";
 import { rgbOf } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
+import { perspectiveView } from "../harness/views";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -204,15 +204,7 @@ function closeView(): void {
 }
 
 function viewOf(): CameraView {
-	const camera: Camera3D = {
-		position: vec3(0.2, 0.0, 7.0),
-		yaw: 0.0,
-		pitch: 0.0,
-		nearPlane: 0.5,
-		farPlane: 30.0,
-		projection: { kind: ProjectionKind.Perspective, fovY: 1.0471975512 },
-	};
-	return accepted(camera.resolve(WIDTH, HEIGHT), "the camera");
+	return perspectiveView(vec3(0.2, 0.0, 7.0), 30.0, WIDTH, HEIGHT);
 }
 
 function pixelAt(view: CameraView, point: Vec3): uint32 {

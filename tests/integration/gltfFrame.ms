@@ -46,7 +46,7 @@ import {
 	collectLights,
 	NO_NODE_ID,
 } from "../../src/void3d/scene";
-import { Camera3D, ProjectionKind, CameraView } from "../../src/void3d/camera";
+import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { setCameraView } from "../../src/void3d/renderer";
 import {
@@ -74,6 +74,7 @@ import { accepted } from "../harness/accepted";
 import { plainLook } from "../harness/pixelArt";
 import { channelOf, rgbOf } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
+import { perspectiveView } from "../harness/views";
 
 const FIXTURE: string = "tests/fixtures/gltf/texturedScene.glb";
 const WIDTH: int32 = 320;
@@ -223,15 +224,7 @@ export function initGltf(): void {
 }
 
 function viewOf(): CameraView {
-	const camera: Camera3D = {
-		position: vec3(0.2, 0.0, 7.0),
-		yaw: 0.0,
-		pitch: 0.0,
-		nearPlane: 0.5,
-		farPlane: 30.0,
-		projection: { kind: ProjectionKind.Perspective, fovY: 1.0471975512 },
-	};
-	return accepted(camera.resolve(WIDTH, HEIGHT), "the camera");
+	return perspectiveView(vec3(0.2, 0.0, 7.0), 30.0, WIDTH, HEIGHT);
 }
 
 function stage(frameIndex: int32): int32 {

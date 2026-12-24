@@ -28,3 +28,13 @@ export function tiltedView(
 ): CameraView {
 	return orthographicView(eye, DOWN_45_DEGREES, 20.0, worldPerTexel, width, height);
 }
+
+export function perspectiveView(
+	eye: Vec3, farPlane: float32, width: int32, height: int32,
+): CameraView {
+	const camera: Camera3D = {
+		position: eye, yaw: 0.0, pitch: 0.0, nearPlane: 0.5, farPlane: farPlane,
+		projection: { kind: ProjectionKind.Perspective, fovY: 1.0471975512 },
+	};
+	return accepted(camera.resolve(width, height), "the camera");
+}

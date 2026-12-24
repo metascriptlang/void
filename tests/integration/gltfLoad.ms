@@ -18,13 +18,14 @@ import {
 import {
 	NO_NODE_ID, NodeId3D, Scene3D, Transform3D, addGroup, addMeshNode, collectLights, refresh, remove, setAmbient,
 } from "../../src/void3d/scene";
-import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
+import { CameraView } from "../../src/void3d/camera";
 import { LowResView } from "../../src/void3d/blit";
 import { FORWARD_UNIFORM_LENGTH, ForwardRenderer, renderFrame } from "../../src/void3d/forwardRenderer";
 import { voidCaptureBackend, voidCaptureGrab, voidCaptureExit } from "../capture/capture.h";
 import { accepted } from "../harness/accepted";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
+import { perspectiveView } from "../harness/views";
 
 @include("../../src/host/bridge.h");
 extern function voidRunConfigured(
@@ -136,11 +137,7 @@ function init(): void {
 }
 
 function viewOf(): CameraView {
-	const camera: Camera3D = {
-		position: vec3(0.2, 0.0, 7.0), yaw: 0.0, pitch: 0.0, nearPlane: 0.5, farPlane: 30.0,
-		projection: { kind: ProjectionKind.Perspective, fovY: 1.0471975512 },
-	};
-	return accepted(camera.resolve(WIDTH, HEIGHT), "the camera");
+	return perspectiveView(vec3(0.2, 0.0, 7.0), 30.0, WIDTH, HEIGHT);
 }
 
 function draw(view: CameraView): void {
