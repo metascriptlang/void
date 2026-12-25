@@ -239,6 +239,15 @@ exit 127 with no message). The pattern: a `.h` with opaque typedefs and plain pr
 - **CPU writes wait on the frame semaphore.** Two frames in flight; the command buffer begins at
   the frame's first write or pass and waits for the oldest frame there, as sokol waits in
   `_sg_mtl_begin_pass`.
+- **Frames with a drawable run in turn.** Before its first pass into the drawable a frame waits on an
+  `MTLSharedEvent` for the last frame that had one, signalled at that frame's end, as wgpu-hal can chain its
+  submits (`metal/mod.rs:495`). sokol lets them overlap: each has a drawable of its own, so nothing orders
+  them, and the window server, which composes in the gaps, shows them in bursts. 100k sprites kept to a
+  120 Hz display (m1m, 2026-12-25), the gaps between shown frames at half, 90% and 99%: 8.3, 50 and 63 to
+  75 ms overlapping, 20.8, 29 and 33 in turn; nothing changes while the GPU has time to spare. Passes into
+  textures do not wait: with the GPU full, frames in turn take 1.08x as long on pixels alone and 1.36x on
+  3M small triangles under 60 layers. A command buffer that errors never signals, so its completion handler
+  does, and the next frame runs.
 - **Command buffers retain their references** (`[queue commandBuffer]`, where sokol takes
   `commandBufferWithUnretainedReferences`), so `destroy*` releases the object at once and needs
   no deferred-release queue keyed on the frame.
