@@ -124,6 +124,7 @@ import "./doorStorageCheck";
 import "./doorFloatTargetCheck";
 import "./doorArrayImageCheck";
 import "./doorVolumeImageCheck";
+import "./doorBufferUpdateCheck";
 import "./doorVertexStorageCheck";
 import "./doorBindCheck";
 import "./doorLastSlotCheck";
