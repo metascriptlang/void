@@ -54,20 +54,20 @@ esac
 
 # msc can flake on the uncached async-emcc path; retry.
 build() {
-	target="$1"; api="$2"; dest="$3"; out="out/release/$target"
+	target="$1"; api="$2"; dest="$3"; out="out/release/$target/$NAME"
 	mkdir -p "$out"
 	rm -rf "$out/$NAME.js" "$out/$NAME.wasm" "$out/$NAME.data" "$out/shipped"
 	for i in 1 2 3 4; do
 		"$MSC" build $MSC_FLAGS "$ENTRY" --os=emcc "-d:$api" --passC="$EXTRA_PASSC" --passL="$PRELOAD" \
-			--output="$out/$NAME.js" --depfile="$out/inputs.d" >"$LOG_DIR/void_web_$target.log" 2>&1 || true
+			--cache-dir="$out/.cache" --output="$out/$NAME.js" --depfile="$out/inputs.d" \
+			>"$LOG_DIR/void_web_$target.log" 2>&1 || true
 		if grep -q "Built" "$LOG_DIR/void_web_$target.log" && [ -f "$out/$NAME.wasm" ]; then
-			# A page may lie in $DEST (void2d.html) or beside the program (the golden and bench pages).
 			"$SHIP" "$out/inputs.d" "$out/$NAME.js" "$out/shipped" "--msc=$MSC" >>"$LOG_DIR/void_web_$target.log" 2>&1 \
 				|| { echo "$target packaging FAILED — see $LOG_DIR/void_web_$target.log"; return 1; }
-			mkdir -p "$dest/assets" "$DEST/assets"
+			mkdir -p "$dest/assets"
 			cp "$out/shipped/$NAME.js" "$out/shipped/$NAME.wasm" "$dest/"
 			[ -z "$PRELOAD" ] || cp "$out/shipped/$NAME.data" "$dest/"
-			for shipped in "$out/shipped/assets/"*; do [ ! -e "$shipped" ] || { cp "$shipped" "$DEST/assets/"; cp "$shipped" "$dest/assets/"; }; done
+			for shipped in "$out/shipped/assets/"*; do [ ! -e "$shipped" ] || cp "$shipped" "$dest/assets/"; done
 			echo "$target → $dest (attempt $i)"
 			return 0
 		fi
@@ -82,7 +82,8 @@ JS_ASSETS="${VOID_WEB_JS_ASSETS-assets/test.png assets/font.ttf}"
 buildJs() {
 	target="$1"; api="$2"; dest="$3"
 	jsName="$(basename "$JS_ENTRY")"; jsName="${jsName%.*}"
-	"$MSC" build $MSC_FLAGS "$JS_ENTRY" --target=js "-d:$api" --output="out/release/$jsName-$target.js" \
+	"$MSC" build $MSC_FLAGS "$JS_ENTRY" --target=js "-d:$api" --cache-dir="out/release/$target/$jsName/.cache" \
+		--output="out/release/$jsName-$target.js" \
 		>"$LOG_DIR/void_web_$target.log" 2>&1 \
 		|| { echo "$target FAILED — see $LOG_DIR/void_web_$target.log"; return 1; }
 	mkdir -p "$dest/assets"
@@ -98,16 +99,27 @@ case " $BACKENDS " in *" wgpu "*|*" gl "*)
 	"$MSC" build src/loader/shipAssets.ms --release --output="$SHIP" >"$LOG_DIR/void_web_ship.log" 2>&1 \
 		|| { echo "shipAssets FAILED — see $LOG_DIR/void_web_ship.log"; exit 1; } ;;
 esac
-case " $BACKENDS " in *" wgpu "*)
-	build wgpu webgpu "$DEST/wgpu" ;;
-esac
-case " $BACKENDS " in *" gl "*)
-	build gl webgl2 "$DEST/gl" ;;
-esac
-case " $BACKENDS " in *" js-wgpu "*)
-	buildJs js-wgpu webgpu "$DEST/js-wgpu" ;;
-esac
-case " $BACKENDS " in *" js-gl "*)
-	buildJs js-gl webgl2 "$DEST/js-gl" ;;
-esac
+for backend in $BACKENDS; do
+	case "$backend" in wgpu|gl|js-wgpu|js-gl) ;; *) echo "no web backend named $backend"; exit 1 ;; esac
+done
+# The targets build side by side, as may two runs of this script: each program of each has its own folder.
+builds=""
+for backend in $BACKENDS; do
+	case "$backend" in
+	wgpu) build wgpu webgpu "$DEST/wgpu" & ;;
+	gl) build gl webgl2 "$DEST/gl" & ;;
+	js-wgpu) buildJs js-wgpu webgpu "$DEST/js-wgpu" & ;;
+	js-gl) buildJs js-gl webgl2 "$DEST/js-gl" & ;;
+	esac
+	builds="$builds $!"
+done
+failed=0
+for one in $builds; do wait "$one" || failed=1; done
+[ "$failed" -eq 0 ] || exit 1
+# A page may lie in $DEST (void2d.html) or beside the program (the golden and bench pages).
+for backend in $BACKENDS; do
+	for shipped in "out/release/$backend/$NAME/shipped/assets/"*; do
+		[ ! -e "$shipped" ] || { mkdir -p "$DEST/assets"; cp "$shipped" "$DEST/assets/"; }
+	done
+done
 echo "done — serve web/ and open void2d.html"
