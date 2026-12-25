@@ -49,6 +49,17 @@ export function growthTarget(
 	return want;
 }
 
+const LIST_BUFFER_GRAIN: int32 = 1 << 14;
+
+// What a retained list's buffer takes when `need` bytes outgrow it, 0 past the cap: an eighth more
+// than it holds, where Bevy takes nothing more (RawBufferVec::reserve, buffer_vec.rs:155 @2bddbdfd7).
+// It stands as long as its list does, so it does not double as a frame's buffer does.
+export function listTarget(need: int32): int32 {
+	if (need > MAX_BUFFER_BYTES) { return 0; }
+	const roomy: int32 = need + need / 8 + LIST_BUFFER_GRAIN - 1;
+	return Math.min(roomy - roomy % LIST_BUFFER_GRAIN, MAX_BUFFER_BYTES);
+}
+
 // A command's device scale: its render target's, else the frame's.
 export function deviceScaleOf(cmd: Readonly<Span<float32>>, dpiScale: float32): float32 {
 	return cmd[CMD_RT_MODE] != 0.0 ? cmd[CMD_RT_MODE] : dpiScale;

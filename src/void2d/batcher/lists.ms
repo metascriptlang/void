@@ -1,7 +1,7 @@
 import {
 	DOOR_BUFFER_INDEX, DOOR_BUFFER_VERTEX, doorUpdateBufferOf, doorUpdateBufferRangeOf,
 } from "../../gpu/doorGpu.ms";
-import { INITIAL_BUFFER_BYTES, INITIAL_INDEX_BYTES, growthTarget } from "../coverage";
+import { listTarget } from "../coverage";
 import { UI_STRIDE, UI_WORDS } from "../instanceLayout";
 import { frame } from "./frame";
 import { fail } from "./command";
@@ -58,14 +58,11 @@ export function forgetLists(): void {
 
 export function ensureListBuffer(l: DisplayList, which: int32, bytes: int32): boolean {
 	if (l.buf[which] != 0 && bytes <= l.cap[which]) { return true; }
-	const indices: boolean = which == LIST_INDEX;
-	const want: int32 = growthTarget(
-		l.cap[which], bytes, indices ? INITIAL_INDEX_BYTES : INITIAL_BUFFER_BYTES,
-	);
+	const want: int32 = listTarget(bytes);
 	if (want == 0) { return false; }
 	if (l.buf[which] != 0 && !retireBuffer(l.buf[which])) { return false; }
 	l.buf[which] = makeBuffer(
-		indices ? DOOR_BUFFER_INDEX : DOOR_BUFFER_VERTEX, want, "display list",
+		which == LIST_INDEX ? DOOR_BUFFER_INDEX : DOOR_BUFFER_VERTEX, want, "display list",
 	);
 	l.cap[which] = want;
 	return true;
