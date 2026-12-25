@@ -7,9 +7,18 @@ import { scissorMin, scissorMax } from "../coverage";
 import { WORD_UI_COLOR_FILL, UI_WORDS } from "../instanceLayout";
 import { Clip } from "./records";
 import { activeContext } from "./context";
-import { growWords } from "./grow";
+import { growWords, reserveWords } from "./grow";
 import { addDirtyUi } from "./patch";
 import { stop } from "../stop";
+
+export function roomForUiInstances(count: int32): boolean {
+	return (activeContext.uiInstanceTotal + count) * UI_WORDS <=
+		(activeContext.uiInstances.length as int32);
+}
+
+export function reserveUiInstances(count: int32): void {
+	reserveWords(activeContext.uiInstances, (activeContext.uiInstanceTotal + count) * UI_WORDS);
+}
 
 function uiSlot(): int32 {
 	if (!activeContext.limited || activeContext.uiInstanceTotal < activeContext.limit.uiInstances) {

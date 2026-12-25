@@ -2,7 +2,7 @@ import { Scene2D } from "../node";
 import {
 	DrawContext2D, currentContext, copyUiInstances, currentSpliceSource, pushGlyphInstance,
 	recolourUiInstance, uiInstanceCount, writesLimited, skipUiInstances, refuseWrites,
-	uiWritesSpilled,
+	uiWritesSpilled, reserveUiInstances, roomForUiInstances,
 } from "../displayList";
 import {
 	useGlyphRun, originXOffset, originYOffset, uiInstancingAvailable, imageQuadUV, setSampler,
@@ -117,6 +117,13 @@ when (voidTextOutline) {
 	}
 }
 
+// A space is placed and draws nothing.
+function inkedGlyphs(this text: LabelText): int32 {
+	let count: int32 = 0;
+	for (const p of text.placed) { if (p.w > 0.0 && p.h > 0.0) { count = count + 1; } }
+	return count;
+}
+
 function forgetOverwrittenLines(text: LabelText, from: int32): void {
 	const written: int32 = uiInstanceCount();
 	for (let li: int32 = from; li < (text.placedLines.length as int32); li++) {
@@ -226,6 +233,9 @@ export function emitLabel(s: Scene2D, i: int32, world: Transform2D, col: Color, 
 		: 0;
 	if (placedEnd != (text.placed.length as int32)) {
 		stop(`a label's lines hold ${placedEnd} of its ${text.placed.length} glyphs`);
+	}
+	if (instanced && !writesLimited() && !roomForUiInstances(text.placed.length as int32)) {
+		reserveUiInstances(text.inkedGlyphs());
 	}
 	for (let pass: int32 = 0; pass < passes; pass++) {
 		if (pass == 1 && scaled) { setSampler(Smooth.On, false); }

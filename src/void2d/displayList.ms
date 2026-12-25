@@ -57,11 +57,12 @@ export {
 } from "./displayList/patch";
 export {
 	NO_REPAINT, recordPaint, markPaintState, paintStateIn, paintStateOf, paintStartOf, paintEndOf,
-	setSpliceSource, currentSpliceSource, copyUiInstances, copyPainted,
+	setSpliceSource, currentSpliceSource, copyUiInstances, copyPainted, reserveAsIn,
 } from "./displayList/painted";
 export { MeshRoom, pushVertex, repeatVertex, reserveMesh } from "./displayList/vertices";
 export {
 	NO_INSTANCE_CLIP, pushUiInstance, pushUiInstancePart, pushGlyphInstance, recolourUiInstance,
+	reserveUiInstances, roomForUiInstances,
 } from "./displayList/uiInstances";
 export { pushSpriteInstance, putSpriteInstance } from "./displayList/spriteInstances";
 export { pushEffect, pushGradientEffect } from "./displayList/effects";

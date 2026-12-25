@@ -3,6 +3,7 @@ import { LineShapes, LineWrap, NO_GLYPH } from "../textLayout";
 import { Placing, placeGlyphs } from "./glyphs";
 import { LabelText, NOT_EMITTED, PlacedGlyph, PlacedLine } from "./records";
 import { releasePlacement } from "./table";
+import { roomy } from "../roomy";
 import { stop } from "../stop";
 
 let previousPlaced: Vec<PlacedGlyph> = [];
@@ -111,6 +112,12 @@ export function placeLines(
 	const shapes: LineShapes = entry.lineShapes;
 	const lineCount: int32 = shapes.glyphStarts.length as int32;
 	const ahead: int32 = replaced.keepsBelow ? replaced.held - replaced.oldStart : 0;
+	when (!js) {
+		if (entry.placed.length == 0) {
+			entry.placed.length = roomy(entry.layout.glyphs.length as int32);
+			entry.placed.length = 0;
+		}
+	}
 	for (let li: int32 = replaced.from; li < replaced.until; li++) {
 		const glyphStart: int32 = shapes.glyphStarts[li];
 		const glyphEnd: int32 = li + 1 < lineCount

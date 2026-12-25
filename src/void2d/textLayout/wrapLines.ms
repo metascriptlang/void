@@ -1,5 +1,6 @@
 import { TextStyle } from "../textStyle";
 import { TextDirection } from "../textDirection";
+import { roomy } from "../roomy";
 import { faceMetrics, decorationMetrics } from "../face";
 import { fontFace } from "../font";
 import { resolveText } from "../bidiLayout";
@@ -236,9 +237,11 @@ export function wrapLines(
 ): void {
 	const count: int32 = shapes.lines.length as int32;
 	let total: int32 = 0;
+	let glyphs: int32 = 0;
 	let anyBidi: boolean = false;
 	for (let li: int32 = 0; li < count; li++) {
 		total = total + shapes.lines[li].shaped.bytes;
+		glyphs = glyphs + (shapes.lines[li].shaped.glyphs.length as int32);
 		if ((shapes.lines[li].shaped.bidi.paragraphs.length as int32) > 0) { anyBidi = true; }
 	}
 	const gridded: boolean = !mismatchedCells(total, cellWidths) &&
@@ -253,6 +256,7 @@ export function wrapLines(
 	const shifts: boolean = alignShare(style.align) != 0.0;
 	if (shifts || shapes.writtenShifted) { shapes.written.length = 0; }
 	shapes.writtenShifted = shifts;
+	if ((out.glyphs.length as int32) < glyphs) { out.glyphs.length = roomy(glyphs); }
 	let at: LineStart = {
 		glyphs: 0, rows: 0, chars: 0, units: 0, bytes: 0, shaped: 0, top: 0.0,
 	};

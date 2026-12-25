@@ -3,7 +3,7 @@ import { UI_WORDS, REC_SPRITE_FLOATS } from "../instanceLayout";
 import { VERTEX_FLOATS } from "./rowFields";
 import { PaintState, PaintIndex, NO_PAINT } from "./records";
 import { DrawContext2D, activeContext } from "./context";
-import { growTo, growWords } from "./grow";
+import { growTo, growWords, reserveFloats, reserveWords } from "./grow";
 
 export const NO_REPAINT: int32 = -1;
 
@@ -49,6 +49,14 @@ let spliceSource: DrawContext2D | null = null;
 export function setSpliceSource(old: DrawContext2D | null): void { spliceSource = old; }
 
 export function currentSpliceSource(): DrawContext2D | null { return spliceSource; }
+
+// A splice writes about what the list before it holds.
+export function reserveAsIn(old: DrawContext2D): void {
+	reserveWords(activeContext.uiInstances, old.uiInstanceTotal * UI_WORDS);
+	reserveFloats(activeContext.spriteInstances, old.spriteInstanceTotal * REC_SPRITE_FLOATS);
+	reserveFloats(activeContext.points, old.pointTotal * VERTEX_FLOATS);
+	reserveWords(activeContext.indices, old.vertexTotal);
+}
 
 export function copyUiInstances(old: DrawContext2D, first: int32, count: int32): void {
 	if (count <= 0) { return; }

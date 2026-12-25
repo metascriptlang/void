@@ -6,7 +6,7 @@ import {
 	openBracket, startContext, finishRecording, setSceneSmooth, paintIndex, endPatch, enterCamera,
 	clipCamera,
 } from "../draw";
-import { DrawContext2D, NO_REPAINT, useContext } from "../displayList";
+import { DrawContext2D, NO_REPAINT, reserveAsIn, useContext } from "../displayList";
 import { Transform2D, Bounds2D, camera, emptyBounds, identity2d } from "../types";
 import { contextGeneration } from "../../gpu/door";
 import { textureRevision } from "../../gpu/texture";
@@ -140,6 +140,7 @@ function splicePrimary(s: Scene2D, wf: float32, hf: float32, dpi: float32): void
 	next.originY = 0.0;
 	setSceneSmooth(s.defaultSmooth);
 	startContext();
+	reserveAsIn(last);
 	enterView(s, v, wf, hf);
 	s.spliceOrder(last, wf, hf);
 	v.spareContext = last;
