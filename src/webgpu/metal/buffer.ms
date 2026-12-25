@@ -18,6 +18,7 @@ import {
 	mtlBlitBufferToBuffer,
 	mtlCopyIn,
 	mtlCopyOut,
+	mtlFramesDone,
 	mtlNewBuffer,
 	mtlNewMappableBuffer,
 	mtlNewStagingBuffer,
@@ -36,6 +37,7 @@ struct BufferSlot {
 	inPlace: boolean;
 	gpuUseFrame: int64;
 	cpuWriteFrame: int64;
+	uploadFrame: int64;
 	turns: DispatchTurns;
 }
 
@@ -58,6 +60,7 @@ export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void 
 			has(usage, GPUBufferUsage.QUERY_RESOLVE as int32),
 		gpuUseFrame: -1,
 		cpuWriteFrame: -1,
+		uploadFrame: -1,
 	};
 	put(buffers, id, slot);
 }
@@ -96,17 +99,27 @@ export function writeBuffer<T>(buffer: GPUBuffer, offset: int64, data: Readonly<
 		return;
 	}
 	beginFrame();
-	if (record.writtenFrame >= 0 && record.writtenFrame != currentFrame()) {
+	if (record.writtenFrame >= 0 && record.writtenFrame != currentFrame() &&
+		stillRead(index, record.usedFrame)) {
 		nextBufferCopy(index);
 	}
 	buffers[index].cpuWriteFrame = currentFrame();
 	mtlWriteBuffer(liveBuffer(index), offset, data[0], bytes, sharedStorage ? 0 : 1);
 }
 
+// GPUI takes an instance buffer back once its frame completed (InstanceBufferPool, metal_renderer.rs:88
+// @a923622). An upload is a command buffer mtlFramesDone does not know, over with the frame after it.
+function stillRead(index: int32, usedFrame: int64): boolean {
+	const uploaded: int64 = buffers[index].uploadFrame;
+	return mtlFramesDone(usedFrame) == 0 ||
+		(uploaded >= 0 && currentFrame() - uploaded < (FRAMES_IN_FLIGHT as int64));
+}
+
 // Committed ahead of the frame's command buffer, so the write lands before every command of the
 // frame, as WebGPU orders queue.writeBuffer before the submit that follows it.
 function uploadBuffer<T>(index: int32, offset: int64, data: Readonly<Span<T>>, bytes: int64): void {
 	openUploads();
+	buffers[index].uploadFrame = currentFrame();
 	blitWrite(uploads, index, offset, data, bytes);
 }
 

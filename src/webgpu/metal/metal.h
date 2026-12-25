@@ -38,6 +38,7 @@ int64_t mtlPendingReleases(void);
 void mtlReleaseAllPending(void);
 void mtlKeepUntilFrameDone(MtlTexture texture);
 int32_t mtlWaitFrame(int64_t frame);
+int32_t mtlFramesDone(int64_t frame);
 int64_t mtlWaitedFrame(void);
 void mtlForgetSubmitted(void);
 

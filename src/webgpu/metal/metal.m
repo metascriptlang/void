@@ -203,6 +203,14 @@ int32_t mtlWaitFrame(int64_t frame) {
 	return s_submitted[slot].status == MTLCommandBufferStatusCompleted ? 1 : 0;
 }
 
+// Whether the GPU is done with every frame up to `frame`: two that share nothing may end out of order.
+int32_t mtlFramesDone(int64_t frame) {
+	for (int32_t i = 0; i < SUBMITTED_RING; i++) {
+		if (s_submitted[i] != nil && s_submittedFrame[i] <= frame && s_submitted[i].status < MTLCommandBufferStatusCompleted) return 0;
+	}
+	return 1;
+}
+
 int64_t mtlWaitedFrame(void) { return s_waitedFrame; }
 
 void mtlForgetSubmitted(void) {
