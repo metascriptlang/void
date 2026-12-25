@@ -143,6 +143,7 @@ import "./preparePipelinesCheck";
 import "./screenDropCheck";
 import "./openingFillCheck";
 import "./nodeDepthCheck";
+import "./heldBytesCheck";
 import "./alphaZeroCheck";
 import "./boxInteriorCheck";
 import "./keptFileCheck";

@@ -24,10 +24,13 @@ import { runPin, PinRun } from "./batcherPortScript";
 // The stats and pixels of the same frames were recorded again when a circle began to keep its
 // chords a tenth of a pixel from the arc: the 4 px circle has 16 in place of 10, 600 more bytes in
 // the same upload, and no pixel moved outside it.
+// The stats of every frame were recorded again when a retained list's buffer began to take what it
+// holds and an eighth more instead of 1 MiB, a glyph page's image only the rows glyphs stand on, and
+// the frame's vertex buffer nothing until a frame needs it; no pixel moved.
 const STATS_PINS: uint32[] = [
-	2073781906, 2999642164, 1654693040, 1301248873, 1847987022, 2662049080, 1072263871,
-	1072263871, 2903366350, 3713316303, 3778149179, 526725375, 314100470, 526725375,
-	443577990, 634694152, 1109518001, 2509452984, 3807447829, 1310903239, 1072263871,
+	1035553166, 978266300, 2725642644, 470210041, 3196745086, 891586596, 63907476,
+	63907476, 479957547, 829746174, 3634815564, 2450081959, 4110948446, 2450081959,
+	3670308280, 205290722, 2844429147, 1126102371, 2759873513, 1455942991, 63907476,
 ];
 const PIXEL_PINS: uint32[] = [
 	1661379100, 1661379100, 2203209868, 150134080, 1323328803, 2203209868, 1077462645, 414271032,
