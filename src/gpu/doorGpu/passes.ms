@@ -212,7 +212,11 @@ export function doorBeginColorPass(
 	startTargetPass(descriptor, [view, 0, 0, 0, 0]);
 }
 
-export function openScreenPass(swapchain: GPUNativeSwapchain, clear: GPUColor): void {
+// With `clearApart` the screen is cleared in a pass of its own and drawn in one that loads it, as Bevy's
+// opaque and transparent 2D passes do (core_2d/main_transparent_pass_2d_node.rs:55 @2bddbdfd7).
+export function openScreenPass(
+	swapchain: GPUNativeSwapchain, clear: GPUColor, clearApart: boolean = false,
+): void {
 	openRenderPass(PassState.Screen, [0, 0, 0, 0, 0], swapchain.width, swapchain.height);
 	if (screenDropped) { return; }
 	const screen = getCurrentTexture(swapchain).createView({ label: null });
@@ -231,8 +235,16 @@ export function openScreenPass(swapchain: GPUNativeSwapchain, clear: GPUColor): 
 		screenDepth = depth.id;
 	}
 	screenPass.colorAttachments[0].clearValue = clear;
+	const apart: boolean = clearApart && depth.id == 0 && swapchain.sampleCount == 1;
+	if (apart) {
+		screenPass.timestampWrites = timestampsOf("clear");
+		startPass(screenPass);
+		pass.end();
+	}
+	screenPass.colorAttachments[0].loadOp = apart ? "load" : "clear";
 	screenPass.timestampWrites = timestampsOf("screen");
 	startPass(screenPass);
+	screenPass.colorAttachments[0].loadOp = "clear";
 }
 
 export function doorEndPass(): void {

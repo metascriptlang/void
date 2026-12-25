@@ -94,6 +94,19 @@ export function prepare(this ctx: DrawContext2D): void {
 	ctx.preparedFrame = frameIndex();
 }
 
+const CLEAR_APART_SPRITES: int32 = 8192;
+
+// Keep the clear in the screen's own pass below this many sprites. On an Apple GPU a crowd of them that
+// overlap costs 4 to 10% less in a pass that loads, and every frame 0.01 to 0.03 ms for the pass more
+// (m1m, 2026-12-25).
+export function clearsApart(sprites: int32): boolean {
+	when ((macos || ios) && !voidDummy && !voidGlCore && !voidVulkan) {
+		return sprites >= CLEAR_APART_SPRITES;
+	} else {
+		return false;
+	}
+}
+
 // Opens the screen pass over the prepared list, cleared to the colour its opening boxes would
 // cover it with; the first replay leaves them out if nothing else has drawn in the pass by then.
 export function beginScreen(this ctx: DrawContext2D, clear: Color, folds: boolean): void {
@@ -103,7 +116,9 @@ export function beginScreen(this ctx: DrawContext2D, clear: Color, folds: boolea
 		ctx.uiInstances,
 		{ width: fbWidth(), height: fbHeight(), dpi: ctx.frameDpi }, clear,
 	);
-	beginScreenPassWith(fill.color.r, fill.color.g, fill.color.b, fill.color.a);
+	beginScreenPassWith(
+		fill.color.r, fill.color.g, fill.color.b, fill.color.a, clearsApart(ctx.spriteInstanceTotal),
+	);
 	ctx.openingInstances = fill.instances;
 	ctx.openingPass = doorBlankScreenPass();
 }
