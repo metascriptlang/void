@@ -252,8 +252,8 @@ static void setupDoor(int32_t depthFormat, int samples) {
 	s_doorSamples = samples;
 }
 
-// A frame is admitted by the swapchain's latency waitable or by the submit thread's failure event, so a
-// Present that failed off this thread still gets the frame whose present reports it.
+// A frame is admitted by the swapchain's latency waitable or by the submit thread's failure event, which a
+// removed device sets too, so either still gets the frame whose present reports it.
 enum { ADMIT_LATENCY, ADMIT_SUBMIT_FAILED, ADMIT_COUNT };
 
 typedef struct {

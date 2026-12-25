@@ -118,7 +118,7 @@ function makeFrames(ref ring: FrameRing, device: uint64, count: int32): Result<v
 	ring.fence = fence;
 	ring.event = event;
 	let submitFailed: uint64 = 0;
-	try checked(dx12SubmitOpen(submitFailed));
+	try checked(dx12SubmitOpen(fence, submitFailed));
 	ring.submitFailed = submitFailed;
 	for (let i: int32 = 0; i < count; i++) {
 		let allocator: uint64 = 0;

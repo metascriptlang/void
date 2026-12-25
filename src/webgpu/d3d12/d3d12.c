@@ -1362,7 +1362,7 @@ static int32_t submitItem(const SubmitItem *item) {
 	return DX12_OK;
 }
 
-int32_t dx12SubmitOpen(uint64_t *failed) {
+int32_t dx12SubmitOpen(uint64_t fence, uint64_t *failed) {
 	*failed = 0;
 	if (s_submitFailed != NULL) return fail(DX12_ERROR_CALL, "dx12SubmitOpen while a submit queue is open");
 	s_submitHead = 0;
@@ -1372,6 +1372,10 @@ int32_t dx12SubmitOpen(uint64_t *failed) {
 	s_submitFailedCall = NULL;
 	s_submitFailed = CreateEventA(NULL, TRUE, FALSE, NULL);
 	if (s_submitFailed == NULL) return fail(DX12_ERROR_CALL, "CreateEvent for the submit failure failed with error %lu", GetLastError());
+	// A removed device signals every fence to UINT64_MAX (ID3D12Device::GetDeviceRemovedReason). After a driver reset
+	// a swapchain's latency waitable never comes, so nothing else wakes a window that waits for its next frame.
+	HRESULT hr = ID3D12Fence_SetEventOnCompletion(FENCE(fence), UINT64_MAX, s_submitFailed);
+	if (FAILED(hr)) return failCall("ID3D12Fence::SetEventOnCompletion for a removed device", hr);
 	*failed = NATIVE(s_submitFailed);
 	const char *runInline = getenv("VOID_D3D12_INLINE_SUBMIT");
 	if (runInline != NULL && runInline[0] != 0) return DX12_OK;

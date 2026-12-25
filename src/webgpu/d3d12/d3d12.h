@@ -116,7 +116,7 @@ int32_t dx12SwapchainCreate(uint64_t adapter, uint64_t queue, uint64_t window, i
 int32_t dx12SwapchainBuffer(uint64_t swapchain, uint32_t index, uint64_t *resource);
 int32_t dx12SwapchainCurrent(uint64_t swapchain, uint32_t *index);
 int32_t dx12SwapchainResize(uint64_t swapchain, uint32_t bufferCount, uint32_t width, uint32_t height, uint32_t flags);
-int32_t dx12SubmitOpen(uint64_t *failed);
+int32_t dx12SubmitOpen(uint64_t fence, uint64_t *failed);
 int32_t dx12SubmitExecute(uint64_t queue, uint64_t list, uint64_t fence, uint64_t serial);
 int32_t dx12SubmitPresent(uint64_t swapchain, uint32_t interval, uint32_t flags);
 int32_t dx12SubmitDrain(void);
