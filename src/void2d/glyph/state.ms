@@ -111,6 +111,8 @@ export class GlyphPage {
 	dirty: boolean = false;
 	dirtyBox: int32[] = [0, 0, 0, 0];
 	takenBox: int32[] = [0, 0, 0, 0];
+	// Every row from here down is still zero.
+	usedRows: int32 = 0;
 	live: boolean = false;
 	generation: uint32 = 0;
 	image: uint32 = 0;

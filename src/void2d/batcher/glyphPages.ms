@@ -8,7 +8,7 @@ import {
 } from "../glyph/state";
 import {
 	void2dGlyphPageCount, void2dGlyphPageGeneration, void2dGlyphPageKind, void2dGlyphPageSize,
-	void2dGlyphPageBytes, void2dGlyphPageTakeUpload, void2dGlyphPageUploadBox,
+	void2dGlyphPageBytes, void2dGlyphPageTakeUpload, void2dGlyphPageUploadBox, void2dGlyphPageUsedRows,
 	void2dGlyphPagesMarkDirty,
 } from "../glyph";
 import { fail } from "./command";
@@ -18,6 +18,8 @@ const R8: int32 = PixelFormat.R8 as int32;
 const pageImg: uint32[] = zeroWords(MAX_GLYPH_PAGES);
 const pageView: uint32[] = zeroWords(MAX_GLYPH_PAGES);
 const pageGen: uint32[] = zeroWords(MAX_GLYPH_PAGES);
+// How many of an image's rows were written; the rest hold whatever the device left there.
+const pageRows: uint32[] = zeroWords(MAX_GLYPH_PAGES);
 let atlasMade: int32 = 0;
 let glyphUploads: int32 = 0;
 let glyphUploadBytes: int32 = 0;
@@ -51,6 +53,7 @@ export function void2dGlyphPageView(page: int32): uint32 {
 		pageImg[page] = doorMakeTexture(size, size, kind == PAGE_RGBA ? RGBA8 : R8, []);
 		pageView[page] = doorMakeTextureView(pageImg[page]);
 		pageGen[page] = pageGeneration;
+		pageRows[page] = 0;
 		state.pages[page].image = pageImg[page];
 		atlasMade++;
 	}
@@ -83,6 +86,17 @@ export function startPageUploads(): void {
 	glyphUploadBytes = 0;
 }
 
+// The part of a page its image lacks: what changed, and every row not written before down to the
+// one under the last glyph, whole, so a glyph's edge never samples a texel nobody wrote.
+function uploadBox(page: int32, size: int32): Vec<int32> {
+	const box: Vec<int32> = void2dGlyphPageUploadBox(page);
+	const written: int32 = pageRows[page] as int32;
+	if (box[3] <= written) { return box; }
+	const rows: int32 = Math.min(size, Math.max(written, void2dGlyphPageUsedRows(page) + 1));
+	pageRows[page] = rows as uint32;
+	return [0, Math.min(box[1], written), size, rows];
+}
+
 export function uploadGlyphPages(): void {
 	const count: int32 = void2dGlyphPageCount();
 	for (let page: int32 = 0; page < count && page < MAX_GLYPH_PAGES; page++) {
@@ -90,7 +104,7 @@ export function uploadGlyphPages(): void {
 		if (pageImg[page] == 0 || void2dGlyphPageTakeUpload(page) == 0) { continue; }
 		let bytes: int32 = void2dGlyphPageBytes(page);
 		const size: int32 = void2dGlyphPageSize(page);
-		const box: Vec<int32> = void2dGlyphPageUploadBox(page);
+		const box: Vec<int32> = uploadBox(page, size);
 		const w: int32 = box[2] - box[0];
 		const h: int32 = box[3] - box[1];
 		const texels: uint8[] = state.pages[page].texels;

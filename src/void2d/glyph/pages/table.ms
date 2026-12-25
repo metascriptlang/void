@@ -20,6 +20,11 @@ export function markDirtyBox(
 	w: int32,
 	h: int32,
 ): void {
+	p.usedRows = Math.max(p.usedRows, y + h);
+	growDirtyBox(p, x, y, w, h);
+}
+
+function growDirtyBox(p: GlyphPage, x: int32, y: int32, w: int32, h: int32): void {
 	if (!p.dirty) {
 		p.dirtyBox[0] = x;
 		p.dirtyBox[1] = y;
@@ -44,7 +49,7 @@ export function markDirtyBox(
 
 function markDirtyWhole(p: GlyphPage): void {
 	p.dirty = false;
-	markDirtyBox(p, 0, 0, p.size, p.size);
+	growDirtyBox(p, 0, 0, p.size, p.size);
 }
 
 function hasSlot(page: int32): boolean {
@@ -123,6 +128,7 @@ export function void2dGlyphPageCreate(size: int32, kind: int32): int32 {
 	p.size = size;
 	p.kind = kind;
 	p.texels = new Array<uint8>(pageByteCount(p));
+	p.usedRows = 0;
 	markDirtyWhole(p);
 	p.live = true;
 	p.image = 0;
@@ -174,6 +180,10 @@ export function void2dGlyphPageSize(page: int32): int32 {
 	return validPage(page) ? state.pages[page].size : 0;
 }
 
+export function void2dGlyphPageUsedRows(page: int32): int32 {
+	return validPage(page) ? state.pages[page].usedRows : 0;
+}
+
 export function void2dGlyphPageBytes(page: int32): int32 {
 	return validPage(page) ? pageByteCount(state.pages[page]) : 0;
 }
@@ -184,6 +194,7 @@ export function void2dGlyphPageClear(page: int32): void {
 	}
 	const p = state.pages[page];
 	p.texels.fill(0);
+	p.usedRows = 0;
 	markDirtyWhole(p);
 }
 

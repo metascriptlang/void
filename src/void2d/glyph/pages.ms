@@ -17,6 +17,7 @@ export {
 	void2dGlyphPageSize,
 	void2dGlyphPageTakeUpload,
 	void2dGlyphPageUploadBox,
+	void2dGlyphPageUsedRows,
 	void2dGlyphPagesMarkDirty,
 } from "./pages/table";
 export { void2dGlyphRasterize } from "./pages/rasterize";
