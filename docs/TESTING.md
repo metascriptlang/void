@@ -357,8 +357,9 @@ run, because d87's AMD driver lacks `WGL_ARB_create_context_robustness` and Void
 A driver that resets the GPU under a run leaves a picture that looks like a bug of the program: Void makes the
 device again, and what only the GPU held, a GPU particle system's particles among it, starts empty. On d87
 `particleScene` showed 134 of its 333 falling particles that way (2026-12-25). `C:\Windows\LiveKernelReports` holds a
-dump for each reset, LiveKernelEvent 141 in `amdkmdag.sys`: one on 24 December and three on the 25th, each while a
-windowed Void program ran, 3D or 2D. What hangs the GPU is not known.
+dump for each reset, LiveKernelEvent 141 in `amdkmdag.sys`: eight on 25 December, under 2D and 3D programs of Void, and
+between 14:44 and 14:46 with Bevy's `many_cubes` (2bddbdfd7, Vulkan) standing still beside them. The driver there is
+31.0.12027.9001 of March 2023. What hangs the GPU is not known.
 The host prints `the device was removed for <reason>` and the judge refuses the run (`JUDGE` in
 `tools/build/runs.ms`): run it again, and keep the reason.
 
