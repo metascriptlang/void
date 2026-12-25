@@ -2,7 +2,7 @@
 // textGamma.ms, textSdf.ms and gradient.ms, and the stages a CPU can run (no derivatives).
 
 import { Wrap } from "../gpu/state";
-import { Texture2d, Vec2f, Vec4f, mat4x4f, vec2f, vec4f } from "../shader/std";
+import { Texture2d, Vec2f, Vec4f, mat4x4f, vec2f, vec3f, vec4f } from "../shader/std";
 import * as sdf from "../void2d/sdf";
 import { dither4x4 } from "../void2d/gradient";
 import { correctCoverage, gammaRatios } from "../void2d/textGamma";
@@ -695,6 +695,22 @@ test "a shadow under corners of several radii keeps the integral" {
 	for (const p of quarterPoints(vec2f(20.0, 12.0), 3.0)) {
 		const cast = shadowCoverage(p, vec2f(20.0, 12.0), radii, vec2f(2.0, -1.0), 3.0, v.vUvAa.z);
 		assert near(boxColor(v, p).w, cast);
+	}
+}
+
+test "a card with an even border over its shadow shades as the full box path does" {
+	for (const width of [0.0, 1.0, 5.0]) {
+		const card: UiVaryings = {
+			...uiVaryings(castInstance(false, false, vec4f(4.0), 0.0)),
+			vBorders: vec4f(width as float32), vFill: vec4f(0.2, 0.4, 0.6, 0.7),
+			vBorder: vec4f(0.9, 0.3, 0.1, 0.8),
+		};
+		const full: UiVaryings = { ...card, vParams0: vec3f(1.0e-9, card.vParams0.y, card.vParams0.z) };
+		for (let x: float32 = -31.0; x < 31.5; x += 0.75) {
+			for (let y: float32 = -22.0; y < 22.5; y += 0.75) {
+				assert near(boxColor(card, vec2f(x, y)), boxColor(full, vec2f(x, y)));
+			}
+		}
 	}
 }
 
