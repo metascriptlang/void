@@ -1068,6 +1068,20 @@ const SAYS_PASS =
 	'out=$(sh "$1" 2>&1); code=$?; echo "$out"; [ $code -eq 0 ] && grep -q "^PASS" <<< "$out" && ' +
 	'! grep -qE "^(FAIL|SKIP)" <<< "$out"';
 
+function browserGoldens(inputs: LazyPath[]): BuildNode[] {
+	if (hostOs != "macos") {
+		return [fail("the browser's scenes are held to budgets of the Apple GPU; run web on a Mac")];
+	}
+	return ["webgl2", "webgpu"].map(
+		(api: string): BuildNode =>
+			command(
+				["bash", path("scripts/goldenJudge.sh"), "bound", api],
+				`golden scenes on ${api}`,
+				inputs,
+			),
+	);
+}
+
 function webChecks(): BuildNode[] {
 	const inputs = [path("scripts"), path("web"), ...evidence];
 	const demoFor = (backends: string, what: string): Command =>
@@ -1099,13 +1113,7 @@ function webChecks(): BuildNode[] {
 	);
 	return [
 		driver,
-		hostOs == "macos"
-			? command(
-					["bash", path("scripts/goldenJudge.sh"), "bound", "webgl2"],
-					"golden scenes on WebGL2",
-					inputs,
-				)
-			: fail("the WebGL2 scenes are held to budgets of the Apple GPU; run web on a Mac"),
+		...browserGoldens(inputs),
 		demoFor("js-wgpu js-gl", "in JavaScript"),
 		...pages,
 		store,

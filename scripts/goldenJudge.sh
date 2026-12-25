@@ -2,7 +2,7 @@
 # Runs one golden suite and holds its verdict to the lists and claims the repository keeps:
 #
 #   goldenJudge.sh exact d3d12                every scene byte-identical, and docs/TESTING.md says so
-#   goldenJudge.sh bound gl|metal|webgl2|ios  a scene that fails is a listed row of tests/PENDING.md, and
+#   goldenJudge.sh bound gl|metal|webgl2|webgpu|ios  a scene that fails is a listed row of tests/PENDING.md, and
 #                                             every listed one still fails
 #   goldenJudge.sh bare d3d12|gl|metal        with every module off, only tests/golden/moduleRows.txt differ
 set -u
@@ -23,6 +23,7 @@ case "$rule $backend" in
 	"bound gl") line=gl430 row=conformance:gl430-pixel-centre; sh scripts/golden.sh --backend gl > "$log" 2>&1; ran=$? ;;
 	"bound metal") line=metal row=conformance:metal-gpu-rounding; sh scripts/golden.sh --backend metal > "$log" 2>&1; ran=$? ;;
 	"bound webgl2") line=webgl2 row=conformance:webgl2-pixel-centre; sh scripts/golden-web.sh > "$log" 2>&1; ran=$? ;;
+	"bound webgpu") line=webgpu row=conformance:webgpu-pixel-centre; sh scripts/golden-web.sh --wgpu > "$log" 2>&1; ran=$? ;;
 	"bound ios")
 		line=metal row=conformance:metal-gpu-rounding
 		rm -f out/golden-metal-ios-*.log

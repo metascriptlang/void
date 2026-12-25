@@ -17,8 +17,6 @@ cd "$(dirname "$0")/.."
 MSC="${MSC:-msc}"
 . scripts/goldenDefines.sh
 . scripts/serveDir.sh
-OUT=out/web-golden
-mkdir -p "$OUT"
 
 API=webgl2
 WEB=gl
@@ -34,6 +32,9 @@ for arg in "$@"; do
 		*) filters="$filters $arg" ;;
 	esac
 done
+OUT="out/web-golden/$API"
+COMPARE="$OUT/goldenCompare.exe"
+mkdir -p "$OUT"
 if [ "$JS" = 1 ]; then
 	CAPTURED="js-$API"
 	SERVE="$OUT/js-$WEB"
@@ -50,13 +51,13 @@ if [ "$COMPARE_ONLY" = 0 ]; then
 		# msc's bundle of the runner emitted elsewhere, by a compiler this host does not have; shipped as
 		# build-web.sh ships one.
 		mkdir -p "$SERVE"
-		sh scripts/jsMinify.sh "$VOID_GOLDEN_JS_BUNDLE" "$SERVE/runnerWeb.js" > out/golden-web-js-build.log 2>&1 \
-			|| { echo "FAIL the JS runner does not minify — see out/golden-web-js-build.log"; exit 1; }
+		sh scripts/jsMinify.sh "$VOID_GOLDEN_JS_BUNDLE" "$SERVE/runnerWeb.js" > out/golden-web-$CAPTURED-build.log 2>&1 \
+			|| { echo "FAIL the JS runner does not minify — see out/golden-web-$CAPTURED-build.log"; exit 1; }
 	elif [ "$JS" = 1 ]; then
 		VOID_WEB_JS_ENTRY=tests/golden/runnerWeb.jms VOID_WEB_DEST="$OUT" VOID_WEB_BACKENDS="js-$WEB" \
 			VOID_WEB_MSCFLAGS="${VOID_WEB_MSCFLAGS-$GOLDEN_DEFINES}" VOID_WEB_JS_ASSETS="" \
-			sh scripts/build-web.sh > out/golden-web-js-build.log 2>&1 \
-			|| { echo "FAIL the JS runner does not build — see out/golden-web-js-build.log"; exit 1; }
+			sh scripts/build-web.sh > out/golden-web-$CAPTURED-build.log 2>&1 \
+			|| { echo "FAIL the JS runner does not build — see out/golden-web-$CAPTURED-build.log"; exit 1; }
 	fi
 	if [ "$JS" = 1 ]; then
 		# The page fetches every file a scene may read, at the path the scene names.
@@ -68,7 +69,7 @@ if [ "$COMPARE_ONLY" = 0 ]; then
 		VOID_WEB_ENTRY=tests/golden/runner.ms VOID_WEB_DEST="$OUT" VOID_WEB_BACKENDS="$WEB" \
 			VOID_WEB_MSCFLAGS="${VOID_WEB_MSCFLAGS-$GOLDEN_DEFINES}" \
 			VOID_WEB_PRELOAD="--preload-file assets --preload-file tests/fonts" VOID_WEB_LOGDIR=out \
-			sh scripts/build-web.sh > out/golden-web-build.log 2>&1 \
+			sh scripts/build-web.sh > out/golden-web-$CAPTURED-build.log 2>&1 \
 			|| { echo "FAIL the web runner does not build — the end of out/void_web_$WEB.log:"
 				grep -v 'circular import' "out/void_web_$WEB.log" | tail -n 15 | sed 's/^/      /'; exit 1; }
 	fi
@@ -88,13 +89,13 @@ if [ "$COMPARE_ONLY" = 0 ]; then
 	fi
 fi
 
-rm -f out/goldenCompare.exe
-"$MSC" build tests/golden/compare.ms --output=out/goldenCompare.exe > out/golden-web-compare-build.log 2>&1 \
-	|| { echo "FAIL the comparator does not build — see out/golden-web-compare-build.log"; exit 1; }
+rm -f "$COMPARE"
+"$MSC" build tests/golden/compare.ms --output="$COMPARE" > out/golden-web-$CAPTURED-compare-build.log 2>&1 \
+	|| { echo "FAIL the comparator does not build — see out/golden-web-$CAPTURED-compare-build.log"; exit 1; }
 export VOID_SCENES="$filters"
 if [ "$JS" = 1 ]; then
-	VOID_CONFORM="$CAPTURED" VOID_SAME_AS="$API" out/goldenCompare.exe > "out/golden-web-$CAPTURED-compare.log" 2>&1 || true
+	VOID_CONFORM="$CAPTURED" VOID_SAME_AS="$API" "$COMPARE" > "out/golden-web-$CAPTURED-compare.log" 2>&1 || true
 else
-	VOID_CONFORM="$CAPTURED" out/goldenCompare.exe > "out/golden-web-$CAPTURED-compare.log" 2>&1 || true
+	VOID_CONFORM="$CAPTURED" "$COMPARE" > "out/golden-web-$CAPTURED-compare.log" 2>&1 || true
 fi
 grep -E '^(FAIL|golden |pass rate)' "out/golden-web-$CAPTURED-compare.log"
