@@ -106,9 +106,9 @@ function core(): Renderer {
 	return pixelArt ? preset.core : forward.core;
 }
 
-function texture(pixels: uint32[], wrap: Wrap): TextureId {
+function texture(pixels: uint32[], wrap: Wrap, height: int32 = 1): TextureId {
 	const data: TextureData = {
-		pixels: pixels, width: pixels.length as int32, height: 1,
+		pixels: pixels, width: (pixels.length as int32) / height, height: height,
 		filter: FilterMode.Nearest, wrap: wrap,
 	};
 	return accepted(addTexture(context, data), "a texture");
@@ -149,12 +149,14 @@ function valuesOf(key: ProgramKey): Vec<float32> {
 	return values;
 }
 
-function flipbookValues(key: ProgramKey, start: float32, blend: float32): Vec<float32> {
+function flipbookValues(
+	key: ProgramKey, columns: float32, rows: float32, start: float32, blend: float32,
+): Vec<float32> {
 	let values: Vec<float32> = valuesOf(key);
 	const base: int32 = movingBase(key);
-	values[base + MOVING_FLIPBOOK_COLUMNS] = 2.0;
-	values[base + MOVING_FLIPBOOK_ROWS] = 1.0;
-	values[base + MOVING_FLIPBOOK_FRAMES] = 2.0;
+	values[base + MOVING_FLIPBOOK_COLUMNS] = columns;
+	values[base + MOVING_FLIPBOOK_ROWS] = rows;
+	values[base + MOVING_FLIPBOOK_FRAMES] = columns * rows;
 	values[base + MOVING_FLIPBOOK_SPEED] = 1.0;
 	values[base + MOVING_FLIPBOOK_START_TIME] = start;
 	values[base + MOVING_FLIPBOOK_LOOP] = 1.0;
@@ -242,14 +244,20 @@ function init(): void {
 		...materialFor(litDissolve, litValues, true), texture: white, dissolveTexture: noise,
 	}, false);
 
-	// Two frames side by side, a frame a second; at 1.5 s and 2.5 s the first reads 1 then 0.
+	// A frame a second: the 3 by 4 sheet shows frame 11 at 1 s and frame 12, which is frame 0, at
+	// 2 s. A Radeon makes 12 / 12 less than 1, so only a grid that is no power of two can fail.
 	const flipbook: ProgramKey = ProgramKey.of(Program.UnlitTextured).withUvTransform();
-	const frames: TextureId = texture([BLUE, YELLOW], Wrap.Clamp);
+	const sheet: TextureId = texture(
+		[BLUE, RED, RED, RED, RED, RED, RED, RED, RED, RED, RED, YELLOW], Wrap.Clamp, 4,
+	);
 	place(Quad.Flipbook, {
-		...materialFor(flipbook, flipbookValues(flipbook, -0.5, 0.0), true), texture: frames,
+		...materialFor(flipbook, flipbookValues(flipbook, 3.0, 4.0, -10.5, 0.0), true),
+		texture: sheet,
 	}, false);
+	const frames: TextureId = texture([BLUE, YELLOW], Wrap.Clamp);
 	place(Quad.BlendedFlipbook, {
-		...materialFor(flipbook, flipbookValues(flipbook, -0.25, 1.0), true), texture: frames,
+		...materialFor(flipbook, flipbookValues(flipbook, 2.0, 1.0, -0.25, 1.0), true),
+		texture: frames,
 	}, false);
 
 	// About 4.9 from the eye, inside a near fade from 4 to 6: a bit under half its alpha.
