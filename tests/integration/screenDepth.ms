@@ -1,18 +1,15 @@
-// A label drawn in the screen pass at a follower's depth: a wall nearer than the point covers the half of
+// A 2D node over the scene at a follower's depth: a wall nearer than the point covers the half of
 // the label it stands before, and none of it once the point is nearer than the wall; at the screen's size
 // and with the frame prepared at half of it. VOID_SCREEN_DEPTH_OFF=1 keeps the scene's depth out of the pass.
 import { gfxSetup, setScreenDepth } from "../../src/host/gpu";
 import { Vec4, vec3 } from "../../src/math/math3d";
-import { commit, endPass, programLayout } from "../../src/gpu/door";
-import {
-	BINDING_LENGTH, BINDING_VERTEX_BUFFER, applyBindings, applyPipeline, applyUniforms, draw,
-} from "../../src/gpu/draw";
-import { devicePipelines, pipelineFor } from "../../src/gpu/pipeline";
-import { Compare, Face, FilterMode, RenderState } from "../../src/gpu/state";
-import { SWAPCHAIN_LAYOUT, beginScreenPass } from "../../src/gpu/target";
-import { shaderProgram } from "../../src/shader/program";
-import { Vec4f, abs, binding, builtin, discard, vec4f } from "../../src/shader/std";
-import { FullscreenAttributes, FullscreenVaryings, PostInput } from "../../src/void3d/post3d";
+import { commit, endPass } from "../../src/gpu/door";
+import { FilterMode } from "../../src/gpu/state";
+import { beginScreenPass } from "../../src/gpu/target";
+import { NodeRef, Scene2D, setDepth } from "../../src/void2d/node";
+import { add, create, drawScreen, prepare } from "../../src/void2d/scene";
+import { setup2d } from "../../src/void2d/draw";
+import { rgba } from "../../src/void2d/types";
 import { Material, MaterialKind } from "../../src/void3d/material";
 import { MATERIAL_SOLID } from "../../src/void3d/materialBlock";
 import { MeshData, Rgba, addQuad } from "../../src/void3d/meshData";
@@ -26,7 +23,6 @@ import {
 import { Camera3D, CameraView, ProjectionKind } from "../../src/void3d/camera";
 import { Follow, followedPlace } from "../../src/void3d/follower";
 import { LowResView } from "../../src/void3d/blit";
-import { makeScreenTriangle } from "../../src/void3d/screenFx";
 import {
 	ForwardRenderer, FORWARD_UNIFORM_LENGTH, drawDepthToScreen, drawToScreenScaled, prepareFrame,
 } from "../../src/void3d/forwardRenderer";
@@ -39,34 +35,6 @@ import { materialBlock } from "../harness/materialBlock";
 import { depthAsAsked } from "../harness/reverseDepth";
 import { voidRunConfigured } from "../harness/window";
 
-export struct LabelParams {
-	// x the depth, y the row of the band's middle in pixels.
-	labelAt: Vec4f;
-}
-
-export struct LabelBindings {
-	@binding(0) labelParams: LabelParams;
-}
-
-export function labelVs(input: FullscreenAttributes, b: LabelBindings): FullscreenVaryings {
-	return { clip: vec4f(input.position, b.labelParams.labelAt.x, 1.0) };
-}
-
-export struct LabelBandParams {
-	labelBand: Vec4f;
-}
-
-export struct LabelBandBindings {
-	@binding(1) labelBandParams: LabelBandParams;
-}
-
-export function labelFs(input: PostInput, b: LabelBandBindings): Vec4f {
-	if (abs(input.position.y - b.labelBandParams.labelBand.x) > 10.0) { discard(); }
-	return vec4f(1.0, 0.0, 1.0, 1.0);
-}
-
-shaderProgram(labelProgram, labelVs, labelFs);
-
 struct Stage {
 	name: string;
 	divisor: int32;
@@ -76,6 +44,7 @@ struct Stage {
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
+const LABEL_HEIGHT: float32 = 20.0;
 const SCREEN: LowResView = { width: WIDTH, height: HEIGHT, scale: 1, offsetX: 0.0, offsetY: 0.0 };
 const GREY: Vec4 = { x: 0.2, y: 0.2, z: 0.2, w: 1.0 };
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
@@ -94,7 +63,8 @@ const head: NodeId3D = addGroup(scene, scene.rootId(), Transform3D.identity());
 let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
-let triangle: uint32 = 0;
+const hud: Scene2D = Scene2D.create(rgba(0.0, 0.0, 0.0, 0.0));
+const label: NodeRef = hud.rect(WIDTH as float32, LABEL_HEIGHT, rgba(1.0, 0.0, 1.0, 1.0));
 let stage: int32 = 0;
 let frames: int32 = 0;
 
@@ -120,7 +90,8 @@ function init(): void {
 	if (voidCaptureBackend() == 0) { voidCaptureExit(3); }
 	if (voidCaptureEnvInt("VOID_SCREEN_DEPTH_UNASKED", 0) == 0) { setScreenDepth(true); }
 	gfxSetup();
-	triangle = makeScreenTriangle();
+	setup2d();
+	hud.add(label);
 	setAmbient(scene, vec3(0.6, 0.6, 0.6));
 	wall();
 }
@@ -133,21 +104,6 @@ function viewAt(width: int32, height: int32): CameraView {
 	const view = camera.resolve(width, height);
 	if (view.ok) { return view.value; }
 	unreachable;
-}
-
-function label(depth: float32, row: float32): void {
-	const state: RenderState =
-		RenderState.defaults().withCulling(Face.None).withDepth(false, Compare.LessEqual);
-	applyPipeline(pipelineFor(devicePipelines(), labelProgram, programLayout(labelProgram), false, state,
-		SWAPCHAIN_LAYOUT));
-	let bindings: Vec<uint32> = new Array(BINDING_LENGTH);
-	bindings[BINDING_VERTEX_BUFFER] = triangle;
-	applyBindings(bindings);
-	const at: Vec<float32> = [depth, 0.0, 0.0, 0.0];
-	const band: Vec<float32> = [row, 0.0, 0.0, 0.0];
-	applyUniforms(0, at);
-	applyUniforms(1, band);
-	draw(0, 3, 1);
 }
 
 function isLabel(x: float32): boolean {
@@ -166,11 +122,14 @@ function frame(): void {
 	const prepared = prepareFrame(forward, items, cameraValues, lights, width, height);
 	if (!prepared.ok) { fail(`the frame was refused: ${prepared.error.toString()}`); }
 	const place = scene.followedPlace(
-		head, viewAt(WIDTH, HEIGHT), SCREEN, 1.0, 0.0, 0.0, Follow.defaults());
+		head, viewAt(WIDTH, HEIGHT), SCREEN, 1.0, WIDTH as float32, LABEL_HEIGHT,
+		{ ...Follow.defaults(), alignX: 0.5, alignY: 0.5 });
+	label.setPosition(place.x, place.y).setDepth(place.depth);
+	hud.prepare(WIDTH as float32, HEIGHT as float32, 1.0);
 	beginScreenPass(GREY);
 	drawToScreenScaled(forward, WIDTH, HEIGHT, FilterMode.Nearest);
 	const held: boolean = !off && drawDepthToScreen(forward, WIDTH, HEIGHT);
-	label(place.depth, place.y);
+	hud.drawScreen();
 	endPass();
 	commit();
 	if (voidCaptureGrab(0) == 0) { fail("readback failed"); }

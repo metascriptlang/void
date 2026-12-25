@@ -2,7 +2,10 @@
 // whether it shows. The caller moves its own node there each frame, after the scene and the camera:
 //
 //     const at = scene.followedPlace(head, view, blit, dpiScale(), 80.0, 12.0, follow);
-//     name.setVisible(at.shown).setPosition(at.x, at.y);
+//     name.setVisible(at.shown).setPosition(at.x, at.y).setDepth(at.depth);
+//
+// setDepth cuts it pixel by pixel where the scene is nearer, once drawDepthToScreen has put the
+// scene's depth in the screen pass; `hideBehind` hides it whole, on a screen with no depth buffer.
 
 import { Vec3, vec3 } from "../math/math3d";
 import { LowResView } from "./blit";
@@ -25,7 +28,6 @@ export struct Follow {
 	followVisibility: boolean;
 	// Hidden while a mesh that writes depth and is no part of the object covers the point,
 	// `depthBias` world units nearer or more.
-	// PENDING3D: follower-hides-whole
 	hideBehind: boolean;
 	// Also how much nearer the point is taken to be where the near and far planes hide it.
 	depthBias: float32;
@@ -36,8 +38,7 @@ export struct FollowedPlace {
 	x: float32;
 	y: float32;
 	shown: boolean;
-	// The point's place in the depth buffer, `depthBias` nearer: a node drawn at it after
-	// drawDepthToScreen is cut pixel by pixel where the scene is nearer.
+	// The point's place in the screen's depth buffer, `depthBias` nearer, for the node's setDepth.
 	depth: float32;
 }
 
