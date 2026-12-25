@@ -832,9 +832,9 @@ Not covered:
   against another Linux baseline.
 - **Web run:** the driver ran both backends in Chrome on 2026-10-25, 5 pairs each. Every counter row
   matches across sides, and every `present.ms` and `firstPaint.ms` row is 0 on both, because
-  `performance.now()` returns 0 in an `--os=emcc` build (`~/metascript/.inbox/compiler/2026-10-21-emcc-clocks-return-zero.md`).
-  The web timing rows are parked here until that card lands; then rerun `run` with no rebuild of
-  the driver, after rebuilding both sides' wasm with the fixed `msc`. WebGPU with no adapter yields
+  `performance.now()` returned 0 in an `--os=emcc` build of that day. It runs since msc e1ec9a8945a
+  at the latest (a loop timed at 38 ms under node, 2026-12-25); `run` has not been repeated since, so
+  no web timing is recorded. WebGPU with no adapter yields
   no rows and the pair is `BROKEN`.
 - **Metal:** another machine and another GO.
 - **Particles and module scenes:** `benchParticles.ms` is on main's tip only, and TextEmoji,
