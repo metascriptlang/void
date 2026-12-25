@@ -132,7 +132,7 @@ Where they disagree: Godot and Babylon free a decoded image with its last holder
 
 ## Ceilings
 
-- A page sees an edited `asset()` file only while the packaging step stays: build with `VOID_WEB_MSCFLAGS=-d:voidLiveAssets sh scripts/build-web.sh`, then run `out/release/shipAssets out/release/gl/inputs.d out/release/gl/<program>.js web/gl --watch`. It asks the server for each file's version four times a second.
+- A page sees an edited `asset()` file only while the packaging step stays: build with `VOID_WEB_MSCFLAGS=-d:voidLiveAssets sh scripts/build-web.sh`, then run `built=out/release/gl/<program>; $built/shipAssets $built/inputs.d $built/<program>.js web/gl --watch`. It asks the server for each file's version four times a second.
 - Fonts and native http(s) files do not reload, a picture inside a .glb shows once the app builds the document again, and tiles cut from an image that changed size stay as they were.
 - In a browser a document or a picture is decoded on the frame, and the console says so once for each, when no Worker starts (its policy needs `worker-src 'self'`, with `blob:` when the assets come from another server) or when the page was not packaged. A page built without `build-web.sh` or `shippedProgram` runs `shipAssets <depfile> <program>.js <out> --msc=<path>` on its build. A `--target=js` page always decodes on the frame, since `asset` cannot package one.
 - The file a Worker decodes is copied for it on the frame, because the images inside are read from the page's own copy, and what it answers is copied into the program's memory there.

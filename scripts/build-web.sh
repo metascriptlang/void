@@ -94,11 +94,12 @@ buildJs() {
 }
 
 PRELOAD="${VOID_WEB_PRELOAD---preload-file assets/test.png}"
-SHIP="out/release/shipAssets"
-case " $BACKENDS " in *" wgpu "*|*" gl "*)
-	"$MSC" build src/loader/shipAssets.ms --release --output="$SHIP" >"$LOG_DIR/void_web_ship.log" 2>&1 \
-		|| { echo "shipAssets FAILED — see $LOG_DIR/void_web_ship.log"; exit 1; } ;;
-esac
+SHIP=
+for backend in $BACKENDS; do
+	case "$backend" in wgpu|gl) SHIP="out/release/$backend/$NAME/shipAssets" ;; esac
+done
+[ -z "$SHIP" ] || "$MSC" build src/loader/shipAssets.ms --release --cache-dir="$SHIP.cache" --output="$SHIP" >"$LOG_DIR/void_web_ship.log" 2>&1 \
+	|| { echo "shipAssets FAILED — see $LOG_DIR/void_web_ship.log"; exit 1; }
 for backend in $BACKENDS; do
 	case "$backend" in wgpu|gl|js-wgpu|js-gl) ;; *) echo "no web backend named $backend"; exit 1 ;; esac
 done

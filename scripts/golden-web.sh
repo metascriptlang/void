@@ -90,7 +90,7 @@ if [ "$COMPARE_ONLY" = 0 ]; then
 fi
 
 rm -f "$COMPARE"
-"$MSC" build tests/golden/compare.ms --output="$COMPARE" > out/golden-web-$CAPTURED-compare-build.log 2>&1 \
+"$MSC" build tests/golden/compare.ms --cache-dir="$OUT/compare" --output="$COMPARE" > out/golden-web-$CAPTURED-compare-build.log 2>&1 \
 	|| { echo "FAIL the comparator does not build — see out/golden-web-$CAPTURED-compare-build.log"; exit 1; }
 export VOID_SCENES="$filters"
 if [ "$JS" = 1 ]; then
