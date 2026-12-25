@@ -21,14 +21,17 @@ import { runPin, PinRun } from "./batcherPortScript";
 // buffer in use, one more upload in a frame that sends meshes, fewer bytes, every draw as before.
 // The pixels of frames 0-5, 18 and 19 were recorded again when a gradient's colour dither went from
 // 2/255 to GPUI's scale of 0.5/255: only the gradient rect moved, by at most 2 levels.
+// The stats and pixels of the same frames were recorded again when a circle began to keep its
+// chords a tenth of a pixel from the arc: the 4 px circle has 16 in place of 10, 600 more bytes in
+// the same upload, and no pixel moved outside it.
 const STATS_PINS: uint32[] = [
-	1933730522, 2999642164, 49254096, 106465153, 4059657158, 964156032, 1072263871,
+	2073781906, 2999642164, 1654693040, 1301248873, 1847987022, 2662049080, 1072263871,
 	1072263871, 2903366350, 3713316303, 3778149179, 526725375, 314100470, 526725375,
-	443577990, 634694152, 1109518001, 2509452984, 3151629285, 1310903239, 1072263871,
+	443577990, 634694152, 1109518001, 2509452984, 3807447829, 1310903239, 1072263871,
 ];
 const PIXEL_PINS: uint32[] = [
-	749588820, 749588820, 2202444420, 1953903628, 2113504563, 2202444420, 1077462645, 414271032,
-	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2202444420, 2202444420, 1077462645,
+	1661379100, 1661379100, 2203209868, 150134080, 1323328803, 2203209868, 1077462645, 414271032,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2203209868, 2203209868, 1077462645,
 ];
 
 let cached: PinRun | null = null;
