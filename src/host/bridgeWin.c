@@ -6,6 +6,7 @@
 #include <dxgi1_5.h>
 #include <dwmapi.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 #include "backend.h"
@@ -239,6 +240,8 @@ static void deviceRemoved(const char *what, HRESULT hr) {
 		voidFail("%s failed: 0x%08lx, the device was removed for 0x%08lx and host views cannot rebuild their swap chains",
 			what, (unsigned long)hr, (unsigned long)reason);
 	}
+	fprintf(stderr, "void: %s failed: 0x%08lx, the device was removed for 0x%08lx; making it again, and what only the GPU held starts empty\n",
+		what, (unsigned long)hr, (unsigned long)reason);
 	closeWindowSurface();
 	voidLoseContext();
 }
