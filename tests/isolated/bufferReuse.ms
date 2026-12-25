@@ -1,8 +1,8 @@
 // Run in a process of its own (tests/isolated): it sets the door's device up.
 //
 // Metal: a list written whole again goes into the buffer it stands in once the GPU is done with
-// every frame that read it, and into a second one while a frame still does, whose pixels keep what
-// the list held.
+// every frame that read it, the one right after a part of it was sent too, and into a second one while
+// a frame still does, whose pixels keep what the list held.
 
 when (macos && !voidDummy && !voidGlCore && !voidVulkan) {
 	import { doorReadTexture, doorSubmitFrame } from "../../src/gpu/doorGpu";
@@ -15,12 +15,15 @@ when (macos && !voidDummy && !voidGlCore && !voidVulkan) {
 	import { LIST_UI, listAt } from "../../src/void2d/batcher/lists";
 	import { bufferRecords } from "../../src/webgpu/pool";
 	import { NO_BUFFER, buffers } from "../../src/webgpu/metal/buffer";
+	import { mtlWaitFrame } from "../../src/webgpu/metal/metal.h";
+	import { currentFrame } from "../../src/webgpu/validate";
 	import { closeTestDevice, openTestDevice } from "../../src/test/drawHelpers";
 
 	const SIDE: int32 = 2048;
 	const LAYERS: int32 = 600;
 	const RED: Color = rgba(1.0, 0.0, 0.0, 0.5);
 	const BLUE: Color = rgba(0.0, 0.0, 1.0, 0.5);
+	const GREEN: Color = rgba(0.0, 1.0, 0.0, 0.5);
 
 	function layers(s: Scene2D, ink: Color): NodeRef[] {
 		const out: NodeRef[] = [];
@@ -64,12 +67,19 @@ when (macos && !voidDummy && !voidGlCore && !voidVulkan) {
 		draw(s, first);
 		assert corner(first) == 0xFF00;
 		assert copies(s) == 1;
+		nodes[0].setColor(GREEN);
+		draw(s, first);
+		mtlWaitFrame(currentFrame() - 1);
 		for (const n of nodes) { n.setColor(RED); }
 		draw(s, first);
+		assert corner(first) == 0xFF;
+		assert copies(s) == 1;
 		for (const n of nodes) { n.setColor(BLUE); }
+		draw(s, first);
+		for (const n of nodes) { n.setColor(RED); }
 		draw(s, second);
 		assert copies(s) == 2;
-		assert corner(first) == 0xFF && corner(second) == 0xFF00;
+		assert corner(first) == 0xFF00 && corner(second) == 0xFF;
 		s.close();
 	}
 }
