@@ -761,7 +761,6 @@ const DEVICE_TESTS: string[][] =
 				["doorUniformCheck", ""],
 				["doorStencilCheck", ""],
 				["pipelinePrewarmCheck", ""],
-				["shaderBytecodeRefusalCheck", ""],
 				["webgpuGlCheck", "-d:voidGlCore"],
 				["depthClampGlCheck", "-d:voidGlCore"],
 				["wireframeGlCheck", "-d:voidGlCore"],
@@ -775,7 +774,10 @@ export const devices = step({
 	description: "each backend of this system on its own device, no test skipped",
 	inputs:
 		DEVICE_TESTS.length > 0
-			? DEVICE_TESTS.map((row: string[]): BuildNode => onDevice(row[0], row[1]))
+			? [
+					...DEVICE_TESTS.map((row: string[]): BuildNode => onDevice(row[0], row[1])),
+					...(hostOs == "windows" ? [stopsAnswers(), ...stopsOf("tests/aborts/d3d12/*.ms")] : []),
+				]
 			: [fail(`devices names no backend test for ${hostOs}: run it on Windows and on a Mac`)],
 });
 

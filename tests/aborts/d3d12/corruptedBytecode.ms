@@ -1,7 +1,9 @@
-import { Vec2f, Vec4f, builtin, vec4f } from "../shader/std";
-import { shaderModule } from "../shader/program";
-import "../webgpu/device.ms";
-import { openTestDevice } from "./testDevice.ms";
+// expect: ID3D12Device::CreateGraphicsPipelineState returned HRESULT
+// expect: for pipeline 'garbage' built from module 'garbage'
+import { Vec2f, Vec4f, builtin, vec4f } from "../../../src/shader/std";
+import { shaderModule } from "../../../src/shader/program";
+import "../../../src/webgpu/device.ms";
+import { openTestDevice } from "../../../src/test/testDevice.ms";
 
 struct PointInput {
 	position: Vec2f;

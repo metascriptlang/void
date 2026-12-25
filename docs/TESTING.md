@@ -385,8 +385,8 @@ What the parts of `gate2d` hold:
   with the D3D12 debug layer, which needs the Graphics Tools optional feature (`d3d12SDKLayers.dll`;
   without it `requestDevice` stops and names it, and `-d:voidD3d12NoDebugLayer` runs the same pins
   without validation), GL core and Vulkan on the system device; `webgpuD3d12Check` makes a swapchain, so it
-  needs the console session. On a Mac Metal. Linux has none and
-  fails by name.
+  needs the console session; `tests/aborts/d3d12` holds what only that device refuses, judged by its
+  `// expect` lines. On a Mac Metal. Linux has none and fails by name.
 - `stops2d` and `refusals`: each `// expect` line of `tests/aborts/cases` stops the program with that
   message, and each file of `tests/refusals` is refused at the line, column and message it names.
 - `pictures`: the committed goldens against true coverage, Pillow's strokes and their own invariants, with
