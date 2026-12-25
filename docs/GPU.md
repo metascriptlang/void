@@ -156,6 +156,7 @@ sokol's WebGPU backend does for it:
   pipeline has no colour target (`:19608-19613`), and Void did until 2026-12-25, so in a browser with
   WebGPU a cut-out card cast its whole quad. Bevy keeps it for a material that may discard
   (`bevy_pbr/src/prepass/mod.rs:626` @451aa55b1). The pin is `tests/integration/pbrEffects.ms` on WebGPU.
+  What the stage costs a solid caster, which discards nothing, is not measured on any backend.
 - **Frame statistics** (draws, pipelines, passes, uploaded bytes) are counted through a frame and
   handed over at commit, sokol's `prev_frame` (`_sg_update_stats`); `src/void2d/frameClock.ms`
   reads them through `doorFrameStat`.

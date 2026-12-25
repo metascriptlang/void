@@ -502,6 +502,11 @@ returned it black (`~/metascript/.inbox/void/2026-10-20-webgpu-coverage-gap.md`)
 WebGPU (37.7%); a WebGPU build that sets up gfx and never draws FAILs with "presented 0 frames in 30 s, with a WebGPU
 adapter"; the WebGPU campfire presents with 91.0% off the clear colour.
 
+**A translucent frame cannot be judged on WebGPU yet.** The capture library reads a WebGPU canvas through a 2D canvas's
+`getImageData` (`tests/capture/capture.c`), which divides each colour by its alpha: `forwardOutline`, whose lines are
+premultiplied, reads 255,128,0 at alpha 12 and fails there, with the picture right (2026-12-25). So it is a WebGL2 row of
+`scripts/web3d.sh` and no WebGPU one.
+
 **The design: one golden set, authored on D3D11; five backends compared against it.** Not five golden sets — five golden sets would record five different renderers and prove exactly nothing. The output is a per-backend conformance report: scenes identical, scenes within a stated bound, scenes failing, and a pass rate. That report *is* guardrail 9, and it belongs in VOID2D.md as a number that moves per phase.
 
 What each readback costs:
