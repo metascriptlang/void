@@ -40,6 +40,7 @@ import {
 	mtlSetScissorRect,
 	mtlSetStencilReference,
 	mtlSetViewport,
+	mtlTakeTurn,
 } from "./metal.h";
 
 let passShowsScreen = false;
@@ -61,6 +62,7 @@ export function beginRenderPass(
 		attachDepth(descriptor.depthStencilAttachment);
 	}
 	attachQueries(descriptor);
+	if (passShowsScreen) { mtlTakeTurn(commandBuffer); }
 	openRenderEncoder(descriptor.label);
 	mtlSetViewport(encoder, 0.0, 0.0, extent.width, extent.height, 0.0, 1.0);
 	bound.appliedPipeline = 0;

@@ -30,6 +30,7 @@ void *mtlCommandBufferNative(MtlCommandBuffer commandBuffer);
 void mtlFrameSemaphoreCreate(int32_t framesInFlight);
 void mtlFrameSemaphoreWaitAll(void);
 MtlCommandBuffer mtlBeginCommandBuffer(MtlQueue queue);
+void mtlTakeTurn(MtlCommandBuffer commandBuffer);
 MtlCommandBuffer mtlBeginUploadCommandBuffer(MtlQueue queue);
 void mtlCommit(MtlCommandBuffer commandBuffer);
 void mtlCommitFrame(MtlCommandBuffer commandBuffer, int64_t frame);

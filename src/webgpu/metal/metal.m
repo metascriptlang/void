@@ -24,6 +24,9 @@ static NSMutableArray *s_keepAlive;
 static id<MTLCommandBuffer> s_submitted[SUBMITTED_RING];
 static int64_t s_submittedFrame[SUBMITTED_RING] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 static int64_t s_waitedFrame = -1;
+static id<MTLSharedEvent> s_turns;
+static uint64_t s_turn;
+static bool s_turnTaken;
 
 // A command buffer made with unretained references does not keep what it reads alive, so a released
 // object waits here with the serial of the last frame begun until that frame is known complete
@@ -101,7 +104,13 @@ int32_t mtlSupportsSampleCount(MtlDevice device, int32_t count) {
 	return [(id<MTLDevice>)device supportsTextureSampleCount:(NSUInteger)count] ? 1 : 0;
 }
 
-MtlQueue mtlNewCommandQueue(MtlDevice device) { return (MtlQueue)[(id<MTLDevice>)device newCommandQueue]; }
+MtlQueue mtlNewCommandQueue(MtlDevice device) {
+	[s_turns release];
+	s_turns = [(id<MTLDevice>)device newSharedEvent];
+	s_turn = 0;
+	s_turnTaken = false;
+	return (MtlQueue)[(id<MTLDevice>)device newCommandQueue];
+}
 void mtlReleaseQueue(MtlQueue queue) { [(id<MTLCommandQueue>)queue release]; }
 MtlTexture mtlTextureFrom(void *native) { return (MtlTexture)native; }
 void *mtlTextureNative(MtlTexture texture) { return texture; }
@@ -138,6 +147,20 @@ MtlCommandBuffer mtlBeginCommandBuffer(MtlQueue queue) {
 	}
 }
 
+// Wait before a pass into a drawable for the last frame that had one: overlapping, they reach the
+// screen in bursts with holes of 50 ms. Keep offscreen passes out of it, whose frames would take up
+// to 1.36x as long (docs/GPU.md "Metal").
+void mtlTakeTurn(MtlCommandBuffer commandBuffer) {
+	if (s_turnTaken) return;
+	s_turnTaken = true;
+	id<MTLSharedEvent> turns = s_turns;
+	[(id<MTLCommandBuffer>)commandBuffer encodeWaitForEvent:turns value:s_turn];
+	const uint64_t turn = ++s_turn;
+	[(id<MTLCommandBuffer>)commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> done) {
+		if (done.status == MTLCommandBufferStatusError) turns.signaledValue = turn;
+	}];
+}
+
 MtlCommandBuffer mtlBeginUploadCommandBuffer(MtlQueue queue) {
 	@autoreleasepool {
 		return (MtlCommandBuffer)[[(id<MTLCommandQueue>)queue commandBuffer] retain];
@@ -157,6 +180,8 @@ void mtlCommitFrame(MtlCommandBuffer commandBuffer, int64_t frame) {
 			[kept release];
 		}];
 	}
+	if (s_turnTaken) [(id<MTLCommandBuffer>)commandBuffer encodeSignalEvent:s_turns value:s_turn];
+	s_turnTaken = false;
 	mtlCommit(commandBuffer);
 }
 
