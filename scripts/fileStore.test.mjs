@@ -15,7 +15,7 @@ const DAY_S = 86400;
 const RETRY_WAITS_MS = 3500;
 
 before(async () => {
-	await run(process.env.MSC ?? "msc", ["build", "tests/js/fileStore.ms", `--output=${native}`]);
+	await run(process.env.MSC ?? "msc", ["build", "tests/js/fileStore.ms", `--output=${native}`, "--cache-dir=out/test/fileStore"]);
 });
 
 // A server whose files are `<name>-<version>`, with an ETag of the version.

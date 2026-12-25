@@ -14,6 +14,7 @@ const run = promisify(execFile);
 const png = readFileSync("tests/fixtures/png/alpha2x2.png");
 const script = "out/test/fileLoad.js";
 const native = "out/test/fileLoad.exe";
+const cache = "--cache-dir=out/test/fileLoad";
 const half = Buffer.concat(Array(50).fill(randomBytes(1000)));
 let packed = [];
 
@@ -37,8 +38,8 @@ const crossOrigin = "data:text/javascript," + encodeURIComponent(
 before(async () => {
 	packed = await gzipHalves();
 	const msc = process.env.MSC ?? "msc";
-	await run(msc, ["build", "--target=js", "tests/js/fileLoad.ms", `--output=${script}`]);
-	await run(msc, ["build", "tests/js/fileLoad.ms", `--output=${native}`]);
+	await run(msc, ["build", "--target=js", "tests/js/fileLoad.ms", `--output=${script}`, cache]);
+	await run(msc, ["build", "tests/js/fileLoad.ms", `--output=${native}`, cache]);
 });
 
 // What the program printed, and what the server saw of it.

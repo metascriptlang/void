@@ -488,6 +488,17 @@ export const contracts = step({
 	],
 });
 
+export const loader = step({
+	description: "what a native and a JavaScript program ask of a server, and what stays on disk",
+	inputs: ["fileLoad", "fileStore"].map(
+		(name: string): BuildNode =>
+			command(["node", "--test", path(`scripts/${name}.test.mjs`)], `${name} against a local server`, [
+				path("scripts"),
+				...evidence,
+			]),
+	),
+});
+
 const display = hostOs == "windows" ? [windowsConsole()] : [];
 const xvfb = hostOs == "linux" ? findProgram(["xvfb-run"]) : "";
 const screen: Screen = { xvfb, needs: display };
@@ -1106,6 +1117,16 @@ function webChecks(): BuildNode[] {
 		inputs,
 	);
 	store.deps.push(built);
+	const packaging = command(
+		["node", "--test", path("scripts/asset.test.mjs")],
+		"the files asset() names ship beside a native, a wasm and a JavaScript program",
+		inputs,
+	);
+	const setup = command(
+		["sh", path("scripts/buildWeb.test.sh")],
+		"build-web.sh asks for emscripten only where wasm is built, and for its pinned version",
+		inputs,
+	);
 	const driver = command(
 		["node", "--test", path("scripts/devtools.test.mjs")],
 		"each page check drives a browser of its own and ends when that browser does",
@@ -1113,6 +1134,8 @@ function webChecks(): BuildNode[] {
 	);
 	return [
 		driver,
+		packaging,
+		setup,
 		...browserGoldens(inputs),
 		demoFor("js-wgpu js-gl", "in JavaScript"),
 		...pages,
@@ -1169,6 +1192,7 @@ const gateChecks = [
 	raiser,
 	isolated,
 	contracts,
+	loader,
 ];
 const cachesRemovedOnceGreen = removeDirTree(path("out/gate-cache"));
 for (const check of gateChecks) {
