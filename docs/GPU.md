@@ -246,8 +246,9 @@ exit 127 with no message). The pattern: a `.h` with opaque typedefs and plain pr
   120 Hz display (m1m, 2026-12-25), the gaps between shown frames at half, 90% and 99%: 8.3, 50 and 63 to
   75 ms overlapping, 20.8, 29 and 33 in turn; nothing changes while the GPU has time to spare. Passes into
   textures do not wait: with the GPU full, frames in turn take 1.08x as long on pixels alone and 1.36x on
-  3M small triangles under 60 layers. A command buffer that errors never signals, so its completion handler
-  does, and the next frame runs.
+  3M small triangles under 60 layers. void3d draws its scene into a texture and only the copy waits:
+  100k lights take 10.7 to 11.0 ms a frame in turn and 10.9 to 11.4 without (m1m, 2026-12-25). A command
+  buffer that errors never signals, so its completion handler does, and the next frame runs.
 - **Command buffers retain their references** (`[queue commandBuffer]`, where sokol takes
   `commandBufferWithUnretainedReferences`), so `destroy*` releases the object at once and needs
   no deferred-release queue keyed on the frame.
