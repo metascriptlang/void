@@ -1,5 +1,5 @@
 import { add, paint } from "../void2d/scene";
-import { Scene2D, NodeRef } from "../void2d/node";
+import { Scene2D, NodeRef, setColorAdd } from "../void2d/node";
 import { frameEnd } from "../void2d/draw";
 import { spriteInstanceCount, spriteInstanceField } from "../void2d/displayList";
 import { REC_SPRITE_FLOATS } from "../void2d/instanceLayout";
@@ -48,6 +48,20 @@ test "sprites that only moved are rewritten in place, even on a mostly dirty fra
 	const moved = frame(s);
 	assert s.patches == patches + 1;
 	assert s.retiled == COUNT && s.repainted == 0;
+	assert identical(moved, fullFrame(s));
+}
+
+test "a plain sprite that only moved is rewritten in place beside sprites under a colour effect" {
+	const [s, nodes] = build();
+	for (let k: int32 = 0; k < COUNT; k++) {
+		if (k % 3 != 0) { nodes[k].setColorAdd(rgba((k % 3) as float32 * 0.25, 0.0, 0.0, 0.0)); }
+	}
+	frame(s);
+	for (let k: int32 = 0; k < COUNT; k++) {
+		nodes[k].setPosition((k % 40) as float32 * 9.0 + 1.5, (k / 40) as float32 * 9.0 + 2.5);
+	}
+	const moved = frame(s);
+	assert s.retiled == (COUNT + 2) / 3 && s.repainted == COUNT - (COUNT + 2) / 3;
 	assert identical(moved, fullFrame(s));
 }
 

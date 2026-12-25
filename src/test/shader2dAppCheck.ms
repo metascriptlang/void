@@ -11,7 +11,7 @@ import {
 	CMD_SHADER, CMD_SHADER_BLOCK, CMD_BREAK, CMD_VERTEX_COUNT, COMMAND_FLOATS, NO_SHADER,
 	CMD_INSTANCE_COUNT, CMD_KIND, CMD_EFFECT, CommandKind, EFFECT_FLOATS, NO_EFFECT, effectField,
 	useDefaultContext, AppTexture, shaderRowView, shaderRowSampler,
-	SHADER_BLOCK_FLOATS,
+	SHADER_BLOCK_FLOATS, spriteInstanceCount, spriteInstanceField,
 } from "../void2d/displayList";
 import { writeAppTextures, void2dSetup, void2dWhiteView } from "../void2d/batcher";
 import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
@@ -22,7 +22,10 @@ import {
 import { NodeRef, Scene2D, setColorAdd, shaderFilter, shaderTexturesAt } from "../void2d/node";
 import { add, paint } from "../void2d/scene";
 import { sync, draw } from "../void2d/render";
-import { Color, Filter, TextureSource, WHITE_SOURCE, FilterKind, identity2d, rgba, vec2 } from "../void2d/types";
+import {
+	Color, Filter, TextureSource, WHITE_SOURCE, FilterKind, identity2d, rgba, vec2, whiteTile,
+} from "../void2d/types";
+import { REC_SPRITE_FLOATS } from "../void2d/instanceLayout";
 import { BlendMode } from "../gpu/state";
 import { Texture } from "../gpu/texture";
 import { uniformSize, writeUniform } from "../shader/uniform";
@@ -279,9 +282,9 @@ struct Frame {
 	draws: int32;
 }
 
-// Every command with the block and effect floats its row holds in place of the row's index, so
-// a frame patched in place and a frame recorded whole compare by what each draw reads. The
-// default context is current again after it, as begin2d leaves it.
+// Every sprite, and every command with the block and effect floats its row holds in place of the
+// row's index, so a frame patched in place and a frame recorded whole compare by what each draw
+// reads. The default context is current again after it, as begin2d leaves it.
 function readFrame(s: Scene2D): Frame {
 	s.paint(100.0, 20.0, 1.0);
 	const out: float32[] = [];
@@ -301,6 +304,11 @@ function readFrame(s: Scene2D): Frame {
 		const effect: int32 = commandField(i, CMD_EFFECT) as int32;
 		if (effect == NO_EFFECT) { continue; }
 		for (let k: int32 = 0; k < EFFECT_FLOATS; k++) { out.push(effectField(effect, k)); }
+	}
+	for (let i: int32 = 0; i < spriteInstanceCount(); i++) {
+		for (let f: int32 = 0; f < REC_SPRITE_FLOATS; f++) {
+			out.push(spriteInstanceField(i, f) as float32);
+		}
 	}
 	const draws: int32 = drawCommandCount();
 	frameEnd();
@@ -388,6 +396,26 @@ test "a node sharing its rows is still repainted in place when they keep their f
 	const patched: Frame = readFrame(s);
 	assert s.patches == patches + 1;
 	assert sameFloats(patched, recordedWhole(s)) && patched.draws == 1;
+}
+
+test "sprites under app shaders that only moved are rewritten in place" {
+	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const birds: NodeRef[] = [];
+	for (let k: int32 = 0; k < 6; k++) {
+		birds.push(s.add(s.sprite(whiteTile(8.0, 8.0)).at(k as float32 * 9.0, 1.0)));
+	}
+	birds[0].setShader(appTint, tintBlock(1.0, 0.5));
+	birds[1].setShader(appTint, tintBlock(1.0, 0.5));
+	birds[2].setShader(appTint, tintBlock(0.5, 0.5));
+	birds[3].setShader(appInvert, []);
+	birds[4].setShader(appInvert, []).setColorAdd(rgba(0.25, 0.0, 0.0, 0.0));
+	readFrame(s);
+	for (let k: int32 = 0; k < 6; k++) { birds[k].setPosition(k as float32 * 9.0 + 1.5, 4.5); }
+	const moved: Frame = readFrame(s);
+	assert s.retiled == 5 && s.repainted == 1;
+	assert sameFloats(moved, recordedWhole(s));
+	birds[1].setPosition(2.0, 3.0).setShader(appTint, tintBlock(0.0, 0.5));
+	assert sameFloats(readFrame(s), recordedWhole(s));
 }
 
 function maskTextures(low: uint32, high: uint32, sampler: int32): AppTexture[] {
