@@ -2,7 +2,7 @@ import { refinePicture } from "../picture";
 import { Scene2D, DrawKind, Changed, NO_SLOT } from "../node";
 import {
 	PaintIndex, PaintState, paintStateOf, paintStartOf, paintEndOf, saveRange, noteRange,
-	limitWrites, unlimitWrites, NO_EFFECT, NO_SHADER, NO_MASK, NO_SCOPE, writesRefused,
+	limitWrites, unlimitWrites, NO_MASK, NO_SCOPE, writesRefused,
 	beginSegments, endSegments,
 } from "../displayList";
 import { rewriteSprite, paintIndex, resumePaint } from "../draw";
@@ -35,9 +35,10 @@ function queueRetile(s: Scene2D, i: int32): void {
 	s.retile.push(i);
 }
 
-// A plain sprite whose only change is where it sits: its record is one sprite instance and
-// nothing else, outside every clip and scope, and it stays on screen. Anything else goes through
-// drawOwn, which also decides what a sprite that leaves or enters the cull rect records.
+// A sprite whose only change is where it sits: it drew one sprite instance, outside every clip and
+// scope, and it stays on screen. The commands and shader blocks beside it hold nothing of its place.
+// Anything else goes through drawOwn, which also decides what a sprite that leaves or enters the
+// cull rect records.
 function restampable(s: Scene2D, i: int32, vw: float32, vh: float32): boolean {
 	if (s.kinds[i] !== DrawKind.Sprite || rowUnseen(s, i, s.alphas[i])) { return false; }
 	const bits: BitSet<Changed> = s.changed[i];
@@ -49,9 +50,7 @@ function restampable(s: Scene2D, i: int32, vw: float32, vh: float32): boolean {
 	const start: PaintIndex = paintStartOf(i);
 	const end: PaintIndex = paintEndOf(i);
 	if (end.spriteInstances - start.spriteInstances != 1 || end.vertices != start.vertices ||
-		end.uiInstances != start.uiInstances || end.effects != start.effects ||
-		start.effect != NO_EFFECT || end.effect != NO_EFFECT || start.mask != NO_MASK ||
-		end.blocks != start.blocks || start.shader != NO_SHADER || end.shader != NO_SHADER ||
+		end.uiInstances != start.uiInstances || start.mask != NO_MASK ||
 		(start.scope != NO_SCOPE && start.scope != s.view.context.cameraScope)) { return false; }
 	const world: Transform2D = s.worlds[i];
 	const lb: Bounds2D = localBounds(s, i, false);
