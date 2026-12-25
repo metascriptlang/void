@@ -4,13 +4,16 @@ import { holdBytes } from "./files";
 // The default font is a file the loader reads, never bytes in the program (ledger default-font.md).
 when (!voidNoDefaultFont) {
 	import { asset } from "../../loader/asset";
-	import { FileEntry, loadFile, releaseFile } from "../../loader/file";
+	import { FileEntry, releaseFile } from "../../loader/file";
 	import { LoadState } from "../../loader/load";
 
 	when (emcc) {
 		import { holdFirstFrame } from "../../host/gpu";
-	} else when (!js) {
-		import { finishLoad } from "../../loader/file";
+	}
+	when (emcc || js) {
+		import { loadFile } from "../../loader/file";
+	} else {
+		import { loadFileNow } from "../../loader/file";
 	}
 
 	when (js) {
@@ -26,11 +29,15 @@ export const DEFAULT_PATH: string = "void:default-font";
 when (!voidNoDefaultFont) {
 	let defaultEntry: FileEntry | null = null;
 
+	function openDefault(): FileEntry {
+		when (emcc || js) { return loadFile(DEFAULT_URL); } else { return loadFileNow(DEFAULT_URL); }
+	}
+
 	// Loaded until its bytes are held under DEFAULT_PATH; asked for after that, it would load again.
 	function defaultFontEntry(): FileEntry {
 		const known = defaultEntry;
 		if (known !== null) { return known; }
-		const entry = loadFile(DEFAULT_URL);
+		const entry = openDefault();
 		defaultEntry = entry;
 		when (js) { const _arriving = resolveAgainOnceLoaded(entry); }
 		return entry;
@@ -45,14 +52,12 @@ when (!voidNoDefaultFont) {
 }
 
 // Whether the default font's bytes are held under DEFAULT_PATH: the app's own (defaultFontBytes),
-// else those of DEFAULT_URL once its file arrived. Natively a load still pending is waited for
-// here, as Godot's load_threaded_get waits when asked early
-// (doc/classes/ResourceLoader.xml:122-131).
+// else those of DEFAULT_URL once its file arrived. Natively the file is read here, as Godot's
+// load_threaded_get waits when asked early (doc/classes/ResourceLoader.xml:122-131).
 export function defaultBytesHeld(): boolean {
 	if (fontBytesFind(DEFAULT_PATH) >= 0) { return true; }
 	when (!voidNoDefaultFont) {
 		const entry = defaultFontEntry();
-		when (!emcc && !js) { const _settled = finishLoad(entry); }
 		if (entry.loadState() != LoadState.Ready) { return false; }
 		const held = holdBytes(DEFAULT_PATH, entry.bytes());
 		if (!held.ok) {
