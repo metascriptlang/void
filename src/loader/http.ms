@@ -16,6 +16,7 @@ export interface HttpFilesOptions {
 }
 
 when (!emcc && !js) {
+	import { Atomic } from "std/atomic";
 	import { Buffer } from "std/core/buffer";
 	import { FetchOptions, HttpErrorKind, HttpHeaders, createHeaders, fetchSync, getHeader, setHeader } from "std/core/fetch";
 	import {
@@ -41,6 +42,15 @@ when (!emcc && !js) {
 	const PART = ".part";
 	const PART_LEFT_BEHIND_S: float64 = 86400.0;
 	const NOT_COUNTED: int64 = -1;
+	const NO_SLOT: int32 = -1;
+
+	struct Arriving { millionths: Atomic<int32>; }
+
+	// One for each request in flight, written by the thread that reads it (Godot's HTTPRequest shares
+	// `downloaded` the same way, http_request.h:94 @e7cfa294).
+	let arriving: Arriving[PREFETCH_IN_FLIGHT];
+	const freeSlots: int32[] = [];
+	for (let slot: int32 = 0; slot < PREFETCH_IN_FLIGHT; slot++) { freeSlots.push(slot); }
 
 	function answered(status: int32, error: string, bytes: Buffer, added: int64 = 0): Answer {
 		return { status: status, unanswered: false, error: error, bytes: bytes, added: added };
@@ -64,7 +74,9 @@ when (!emcc && !js) {
 	// With `revalidate`, asks whether the copy the note describes is still current; a copy without a note
 	// is asked for whole. std would hand the app's headers to whatever host a redirect names
 	// (.inbox/compiler/2026-12-22-fetch-sends-authorization-*), so a request with any follows none.
-	function requestOf(request: RequestLines, kept: string, revalidate: boolean): FetchOptions {
+	function requestOf(
+		request: RequestLines, kept: string, revalidate: boolean, slot: int32,
+	): FetchOptions {
 		const headers = createHeaders();
 		for (const line of request.headers.split("\n")) {
 			const colon = line.indexOf(":") as int32;
@@ -76,7 +88,18 @@ when (!emcc && !js) {
 			if (lines.length > 0 && lines[0] != "") { setHeader(headers, "if-none-match", lines[0]); }
 			if (lines.length > 1 && lines[1] != "") { setHeader(headers, "if-modified-since", lines[1]); }
 		}
-		return { method: "GET", body: "", headers: headers, timeout: request.timeout, maxRedirects: DEFAULT };
+		return {
+			method: "GET",
+			body: "",
+			headers: headers,
+			timeout: request.timeout,
+			maxRedirects: DEFAULT,
+			onProgress: (received: int64, total: int64): void => {
+				if (slot != NO_SLOT && received < total) {
+					arriving[slot].millionths.store((received * 1000000 / total) as int32);
+				}
+			},
+		};
 	}
 
 	// Without either header a body ends when the connection does, so one cut short looks whole
@@ -86,12 +109,14 @@ when (!emcc && !js) {
 	}
 
 	// On the pool, because looking up a name and connecting block (std/core/fetch).
-	function ask(url: string, kept: string, partial: string, revalidate: boolean, request: RequestLines): Answer {
+	function ask(
+		url: string, kept: string, partial: string, revalidate: boolean, request: RequestLines, slot: int32,
+	): Answer {
 		if (!revalidate) {
 			const copy = keptCopy(kept);
 			if (copy !== null) { return copy; }
 		}
-		const response = fetchSync(url, requestOf(request, kept, revalidate));
+		const response = fetchSync(url, requestOf(request, kept, revalidate, slot));
 		if (!response.ok) {
 			const copy = keptCopy(kept);
 			if (copy !== null) { return copy; }
@@ -216,6 +241,7 @@ when (!emcc && !js) {
 		private request: RequestLines;
 		private attempt: int32 = 0;
 		private abandoned: boolean = false;
+		private slot: int32 = NO_SLOT;
 
 		constructor(url: string, kept: string, queued: boolean, revalidate: boolean, request: RequestLines) {
 			super();
@@ -240,11 +266,22 @@ when (!emcc && !js) {
 		// Without the waits between tries, which would hold the caller's thread.
 		finish(): void {
 			this.abandon();
-			let answer = ask(this.url, this.kept, this.partial(), this.revalidate, this.request);
+			let answer = this.askHere();
 			for (let i = 0; i < RETRIES && answer.unanswered; i++) {
-				answer = ask(this.url, this.kept, this.partial(), this.revalidate, this.request);
+				answer = this.askHere();
 			}
 			this.take(answer);
+		}
+
+		private askHere(): Answer {
+			return ask(this.url, this.kept, this.partial(), this.revalidate, this.request, NO_SLOT);
+		}
+
+		arrived(): float32 {
+			if (this.slot != NO_SLOT) {
+				this.ratio = arriving[this.slot].millionths.load() as float32 / 1000000.0;
+			}
+			return this.ratio;
 		}
 
 		private partial(): string {
@@ -265,7 +302,12 @@ when (!emcc && !js) {
 			const revalidate = this.revalidate;
 			const request = this.request;
 			const partial = this.partial();
-			const answer = await spawn((): Answer => ask(url, kept, partial, revalidate, request));
+			const slot = freeSlots.pop()!;
+			arriving[slot].millionths.store(0);
+			this.slot = slot;
+			const answer = await spawn((): Answer => ask(url, kept, partial, revalidate, request, slot));
+			this.slot = NO_SLOT;
+			freeSlots.push(slot);
 			running--;
 			if (this.abandoned) {
 				keepWithin(answer.added);

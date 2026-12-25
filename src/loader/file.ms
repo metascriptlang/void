@@ -288,7 +288,7 @@ when (emcc) {
 
 		finish(): void { this.remote?.finish(); }
 
-		pendingProgress(): float32 { return this.remote?.ratio ?? 0.0; }
+		pendingProgress(): float32 { return this.remote?.arrived() ?? 0.0; }
 
 		drop(): void {
 			this.remote?.abandon();

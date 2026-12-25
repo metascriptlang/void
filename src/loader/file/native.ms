@@ -22,6 +22,9 @@ export class RemoteFile {
 	read: Buffer = Buffer.alloc(0);
 	ratio: float32 = 0.0;
 
+	// The part of the file read so far, of 1, where its length is known.
+	arrived(): float32 { return this.ratio; }
+
 	// Starts now a request a prefetch still holds back.
 	hurry(): void {}
 

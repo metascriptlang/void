@@ -92,14 +92,18 @@ function onFourCores(program) {
 	return [program];
 }
 
-function assertLoaded(seen, partly) {
-	assert.deepEqual(seen.lines, [
+function linesOf(partly, native) {
+	return [
 		`same=true bytes=${png.length} heard=1 missing=HTTP 404 prefetched=9`,
 		`cut=${png.length} slow=4000 partly=${partly} inside=${png.length} group=1 `,
 		`packed=${2 * half.length} early=false measured=${2 * half.length} known=${partly ? 0.5 : 0}`,
 		`fresh=true ${png.length}`,
-		...(partly ? [] : ["beside=true"]),
-	]);
+		...(native ? ["beside=true"] : []),
+	];
+}
+
+function assertLoaded(seen, native) {
+	assert.deepEqual(seen.lines, linesOf(true, native));
 	assert.equal(seen.asked.get("/cut"), 3);
 	assert.equal(seen.asked.get("/missing"), 1);
 	assert.equal(seen.asked.get("/a.png"), 2);
@@ -108,7 +112,7 @@ function assertLoaded(seen, partly) {
 
 test("in JS a URL is fetched once, prefetches six at a time, a cut connection again, an evicted file revalidated", async () => {
 	const seen = await load(["node", "--import", crossOrigin, script]);
-	assertLoaded(seen, true);
+	assertLoaded(seen, false);
 	assert.ok(seen.most <= 6 + 1, `${seen.most} requests at once`);
 	assert.deepEqual(seen.revalidated, ["/a.png"]);
 });
@@ -116,7 +120,7 @@ test("in JS a URL is fetched once, prefetches six at a time, a cut connection ag
 test("a native program loads the same files the same way off its own thread", async () => {
 	// On four cores six requests would hold every thread that reads files.
 	const seen = await load(onFourCores(native));
-	assertLoaded(seen, false);
+	assertLoaded(seen, true);
 	assert.ok(seen.most <= 6 + 2, `${seen.most} requests at once`);
 });
 
@@ -124,10 +128,11 @@ test("files kept on disk are read back by the next run, an evicted one and a ref
 	const kept = mkdtempSync(join(tmpdir(), "void-files-"));
 	try {
 		const first = await load([native], kept);
-		assertLoaded(first, false);
+		assertLoaded(first, true);
 		assert.deepEqual(readdirSync(kept).filter((name) => name.endsWith(".part")), []);
 		const second = await load([native], kept, first.port);
-		assert.deepEqual(second.lines, first.lines);
+		// A file read from disk has no part to tell.
+		assert.deepEqual(second.lines, linesOf(false, true));
 		// Files on disk free a slot at once, so the dropped prefetch may have been sent by then.
 		second.asked.delete("/a.png?dropped");
 		assert.deepEqual([...second.asked].sort(), [["/a.png", 1], ["/missing", 1]]);
