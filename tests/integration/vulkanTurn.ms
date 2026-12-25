@@ -164,7 +164,8 @@ function turnedPictureMatches(device: GPUDevice, surface: uint64, pipeline: GPUR
 	drawScene(device, pipeline, corners, SAMPLES == 1 ? view : colour.createView({ label: null }), SAMPLES == 1 ? none : view, depth.createView({ label: null }));
 	const wanted = pixels(device, upright, width, height);
 
-	if (surfaceAwait(surface, WIDTH, HEIGHT) != 1) {
+	const held = surfaceAwait(surface, WIDTH, HEIGHT) == 1 && surfaceView(surface) != 0;
+	if (!held) {
 		console.log(`FAIL vulkan turn ${degrees}: no swapchain image`);
 		return false;
 	}
