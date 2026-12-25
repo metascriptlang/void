@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>void3d readback runner — WebGL2</title>
+<title>void3d readback runner</title>
 <style>
   html, body { margin: 0; padding: 0; background: #000; }
   #canvas { display: block; width: 320px; height: 240px; }
@@ -17,7 +17,7 @@
   const framebufferFactor = factor === '2' ? 2 : 1;
   const sizes = { copyAlpha: [160, 120], cardTable: [640, 480], screenColour: [128, 64], environmentLight: [160, 120], skyScreen: [160, 120],
     pipelineCacheOwner: [160, 120], sceneTarget: [128, 96], storeIdentity: [128, 96], pictureMask: [160, 96], blockFrame: [64, 64], ssr: [321, 240], nodeDepth: [200, 240] };
-  const [width, height] = sizes[query.get('entry')] ?? [320 * framebufferFactor, 240 * framebufferFactor];
+  const [width, height] = sizes[query.get('VOID_PROGRAM')] ?? [320 * framebufferFactor, 240 * framebufferFactor];
   canvas.width = width;
   canvas.height = height;
   canvas.style.width = canvas.width + 'px';
@@ -32,7 +32,7 @@
     }],
   };
   const s = document.createElement('script');
-  s.src = query.get('entry') + '.js';
+  s.src = 'webPrograms.js';
   document.body.appendChild(s);
 </script>
 </body>

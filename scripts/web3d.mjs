@@ -5,6 +5,7 @@ import { openChrome, sleep } from './devtools.mjs';
 
 const [baseUrl, ...runs] = process.argv.slice(2);
 const runTimeoutMs = 60000;
+const exceptionGraceMs = 1000;
 
 function lineOf(method, params) {
 	if (method === 'Runtime.consoleAPICalled') return params.args.map((a) => a.value ?? '').join(' ');
@@ -18,22 +19,25 @@ function lineOf(method, params) {
 async function run(spec) {
 	const [head, setting] = spec.split(':');
 	const [name, backend = 'gl'] = head.split('@');
-	const query = `entry=${name}` + (setting ? `&${setting}` : '');
+	const query = `VOID_PROGRAM=${name}` + (setting ? `&${setting}` : '');
+	const began = Date.now();
 	const s = await chrome.newPage(lineOf);
 	await s.send('Runtime.enable');
 	await s.send('Log.enable');
-	await s.send('Page.navigate', { url: `${baseUrl}/${name}/${backend}/runner3d.html?${query}` });
+	await s.send('Page.navigate', { url: `${baseUrl}/${backend}/runner3d.html?${query}` });
 	let done = null;
-	for (let waited = 0; waited < runTimeoutMs && done === null; waited += 100) {
+	let threwAt = null;
+	while (done === null && Date.now() - began < runTimeoutMs && (threwAt === null || Date.now() - threwAt < exceptionGraceMs)) {
 		await sleep(100);
 		done = await s.evaluate('window.voidDone');
 		if (done === undefined) done = null;
+		if (threwAt === null && s.logs.some((line) => line.startsWith('EXCEPTION '))) threwAt = Date.now();
 	}
 	for (const line of s.logs) {
 		if (process.env.VOID_WEB3D_LOGS || /^(PASS|FAIL|EXCEPTION|webgpu: )/.test(line)) console.log(`${spec}\t${line}`);
 	}
-	if (done === null) console.log(`RUN ${spec} timed out after ${runTimeoutMs} ms`);
-	else console.log(`RUN ${spec} exited ${done}`);
+	if (done === null) console.log(`RUN ${spec} gave no verdict in ${Date.now() - began} ms`);
+	else console.log(`RUN ${spec} exited ${done} in ${Date.now() - began} ms`);
 	const failed = s.logs.some((line) => /^FAIL /.test(line)
 		|| (/^EXCEPTION /.test(line) && line !== 'EXCEPTION Uncaught ExitStatus'));
 	const passed = done === 0 && !failed && s.logs.some((line) => /^PASS /.test(line));

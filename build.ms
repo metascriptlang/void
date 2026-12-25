@@ -1111,6 +1111,11 @@ function webChecks(): BuildNode[] {
 		run.deps.push(built);
 		return run;
 	});
+	const readbacks = command(
+		["bash", "-c", SAYS_PASS, "page", path("scripts/web3d.sh")],
+		"the readback checks of void3d and particles in headless Chrome, on WebGL2 and WebGPU",
+		inputs,
+	);
 	const store = command(
 		["node", "--test", path("scripts/pageStore.test.mjs")],
 		"the loader keeps files between visits and reads them back with the server gone",
@@ -1139,6 +1144,7 @@ function webChecks(): BuildNode[] {
 		...browserGoldens(inputs),
 		demoFor("js-wgpu js-gl", "in JavaScript"),
 		...pages,
+		readbacks,
 		store,
 	];
 }

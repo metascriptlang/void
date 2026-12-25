@@ -19,7 +19,7 @@ async function accepted(logs, done) {
 	const output = [];
 	let closed = false;
 	const context = {
-		baseUrl: 'http://fixture', runTimeoutMs: 200, sleep: async () => {}, lineOf: () => undefined,
+		baseUrl: 'http://fixture', runTimeoutMs: 200, exceptionGraceMs: 0, sleep: async () => {}, lineOf: () => undefined,
 		chrome: {
 			newPage: async () => ({
 				logs, send: async () => {}, evaluate: async () => done, close: async () => { closed = true; },
@@ -42,6 +42,7 @@ for (const [name, logs, done, expected] of [
 	['timeout despite pass log', ['PASS stage=0'], null, false],
 	['uncaught runtime failure', ['PASS stage=0', 'EXCEPTION Uncaught RuntimeError: unreachable'], 0, false],
 	['successful emscripten exit', ['PASS stage=0', 'EXCEPTION Uncaught ExitStatus'], 0, true],
+	['a throw that leaves no verdict', ['PASS stage=0', 'EXCEPTION Uncaught RuntimeError: unreachable'], null, false],
 	['zero exit without assertions', [], 0, false],
 ]) {
 	test(name, async () => assert.equal(await accepted(logs, done), expected));
