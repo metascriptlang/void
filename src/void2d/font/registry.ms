@@ -144,7 +144,9 @@ export function awaitedFont(): FontId {
 }
 
 // Gives an awaited font its own face, under `name`, which registerFace then takes as its path.
-export function fontArrived(font: FontId, name: string, bytes: uint8[]): Result<void, FontError> {
+export function fontArrived(
+	font: FontId, name: string, bytes: Readonly<Span<uint8>>,
+): Result<void, FontError> {
 	const index: int32 = fontIndex(font);
 	if (!pathRead(name)) { try holdBytes(name, bytes); }
 	const face = faceAtPath(name);

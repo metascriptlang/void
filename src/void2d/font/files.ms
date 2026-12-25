@@ -88,7 +88,9 @@ export function pathRead(path: string): boolean {
 	return false;
 }
 
-export function holdBytes(name: string, bytes: uint8[]): Result<void, FontError> {
+export function holdBytes(
+	name: string, bytes: Readonly<Span<uint8>>,
+): Result<void, FontError> {
 	let known: boolean = false;
 	for (const held of heldNames) { known = known || held.equals(name); }
 	if (!known && pathRead(name)) { return Result.err(FontError.NameHeld); }

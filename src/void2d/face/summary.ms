@@ -26,7 +26,9 @@ export enum FaceBytesError {
 
 // Holds a face's bytes under `name`, which peekFace and loadFace then read in place of a file.
 // The same bytes again are accepted; other bytes under a held name are refused.
-export function holdFaceBytes(name: string, bytes: uint8[]): Result<void, FaceBytesError> {
+export function holdFaceBytes(
+	name: string, bytes: Readonly<Span<uint8>>,
+): Result<void, FaceBytesError> {
 	if (bytes.length == 0) { return Result.err(FaceBytesError.Empty); }
 	if (!fontBytesAdd(name, bytes)) { return Result.err(FaceBytesError.NameHeld); }
 	return Result.ok(null);

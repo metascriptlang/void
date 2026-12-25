@@ -28,7 +28,7 @@ export class FontFileEntry extends LoadEntry {
 			this.error = file.error;
 			this.state = LoadState.Failed;
 		} else {
-			const taken = fontArrived(this.font, this.url, [...file.bytes()]);
+			const taken = fontArrived(this.font, this.url, file.bytes());
 			if (!taken.ok) { this.error = `not a font Void can draw (${taken.error.toString()})`; }
 			this.state = taken.ok ? LoadState.Ready : LoadState.Failed;
 		}

@@ -54,7 +54,7 @@ export function defaultBytesHeld(): boolean {
 		const entry = defaultFontEntry();
 		when (!emcc && !js) { const _settled = finishLoad(entry); }
 		if (entry.loadState() != LoadState.Ready) { return false; }
-		const held = holdBytes(DEFAULT_PATH, [...entry.bytes()]);
+		const held = holdBytes(DEFAULT_PATH, entry.bytes());
 		if (!held.ok) {
 			console.log(
 				`void2d: the default font ${DEFAULT_URL} was refused (${held.error as int32})`,
