@@ -148,7 +148,7 @@ test "reading a pending entry runs no timer of the app" {
 }
 
 when (!emcc && !js) {
-	import { finishLoad } from "../loader/file";
+	import { finishLoad, loadFileNow } from "../loader/file";
 	import { openShippedFile, readShippedFilesWith } from "../loader/file/native";
 	import { sleepAsync } from "std/core/promise";
 
@@ -165,6 +165,22 @@ when (!emcc && !js) {
 		const urgent = openShippedFile("card.png")!;
 		urgent.finish();
 		assert urgent.state == LoadState.Ready;
+		assert openShippedFile("card.png", true)!.state == LoadState.Ready;
+	}
+
+	test "loadFileNow settles a file before it returns, one already on its way too" {
+		const fresh = loadFileNow(FIXTURE);
+		assert fresh.loadState() == LoadState.Ready && fresh.bytes()[1] == (0x50 as uint8);
+		releaseFile(fresh);
+		const pending = loadFile(FIXTURE);
+		assert pending.loadState() == LoadState.Pending;
+		const same = loadFileNow(FIXTURE);
+		assert same === pending && same.loadState() == LoadState.Ready;
+		releaseFile(same);
+		releaseFile(pending);
+		const missing = loadFileNow("tests/fixtures/missing.bin");
+		assert missing.loadState() == LoadState.Failed && missing.error.length > 0;
+		releaseFile(missing);
 	}
 
 	test "finishLoad settles a file before it returns and runs no timer of the app" {
