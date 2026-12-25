@@ -114,19 +114,24 @@ export function judgeLoaded(
 		return Verdict.Fail;
 	}
 
+	const budget = budgetFor(budgets, budgetId);
 	if (cross && differ > 0) {
 		const pixels: float64 = (voidPngWidth(1) * voidPngHeight(1)) as float64;
 		const within: boolean = voidPngDiffMaxDelta() < CROSS_FAIL_DELTA
 			&& (voidPngDiffOverOne() as float64) <= pixels * CROSS_MAX_SHARE;
 		if (within) {
 			reportDiff(name, differ);
+			if (budget !== null) {
+				console.log(`FAIL ${name} is within the cross-backend bound and still listed in ` +
+					`${PENDING_PATH} — delete the entry`);
+				return Verdict.Fail;
+			}
 			console.log(`PASS ${name} within the cross-backend bound (${voidPngDiffOverOne()} px over ` +
 				`delta 1)`);
 			return Verdict.PassPending;
 		}
 	}
 
-	const budget = budgetFor(budgets, budgetId);
 	if (budget !== null) {
 		if (differ == 0) {
 			console.log(`FAIL ${name} is byte-identical and still listed in ${PENDING_PATH} — delete ` +
