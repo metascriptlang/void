@@ -25,7 +25,8 @@ export function void2dGlyphPageTexel(page: int32, x: int32, y: int32): int32 {
 		);
 		return -1;
 	}
-	return p.texels[y * p.size + x] as int32;
+	const at: int32 = y * p.size + x;
+	return at < (p.texels.length as int32) ? p.texels[at] as int32 : 0;
 }
 
 when (voidColourEmoji) {
@@ -77,6 +78,9 @@ when (voidColourEmoji) {
 			return 0;
 		}
 		if (x < 0 || y < 0 || x >= p.size || y >= p.size) {
+			return 0;
+		}
+		if ((y + 1) * p.size * 4 > (p.texels.length as int32)) {
 			return 0;
 		}
 		return rgbaTexelAt(p, x, y);

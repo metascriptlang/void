@@ -93,6 +93,18 @@ export function void2dGlyphPageKindBuilt(kind: int32): int32 {
 	return pageKindBuilt(kind) ? 1 : 0;
 }
 
+const FIRST_ROWS: int32 = 256;
+
+// A page keeps its rows from the top down to the last one a tile was asked for, and one under it.
+function holdRows(p: GlyphPage, bottom: int32): void {
+	const stride: int32 = p.size * texelBytes(p.kind);
+	let rows: int32 = (p.texels.length as int32) / stride;
+	const want: int32 = Math.min(bottom + 1, p.size);
+	if (want <= rows) { return; }
+	while (rows < want) { rows = Math.max(rows * 2, FIRST_ROWS); }
+	p.texels.length = Math.min(rows, p.size) * stride;
+}
+
 function texelBytes(kind: int32): int32 {
 	return kind == PAGE_RGBA ? 4 : 1;
 }
@@ -127,7 +139,8 @@ export function void2dGlyphPageCreate(size: int32, kind: int32): int32 {
 	const p = state.pages[slot];
 	p.size = size;
 	p.kind = kind;
-	p.texels = new Array<uint8>(pageByteCount(p));
+	p.texels = [];
+	holdRows(p, 0);
 	p.usedRows = 0;
 	markDirtyWhole(p);
 	p.live = true;
@@ -213,6 +226,7 @@ export function void2dGlyphPageClearBox(
 		console.error(`void2d: a ${w}x${h} clear at ${x},${y} is outside glyph page ${page}`);
 		unreachable;
 	}
+	holdRows(p, y + h);
 	const bytes: int32 = texelBytes(p.kind);
 	for (let row: int32 = y; row < y + h; row++) {
 		const start: int32 = (row * p.size + x) * bytes;
@@ -255,6 +269,7 @@ export function holdsBox(
 	h: int32,
 ): boolean {
 	if (!tileOutside(p, x, y, w, h)) {
+		holdRows(p, y + h);
 		return true;
 	}
 	console.error(
