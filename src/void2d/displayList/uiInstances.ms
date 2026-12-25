@@ -11,9 +11,12 @@ import { growWords, reserveWords } from "./grow";
 import { addDirtyUi } from "./patch";
 import { stop } from "../stop";
 
+// Few more than the list holds are left to its own growth, a half at a time, so many small labels
+// do not copy it once each.
 export function roomForUiInstances(count: int32): boolean {
-	return (activeContext.uiInstanceTotal + count) * UI_WORDS <=
-		(activeContext.uiInstances.length as int32);
+	return count * 2 < activeContext.uiInstanceTotal ||
+		(activeContext.uiInstanceTotal + count) * UI_WORDS <=
+			(activeContext.uiInstances.length as int32);
 }
 
 export function reserveUiInstances(count: int32): void {

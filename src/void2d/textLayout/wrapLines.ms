@@ -256,7 +256,7 @@ export function wrapLines(
 	const shifts: boolean = alignShare(style.align) != 0.0;
 	if (shifts || shapes.writtenShifted) { shapes.written.length = 0; }
 	shapes.writtenShifted = shifts;
-	if ((out.glyphs.length as int32) < glyphs) { out.glyphs.length = roomy(glyphs); }
+	if (out.glyphs.length == 0) { out.glyphs.length = roomy(glyphs); }
 	let at: LineStart = {
 		glyphs: 0, rows: 0, chars: 0, units: 0, bytes: 0, shaped: 0, top: 0.0,
 	};
