@@ -27,7 +27,7 @@ VOID_DIR_SHADOW_CASE=17,VOID_DIR_SHADOW_CASE=16&VOID_DIR_SHADOW_PCF5=1
 	movingMaterial:VOID_MOVING_PIXEL_ART=1 mrtBlend:- renderOrder:VOID_RENDER_ORDER_PIXEL_ART=1
 	sortLayer:VOID_SORT_LAYER_PIXEL_ART=1 targetTexture:VOID_TARGET_TEXTURE_PRESET=pixelArt
 	worldLabel:VOID_WORLD_LABEL_PRESET=pixelArt exposure:VOID_EXPOSURE_PIXEL_ART=1
-	copyAlpha:- decal:VOID_DECAL_STENCIL=1 sao:VOID_SAO_OFF=1 fog:VOID_FOG_OFF=1 screenColour:- screenDepth:- graphicsLine:- pbrEffects:- textureBudget:- reverseDepth:- ssr:VOID_REVERSE_DEPTH=1
+	copyAlpha:- decal:VOID_DECAL_STENCIL=1 sao:VOID_SAO_OFF=1 fog:VOID_FOG_OFF=1 screenColour:- screenDepth:- graphicsLine:- browserFace:- pbrEffects:- textureBudget:- reverseDepth:- ssr:VOID_REVERSE_DEPTH=1
 	forwardOutline:VOID_OUTLINE_FRAMEBUFFER_FACTOR=2,VOID_OUTLINE_STENCIL=1
 	particleVisual:VOID_PARTICLE_VISUAL_PIXEL_ART=1 particleMesh:VOID_PARTICLE_MESH_PIXEL_ART=1
 	lightShadows:VOID_LIGHT_SHADOW_CASE=1,VOID_LIGHT_SHADOW_CASE=2,VOID_LIGHT_SHADOW_CASE=3,\
