@@ -110,6 +110,8 @@ timer.
   GPU included: 1000 / interval is the frame rate.
 - **JS heap MB**: `performance.memory.usedJSHeapSize` at the end of the run. A wasm build's linear memory
   is not in it.
+- **page MB**: `performance.measureUserAgentSpecificMemory()` after the run, a collection first. It counts the
+  page's objects and buffers, a wasm build's linear memory included, and nothing the GPU holds.
 - **load**: the host's 1-minute load average, the higher of the samples taken before and after each run.
   A row measured beside other jobs reads slower; compare it with its load.
 

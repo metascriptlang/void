@@ -236,7 +236,7 @@ async function runOnce(impl) {
 	let chrome = null;
 	try {
 		chrome = await openChrome('bench', [
-			'--force-device-scale-factor=1', `--window-size=${width},${height}`, '--enable-precise-memory-info',
+			'--force-device-scale-factor=1', `--window-size=${width},${height}`, '--enable-precise-memory-info', '--enable-blink-features=ForceEagerMeasureMemory',
 			...(pair?.paced ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit']),
 		]);
 		chromeVersion ??= (await (await fetch(`http://127.0.0.1:${chrome.port}/json/version`)).json()).Browser;
@@ -280,6 +280,10 @@ async function runOnce(impl) {
 			return { stopped: `no result after ${runTimeoutMs} ms, progress ${progress}; console: ${logs.slice(-3).join(' | ')}` };
 		}
 		const end = await busyAt();
+		const held = (await send('Runtime.evaluate', {
+			expression: 'performance.measureUserAgentSpecificMemory().then((m) => m.bytes)', awaitPromise: true, returnByValue: true,
+		})).result?.result?.value;
+		result.pageMB = held === undefined ? null : held / 1048576;
 		if (counting) result.phases = result.phases.map((phase, i) => ({ ...phase, ...counting.counts[i] }));
 		result.mainThreadMs = warm === null || end.frames === warm.frames
 			? null : (end.seconds - warm.seconds) * 1000 / (end.frames - warm.frames);
@@ -315,7 +319,7 @@ const rows = [];
 for (const [name, { size, samples, stopped }] of taken) {
 	const row = { implementation: name, bytes: size, stopped };
 	if (stopped === null) {
-		for (const key of ['firstFrameMs', 'firstSceneMs', 'cpuMedianMs', 'cpuP95Ms', 'mainThreadMs', 'intervalMedianMs', 'intervalP95Ms', 'jsHeapMB']) {
+		for (const key of ['firstFrameMs', 'firstSceneMs', 'cpuMedianMs', 'cpuP95Ms', 'mainThreadMs', 'intervalMedianMs', 'intervalP95Ms', 'jsHeapMB', 'pageMB']) {
 			row[key] = samples[0][key] == null ? null : median(samples.map((s) => s[key]));
 		}
 		if (pair?.phases) {
@@ -347,11 +351,11 @@ writeFileSync(file, JSON.stringify(record, null, '\t') + '\n');
 
 const fmt = (v, d = 2) => v === null || v === undefined ? '—' : v.toFixed(d);
 console.log(`\n${scene} of ${record.count} on ${record.host}, ${record.chrome}, ${runs} runs, medians`);
-console.log('| implementation | gzip KB | first frame ms | first scene ms | CPU/frame ms (p95) | main thread ms | frame interval ms (p95) | JS heap MB | load |');
-console.log('|---|---|---|---|---|---|---|---|---|');
+console.log('| implementation | gzip KB | first frame ms | first scene ms | CPU/frame ms (p95) | main thread ms | frame interval ms (p95) | JS heap MB | page MB | load |');
+console.log('|---|---|---|---|---|---|---|---|---|---|');
 for (const r of rows) {
-	if (r.stopped) { console.log(`| ${r.implementation} | ${r.bytes ? fmt(r.bytes.gzip / 1024, 1) : '—'} | stopped: ${r.stopped} | | | | | | |`); continue; }
-	console.log(`| ${r.implementation} | ${fmt(r.bytes.gzip / 1024, 1)} | ${fmt(r.firstFrameMs, 0)} | ${fmt(r.firstSceneMs, 0)} | ${fmt(r.cpuMedianMs)} (${fmt(r.cpuP95Ms)}) | ${fmt(r.mainThreadMs)} | ${fmt(r.intervalMedianMs)} (${fmt(r.intervalP95Ms)}) | ${fmt(r.jsHeapMB, 1)} | ${fmt(r.loadMax, 1)} |`);
+	if (r.stopped) { console.log(`| ${r.implementation} | ${r.bytes ? fmt(r.bytes.gzip / 1024, 1) : '—'} | stopped: ${r.stopped} | | | | | | | |`); continue; }
+	console.log(`| ${r.implementation} | ${fmt(r.bytes.gzip / 1024, 1)} | ${fmt(r.firstFrameMs, 0)} | ${fmt(r.firstSceneMs, 0)} | ${fmt(r.cpuMedianMs)} (${fmt(r.cpuP95Ms)}) | ${fmt(r.mainThreadMs)} | ${fmt(r.intervalMedianMs)} (${fmt(r.intervalP95Ms)}) | ${fmt(r.jsHeapMB, 1)} | ${fmt(r.pageMB, 1)} | ${fmt(r.loadMax, 1)} |`);
 }
 for (const r of rows) for (const p of r.phases ?? []) console.log(`${r.implementation} ${p.name}: CPU ${p.cpuRunsMs.map((v) => fmt(v)).join(' ')} ms, interval ${p.intervalRunsMs.map((v) => fmt(v)).join(' ')} ms${p.cyclesRunsM ? `, page process ${p.cyclesRunsM.map((v) => fmt(v)).join(' ')} M cycles, ${p.instructionsRunsM.map((v) => fmt(v)).join(' ')} M instructions` : ''}`);
 console.log(`\nwritten ${file}`);
