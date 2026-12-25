@@ -3,6 +3,11 @@
 import { BuildNode, LazyPath } from "std/build";
 import { Check, Run, Screen, judged, passes, refused } from "./runs";
 
+const REMOVED_DEVICE: Run = {
+	env: ["VOID_DEVICE_LOSS_REMOVED=1"],
+	says: ["the device was removed for 0x887a0005; making it again", "^PASS device loss:"],
+};
+
 function misuses(variable: string, says: Record<string, string>): Run[] {
 	const runs: Run[] = [];
 	for (const [name, line] of says) {
@@ -311,6 +316,7 @@ function checks(hostOs: string): Check[] {
 			defines: ["voidSvg"],
 			runs: [
 				...passes("device loss:"),
+				...(hostOs == "windows" ? [REMOVED_DEVICE] : []),
 				...misuses("VOID_DEVICE_LOSS_MISUSE", {
 					"adopted": "adopted image died with it",
 					"reupload": "its image is immutable",

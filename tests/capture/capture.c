@@ -32,6 +32,7 @@
 	#include <d3d12.h>
 	#include <dxgi1_4.h>
 	void voidD3d12WaitIdle(void);
+	uint64_t voidD3d12SurfaceNative(uint32_t surface);
 #endif
 
 #if defined(VOID_CAPTURE_GL)
@@ -281,6 +282,23 @@ int voidCaptureGrabSwapChain(int slot, long long swapChain, int buffer) {
 #else
 	(void)swapChain;
 	(void)buffer;
+	return 0;
+#endif
+}
+
+int voidCaptureRemoveDevice(void) {
+#if defined(VOID_CAPTURE_D3D12)
+	IDXGISwapChain3 *chain = (IDXGISwapChain3 *)(uintptr_t)voidD3d12SurfaceNative(1);
+	ID3D12Resource *back = NULL;
+	ID3D12Device5 *device = NULL;
+	if (FAILED(IDXGISwapChain3_GetBuffer(chain, 0, &IID_ID3D12Resource, (void **)&back))) return 0;
+	HRESULT hr = ID3D12Resource_GetDevice(back, &IID_ID3D12Device5, (void **)&device);
+	ID3D12Resource_Release(back);
+	if (FAILED(hr)) return 0;
+	ID3D12Device5_RemoveDevice(device);
+	ID3D12Device5_Release(device);
+	return 1;
+#else
 	return 0;
 #endif
 }

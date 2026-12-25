@@ -12,7 +12,7 @@ when (voidSvg) {
 }
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCaptureSlotsDiffer, voidCaptureWritePng,
-	voidCaptureExit,
+	voidCaptureEnvInt, voidCaptureExit, voidCaptureRemoveDevice,
 } from "../capture/capture.h";
 import { voidRunConfigured } from "../harness/window";
 
@@ -26,11 +26,14 @@ const ICON_SOURCE: string = `<svg xmlns="http://www.w3.org/2000/svg" width="24" 
 	`viewBox="0 0 24 24"><path d="M12 2 L22 12 L12 22 L2 12 Z" fill="#000"/></svg>`;
 
 const EMOJI: string = "\u{1F600}\u{1F680}";
+const DEVICE_REMOVED: boolean = voidCaptureEnvInt("VOID_DEVICE_LOSS_REMOVED", 0) != 0;
+const FRAMES_UNTIL_PRESENT_FAILS: int32 = 4;
 const CLEAR = rgba(0.05, 0.05, 0.1, 1.0);
 const s: Scene2D = Scene2D.create(CLEAR);
 let stage: int32 = 0;
 let firstGeneration: int32 = 0;
 let hookCalls: int32 = 0;
+let framesSinceRemoval: int32 = 0;
 let decoys: Vec<Texture> = [];
 
 function colourPagesBuilt(): boolean {
@@ -128,8 +131,17 @@ function frame(): void {
 		when (voidColourEmoji) {
 			if (glyphPageCount() < 2) { fail("the emoji label took no colour page"); }
 		}
-		loseContext();
+		if (!DEVICE_REMOVED) {
+			loseContext();
+		} else if (voidCaptureRemoveDevice() == 0) {
+			fail("this device cannot be removed");
+		}
 	} else if (stage == 1) {
+		if (DEVICE_REMOVED && contextGeneration() == firstGeneration && framesSinceRemoval < FRAMES_UNTIL_PRESENT_FAILS) {
+			framesSinceRemoval = framesSinceRemoval + 1;
+			s.present();
+			return;
+		}
 		if (contextGeneration() != firstGeneration + 1) {
 			fail(`the context generation is ${contextGeneration()}, not ${firstGeneration + 1}`);
 		}

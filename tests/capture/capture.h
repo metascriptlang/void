@@ -31,6 +31,9 @@ int voidCaptureGrab(int slot);
 // flip-sequential IDXGISwapChain3.
 int voidCaptureGrabSwapChain(int slot, long long swapChain, int buffer);
 
+// D3D12 only: removes this process's device under the first window opened, as a driver reset does. 1 when it did.
+int voidCaptureRemoveDevice(void);
+
 // 0xRRGGBBAA of one pixel of `slot`, or -1 outside the capture.
 long long voidCapturePixel(int slot, int x, int y);
 
