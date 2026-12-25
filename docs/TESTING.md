@@ -444,7 +444,6 @@ Windows the first compile of the index is not stored, because `stageBlob` writes
 | `goldens` on d87 | `text/sdfRotated`, `text/outlineSdfRotated`, `text/outlineSdfZoom4` | "Guardrail 9" below |
 | `columns3d` | lines over 100 columns | `.inbox/void/2026-12-22-gate3d-bindings-short-expects-an-old-length.md` |
 | `stops3d` and `oracles3d` on Windows | ten programs do not link | `.inbox/void/2026-12-22-oracle-programs-do-not-link-on-windows.md` |
-| `budgets` in another folder than its record's | the gzip rows of `scripts/jsBudget.sh`, by a few bytes: msc orders the modules of an import cycle by the folder's path | `.inbox/compiler/2026-12-25-modules-behind-an-import-cycle-run-in-an-order-the-folder-decides.md` |
 
 `tests/integration/sceneTarget.ms` holds the caller-owned target boundary in a native process:
 prepared replay inside the 3D prepare phase, full-RGBA comparisons against direct screen replay,
