@@ -82,13 +82,22 @@ test("inside a macOS app bundle the program reads its files from Resources", { s
 	assert.deepEqual(readFileSync(notePath), readFileSync(note));
 });
 
-test("a web release names each file by the hash of its content", { skip: !existsSync(join(emsdk, "emsdk_env.sh")) && "no emsdk" }, async () => {
-	await run("bash", ["-c", `. "${emsdk}/emsdk_env.sh" >/dev/null 2>&1 && "${msc}" build --no-color web`], { cwd: app });
-	const site = join(app, "out/web");
+async function namesByContent(step) {
+	const site = join(app, "out", step);
 	const want = [`assets/card.${hashed(card)}.png`, `assets/note.${hashed(note)}.txt`];
 	assert.deepEqual(readdirSync(join(site, "assets")).map((name) => `assets/${name}`).sort(), want);
 	const { stdout } = await run("node", [join(site, "app.js")]);
 	assert.deepEqual(lines(stdout), [...want, id]);
+}
+
+test("a web release names each file by the hash of its content", { skip: !existsSync(join(emsdk, "emsdk_env.sh")) && "no emsdk" }, async () => {
+	await run("bash", ["-c", `. "${emsdk}/emsdk_env.sh" >/dev/null 2>&1 && "${msc}" build --no-color web`], { cwd: app });
+	await namesByContent("web");
+});
+
+test("a JavaScript release does too", async () => {
+	await run(msc, ["build", "--no-color", "js"], { cwd: app });
+	await namesByContent("js");
 });
 
 test("a web release builds the program a page names for a Worker, with the defines the page asks for", { skip: !existsSync(join(emsdk, "emsdk_env.sh")) && "no emsdk" }, async () => {

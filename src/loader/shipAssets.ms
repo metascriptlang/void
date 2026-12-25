@@ -4,7 +4,7 @@
 //     shipAssets <depfile> <program> <out> [--msc=<path>] [--depfile=<path>] [--watch]
 //
 // The names are read from the program, so what dead code named is gone; their sources are the
-// files the build read (its depfile). A web program (a .js beside its .wasm) has each name's key
+// files the build read (its depfile). A web program (a .js, with or without a .wasm) has each name's key
 // replaced by the hash of the file's content, so a CDN may keep it for ever. A native program is
 // copied as it was, because writing into it would break its code signature.
 //
@@ -185,8 +185,8 @@ function ship(depfile: string, program: string, out: string): ShippedFile[] {
 	const copied: ShippedFile[] = [];
 	const stem = program.substring(0, program.lastIndexOf("."));
 	const wasm = stem + ".wasm";
-	const web = program.endsWith(".js") && isFile(wasm);
-	const named = web ? wasm : program;
+	const web = program.endsWith(".js");
+	const named = web && isFile(wasm) ? wasm : program;
 	const read = readFileBytes(named);
 	if (!read.ok) { stop(`cannot read ${named}`); }
 	const bytes: Buffer = read.value;
@@ -224,7 +224,7 @@ function ship(depfile: string, program: string, out: string): ShippedFile[] {
 	}
 	if (!writeFileBytes(join(out, basename(named)), bytes).ok) { stop(`cannot write ${basename(named)}`); }
 	for (const beside of [program, stem + ".data"]) {
-		if (isFile(beside) && !copyFile(beside, join(out, basename(beside))).ok) { stop(`cannot copy ${beside}`); }
+		if (beside != named && isFile(beside) && !copyFile(beside, join(out, basename(beside))).ok) { stop(`cannot copy ${beside}`); }
 	}
 	return copied;
 }
