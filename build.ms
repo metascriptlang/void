@@ -122,7 +122,7 @@ function indexCounts(args: string[], what: string): LazyPath[] {
 	const compiled = testExecutable({
 		maxRss: 8e9,
 		entry: index,
-		args: [ownCache(what.replace(" ", "-")), ...args],
+		args: [ownCache(what.replace(" ", "-")), "--trimpath", ...args],
 	});
 	const counts: LazyPath[] = [];
 	for (let i = 0; i < SHARDS; i++) {
@@ -192,7 +192,7 @@ function eachInItsProcess(
 	what: string,
 	suffix: string = "",
 ): Command {
-	const compiled = testExecutable({ entry, args, maxRss: 8e9 });
+	const compiled = testExecutable({ entry, args: ["--trimpath", ...args], maxRss: 8e9 });
 	const all = systemCommand(["bash", "-c", everyFileRan, "counts"], {
 		expectExitCode: 0,
 		description: what,

@@ -137,14 +137,19 @@ export function captured(
 
 const PROGRAMS = path("../../tests/integration/programs.ms");
 const programsText = readFile(PROGRAMS.resolved());
-const together = executable({ entry: PROGRAMS });
-const togetherReleased = executable({ entry: PROGRAMS, optimize: Optimize.ReleaseSafe });
+const together = executable({ entry: PROGRAMS, trimpath: true });
+const togetherReleased = executable({
+	entry: PROGRAMS,
+	optimize: Optimize.ReleaseSafe,
+	trimpath: true,
+});
 
 function builtAlone(check: Check): Executable {
 	return executable({
 		entry: path(`../../tests/integration/${check.name}.ms`),
 		defines: check.defines ?? [],
 		optimize: (check.release ?? false) ? Optimize.ReleaseSafe : Optimize.Debug,
+		trimpath: true,
 	});
 }
 
