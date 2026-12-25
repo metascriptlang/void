@@ -51,11 +51,11 @@ export class LocalFile extends RemoteFile {
 	private shipped: boolean;
 	private abandoned: boolean = false;
 
-	constructor(path: string, shipped: boolean = false) {
+	constructor(path: string, shipped: boolean = false, now: boolean = false) {
 		super();
 		this.path = path;
 		this.shipped = shipped;
-		this.readOnPool(path, readerOf(shipped));
+		if (now) { this.finish(); } else { this.readOnPool(path, readerOf(shipped)); }
 	}
 
 	abandon(): void { this.abandoned = true; }
@@ -106,8 +106,8 @@ export function readShippedFilesWith(read: FileReader): void {
 }
 
 // Null when the app named no reader.
-export function openShippedFile(name: string): RemoteFile | null {
-	return shippedReader === null ? null : new LocalFile(name, true);
+export function openShippedFile(name: string, now: boolean = false): RemoteFile | null {
+	return shippedReader === null ? null : new LocalFile(name, true, now);
 }
 
 function readerOf(shipped: boolean): FileReader { return shipped ? shippedReader! : localBytes; }

@@ -231,6 +231,14 @@ when (emcc) {
 		return entry.loadState();
 	}
 
+	// As loadFile and finishLoad, but a file no one has asked for is read on this thread alone, where
+	// those two read it on the pool as well.
+	export function loadFileNow(url: string): FileEntry {
+		const entry = files.hold(url) ?? files.add(new FileEntry(url, false, true));
+		const _settled = finishLoad(entry);
+		return entry;
+	}
+
 	when (hcr || voidLiveAssets) {
 		import { changeStamp } from "std/fs";
 		import { noteRead } from "./live";
@@ -245,7 +253,7 @@ when (emcc) {
 		read: Buffer = Buffer.alloc(0);
 		private remote: RemoteFile | null = null;
 
-		constructor(url: string, queued: boolean) {
+		constructor(url: string, queued: boolean, now: boolean = false) {
 			super(url);
 			when (hcr || voidLiveAssets) { noteRead(url); }
 			const revalidate = takeOutdated(url);
@@ -261,14 +269,14 @@ when (emcc) {
 			if (found === null) {
 				when (android) {
 					if (!localPath(source).startsWith("/")) {
-						this.remote = openShippedFile(localPath(source));
+						this.remote = openShippedFile(localPath(source), now);
 						if (this.remote === null) {
 							this.fail("a file of the APK needs readShippedFilesWith, such as Ion's readResource");
 						}
 						return;
 					}
 				}
-				this.remote = new LocalFile(localPath(source));
+				this.remote = new LocalFile(localPath(source), false, now);
 				return;
 			}
 			this.take(found);
