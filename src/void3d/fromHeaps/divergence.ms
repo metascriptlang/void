@@ -73,14 +73,13 @@ export function divergences(this state: EmitterState): BitSet<HeapsDivergence> {
 		found = found.incl(HeapsDivergence.RotationIntegrated);
 	}
 	if (state.frame !== null) { found = found.incl(HeapsDivergence.FrameBoundary); }
-	const frame: ParticleValue | null = state.frame;
 	const draws: boolean = state.shape.kind != ShapeKind.Point || state.randomDir
 		|| state.emitRate.drawsRandom() || state.life.drawsRandom() || state.speed.drawsRandom()
 		|| state.initialSpeed.drawsRandom() || state.size.drawsRandom() || state.ratio.drawsRandom()
 		|| state.rotation.drawsRandom() || state.gravity.drawsRandom()
 		|| randomCount(f.x, f.y, f.z) > 0
 		|| state.damping.drawsRandom() || state.light.drawsRandom() || state.alpha.drawsRandom()
-		|| (frame !== null && frame.drawsRandom());
+		|| (state.frame !== null && state.frame.drawsRandom());
 	if (draws) { found = found.incl(HeapsDivergence.RandomStream); }
 	if (!state.loop) { found = found.incl(HeapsDivergence.OneShotClock); }
 	return found;
