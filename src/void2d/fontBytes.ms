@@ -8,6 +8,12 @@ export function fontBytesFind(name: string): int32 {
 	return -1;
 }
 
+// The very array held under `name`, for a reader that keeps the whole font; never written.
+export function fontBytesHeld(name: string): uint8[] | null {
+	const index = fontBytesFind(name);
+	return index < 0 ? null : held[index];
+}
+
 export function fontBytesSize(index: int32): int64 {
 	return held[index].length as int64;
 }

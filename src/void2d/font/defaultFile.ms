@@ -4,7 +4,7 @@ import { holdBytes } from "./files";
 // The default font is a file the loader reads, never bytes in the program (ledger default-font.md).
 when (!voidNoDefaultFont) {
 	import { asset } from "../../loader/asset";
-	import { FileEntry, loadFile } from "../../loader/file";
+	import { FileEntry, loadFile, releaseFile } from "../../loader/file";
 	import { LoadState } from "../../loader/load";
 
 	when (emcc) {
@@ -26,7 +26,7 @@ export const DEFAULT_PATH: string = "void:default-font";
 when (!voidNoDefaultFont) {
 	let defaultEntry: FileEntry | null = null;
 
-	// Held for the program's life, so its bytes are never read twice.
+	// Loaded until its bytes are held under DEFAULT_PATH; asked for after that, it would load again.
 	function defaultFontEntry(): FileEntry {
 		const known = defaultEntry;
 		if (known !== null) { return known; }
@@ -59,8 +59,11 @@ export function defaultBytesHeld(): boolean {
 			console.log(
 				`void2d: the default font ${DEFAULT_URL} was refused (${held.error as int32})`,
 			);
+			return false;
 		}
-		return held.ok;
+		defaultEntry = null;
+		releaseFile(entry);
+		return true;
 	} else {
 		return false;
 	}
@@ -68,7 +71,7 @@ export function defaultBytesHeld(): boolean {
 
 export function defaultStillLoading(): boolean {
 	when (!voidNoDefaultFont) {
-		return defaultFontEntry().loadState() == LoadState.Pending;
+		return fontBytesFind(DEFAULT_PATH) < 0 && defaultFontEntry().loadState() == LoadState.Pending;
 	} else {
 		return false;
 	}
@@ -91,6 +94,6 @@ export function reportDefaultMissing(): void {
 // A page cannot wait where text first needs the font, so it loads beside the device setup and
 // voidRun's first frame waits for it (Flutter web, engine initialization.dart:165-170).
 when (emcc && !voidNoDefaultFont) {
-	const loading = defaultFontEntry();
-	holdFirstFrame((): boolean => loading.loadState() != LoadState.Pending);
+	const _loading = defaultFontEntry();
+	holdFirstFrame((): boolean => !defaultStillLoading());
 }

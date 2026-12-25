@@ -1,5 +1,6 @@
 import { findTable, getFontOffsetForIndex, initFont } from "../../trueType";
 import { layoutOf } from "../../trueType/fontInfo";
+import { fontBytesHeld } from "../../fontBytes";
 import { sfntSourceRead, sfntSourceSize } from "../../sfntSource";
 import {
 	FACE_NOT_A_FONT,
@@ -30,7 +31,11 @@ when (emcc || js) {
 	import { browserOpen } from "../platform";
 }
 
-function readWholeFile(path: string): uint8[] | null {
+function wholeFont(path: string): uint8[] | null {
+	const held = fontBytesHeld(path);
+	if (held != null) {
+		return held;
+	}
 	const size = sfntSourceSize(path);
 	if (size <= 0) {
 		return null;
@@ -122,7 +127,7 @@ when (!voidCff) {
 }
 
 export function void2dGlyphFaceLoad(path: string, index: int32): int32 {
-	const bytes = readWholeFile(path);
+	const bytes = wholeFont(path);
 	if (bytes == null) {
 		console.error(`void2d: cannot read font file ${path}`);
 		return FACE_UNREADABLE;
