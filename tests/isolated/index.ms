@@ -1,5 +1,6 @@
 // Every isolated test in one build; `msc build isolated` runs each file in a process of its own.
 import "./batcherPortCheck";
+import "./bufferReuse";
 import "./defaultFontOnUse";
 import "./dirtyUiUpload";
 import "./displayListLink";
