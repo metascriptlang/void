@@ -72,8 +72,7 @@ when (!emcc && !js) {
 	}
 
 	// With `revalidate`, asks whether the copy the note describes is still current; a copy without a note
-	// is asked for whole. std would hand the app's headers to whatever host a redirect names
-	// (.inbox/compiler/2026-12-22-fetch-sends-authorization-*), so a request with any follows none.
+	// is asked for whole.
 	function requestOf(
 		request: RequestLines, kept: string, revalidate: boolean, slot: int32,
 	): FetchOptions {
