@@ -1,9 +1,8 @@
 import { doorValid, doorContextGeneration, doorFrameIndex } from "../../gpu/doorGpu.ms";
 import { contextCount, setContextIssuedHook } from "../displayList";
-import { INITIAL_BUFFER_BYTES } from "../coverage";
 import { frame } from "./frame";
 import { fail } from "./command";
-import { releaseRetiredBuffers, forgetBuffers, ensureVertexBuffer } from "./buffers";
+import { releaseRetiredBuffers, forgetBuffers } from "./buffers";
 import { makeDeviceResources, forgetPipelines, forgetDeviceResources } from "./deviceResources";
 import { forgetPageImages, startPageUploads } from "./glyphPages";
 import { reserveContext, forgetContexts } from "./contexts";
@@ -34,7 +33,6 @@ export function void2dFailPendingTargets(): never {
 }
 
 function makeContextResources(): void {
-	ensureVertexBuffer(INITIAL_BUFFER_BYTES);
 	makeDeviceResources();
 	generation = doorContextGeneration();
 }
