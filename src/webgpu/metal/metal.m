@@ -23,6 +23,8 @@ static NSMutableArray *s_keepAlive;
 #define SUBMITTED_RING 8
 static id<MTLCommandBuffer> s_submitted[SUBMITTED_RING];
 static int64_t s_submittedFrame[SUBMITTED_RING] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+static id<MTLCommandBuffer> s_uploaded[SUBMITTED_RING];
+static int64_t s_uploadedFrame[SUBMITTED_RING] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 static int64_t s_waitedFrame = -1;
 static id<MTLSharedEvent> s_turns;
 static uint64_t s_turn;
@@ -167,11 +169,21 @@ MtlCommandBuffer mtlBeginUploadCommandBuffer(MtlQueue queue) {
 	}
 }
 
-void mtlCommitFrame(MtlCommandBuffer commandBuffer, int64_t frame) {
+// The begin's retain goes to the ring: the queue keeps the buffer until it completes, the ring for
+// mtlWaitFrame and mtlFramesDone (sokol_gfx 2e75443d :17177-17179, :17244).
+static void commitInto(id<MTLCommandBuffer> *ring, int64_t *frames, id<MTLCommandBuffer> commandBuffer, int64_t frame) {
 	int64_t slot = frame % SUBMITTED_RING;
-	[s_submitted[slot] release];
-	s_submitted[slot] = [(id<MTLCommandBuffer>)commandBuffer retain];
-	s_submittedFrame[slot] = frame;
+	[ring[slot] release];
+	ring[slot] = commandBuffer;
+	frames[slot] = frame;
+	[commandBuffer commit];
+}
+
+void mtlCommitUploads(MtlCommandBuffer commandBuffer, int64_t frame) {
+	commitInto(s_uploaded, s_uploadedFrame, (id<MTLCommandBuffer>)commandBuffer, frame);
+}
+
+void mtlCommitFrame(MtlCommandBuffer commandBuffer, int64_t frame) {
 	if (s_keepAlive != nil) {
 		NSMutableArray *kept = s_keepAlive;
 		s_keepAlive = nil;
@@ -182,14 +194,7 @@ void mtlCommitFrame(MtlCommandBuffer commandBuffer, int64_t frame) {
 	}
 	if (s_turnTaken) [(id<MTLCommandBuffer>)commandBuffer encodeSignalEvent:s_turns value:s_turn];
 	s_turnTaken = false;
-	mtlCommit(commandBuffer);
-}
-
-// The begin's retain ends at commit: the queue keeps the buffer until it completes, and
-// mtlCommitFrame's ring keeps its own for mtlWaitFrame (sokol_gfx 2e75443d :17177-17179, :17244).
-void mtlCommit(MtlCommandBuffer commandBuffer) {
-	[(id<MTLCommandBuffer>)commandBuffer commit];
-	[(id<MTLCommandBuffer>)commandBuffer release];
+	commitInto(s_submitted, s_submittedFrame, (id<MTLCommandBuffer>)commandBuffer, frame);
 }
 
 // Waits for the frame command buffer that ran `frame`'s work, as wgpu maps a buffer once the
@@ -203,10 +208,16 @@ int32_t mtlWaitFrame(int64_t frame) {
 	return s_submitted[slot].status == MTLCommandBufferStatusCompleted ? 1 : 0;
 }
 
-// Whether the GPU is done with every frame up to `frame`: two that share nothing may end out of order.
+static bool running(id<MTLCommandBuffer> commandBuffer) {
+	return commandBuffer != nil && commandBuffer.status < MTLCommandBufferStatusCompleted;
+}
+
+// Whether the GPU is done with every frame up to `frame` and the uploads ahead of each: two that share
+// nothing may end out of order.
 int32_t mtlFramesDone(int64_t frame) {
 	for (int32_t i = 0; i < SUBMITTED_RING; i++) {
-		if (s_submitted[i] != nil && s_submittedFrame[i] <= frame && s_submitted[i].status < MTLCommandBufferStatusCompleted) return 0;
+		if (s_submittedFrame[i] <= frame && running(s_submitted[i])) return 0;
+		if (s_uploadedFrame[i] <= frame && running(s_uploaded[i])) return 0;
 	}
 	return 1;
 }
@@ -216,8 +227,9 @@ int64_t mtlWaitedFrame(void) { return s_waitedFrame; }
 void mtlForgetSubmitted(void) {
 	for (int32_t i = 0; i < SUBMITTED_RING; i++) {
 		[s_submitted[i] release];
-		s_submitted[i] = nil;
-		s_submittedFrame[i] = -1;
+		[s_uploaded[i] release];
+		s_submitted[i] = s_uploaded[i] = nil;
+		s_submittedFrame[i] = s_uploadedFrame[i] = -1;
 	}
 }
 

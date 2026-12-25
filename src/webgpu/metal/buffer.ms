@@ -108,11 +108,9 @@ export function writeBuffer<T>(buffer: GPUBuffer, offset: int64, data: Readonly<
 }
 
 // GPUI takes an instance buffer back once its frame completed (InstanceBufferPool, metal_renderer.rs:88
-// @a923622). An upload is a command buffer mtlFramesDone does not know, over with the frame after it.
+// @a923622).
 function stillRead(index: int32, usedFrame: int64): boolean {
-	const uploaded: int64 = buffers[index].uploadFrame;
-	return mtlFramesDone(usedFrame) == 0 ||
-		(uploaded >= 0 && currentFrame() - uploaded < (FRAMES_IN_FLIGHT as int64));
+	return mtlFramesDone(Math.max(usedFrame, buffers[index].uploadFrame)) == 0;
 }
 
 // Committed ahead of the frame's command buffer, so the write lands before every command of the

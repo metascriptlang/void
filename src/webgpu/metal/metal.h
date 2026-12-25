@@ -32,7 +32,7 @@ void mtlFrameSemaphoreWaitAll(void);
 MtlCommandBuffer mtlBeginCommandBuffer(MtlQueue queue);
 void mtlTakeTurn(MtlCommandBuffer commandBuffer);
 MtlCommandBuffer mtlBeginUploadCommandBuffer(MtlQueue queue);
-void mtlCommit(MtlCommandBuffer commandBuffer);
+void mtlCommitUploads(MtlCommandBuffer commandBuffer, int64_t frame);
 void mtlCommitFrame(MtlCommandBuffer commandBuffer, int64_t frame);
 int64_t mtlPendingReleases(void);
 void mtlReleaseAllPending(void);

@@ -10,7 +10,7 @@ import {
 	mtlBeginPass,
 	mtlBeginUploadCommandBuffer,
 	mtlCommandBufferNative,
-	mtlCommit,
+	mtlCommitUploads,
 	mtlCommitFrame,
 	mtlEndPass,
 	mtlPendingReleases,
@@ -60,7 +60,7 @@ export let computeEncoder: Ptr<MtlEncoderImpl> = NO_ENCODER;
 
 export function commitFrame(): void {
 	if (uploads != null) {
-		mtlCommit(uploads);
+		mtlCommitUploads(uploads, currentFrame());
 		uploads = NO_COMMAND_BUFFER;
 	}
 	if (commandBuffer != null) {
