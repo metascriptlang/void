@@ -16,6 +16,7 @@ import {
 	path,
 	systemCommand,
 } from "std/build";
+import { readFile } from "std/fs";
 export interface Run {
 	env?: string[];
 	says: string[];
@@ -135,6 +136,7 @@ export function captured(
 }
 
 const PROGRAMS = path("../../tests/integration/programs.ms");
+const programsText = readFile(PROGRAMS.resolved());
 const together = executable({ entry: PROGRAMS });
 const togetherReleased = executable({ entry: PROGRAMS, optimize: Optimize.ReleaseSafe });
 
@@ -148,6 +150,9 @@ function builtAlone(check: Check): Executable {
 
 export function judged(check: Check, inputs: LazyPath[], screen: Screen): BuildNode[] {
 	const alone = (check.alone ?? false) || check.defines != null;
+	if (!alone && !(programsText.ok && programsText.value.includes(`import("./${check.name}")`))) {
+		throw new Error(`${check.name} has a row, so tests/integration/programs.ms has to import it`);
+	}
 	const program = alone
 		? builtAlone(check)
 		: (check.release ?? false)
