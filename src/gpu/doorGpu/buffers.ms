@@ -81,7 +81,12 @@ function bufferLabel(usage: int32): string {
 
 // sokol's sg_update_buffer: the whole content from offset 0, refused past the buffer's size.
 export function doorUpdateBufferOf<T>(id: uint32, data: Readonly<Span<T>>): int32 {
-	return doorUpdateBufferRangeOf(id, 0, data);
+	const buffer: GPUBuffer = { id };
+	const bytes = (data.length as int64) * (sizeof(T) as int64);
+	if (bytes <= 0 || !buffer.isAlive() || bytes > buffer.size()) { return 0; }
+	writeQueue().replaceBuffer(buffer, data);
+	countStat(DOOR_STAT_BUFFER_BYTES, bytes);
+	return 1;
 }
 
 // The same write from a byte offset, so a caller uploads only the ranges it changed; 0 when the

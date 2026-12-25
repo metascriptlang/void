@@ -73,6 +73,10 @@ export function markBufferWritten(index: int32, offset: int64, bytes: int64): vo
 	);
 }
 
+export function forgetWrittenBytes(index: int32): void {
+	bufferRecords.slots[index].writtenExtent = 0;
+}
+
 export function replacesWrittenBytes(index: int32, offset: int64, bytes: int64): boolean {
 	return offset == 0 && bytes >= bufferRecords.slots[index].writtenExtent;
 }

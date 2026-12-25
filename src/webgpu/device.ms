@@ -48,7 +48,7 @@ export {
 } from "./device/pipeline";
 export { createBindGroup, destroy } from "./device/bindGroup";
 export { createQuerySet, destroy, resolveQuerySet } from "./device/query";
-export { submit, writeBuffer, writeTexture } from "./device/queue";
+export { replaceBuffer, submit, writeBuffer, writeTexture } from "./device/queue";
 export {
 	copyBufferToBuffer,
 	copyBufferToTexture,

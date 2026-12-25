@@ -141,6 +141,7 @@ export {
 	checkedWriteBuffer,
 	checkedWriteTexture,
 	currentFrame,
+	forgetWrittenBytes,
 	markBufferRead,
 	markBufferUsed,
 	markBufferWritten,

@@ -11,6 +11,7 @@ import {
 	advanceFrame,
 	checkedWriteBuffer,
 	checkedWriteTexture,
+	forgetWrittenBytes,
 	markBufferWritten,
 } from "../validate.ms";
 import { bufferRecords } from "../pool.ms";
@@ -30,6 +31,18 @@ import { useDevice } from "./deviceThread";
 	checkedWriteBuffer(index, bufferOffset, bytes);
 	backend.writeBuffer(buffer, bufferOffset, data);
 	markBufferWritten(index, bufferOffset, bytes);
+}
+
+// sokol's sg_update_buffer: `data` is all the buffer holds from here on, so a backend may write it
+// to another copy however much the buffer held before.
+@inline export function replaceBuffer<T>(
+	this self: GPUQueue,
+	buffer: GPUBuffer,
+	data: Readonly<Span<T>>,
+): void {
+	if (data.length == 0) { return; }
+	forgetWrittenBytes(bufferRecords.slotIndex(buffer.id));
+	self.writeBuffer(buffer, 0, data);
 }
 
 @inline export function writeTexture<T>(
