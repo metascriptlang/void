@@ -4,5 +4,6 @@ import "./defaultFontOnUse";
 import "./dirtyUiUpload";
 import "./displayListLink";
 import "./drawsShareBuffer";
+import "./framesInTurn";
 import "./glyphPageCap";
 import "./yogaLeak";
