@@ -1,5 +1,9 @@
 import "../host/gpuWindow";
 import { listTarget, MAX_BUFFER_BYTES } from "../void2d/coverage";
+import {
+	void2dGlyphPageBlitMask, void2dGlyphPageCreate, void2dGlyphPageRelease, void2dGlyphPageTexel,
+} from "../void2d/glyph";
+import { PAGE_COVERAGE, state } from "../void2d/glyph/state";
 
 @include("../host/bridge.h");
 extern function voidRun(w: int32, h: int32, init: () => void, frame: () => void): void;
@@ -10,6 +14,19 @@ test "a list's buffer takes an eighth more than it holds, in steps of 16 KiB, up
 	assert listTarget(1537724) == 1736704;
 	assert listTarget(MAX_BUFFER_BYTES - 4) == MAX_BUFFER_BYTES;
 	assert listTarget(MAX_BUFFER_BYTES + 4) == 0;
+}
+
+test "a page keeps the rows its tiles were asked for, and reads as empty under them" {
+	const page: int32 = void2dGlyphPageCreate(1024, PAGE_COVERAGE);
+	assert state.pages[page].texels.length == 256 * 1024;
+	assert void2dGlyphPageTexel(page, 1023, 1023) == 0;
+	assert void2dGlyphPageBlitMask(page, 3, 255, 2, 1, [7 as uint8, 9 as uint8], 2) == 0;
+	assert state.pages[page].texels.length == 512 * 1024;
+	assert void2dGlyphPageBlitMask(page, 1022, 1023, 2, 1, [5 as uint8, 6 as uint8], 2) == 0;
+	assert state.pages[page].texels.length == 1024 * 1024;
+	assert void2dGlyphPageTexel(page, 3, 255) == 7 && void2dGlyphPageTexel(page, 4, 255) == 9;
+	assert void2dGlyphPageTexel(page, 1022, 1023) == 5 && void2dGlyphPageTexel(page, 1023, 1023) == 6;
+	assert void2dGlyphPageRelease(page) == 0;
 }
 
 when (voidDummy) {
