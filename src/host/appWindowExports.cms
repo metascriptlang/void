@@ -294,6 +294,11 @@ when ((android || ios) && !voidDummy) {
 	@exportName("voidMobileSend")
 	export function exportMobileSend(type: int32): void { appWindow.mobileSend(type as AppEventType); }
 
+	@exportName("voidMobileModifiers")
+	export function exportMobileModifiers(type: int32, code: int32, reported: uint32): uint32 {
+		return appWindow.mobileModifiers(type as AppEventType, code, reported);
+	}
+
 	@exportName("voidMobileKey")
 	export function exportMobileKey(type: int32, code: int32, repeat: boolean): void {
 		appWindow.mobileKey(type as AppEventType, code, repeat);

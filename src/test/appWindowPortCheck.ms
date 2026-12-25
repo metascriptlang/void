@@ -1,7 +1,15 @@
 import { appWindowScriptOps, appWindowScriptRun } from "./appWindowPortScript";
 import { AppWindow, AppWindowPlatform } from "../host/appWindow";
 import { linesDigest } from "./fnvDigest";
-import { AppEventType, blankAppEvent } from "../platform/appEvent";
+import {
+	AppEventType,
+	KeyCode,
+	MODIFIER_ALT,
+	MODIFIER_CTRL,
+	MODIFIER_SHIFT,
+	MODIFIER_SUPER,
+	blankAppEvent,
+} from "../platform/appEvent";
 
 // FNV-1a digests of the transcripts of seeds 1 to 8, 400 ops each, recorded from the C
 // appWindow.c before the port replaced it: its shell build (the iOS and Android stand-ins and
@@ -105,4 +113,40 @@ test "the present mode is AutoVsync or AutoNoVsync, set before the window presen
 	platform.presenting = true;
 	assert presentRefusal(window, 0) == "voidSetPresentMode: the window already presents; set the mode before voidRun";
 	assert window.presentMode == 1;
+}
+
+class PressedPlatform extends AppWindowPlatform {
+	now: uint32 = 0;
+	modifiers(): uint32 { return this.now; }
+}
+
+test "a released modifier is gone at its own key-up, unless its other side is still held" {
+	const platform = new PressedPlatform();
+	const window = new AppWindow(platform);
+	const down = (key: KeyCode, reported: uint32): uint32 => {
+		platform.now = window.mobileModifiers(AppEventType.KeyDown, key as int32, reported);
+		return platform.now;
+	};
+	const up = (key: KeyCode, reported: uint32): uint32 => {
+		platform.now = window.mobileModifiers(AppEventType.KeyUp, key as int32, reported);
+		return platform.now;
+	};
+	assert down(KeyCode.LeftSuper, 0) == MODIFIER_SUPER;
+	assert down(KeyCode.F, MODIFIER_SUPER) == MODIFIER_SUPER;
+	assert up(KeyCode.F, MODIFIER_SUPER) == MODIFIER_SUPER;
+	assert up(KeyCode.LeftSuper, MODIFIER_SUPER) == 0;
+
+	down(KeyCode.RightControl, 0);
+	down(KeyCode.K, MODIFIER_CTRL);
+	assert up(KeyCode.RightControl, MODIFIER_CTRL) == 0;
+	assert up(KeyCode.K, MODIFIER_CTRL) == 0;
+
+	down(KeyCode.LeftSuper, 0);
+	assert down(KeyCode.RightSuper, MODIFIER_SUPER) == MODIFIER_SUPER;
+	assert up(KeyCode.LeftSuper, MODIFIER_SUPER) == MODIFIER_SUPER;
+	assert up(KeyCode.RightSuper, MODIFIER_SUPER) == 0;
+
+	assert down(KeyCode.G, MODIFIER_ALT | MODIFIER_SHIFT) == (MODIFIER_ALT | MODIFIER_SHIFT);
+	assert up(KeyCode.LeftShift, MODIFIER_ALT | MODIFIER_SHIFT) == MODIFIER_ALT;
+	assert up(KeyCode.G, MODIFIER_ALT) == MODIFIER_ALT;
 }

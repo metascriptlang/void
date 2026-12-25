@@ -35,6 +35,7 @@ int voidPresentMode(void);
 // framebuffer and modifiers; voidMobileKey keeps voidKeyDown's held keys.
 VoidAppEvent voidMobileEvent(VoidAppEventType type);
 void voidMobileSend(VoidAppEventType type);
+uint32_t voidMobileModifiers(VoidAppEventType type, VoidKeyCode code, uint32_t reported);
 void voidMobileKey(VoidAppEventType type, VoidKeyCode code, bool repeat);
 void voidMobileReleaseKeys(void);
 // Committed text: a lone newline or tab is a key tap unless that key is held; otherwise one

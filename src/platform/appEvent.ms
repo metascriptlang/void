@@ -243,6 +243,13 @@ export function blankAppEvent(type: AppEventType): NativeAppEvent {
 	};
 }
 
+const MODIFIER_KEYS: int32 = 8;
+
+export function modifierOf(key: int32): uint32 {
+	const at = key - (KeyCode.LeftShift as int32);
+	return at >= 0 && at < MODIFIER_KEYS ? (1 << (at % 4)) as uint32 : 0;
+}
+
 export class KeysHeld {
 	down: boolean[] = [];
 
@@ -257,6 +264,15 @@ export class KeysHeld {
 	}
 
 	isDown(key: int32): boolean { return key > 0 && key < KEY_COUNT && this.down[key]; }
+
+	modifiers(): uint32 {
+		let held: uint32 = 0;
+		for (let at: int32 = 0; at < MODIFIER_KEYS; at++) {
+			const key = (KeyCode.LeftShift as int32) + at;
+			if (this.down[key]) { held |= modifierOf(key); }
+		}
+		return held;
+	}
 
 	release(keyUp: (key: int32) => void): void {
 		for (let key: int32 = 1; key < KEY_COUNT; key++) {

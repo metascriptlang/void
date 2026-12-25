@@ -31,7 +31,6 @@ static CFTimeInterval s_stamp;
 static int s_fbW = 1, s_fbH = 1;
 static float s_scale = 1.0f;
 static uint32_t s_modifiers;
-static uint32_t s_heldModifiers;
 static int s_textInput;
 static CGRect s_imeRect;
 static BOOL s_backspaceHeld, s_backspaceSent;
@@ -98,16 +97,6 @@ static uint32_t modifiersOf(UIKeyModifierFlags flags) {
 	if (flags & UIKeyModifierAlternate) m |= VOID_MODIFIER_ALT;
 	if (flags & UIKeyModifierCommand) m |= VOID_MODIFIER_SUPER;
 	return m;
-}
-
-static uint32_t modifierOfKey(VoidKeyCode code) {
-	switch (code) {
-		case VOID_KEY_LEFT_SHIFT: case VOID_KEY_RIGHT_SHIFT: return VOID_MODIFIER_SHIFT;
-		case VOID_KEY_LEFT_CONTROL: case VOID_KEY_RIGHT_CONTROL: return VOID_MODIFIER_CTRL;
-		case VOID_KEY_LEFT_ALT: case VOID_KEY_RIGHT_ALT: return VOID_MODIFIER_ALT;
-		case VOID_KEY_LEFT_SUPER: case VOID_KEY_RIGHT_SUPER: return VOID_MODIFIER_SUPER;
-		default: return 0;
-	}
 }
 
 @interface VoidTextPosition : UITextPosition
@@ -312,9 +301,8 @@ static VoidAppView *s_view;
 		UIKey *key = press.key;
 		if (!key) continue;
 		const VoidKeyCode code = keyOfHid((long)key.keyCode);
-		const uint32_t own = modifierOfKey(code);
-		s_heldModifiers = down ? (s_heldModifiers | own) : (s_heldModifiers & ~own);
-		s_modifiers = modifiersOf(key.modifierFlags) | modifiersOf(event.modifierFlags) | s_heldModifiers;
+		s_modifiers = voidMobileModifiers(down ? VOID_EVENT_KEY_DOWN : VOID_EVENT_KEY_UP, code,
+			modifiersOf(key.modifierFlags) | modifiersOf(event.modifierFlags));
 		if (code == VOID_KEY_INVALID) continue;
 		if (code == VOID_KEY_BACKSPACE) {
 			if (down) {
@@ -565,7 +553,6 @@ static BOOL openUrl(NSURL *url) {
 }
 - (void)applicationWillResignActive:(UIApplication *)application {
 	(void)application;
-	s_heldModifiers = 0;
 	s_modifiers = 0;
 	voidMobileReleaseKeys();
 	if (s_view.viewId != 0) voidMobileSend(VOID_EVENT_UNFOCUSED);

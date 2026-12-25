@@ -10,6 +10,7 @@ import {
 	NativeAppEvent,
 	NativeTouchPoint,
 	blankAppEvent,
+	modifierOf,
 } from "../platform/appEvent";
 
 const TITLE_CAPACITY: int32 = 256;
@@ -317,6 +318,16 @@ export class AppWindow {
 	}
 
 	mobileSend(type: AppEventType): void { this.deliver(this.mobileEvent(type)); }
+
+	// UIKit clears a modifier's flag after the key-up that releases it, and the key-up of a letter
+	// pressed under one still carries it, so a release only takes modifiers away.
+	mobileModifiers(type: AppEventType, code: int32, reported: uint32): uint32 {
+		const own = modifierOf(code);
+		if (own != 0) { this.keysHeld.track(type, code); }
+		const held = this.keysHeld.modifiers();
+		if (type == AppEventType.KeyDown) { return held | reported; }
+		return held | (this.platform.modifiers() & reported & ~own);
+	}
 
 	mobileKey(type: AppEventType, code: int32, repeat: boolean): void {
 		this.keysHeld.track(type, code);
