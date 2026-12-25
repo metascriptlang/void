@@ -42,8 +42,9 @@ export function replaceChanged(this entry: LabelText, ref placing: Placing): Rep
 	}
 	let until: int32 = lineCount;
 	if (heldLines == lineCount) {
-		while (until > from && entry.sameWriting(until - 1)) {
+		while (until > from && (entry.sameWriting(until - 1) || entry.sameGlyphs(until - 1))) {
 			until = until - 1;
+			entry.placedLines[until].stamp = entry.lineShapes.written[until].stamp;
 			placing.colourGlyphs = placing.colourGlyphs + entry.placedLines[until].colour;
 		}
 	}
@@ -77,6 +78,28 @@ export function replaceChanged(this entry: LabelText, ref placing: Placing): Rep
 
 function sameWriting(this entry: LabelText, li: int32): boolean {
 	return entry.placedLines[li].stamp == entry.lineShapes.written[li].stamp;
+}
+
+// A line below one that changed length is written again, its characters counted from elsewhere, and
+// draws what it drew.
+function sameGlyphs(this entry: LabelText, li: int32): boolean {
+	const shapes: LineShapes = entry.lineShapes;
+	const line: PlacedLine = entry.placedLines[li];
+	const row: int32 = shapes.rowStarts[li];
+	if (line.wrap !== shapes.lines[li].wrap || row >= (entry.layout.lines.length as int32) ||
+		line.top != entry.layout.lines[row].top || line.x != entry.layout.lines[row].x) {
+		return false;
+	}
+	const glyphEnd: int32 = li + 1 < (shapes.glyphStarts.length as int32)
+		? shapes.glyphStarts[li + 1]
+		: entry.layout.glyphs.length as int32;
+	let k: int32 = line.first;
+	for (let gi: int32 = shapes.glyphStarts[li]; gi < glyphEnd; gi++) {
+		if (entry.layout.glyphs[gi].glyph == NO_GLYPH) { continue; }
+		if (entry.placed[k].run != entry.layout.glyphs[gi].run) { return false; }
+		k = k + 1;
+	}
+	return true;
 }
 
 export function placeLines(
