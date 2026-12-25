@@ -21,6 +21,7 @@ import {
 import { UniformError, holds } from "../uniformPool";
 import { DrawContext } from "./context";
 import { issuedTexture, hasTexture } from "./handles";
+import { NO_SAMPLER, NO_VIEW } from "../../gpu/handles";
 
 export enum MaterialError {
 	ReleasedUniforms,
@@ -100,7 +101,8 @@ function textureFits(
 	const texture: TextureId = material.textureOf(role);
 	const view: int32 = viewSlotOf(role);
 	const sampler: int32 = samplerSlotOf(role);
-	if (material.rawView(view) != 0 || (sampler >= 0 && material.rawSampler(sampler) != 0)) {
+	if (material.rawView(view) != NO_VIEW ||
+		(sampler >= 0 && material.rawSampler(sampler) != NO_SAMPLER)) {
 		return Result.err(MaterialError.TextureNamedTwice);
 	}
 	if ((textureSlotMask(material.program) & slotBit(view)) == 0) {

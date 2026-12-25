@@ -14,6 +14,7 @@ import { DrawContext, GpuMesh, addMaterial } from "../../src/void3d/draw";
 import { added, writeTables } from "../../src/test/drawHelpers";
 import { positiveEnv } from "./frameTimeLog";
 import { median } from "./median";
+import { NO_BUFFER } from "../../src/gpu/handles";
 
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 const SPACING: float32 = 3.0;
@@ -26,7 +27,7 @@ function main(): void {
 	const _box: int32 = try addBox(box, {
 		base: vec3(-0.5, -0.5, -0.5), size: vec3(1.0, 1.0, 1.0), yaw: 0.0, tilt: 0.0, color: WHITE,
 	}) catch 0;
-	const mesh = added(context, GpuMesh.fullscreen(0, box.indexCount()));
+	const mesh = added(context, GpuMesh.fullscreen(NO_BUFFER, box.indexCount()));
 	const material = Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque);
 	if (!addMaterial(context, material).ok) { unreachable; }
 	writeTables(context, [box], [material]);

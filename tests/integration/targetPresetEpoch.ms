@@ -18,11 +18,12 @@ import {
 import { LowResView } from "../../src/void3d/blit";
 import { voidCaptureBackend, voidCaptureExit } from "../capture/capture.h";
 import { voidRunConfigured } from "../harness/window";
+import { ImageId, ImageViewId } from "../../src/gpu/handles";
 
 struct Storage {
 	owner: RenderTarget;
-	image: uint32;
-	attachment: uint32;
+	image: ImageId;
+	attachment: ImageViewId;
 	texture: uint32;
 }
 
@@ -124,7 +125,7 @@ function frame(): void {
 			if (storage.texture != 0) {
 				borrowed = borrowed + 1;
 				if (owner.texture == storage.texture || !viewAlive(owner.texture) ||
-					!viewAlive(storage.texture)) {
+					!viewAlive(storage.texture as ImageViewId)) {
 					fail("a sampled preset target retained its stale texture view");
 				}
 			}
@@ -144,7 +145,7 @@ function frame(): void {
 			fail("preset replaced an owner identity or kept old pass attachments");
 		}
 		for (const storage of held) {
-			if (storage.texture != 0) { destroyView(storage.texture); }
+			if (storage.texture != 0) { destroyView(storage.texture as ImageViewId); }
 			destroyView(storage.attachment);
 			destroyImage(storage.image);
 		}

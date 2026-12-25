@@ -10,12 +10,13 @@ import {
 import { FilterMode, Wrap } from "../state";
 import { stop } from "../stop";
 import { stopOnOtherContext, stopOnReleased } from "./owner";
+import { NO_SAMPLER, SamplerId } from "../handles";
 
 // A sampler keeps its settings for the same reason a target does.
 export struct Sampler {
 	filter: FilterMode;
 	wrap: Wrap;
-	handle: uint32;
+	handle: SamplerId;
 	generation: int32;
 	comparison: boolean;
 }
@@ -42,18 +43,18 @@ export function comparing(this typeof Sampler, filter: FilterMode, wrap: Wrap): 
 }
 
 function holdsLive(this sampler: Sampler, call: string): boolean {
-	if (sampler.handle == 0 || sampler.generation != contextGeneration()) { return false; }
+	if (sampler.handle == NO_SAMPLER || sampler.generation != contextGeneration()) { return false; }
 	if (!samplerAlive(sampler.handle)) { stopOnReleased(call, "sampler"); }
 	return true;
 }
 
 export function released(this sampler: Sampler): Sampler {
 	if (sampler.holdsLive("released")) { destroySampler(sampler.handle); }
-	return { ...sampler, handle: 0, generation: 0 };
+	return { ...sampler, handle: NO_SAMPLER, generation: 0 };
 }
 
-export function asHandle(this sampler: Sampler): uint32 {
-	if (sampler.handle == 0) {
+export function asHandle(this sampler: Sampler): SamplerId {
+	if (sampler.handle == NO_SAMPLER) {
 		stop("asHandle on a sampler with no handle; Sampler.create makes one");
 	}
 	if (sampler.generation != contextGeneration()) {

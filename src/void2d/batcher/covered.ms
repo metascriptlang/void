@@ -15,6 +15,7 @@ import { field } from "./command";
 import { device } from "./deviceResources";
 import { frame } from "./frame";
 import { RecordedFrame, ReplayPass, runScissor, runScope } from "./input";
+import { ImageViewId } from "../../gpu/handles";
 
 const BLEND_NONE: int32 = 0;
 const BLEND_ALPHA: int32 = 1;
@@ -151,7 +152,8 @@ export function coverSpriteRun(
 }
 
 export function coverVertexRun(
-	cmd: Readonly<Span<float32>>, count: int32, view: uint32, pass: ReplayPass, data: RecordedFrame,
+	cmd: Readonly<Span<float32>>, count: int32, view: ImageViewId, pass: ReplayPass,
+	data: RecordedFrame,
 ): void {
 	const points: Readonly<Span<float32>> = data.points;
 	if (points.length == 0) { return; }

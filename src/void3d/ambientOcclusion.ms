@@ -14,6 +14,7 @@ import { Renderer } from "./renderer";
 import { DEPTH_LAYOUT, DepthPrograms, drawDepths, none, resolve } from "./depthDraw";
 import { ScalableAoPass } from "./sao";
 import { BLUR_UNIFORM_LENGTH, BlurPass, BlurSettings } from "./blur";
+import { ImageViewId, NO_SAMPLER } from "../gpu/handles";
 
 export const AMBIENT_OCCLUSION_BLOCKS: Vec<int32> = [SAO_UNIFORM_LENGTH, BLUR_UNIFORM_LENGTH];
 export const AMBIENT_OCCLUSION_UNIFORM_LENGTH: int32 = SAO_UNIFORM_LENGTH + BLUR_UNIFORM_LENGTH;
@@ -65,9 +66,9 @@ export function draw(
 	view: CameraView,
 	width: int32,
 	height: int32,
-): uint32 {
+): ImageViewId {
 	const context: DrawContext = core.context;
-	if (pass.sao.pointSampler.handle == 0) { pass.adoptContext(); }
+	if (pass.sao.pointSampler.handle == NO_SAMPLER) { pass.adoptContext(); }
 	pass.order.shrink(0);
 	for (let i = 0; i < core.opaque.count; i++) {
 		const at: int32 = core.opaque.indices[i];

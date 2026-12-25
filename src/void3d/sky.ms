@@ -36,6 +36,7 @@ import { FullscreenAttributes } from "./post3d";
 import { linearToSrgb, toneCurved } from "./shader3d";
 import { Environment, specLevels } from "./environment";
 import "../gpu/cubeTarget";
+import { BufferId, ImageViewId } from "../gpu/handles";
 
 // Env draws the source cube, Irrad the diffuse one; a flat colour behind the scene is the
 // preset's background.
@@ -145,7 +146,7 @@ export function skyState(): RenderState {
 }
 
 // The cube `sky` reads from `environment`, and its mip.
-function cubeOf(sky: SkyPass, environment: Environment): uint32 {
+function cubeOf(sky: SkyPass, environment: Environment): ImageViewId {
 	if (sky.mode == SkyMode.Irrad) { return environment.diffuse.asTexture(); }
 	if (sky.blur > 0.0) { return environment.specular.asTexture(); }
 	return environment.env.asTexture();
@@ -193,7 +194,7 @@ export function writeSkyParams(
 export function drawSky(
 	sky: SkyPass,
 	environment: Environment,
-	triangle: uint32,
+	triangle: BufferId,
 	targets: TargetLayout,
 ): void {
 	if (sky.closed) { stopOnClosedSky("drawSky"); }

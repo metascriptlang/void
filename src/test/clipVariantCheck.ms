@@ -16,6 +16,7 @@ import { InstanceMode, uiInstance } from "../void2d/instance";
 import { CornerRadii } from "../void2d/boxStyle";
 import { Color, identity2d, vec2 } from "../void2d/types";
 import { BlendMode } from "../gpu/state";
+import { NO_VIEW } from "../gpu/handles";
 
 const WHITE: Color = { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
 
@@ -24,12 +25,12 @@ function frame(): void {
 }
 
 function sprite(x: float32): void {
-	drawSpriteAffine(0 as uint32, false, BlendMode.Alpha, identity2d(), x, 0.0, 8.0, 8.0,
+	drawSpriteAffine(NO_VIEW, false, BlendMode.Alpha, identity2d(), x, 0.0, 8.0, 8.0,
 		0.0, 0.0, 1.0, 1.0, WHITE);
 }
 
 function card(x: float32): void {
-	drawUiInstance(0 as uint32, BlendMode.Alpha,
+	drawUiInstance(NO_VIEW, BlendMode.Alpha,
 		uiInstance(InstanceMode.Box, identity2d(), x, 0.0, 8.0, 8.0, WHITE));
 }
 

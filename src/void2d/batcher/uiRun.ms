@@ -17,6 +17,7 @@ import {
 import {
 	clipLanes, flag, gammaRatios, matrixAt, runEffect, textParams, vec4At,
 } from "./uniforms";
+import { ImageViewId } from "../../gpu/handles";
 
 when (voidProfiler) {
 	import { coverUiRun } from "./covered";
@@ -31,7 +32,8 @@ const lastUiParams: float32[] = zeroFloats(UI_PARAMS_FLOATS);
 const lastUiFx: float32[] = zeroFloats(UI_EFFECT_FLOATS);
 
 export function drawUiRun(
-	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: uint32, data: RecordedFrame, left: int32,
+	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
+	left: int32,
 ): void {
 	const count: int32 = field(cmd, CMD_INSTANCE_COUNT) - left;
 	if (count <= 0) { return; }
@@ -53,7 +55,7 @@ export function drawUiRun(
 }
 
 function applyUiParams(
-	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: uint32, data: RecordedFrame,
+	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
 ): void {
 	const scale: float32 = deviceScaleOf(cmd, frame.dpiScale);
 	const params: UiParams = {

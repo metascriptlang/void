@@ -17,6 +17,7 @@ import { DrawContext, MaterialId } from "./draw";
 import { screenState, addScreenMaterial, releaseScreenMaterial } from "./screenFx";
 import { NO_CLEAR, finishScreenPass } from "./screenPass";
 import { Renderer } from "./renderer";
+import { NO_SAMPLER } from "../gpu/handles";
 
 export interface FxaaPass {
 	sampler: Sampler;
@@ -27,7 +28,7 @@ export interface FxaaPass {
 // Adds the material to `context`; no GPU object is made here.
 export function reserve(this typeof FxaaPass, context: DrawContext): FxaaPass {
 	return {
-		sampler: { filter: FilterMode.Linear, wrap: Wrap.Clamp, handle: 0, generation: 0 },
+		sampler: { filter: FilterMode.Linear, wrap: Wrap.Clamp, handle: NO_SAMPLER, generation: 0 },
 		material: addScreenMaterial(
 			context, Program.Fxaa, screenState(), NO_UNIFORMS, "FxaaPass.reserve",
 		),

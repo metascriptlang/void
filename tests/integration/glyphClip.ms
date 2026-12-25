@@ -22,14 +22,15 @@ import {
 	voidCaptureWritePng, voidCaptureExit,
 } from "../capture/capture.h";
 import { voidRunConfigured } from "../harness/window";
+import { ImageViewId, NO_VIEW } from "../../src/gpu/handles";
 
 const DPI: int32 = voidCaptureEnvInt("GLYPH_DPI", 1);
 const WIDTH: int32 = 224;
 const HEIGHT: int32 = 104;
 let maskPage: int32 = -1;
 let rgbaPage: int32 = -1;
-let maskView: uint32 = 0;
-let rgbaView: uint32 = 0;
+let maskView: ImageViewId = NO_VIEW;
+let rgbaView: ImageViewId = NO_VIEW;
 let stage: int32 = 0;
 
 function releasePages(): void {
@@ -86,7 +87,7 @@ function box(x: float32, rounded: boolean): void {
 	const base: UiInstance = uiInstance(
 		InstanceMode.Box, identity2d(), x, 8.0, 16.0, 16.0, rgba(1.0, 1.0, 1.0, 1.0));
 	const r: float32 = rounded ? 4.0 : 0.0;
-	drawUiInstance(0, BlendMode.Alpha, { ...base, uvRadii: [r, r, r, r] });
+	drawUiInstance(NO_VIEW, BlendMode.Alpha, { ...base, uvRadii: [r, r, r, r] });
 }
 
 function image(x: float32, rounded: boolean, premultiplied: boolean): void {
@@ -120,7 +121,7 @@ function recordFixture(): void {
 	popClip();
 	const border: UiInstance = uiInstance(
 		InstanceMode.Box, identity2d(), 168.0, 40.0, 16.0, 16.0, rgba(1.0, 1.0, 1.0, 1.0));
-	drawUiInstance(0, BlendMode.Alpha, {
+	drawUiInstance(NO_VIEW, BlendMode.Alpha, {
 		...border, uvRadii: [4.0, 4.0, 4.0, 4.0], borders: [2.0, 2.0, 2.0, 2.0],
 		border: rgba(1.0, 0.0, 0.0, 1.0),
 	});
@@ -145,7 +146,7 @@ function init(): void {
 	makePages();
 	maskView = glyphPageView(maskPage as GlyphPageHandle);
 	rgbaView = glyphPageView(rgbaPage as GlyphPageHandle);
-	if (maskView == 0 || rgbaView == 0) { fail("page views refused"); }
+	if (maskView == NO_VIEW || rgbaView == NO_VIEW) { fail("page views refused"); }
 	console.log(`BACKEND ${voidCaptureBackend()} renderer ${voidCaptureRenderer() as string}`);
 }
 

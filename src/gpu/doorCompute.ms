@@ -40,6 +40,7 @@ import {
 	doorUniformRingId,
 	doorUniformRingsMixed,
 } from "./doorGpu/uniforms";
+import { BufferId, NO_SAMPLER, SamplerId } from "./handles";
 
 struct ComputeProgram {
 	source: (index: int32) => GPUShaderModuleDescriptor;
@@ -211,7 +212,7 @@ export function computePipelineFor(program: int32): uint32 {
 	return pipeline.id;
 }
 
-export function makeStorageBuffer<T>(data: Readonly<Span<T>>): uint32 {
+export function makeStorageBuffer<T>(data: Readonly<Span<T>>): BufferId {
 	return doorMakeBufferOf(DOOR_BUFFER_STORAGE, data);
 }
 
@@ -257,7 +258,7 @@ function bindResources(
 	resources: Readonly<Span<uint32>>,
 	offsets: Readonly<Span<int64>>,
 	sizes: Readonly<Span<int64>>,
-	samplers: Readonly<Span<uint32>>,
+	samplers: Readonly<Span<SamplerId>>,
 ): void {
 	for (let slot = 0; slot < DOOR_VIEW_SLOTS; slot++) {
 		if (((record.slots | record.views) & bitOf(slot)) == 0) { continue; }
@@ -268,7 +269,7 @@ function bindResources(
 	}
 	for (let slot = 0; slot < DOOR_SAMPLER_SLOTS; slot++) {
 		if ((record.samplers & bitOf(slot)) == 0) { continue; }
-		if (slot >= (samplers.length as int32) || samplers[slot] == 0) {
+		if (slot >= (samplers.length as int32) || samplers[slot] == NO_SAMPLER) {
 			stop(`applyComputeBindings holds no sampler for the sampler slot ${slot} ` +
 				"the program binds");
 		}
@@ -291,7 +292,7 @@ export function applyComputeResources(
 	resources: Readonly<Span<uint32>>,
 	offsets: Readonly<Span<int64>>,
 	sizes: Readonly<Span<int64>>,
-	samplers: Readonly<Span<uint32>>,
+	samplers: Readonly<Span<SamplerId>>,
 ): void {
 	doorRequireComputePass("applyComputeBindings");
 	if (applied < 0) { stop("applyComputeBindings before applyComputePipeline"); }
@@ -357,7 +358,7 @@ export function computeDispatch(x: int32, y: int32, z: int32): void {
 	computePass.dispatchWorkgroups(x, y, z);
 }
 
-export function computeDispatchIndirect(buffer: uint32, offset: int64): void {
+export function computeDispatchIndirect(buffer: BufferId, offset: int64): void {
 	requireReady("computeDispatchIndirect");
 	computePass.dispatchWorkgroupsIndirect({ id: buffer }, offset);
 }

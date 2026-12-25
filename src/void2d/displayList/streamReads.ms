@@ -10,6 +10,7 @@ import { CommandKind } from "./kinds";
 import { EFFECT_FLOATS, SHADER_BLOCK_FLOATS, VERTEX_FLOATS } from "./rowFields";
 import { resetContext, activeContext } from "./context";
 import { stop } from "../stop";
+import { ImageViewId } from "../../gpu/handles";
 
 export function commandCount(): int32 { return activeContext.commandTotal; }
 export function targetCommandCount(): int32 { return activeContext.targetCommandTotal; }
@@ -32,16 +33,16 @@ export function commandField(index: int32, field: int32): float32 {
 	return activeContext.commands[index * COMMAND_FLOATS + field];
 }
 
-export function commandView(index: int32): uint32 {
+export function commandView(index: int32): ImageViewId {
 	return joinView(commandField(index, CMD_VIEW), commandField(index, CMD_VIEW_HIGH));
 }
 
-export function targetCommandView(index: int32): uint32 {
+export function targetCommandView(index: int32): ImageViewId {
 	return joinView(targetCommandField(index, CMD_VIEW), targetCommandField(index, CMD_VIEW_HIGH));
 }
 
-function joinView(low: float32, high: float32): uint32 {
-	return ((high as uint32) << 16) | (low as uint32);
+function joinView(low: float32, high: float32): ImageViewId {
+	return (((high as uint32) << 16) | (low as uint32)) as ImageViewId;
 }
 
 export function effectField(index: int32, field: int32): float32 {

@@ -164,7 +164,7 @@ test "forwardOutline disabled create keeps old budget and lazy zero path" {
 		assert renderer.outline === null && renderer.outlineBlend == 0.0;
 		setOutlineBlend(renderer, 0.0);
 		assert renderer.outline === null && !renderer.core.normalMrt;
-		assert renderer.colorTarget.image == 0 && renderer.depthTarget.image == 0;
+		assert renderer.colorTarget.image == NO_IMAGE && renderer.depthTarget.image == NO_IMAGE;
 		closeForward(renderer);
 		assert context.liveMaterials() == 0;
 	}
@@ -182,7 +182,7 @@ test "forwardOutline lazy holders reuse ranges and settings snapshot marks chang
 		assert pass !== null;
 		if (pass !== null) {
 			assert pass.depth.sampled && pass.normal.sampled && pass.mask.sampled;
-			assert pass.depth.image == 0 && pass.linearSampler.handle == 0;
+			assert pass.depth.image == NO_IMAGE && pass.linearSampler.handle == NO_SAMPLER;
 			const used: int32 = context.uniforms.used;
 			setOutlineBlend(renderer, 0.5);
 			setOutlineBlend(renderer, 0.0);
@@ -251,7 +251,7 @@ function phaseRefusal(pass: RenderState, phase: Phase): ForwardError | null {
 }
 
 function assertNoGpu(renderer: ForwardRenderer): void {
-	if (renderer.colorTarget.image != 0 || renderer.core.generation != 0) { unreachable; }
+	if (renderer.colorTarget.image != NO_IMAGE || renderer.core.generation != 0) { unreachable; }
 }
 
 test "forwardOutline unsafe phase contracts refuse before any frame GPU writes" {
@@ -333,6 +333,7 @@ test "forwardOutline RGBA8 partial coverage interval rejects old four-pixel widt
 
 import { ForwardOutlinePass, FORWARD_OUTLINE_PASS_UNIFORM_LENGTH } from "../void3d/forwardOutline";
 import { sameLanes } from "./helpers";
+import { NO_IMAGE, NO_SAMPLER } from "../gpu/handles";
 
 const UNWRITTEN: float32 = -7.0;
 

@@ -22,6 +22,7 @@ import { vec3, identity } from "../math/math3d";
 import { Scene3D, Transform3D, addGroup, rootId, remove } from "../void3d/scene";
 import { SkinPose, bind, syncSkinPose } from "../void3d/skinPose";
 import { SkinPalette, create } from "../void3d/skinPalette";
+import { BufferId } from "../gpu/handles";
 
 function triangle(base: int32): MeshData {
 	let data = MeshData.empty();
@@ -102,7 +103,7 @@ test "skin vertices preserve base attributes and append joints before weights fo
 				assert data.vertices[at + base + 4 + slot] == amounts[vertex * 4 + slot];
 			}
 		}
-		const gpu = data.meshFor(1, 2, 7);
+		const gpu = data.meshFor(1 as BufferId, 2 as BufferId, 7);
 		const expected = base == 10 ? VertexLayout.SkinLit :
 			(base == 12 ? VertexLayout.SkinLitTextured : VertexLayout.SkinLitTexturedTangent);
 		assert gpu.layout == expected;
@@ -151,7 +152,7 @@ test "a second uv set follows the tangent, precedes the skin and takes the uv-b 
 		let data = triangle(base);
 		assert addUvB(data, uvs).ok;
 		assert data.stride() == base + 2;
-		assert data.meshFor(1, 2, 7).layout ==
+		assert data.meshFor(1 as BufferId, 2 as BufferId, 7).layout ==
 			(base == 12 ? VertexLayout.LitTexturedUvB : VertexLayout.LitTexturedTangentUvB);
 		assert addSkinAttributes(data, jointSlots(), weights()).ok;
 		assert data.stride() == base + 10;
@@ -162,7 +163,7 @@ test "a second uv set follows the tangent, precedes the skin and takes the uv-b 
 			assert data.vertices[at + base + 1] == uvs[vertex * 2 + 1];
 			assert data.vertices[at + base + 2] == jointSlots()[vertex * 4] as float32;
 		}
-		assert data.meshFor(1, 2, 7).layout == (base == 12
+		assert data.meshFor(1 as BufferId, 2 as BufferId, 7).layout == (base == 12
 			? VertexLayout.SkinLitTexturedUvB : VertexLayout.SkinLitTexturedTangentUvB);
 	}
 }

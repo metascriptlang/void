@@ -20,6 +20,7 @@ import {
 import { pickNearest } from "../void3d/pick";
 import { deformIfStale } from "../void3d/skinGeometry";
 import { skinPayload as payload } from "./gltfBytes";
+import { BufferId, NO_BUFFER } from "../gpu/handles";
 
 function document(
 	wide: boolean, skinned: boolean, matrices: boolean,
@@ -241,7 +242,7 @@ test "imported skin Scene rolls back missing bindings and keeps independent worl
 			defer releaseMesh(context, context.meshAt(0));
 			defer releaseMaterial(context, context.materialAt(0));
 			context.meshData[0] = source.mesh;
-			context.meshes[0] = source.mesh.meshFor(0, 1, EXTERNAL_GENERATION);
+			context.meshes[0] = source.mesh.meshFor(NO_BUFFER, 1 as BufferId, EXTERNAL_GENERATION);
 			context.materials[0].program = ProgramKey.of(Program.Lit).withSkin();
 			context.materials[0].pass.culling = Face.None;
 			assert context.meshes[0].index32 == index32;
@@ -323,7 +324,9 @@ test "imported skin late binding refusal rolls back earlier mesh pins and permit
 		defer releaseMaterial(context, context.materialAt(1));
 		for (let mesh = 0; mesh < 2; mesh++) {
 			context.meshData[mesh] = source.mesh;
-			context.meshes[mesh] = source.mesh.meshFor(0, 1, EXTERNAL_GENERATION);
+			context.meshes[mesh] = source.mesh.meshFor(
+				NO_BUFFER, 1 as BufferId, EXTERNAL_GENERATION,
+			);
 		}
 		context.materials[1].program = ProgramKey.of(Program.Lit).withSkin();
 		const bindings: Vec<GltfMeshBinding> = [

@@ -17,15 +17,16 @@ import {
 } from "./door";
 import { DepthAttachment } from "./target";
 import { stop } from "./stop";
+import { ImageId, ImageViewId, NO_IMAGE, NO_VIEW } from "./handles";
 
 export interface ArrayTarget {
 	size: int32;
 	layers: int32;
 	format: PixelFormat;
-	image: uint32;
+	image: ImageId;
 	// One depth attachment view per layer.
-	views: Vec<uint32>;
-	texture: uint32;
+	views: Vec<ImageViewId>;
+	texture: ImageViewId;
 	generation: int32;
 	closed: boolean;
 }
@@ -44,27 +45,27 @@ export function unallocated(
 		size: size,
 		layers: layers,
 		format: format,
-		image: 0,
+		image: NO_IMAGE,
 		views: [],
-		texture: 0,
+		texture: NO_VIEW,
 		generation: 0,
 		closed: false,
 	};
 }
 
 function forgetHandles(target: ArrayTarget): void {
-	target.image = 0;
+	target.image = NO_IMAGE;
 	target.views = [];
-	target.texture = 0;
+	target.texture = NO_VIEW;
 	target.generation = 0;
 }
 
 function destroyHandles(target: ArrayTarget): void {
-	if (target.texture != 0) { destroyView(target.texture); }
+	if (target.texture != NO_VIEW) { destroyView(target.texture); }
 	for (const view of target.views) {
-		if (view != 0) { destroyView(view); }
+		if (view != NO_VIEW) { destroyView(view); }
 	}
-	if (target.image != 0) { destroyImage(target.image); }
+	if (target.image != NO_IMAGE) { destroyImage(target.image); }
 	forgetHandles(target);
 }
 
@@ -78,7 +79,7 @@ function stopOnRefusedArray(target: ArrayTarget, what: string): never {
 // after context loss, when what was drawn into the layers is gone.
 export function isCurrent(this target: ArrayTarget): boolean {
 	if (target.closed) { stopOnClosedArray("isCurrent"); }
-	if (target.image == 0 || target.generation != contextGeneration()) { return false; }
+	if (target.image == NO_IMAGE || target.generation != contextGeneration()) { return false; }
 	if (!imageAlive(target.image)) {
 		stop("isCurrent on an array target whose image was released");
 	}
@@ -92,14 +93,14 @@ export function allocate(this target: ArrayTarget): void {
 	if (target.isCurrent()) { destroyHandles(target); }
 	forgetHandles(target);
 	target.image = makeArrayTargetImage(target.size, target.layers, target.format);
-	if (target.image == 0) { stopOnRefusedArray(target, "image"); }
+	if (target.image == NO_IMAGE) { stopOnRefusedArray(target, "image"); }
 	for (let layer = 0; layer < target.layers; layer++) {
-		const view: uint32 = makeArrayAttachmentView(target.image, layer);
-		if (view == 0) { stopOnRefusedArray(target, `layer ${layer} view`); }
+		const view: ImageViewId = makeArrayAttachmentView(target.image, layer);
+		if (view == NO_VIEW) { stopOnRefusedArray(target, `layer ${layer} view`); }
 		target.views.push(view);
 	}
 	target.texture = makeTextureView(target.image);
-	if (target.texture == 0) { stopOnRefusedArray(target, "texture view"); }
+	if (target.texture == NO_VIEW) { stopOnRefusedArray(target, "texture view"); }
 	target.generation = contextGeneration();
 }
 
@@ -132,14 +133,16 @@ export function asDepth(
 	};
 }
 
-export function asTexture(this target: ArrayTarget): uint32 {
+export function asTexture(this target: ArrayTarget): ImageViewId {
 	requireCurrentArray(target, "asTexture");
 	return target.texture;
 }
 
 export function close(this target: ArrayTarget): void {
 	if (target.closed) { stopOnClosedArray("close"); }
-	if (target.image != 0 && target.generation == contextGeneration()) { destroyHandles(target); }
+	if (target.image != NO_IMAGE && target.generation == contextGeneration()) {
+		destroyHandles(target);
+	}
 	forgetHandles(target);
 	target.closed = true;
 }

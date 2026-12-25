@@ -21,6 +21,7 @@ import { LitBindings, LitKey, litTexturedFs } from "../void3d/shader3d";
 import { SceneLights, sceneLights } from "./lightHelpers";
 import { plainLitBindings } from "./litBindings";
 import { same } from "./shaderValues";
+import { ImageViewId, SamplerId } from "../gpu/handles";
 
 const BASE: Vec4f = vec4f(0.9, 0.5, 0.25, 1.0);
 const TEXEL: Vec3f = vec3f(0.5, 1.0, 0.25);
@@ -96,7 +97,8 @@ test "a specular texture takes the slots a cube map takes, which no pbr key read
 		ProgramKey.of(Program.LitTextured).withPbr().withSpecularTexture(), RenderState.defaults(),
 		Phase.Opaque,
 	);
-	material.texture15 = 31;
-	material.sampler8 = 32;
-	assert material.rawView(SPECULAR_VIEW_SLOT) == 31 && material.rawSampler(SPECULAR_SAMPLER_SLOT) == 32;
+	material.texture15 = 31 as ImageViewId;
+	material.sampler8 = 32 as SamplerId;
+	assert material.rawView(SPECULAR_VIEW_SLOT) == (31 as uint32) &&
+		material.rawSampler(SPECULAR_SAMPLER_SLOT) == (32 as uint32);
 }

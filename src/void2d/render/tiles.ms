@@ -5,6 +5,7 @@ import { beginSprites, appendSprite, rewriteSprite, imageQuad } from "../draw";
 import { Color, Tile, Transform2D, Bounds2D, vec2, rgba, trs2d } from "../types";
 import { BlendMode } from "../../gpu/state";
 import { fmin4, fmax4 } from "./corners";
+import { ImageViewId, NO_VIEW } from "../../gpu/handles";
 
 export function cellMatrix(c: TileCell): Transform2D {
 	if (c.skew != 0.0) {
@@ -69,13 +70,13 @@ export function emitTiles(
 	const p: int32 = s.payloads[i];
 	const end: int32 = drawnEnd(s, p);
 	let open: boolean = false;
-	let view: uint32 = 0;
+	let view: ImageViewId = NO_VIEW;
 	let premultiplied: boolean = false;
 	for (let k: int32 = s.tileGroups[p].first; k < end; k++) {
 		const m: Transform2D = world * cellMatrix(s.tileCells[p][k]);
 		const tint: Color = tileTint(s.tileCells[p][k].color, col);
 		if (instanced) {
-			const tileView: uint32 = s.tileCells[p][k].tile.source.view();
+			const tileView: ImageViewId = s.tileCells[p][k].tile.source.view();
 			const cellPremultiplied: boolean = s.tileCells[p][k].tile.alphaPremultiplied;
 			if (!open || tileView != view || cellPremultiplied != premultiplied) {
 				beginSprites(tileView, cellPremultiplied, blend);

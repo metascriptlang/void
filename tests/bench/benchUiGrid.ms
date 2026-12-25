@@ -27,6 +27,7 @@ import { PresentMode, setPresentMode } from "../../src/host/window";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick as logFrameTime } from "./frameTimeLog";
 import { hsl } from "./hsl";
 import { voidRunConfigured } from "../harness/window";
+import { ImageId } from "../../src/gpu/handles";
 
 // 1800, not Bevy's 1920: the macOS window driver on m1m clamps a 1920-wide window to 1800 (the
 // drawable reads 1800x1080), and the Bevy side is patched to the same size.
@@ -74,7 +75,9 @@ function init(): void {
 	let icon: Texture | null = null;
 	if (decorated) {
 		const sheet = loadImageFile(env.get("BENCH_IMAGE"));
-		const image: uint32 = makeImage(sheet.pixels as Readonly<Span<uint32>>, sheet.width, sheet.height);
+		const image: ImageId = makeImage(
+			sheet.pixels as Readonly<Span<uint32>>, sheet.width, sheet.height,
+		);
 		icon = Texture.adopt(image, makeView(image), sheet.width, sheet.height);
 	}
 	const w: float32 = (WIDTH as float32) * 0.9 / (BUTTONS as float32);

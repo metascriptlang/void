@@ -31,6 +31,7 @@ import { drawDepthCopy } from "../shadowCopy";
 import { Frustum3D, fromMatrix } from "../frustum";
 import { CameraBasis } from "../camera";
 import { ShadowKind, ShadowMode, DirShadowMap, stopOnClosed, stopOnLostBlocks } from "./state";
+import { NO_SAMPLER } from "../../gpu/handles";
 
 const SHADOW_PASS_NAMES: readonly string[] = ["sun shadow", "spot shadow", "cube shadow"];
 
@@ -87,7 +88,7 @@ export function drawLayers(
 	const target: ArrayTarget = intoStatic ? shadow.staticTarget : shadow.depthTarget;
 	const copied: boolean = !intoStatic && shadow.mode == ShadowMode.Mixed;
 	const compares: boolean = shadow.samplingKind == ShadowSamplingKind.Pcf5;
-	if (shadow.sampler.handle == 0 || shadow.sampler.generation != target.generation ||
+	if (shadow.sampler.handle == NO_SAMPLER || shadow.sampler.generation != target.generation ||
 		shadow.sampler.comparison != compares) {
 		shadow.sampler = shadow.sampler.released();
 		shadow.sampler = compares ? Sampler.comparing(FilterMode.Linear, shadow.sampler.wrap) :

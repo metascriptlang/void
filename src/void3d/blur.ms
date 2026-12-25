@@ -24,6 +24,7 @@ import {
 } from "./screenFx";
 import { NO_CLEAR, finishScreenPass } from "./screenPass";
 import { Renderer } from "./renderer";
+import { NO_SAMPLER } from "../gpu/handles";
 
 // Blur's radius, gain, linear and quality, defaulting as `new Blur()` does.
 export struct BlurSettings {
@@ -159,7 +160,7 @@ export function reserve(
 		settings: settings,
 		kernel: blurKernel(settings),
 		temporary: RenderTarget.unallocated(PixelFormat.Rgba8, true),
-		sampler: { filter: FilterMode.Linear, wrap: Wrap.Clamp, handle: 0, generation: 0 },
+		sampler: { filter: FilterMode.Linear, wrap: Wrap.Clamp, handle: NO_SAMPLER, generation: 0 },
 		block: block,
 		material: material,
 		values: new Array(BLUR_UNIFORM_LENGTH),

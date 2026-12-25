@@ -35,6 +35,7 @@ import { texelRow } from "../harness/texels";
 import { placedMesh } from "../harness/placedMesh";
 import { addSun } from "../harness/sun";
 import { voidRunConfigured } from "../harness/window";
+import { NO_SAMPLER } from "../../src/gpu/handles";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -73,7 +74,7 @@ let items: Vec<DrawItem> = [];
 let cameraValues: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 let copy: MaterialId = { store: 0, index: 0, generation: 0 };
-let sampler: Sampler = { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: 0 };
+let sampler: Sampler = { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: NO_SAMPLER };
 let premultiplied: RenderTarget = RenderTarget.unallocated(PixelFormat.Rgba8, true);
 let fill: Vec<ColorAttachment> = new Array(1);
 let stage: int32 = 0;

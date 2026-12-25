@@ -37,6 +37,7 @@ import { materialBlock } from "../harness/materialBlock";
 import { texelRow } from "../harness/texels";
 import { placedMesh } from "../harness/placedMesh";
 import { voidRunConfigured } from "../harness/window";
+import { ImageViewId, SamplerId } from "../../src/gpu/handles";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -111,8 +112,8 @@ function added(key: ProgramKey, texture: TextureId, cube: uint32, sampler: uint3
 	};
 	if (key.program != Program.Lit) { material.texture = texture; }
 	if (key.cubeMap) {
-		material.texture15 = cube;
-		material.sampler8 = sampler;
+		material.texture15 = cube as ImageViewId;
+		material.sampler8 = sampler as SamplerId;
 	}
 	const made: Result<MaterialId, MaterialError> = addMaterial(context, material);
 	if (made.ok) { return made.value; }
@@ -147,7 +148,7 @@ function init(): void {
 	const other: uint32 = 0xFF404040;
 	const faces: uint32[] = [FACE_TEXELS[0], other, other, other, other, FACE_TEXELS[1]];
 	const cube: uint32 = makeTextureView(makeCubeImage(faces, 1));
-	const sampler: uint32 = makeSampler(FilterMode.Nearest, Wrap.Clamp);
+	const sampler: SamplerId = makeSampler(FilterMode.Nearest, Wrap.Clamp);
 	const white: TextureId = texelTexture(0xFFFFFFFF);
 	const colored: TextureId[] = [texelTexture(FACE_TEXELS[0]), texelTexture(FACE_TEXELS[1])];
 	for (let k = 0; k < KEYS.length; k++) {

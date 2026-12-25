@@ -93,6 +93,7 @@ import { colorMatrixGrayscale, NO_COLOR_MATRIX } from "../../src/void2d/effect";
 import { GradientSpace } from "../../src/void2d/gradient";
 import { ObjectFit, imageStyle } from "../../src/void2d/imageStyle";
 import { approx, fakeTexture } from "../../src/test/helpers";
+import { ImageId, ImageViewId } from "../../src/gpu/handles";
 when (voidSvg) {
 	import {
 		IconId,
@@ -627,9 +628,9 @@ test "T1 production emitters reach every batch-break reason" {
 		height: 16,
 		format: PixelFormat.Rgba8,
 		sampled: true,
-		image: 1,
-		attachment: 2,
-		texture: 3,
+		image: 1 as ImageId,
+		attachment: 2 as ImageViewId,
+		texture: 3 as ImageViewId,
 		generation: contextGeneration(),
 		closed: false,
 	};
@@ -654,9 +655,9 @@ function effectTestTarget(): RenderTarget {
 		height: 16,
 		format: PixelFormat.Rgba8,
 		sampled: true,
-		image: 1,
-		attachment: 2,
-		texture: 3,
+		image: 1 as ImageId,
+		attachment: 2 as ImageViewId,
+		texture: 3 as ImageViewId,
 		generation: contextGeneration(),
 		closed: false,
 	};

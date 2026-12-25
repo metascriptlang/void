@@ -37,6 +37,7 @@ import { loadImageFile } from "../../src/assets/imageFile";
 import { PresentMode, setPresentMode } from "../../src/host/window";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick as logFrameTime } from "./frameTimeLog";
 import { voidRunConfigured } from "../harness/window";
+import { ImageId } from "../../src/gpu/handles";
 
 // 1800, not Bevy's 1920: the macOS window driver on m1m clamps a 1920-wide window to 1800 (the
 // drawable reads 1800x1080), and the Bevy side is patched to the same size.
@@ -80,7 +81,7 @@ function solidTexture(side: int32): Texture {
 	seed = seed ^ (seed << 5);
 	let pixels: Vec<uint32> = [];
 	for (let k: int32 = 0; k < side * side; k++) { pixels.push(colour); }
-	const image: uint32 = makeImage(pixels as Readonly<Span<uint32>>, side, side);
+	const image: ImageId = makeImage(pixels as Readonly<Span<uint32>>, side, side);
 	return Texture.adopt(image, makeView(image), side, side);
 }
 
@@ -122,7 +123,9 @@ function init(): void {
 	let path: string = env.get("BENCH_IMAGE");
 	if (path == "") { path = "assets/test.png"; }
 	const sheet = loadImageFile(path);
-	const image: uint32 = makeImage(sheet.pixels as Readonly<Span<uint32>>, sheet.width, sheet.height);
+	const image: ImageId = makeImage(
+		sheet.pixels as Readonly<Span<uint32>>, sheet.width, sheet.height,
+	);
 	const view: Texture = Texture.adopt(image, makeView(image), sheet.width, sheet.height);
 	let textures: Vec<Texture> = [view];
 	const textureCount: int32 = positiveEnv("BENCH_TEXTURES", 1);

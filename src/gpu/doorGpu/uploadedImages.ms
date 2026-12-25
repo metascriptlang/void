@@ -15,6 +15,7 @@ import {
 	mipSide,
 	textureBytes,
 } from "./textureBytes";
+import { ImageId, NO_IMAGE } from "../handles";
 
 // The usage of an image whose levels past the first are drawn after its upload.
 function imageUsage(levels: int32): int32 {
@@ -27,9 +28,9 @@ function imageUsage(levels: int32): int32 {
 // Levels past the first start empty; whoever asks for them draws them through doorMakeLevelView.
 export function doorMakeImage(
 	rgba: Readonly<Span<uint32>>, width: int32, height: int32, levels: int32 = 1,
-): uint32 {
+): ImageId {
 	if (width <= 0 || height <= 0 || rgba.length != (width as int64) * (height as int64)) {
-		return 0;
+		return NO_IMAGE;
 	}
 	return makeImageOf({
 		label: "makeImage",
@@ -45,9 +46,9 @@ export function doorMakeImage(
 // drawn, so ask doorFormatRenderable about PixelFormat.Rgba16f before more than one.
 export function doorMakeHalfImage(
 	halves: Readonly<Span<uint16>>, width: int32, height: int32, levels: int32 = 1,
-): uint32 {
-	if (width <= 0 || height <= 0) { return 0; }
-	if (halves.length != (width as int64) * (height as int64) * 4) { return 0; }
+): ImageId {
+	if (width <= 0 || height <= 0) { return NO_IMAGE; }
+	if (halves.length != (width as int64) * (height as int64) * 4) { return NO_IMAGE; }
 	return makeImageOf({
 		label: "makeHalfImage",
 		size: texture2dSize(width, height),
@@ -63,8 +64,8 @@ when (emcc && !voidDummy) {
 
 	export function doorMakeExternalImage(
 		externalImage: int32, width: int32, height: int32, levels: int32 = 1,
-	): uint32 {
-		if (width <= 0 || height <= 0) { return 0; }
+	): ImageId {
+		if (width <= 0 || height <= 0) { return NO_IMAGE; }
 		const texture = makeTexture({
 			label: "makeExternalImage",
 			size: texture2dSize(width, height),
@@ -74,13 +75,13 @@ when (emcc && !voidDummy) {
 			sampleCount: 1,
 			mipLevelCount: levels,
 		}, false);
-		if (texture.id == 0) { return 0; }
+		if (texture.id == 0) { return NO_IMAGE; }
 		writeQueue().copyExternalImageToTexture(
 			{ id: externalImage },
 			{ texture, mipLevel: 0, origin: { x: 0, y: 0, z: 0 } },
 			texture2dSize(width, height),
 		);
-		return texture.id;
+		return texture.id as ImageId;
 	}
 }
 
@@ -92,7 +93,7 @@ function makeChainOf<T>(
 	height: int32,
 	levels: int32,
 	data: Readonly<Span<T>>,
-): uint32 {
+): ImageId {
 	const texture = makeTexture({
 		label,
 		size: texture2dSize(width, height),
@@ -101,7 +102,7 @@ function makeChainOf<T>(
 		sampleCount: 1,
 		mipLevelCount: levels,
 	}, false);
-	if (texture.id == 0) { return 0; }
+	if (texture.id == 0) { return NO_IMAGE; }
 	const facts = textureFormatFacts(format, "texture format", "door");
 	let offset: int64 = 0;
 	for (let level = 0; level < levels; level++) {
@@ -119,16 +120,16 @@ function makeChainOf<T>(
 		);
 		offset += blockLevelBytes(facts, w, h);
 	}
-	return texture.id;
+	return texture.id as ImageId;
 }
 
 export function doorMakeImageMips(
 	rgba: Readonly<Span<uint32>>, width: int32, height: int32, levels: int32,
-): uint32 {
-	if (width <= 0 || height <= 0 || levels < 1) { return 0; }
-	if (levels != 1 && levels != fullMipChain(Math.max(width, height))) { return 0; }
+): ImageId {
+	if (width <= 0 || height <= 0 || levels < 1) { return NO_IMAGE; }
+	if (levels != 1 && levels != fullMipChain(Math.max(width, height))) { return NO_IMAGE; }
 	const bytes: int64 = textureBytes("rgba8unorm", texture2dSize(width, height), levels);
-	if ((rgba.length as int64) * 4 != bytes) { return 0; }
+	if ((rgba.length as int64) * 4 != bytes) { return NO_IMAGE; }
 	return makeChainOf("makeImageMips", "rgba8unorm", width, height, levels, rgba);
 }
 
@@ -136,8 +137,8 @@ export function doorMakeImageMips(
 // rounded up to whole blocks.
 export function doorMakeBlockImage(
 	blocks: Readonly<Span<uint8>>, width: int32, height: int32, levels: int32, format: PixelFormat,
-): uint32 {
+): ImageId {
 	const bytes: int64 = blockImageBytes(format, width, height, levels);
-	if (bytes < 0 || (blocks.length as int64) != bytes) { return 0; }
+	if (bytes < 0 || (blocks.length as int64) != bytes) { return NO_IMAGE; }
 	return makeChainOf("makeBlockImage", textureFormatOf(format), width, height, levels, blocks);
 }

@@ -6,6 +6,7 @@ import {
 	BasisTargets, BlockFormat, BlockImage, Ktx2Codecs, Ktx2Error, decodeKtx2With, describe, readKtx2,
 } from "../assets/ktx2";
 import { LoadState, settleLoads } from "../loader/load";
+import { NO_VIEW } from "../gpu/handles";
 
 // Pictures made for this by basis_universal 2.50 (Babylon.js' basis_encoder.wasm): ETC1S and UASTC, with
 // and without alpha, normals as RRRG, mips, sides that are not whole blocks, Zstandard. uastcModes is
@@ -210,7 +211,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 			const made = imageTexture(entry);
 			assert made.ok;
 			if (!made.ok) { return; }
-			assert made.value.texture.asView() != 0 && made.value.texture.width == entry.width;
+			assert made.value.texture.asView() != NO_VIEW &&
+				made.value.texture.width == entry.width;
 			made.value.release();
 			entry.releaseImage();
 		}

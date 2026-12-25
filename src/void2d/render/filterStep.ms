@@ -13,6 +13,7 @@ import { RenderTarget } from "../../gpu/target";
 import { colorMatrixAlphaOnly, colorMatrixAlphaMask, NO_COLOR_MATRIX } from "../effect";
 import { transparent } from "./colours";
 import { acquireTarget } from "./targetPool";
+import { ImageViewId } from "../../gpu/handles";
 
 const white: Color = rgba(1.0, 1.0, 1.0, 1.0);
 
@@ -103,7 +104,7 @@ function shadeStep(
 	const shaded: RenderTarget = openTarget(w, h);
 	const bound: AppTexture[] = [];
 	for (let t: int32 = 0; t < (s.filters[i].steps[k].shaderViews.length as int32); t++) {
-		const view: uint32 = t == s.filters[i].steps[k].shaderInput ? src.asTexture()
+		const view: ImageViewId = t == s.filters[i].steps[k].shaderInput ? src.asTexture()
 			: t == s.filters[i].steps[k].shaderSource ? beside.asTexture()
 			: s.filters[i].steps[k].shaderViews[t];
 		bound.push({ view: view, sampler: s.filters[i].steps[k].shaderSamplers[t] });

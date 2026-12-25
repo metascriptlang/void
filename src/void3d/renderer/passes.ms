@@ -29,6 +29,7 @@ import { ClusterFrame, clusterSampler, clustersView, recordsView } from "../clus
 import { RendererError, meshError, materialError } from "./errors";
 import { Renderer, stopOnClosed } from "./state";
 import { shadowOwner } from "./shadows";
+import { ImageViewId, NO_VIEW, SamplerId } from "../../gpu/handles";
 
 const NO_GLOBALS: Vec<UniformBlock> = [];
 
@@ -121,7 +122,7 @@ export function drawPhase(
 	phase: Phase,
 	items: Readonly<Span<DrawItem>>,
 	targets: TargetLayout,
-	depthView: uint32 = 0,
+	depthView: ImageViewId = NO_VIEW,
 	part: ListPart | null = null,
 ): void {
 	if (renderer.closed) { stopOnClosed("drawPhase"); }
@@ -138,7 +139,7 @@ export function drawPhase(
 		stopOnMissingDepth(phase);
 	}
 	const blended: boolean = phase == Phase.Alpha || phase == Phase.Additive;
-	if (blended && renderer.softParticles && depthView == 0) {
+	if (blended && renderer.softParticles && depthView == NO_VIEW) {
 		stopOnMissingSceneDepth(phase);
 	}
 	let scene: SceneTexture = { ...sceneTextureOf(renderer), depthView: depthView };
@@ -189,8 +190,8 @@ export function drawDecals(
 	phase: Phase,
 	items: Readonly<Span<DrawItem>>,
 	targets: TargetLayout,
-	depthView: uint32,
-	depthSampler: uint32,
+	depthView: ImageViewId,
+	depthSampler: SamplerId,
 ): void {
 	if (renderer.closed) { stopOnClosed("drawDecals"); }
 	if (!isDecalPhase(phase)) {

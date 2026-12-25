@@ -15,40 +15,46 @@ import { UniformPool } from "../uniformPool";
 import { Slots, LAST_GENERATION } from "../slots";
 import { GpuMesh } from "./gpuMesh";
 import { MeshTargets } from "./meshTargets";
+import {
+	BufferId, ImageId, ImageViewId, NO_BUFFER, NO_IMAGE, NO_SAMPLER, NO_VIEW, SamplerId,
+} from "../../gpu/handles";
 
 export struct GpuTexture {
 	texture: Texture | null;
-	sampler: uint32;
+	sampler: SamplerId;
 	samplerGeneration: int32;
 }
 
 export struct MipSampler {
 	sampling: TextureSampler2D;
-	id: uint32;
+	id: SamplerId;
 }
 
 export struct DoomedTexture {
-	image: uint32;
-	view: uint32;
+	image: ImageId;
+	view: ImageViewId;
 	generation: int32;
 }
 
 export struct DoomedBuffer {
-	buffer: uint32;
+	buffer: BufferId;
 	generation: int32;
 }
 
 export struct TextureStandIns {
-	white: uint32;
-	whiteView: uint32;
-	flatNormal: uint32;
-	flatNormalView: uint32;
-	sampler: uint32;
+	white: ImageId;
+	whiteView: ImageViewId;
+	flatNormal: ImageId;
+	flatNormalView: ImageViewId;
+	sampler: SamplerId;
 	generation: int32;
 }
 
 export const NO_STAND_INS: TextureStandIns =
-	{ white: 0, whiteView: 0, flatNormal: 0, flatNormalView: 0, sampler: 0, generation: 0 };
+	{
+		white: NO_IMAGE, whiteView: NO_VIEW, flatNormal: NO_IMAGE, flatNormalView: NO_VIEW,
+		sampler: NO_SAMPLER, generation: 0,
+	};
 
 // `meshes` and `meshData` are one index space: meshData[i] is the CPU geometry mesh[i] was
 // uploaded from, or an empty MeshData for a mesh whose data its owner keeps (the screen
@@ -95,7 +101,7 @@ export interface DrawContext {
 	textureAlphas: Vec<TextureAlpha>;
 	doomedTextures: Vec<DoomedTexture>;
 	doomedImages: Vec<ImageEntry>;
-	samplers: Vec<uint32>;
+	samplers: Vec<SamplerId>;
 	samplerGeneration: int32;
 	standIns: TextureStandIns;
 	textureMips: Vec<TextureMipData>;
@@ -113,7 +119,7 @@ export interface DrawContext {
 	// frame appends its rows to, as Bevy's batches index one MeshUniform buffer: `rowFloats` is
 	// its size, `rowFrame` the frame whose appends `rowsUsed` counts.
 	rows: Vec<float32>;
-	rowBuffer: uint32;
+	rowBuffer: BufferId;
 	rowGeneration: int32;
 	rowFloats: int32;
 	rowsUsed: int32;
@@ -122,7 +128,7 @@ export interface DrawContext {
 	// `listBuffer`: `listCounts` is the row count of each draw in the list's order, `listNext`
 	// the draw to come and `listCursor` the rows the draws before it took.
 	listActive: boolean;
-	listBuffer: uint32;
+	listBuffer: BufferId;
 	listOffset: int32;
 	listCounts: Vec<int32>;
 	listNext: int32;
@@ -160,9 +166,9 @@ function contextOf(uniforms: UniformPool): DrawContext {
 	for (let i = 0; i < GPU3D_BINDING_LENGTH; i++) {
 		bindings[i] = 0;
 	}
-	let samplers: Vec<uint32> = new Array(SAMPLER_SETTINGS);
+	let samplers: Vec<SamplerId> = new Array(SAMPLER_SETTINGS);
 	for (let i = 0; i < SAMPLER_SETTINGS; i++) {
-		samplers[i] = 0;
+		samplers[i] = NO_SAMPLER;
 	}
 	if (contextSerials == LAST_GENERATION) {
 		stop("a DrawContext has no serial left for a new context");
@@ -211,13 +217,13 @@ function contextOf(uniforms: UniformPool): DrawContext {
 		pipelines: devicePipelines(),
 		bindings: bindings,
 		rows: [],
-		rowBuffer: 0,
+		rowBuffer: NO_BUFFER,
 		rowGeneration: 0,
 		rowFloats: 0,
 		rowsUsed: 0,
 		rowFrame: 0,
 		listActive: false,
-		listBuffer: 0,
+		listBuffer: NO_BUFFER,
 		listOffset: 0,
 		listCounts: [],
 		listNext: 0,
@@ -236,7 +242,9 @@ export const MORPH_DESCRIPTORS_SLOT: int32 = 18;
 
 function keptStorage(): Vec<DoorStorageBinding> {
 	let storage: Vec<DoorStorageBinding> = [];
-	for (let i = 0; i <= MORPH_DESCRIPTORS_SLOT; i++) { storage.push({ buffer: 0, offset: 0, size: 0 }); }
+	for (let i = 0; i <= MORPH_DESCRIPTORS_SLOT; i++) {
+		storage.push({ buffer: NO_BUFFER, offset: 0, size: 0 });
+	}
 	return storage;
 }
 

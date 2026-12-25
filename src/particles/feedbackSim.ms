@@ -1,3 +1,4 @@
+import { BufferId } from "../gpu/handles";
 // A system of the GPU target on WebGL2: two buffers of slots stepped from one into the other by the
 // stages of gpuFeedback.ms, and its curve tables as textures.
 
@@ -120,7 +121,7 @@ when (webgl2 && !js) {
 	// Writes every slot into the instances of a stream (makeGpuStreamBuffer) of ParticleVisual, or
 	// of Particle.
 	export function writeInstances(
-		this sim: FeedbackSim, rows: VisualRows, visual: boolean, instances: uint32,
+		this sim: FeedbackSim, rows: VisualRows, visual: boolean, instances: BufferId,
 	): void {
 		ready();
 		const stage = visual ? stages[0].visual : stages[0].point;

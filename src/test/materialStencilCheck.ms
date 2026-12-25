@@ -24,6 +24,7 @@ import {
 } from "../void3d/pixelArtRenderer";
 import { LowResView, ViewError, lowResView } from "../void3d/blit";
 import { casterState } from "../void3d/dirShadowMap";
+import { NO_IMAGE } from "../gpu/handles";
 
 const CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
 
@@ -138,7 +139,7 @@ function forwardRefusal(stencil: boolean, outlined: boolean): ForwardError | nul
 	const camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 	const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH - 1);
 	const result = prepareFrame(renderer, items, camera, lights, 64, 64);
-	if (renderer.colorTarget.image != 0 || renderer.core.generation != 0) { unreachable; }
+	if (renderer.colorTarget.image != NO_IMAGE || renderer.core.generation != 0) { unreachable; }
 	return result.ok ? null : result.error;
 }
 

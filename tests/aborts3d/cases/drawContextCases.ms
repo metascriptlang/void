@@ -169,6 +169,7 @@ import {
 } from "../../../src/void3d/animation";
 import { GltfData, GltfError, loadGltf } from "../../../src/void3d/gltf";
 import { GltfAssets, GltfSceneError, addGltfAssets } from "../../../src/void3d/gltfScene";
+import { NO_BUFFER } from "../../../src/gpu/handles";
 
 const DOCUMENT: string = "{\"asset\":{\"version\":\"2.0\"},\"scenes\":[{\"nodes\":[0]}],"
 	+ "\"nodes\":[{\"name\":\"only\"}],\"meshes\":[],\"accessors\":[],"
@@ -362,7 +363,7 @@ function paletteCase(name: string): boolean {
 }
 
 function meshOf(context: DrawContext): MeshId {
-	const added: Result<MeshId, MeshUploadError> = addMesh(context, GpuMesh.fullscreen(0, 3));
+	const added: Result<MeshId, MeshUploadError> = addMesh(context, GpuMesh.fullscreen(NO_BUFFER, 3));
 	if (!added.ok) { unreachable; }
 	return added.value;
 }
@@ -471,7 +472,7 @@ function keyCase(name: string): boolean {
 function wiringCase(name: string): boolean {
 	if (name == "context.liveHolds") {
 		let context: DrawContext = DrawContext.withUniformCapacity(4);
-		const mesh: Result<MeshId, MeshUploadError> = addMesh(context, GpuMesh.fullscreen(0, 3));
+		const mesh: Result<MeshId, MeshUploadError> = addMesh(context, GpuMesh.fullscreen(NO_BUFFER, 3));
 		const range: Result<UniformBlock, UniformError> = reserveUniforms(context, 2, 4);
 		if (!mesh.ok || !range.ok) { unreachable; }
 		closeContext(context);
@@ -479,7 +480,7 @@ function wiringCase(name: string): boolean {
 		let context: DrawContext = DrawContext.withUniformCapacity(0);
 		let alias: DrawContext = context;
 		closeContext(context);
-		const _mesh: Result<MeshId, MeshUploadError> = addMesh(alias, GpuMesh.fullscreen(0, 3));
+		const _mesh: Result<MeshId, MeshUploadError> = addMesh(alias, GpuMesh.fullscreen(NO_BUFFER, 3));
 	} else if (name == "pool.liveRange") {
 		let pool: UniformPool = UniformPool.withCapacity(8);
 		const range: Result<UniformBlock, UniformError> = reserveRange(pool, 2, 4);

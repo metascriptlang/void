@@ -21,6 +21,7 @@ import {
 import { drawSpriteGroup, drawSpriteRun } from "./spriteRun";
 import { drawUiRun } from "./uiRun";
 import { drawVertexRun } from "./vertexRun";
+import { ImageViewId, NO_BUFFER } from "../../gpu/handles";
 
 when (voidProfiler) {
 	import { coverPass, covered } from "./covered";
@@ -31,9 +32,9 @@ const MAX_TARGET_DEPTH: int32 = 8;
 const BLUR_PARAMS_FLOATS: int32 = uniformSize<BlurParams>() / 4;
 const blurParams: float32[] = zeroFloats(BLUR_PARAMS_FLOATS);
 
-function void2dBlur(srcView: uint32, dirX: float32, dirY: float32, blend: int32): void {
+function void2dBlur(srcView: ImageViewId, dirX: float32, dirY: float32, blend: int32): void {
 	doorApplyPipeline(pipelineAt(NO_SHADER, Program2D.Blur as int32, 1, blend));
-	startBindings(device.fsQuad, 0, 0, 0, 0);
+	startBindings(device.fsQuad, 0, NO_BUFFER, 0, NO_BUFFER);
 	bindSource(srcView, device.samplers[BLUR_SAMPLER]);
 	applyBindings();
 	const params: BlurParams = { dir: vec4f(dirX, dirY, 0.0, 0.0) };

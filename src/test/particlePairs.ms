@@ -8,6 +8,7 @@ import {
 	curveOf, key, rgbaColor, twoConstants, twoCurves,
 } from "../particles/curve";
 import { SimCurves, drawsVelocity, simCurves } from "../particles/simTables";
+import { BufferId } from "../gpu/handles";
 
 export const STEP: float32 = 1.0 / 60.0;
 
@@ -129,7 +130,9 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		let out: Vec<uint32> = [];
 		if (count == 0) { return out; }
 		let bytes: Vec<uint8> = new Array(count * 4);
-		if (doorReadBuffer(buffer, bytes) != 1) { throw new Error(`particlePairs: a readback of ${count} words was refused`); }
+		if (doorReadBuffer(buffer as BufferId, bytes) != 1) {
+			throw new Error(`particlePairs: a readback of ${count} words was refused`);
+		}
 		for (let i = 0; i < count; i++) {
 			out.push((bytes[i * 4] as uint32) | ((bytes[i * 4 + 1] as uint32) << 8) |
 				((bytes[i * 4 + 2] as uint32) << 16) | ((bytes[i * 4 + 3] as uint32) << 24));
@@ -281,8 +284,8 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 
 	// A buffer of `floats` floats and a draw record beside it, for a kernel to write.
 	export struct Written {
-		instances: uint32;
-		record: uint32;
+		instances: BufferId;
+		record: BufferId;
 	}
 
 	export function writable(floats: int32): Written {

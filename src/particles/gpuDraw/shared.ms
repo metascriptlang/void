@@ -1,4 +1,5 @@
 import { Vec3f, Vec4f, vec2i, vec2u, vec3f } from "../../shader/std";
+import { BufferId } from "../../gpu/handles";
 
 export const QUAD_INDICES: uint32 = 6;
 
@@ -20,6 +21,6 @@ export struct Instance {
 // The stream a pass fills: its instances and the indirect record whose instance count the pass
 // sets.
 export struct GpuStream {
-	instances: uint32;
-	record: uint32;
+	instances: BufferId;
+	record: BufferId;
 }

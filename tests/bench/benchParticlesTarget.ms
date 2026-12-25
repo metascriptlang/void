@@ -54,6 +54,7 @@ import { beginComputePass, endComputePass } from "../../src/gpu/doorCompute.ms";
 import { getAdapterInfo } from "../../src/webgpu/device.ms";
 import { openTargetDoor } from "../../src/test/targetDoor";
 import { median } from "./median";
+import { BufferId } from "../../src/gpu/handles";
 
 const STEP: float32 = 1.0 / 60.0;
 const ROW_FLOATS: int32 = 36;
@@ -197,15 +198,15 @@ struct CpuArm {
 	sys: ParticleSystem;
 	writer: ParticleWriter3D;
 	out: Vec<float32>;
-	rows: uint32;
+	rows: BufferId;
 	written: int32;
 }
 
 struct GpuArm {
 	sim: GpuSimState;
 	order: GpuOrder;
-	instances: uint32;
-	record: uint32;
+	instances: BufferId;
+	record: BufferId;
 	spawn: uint32;
 	time: float64;
 }
@@ -379,7 +380,10 @@ function litPixels(): int32 {
 function finish(buffer: uint32): Vec<uint8> {
 	let counterBytes: Vec<uint8> = new Array(COUNTERS * 4);
 	doorSubmitFrame();
-	if (doorReadBuffer(buffer, counterBytes) != 1) { console.log("readBuffer refused"); unreachable; }
+	if (doorReadBuffer(buffer as BufferId, counterBytes) != 1) {
+		console.log("readBuffer refused");
+		unreachable;
+	}
 	return counterBytes;
 }
 

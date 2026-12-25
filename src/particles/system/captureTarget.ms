@@ -7,6 +7,7 @@ import { visualRows } from "../visual";
 import { contextGeneration } from "../../gpu/door";
 import { ParticleSystem } from "./state";
 import { simStepOf, endOfStep } from "./gpuStep";
+import { BufferId } from "../../gpu/handles";
 
 struct Held {
 	sim: FeedbackSim;
@@ -63,7 +64,7 @@ export function capturedSlots(sys: ParticleSystem): Vec<float32> {
 // Fills the instances of a stream of ParticleVisual, the sheet's frames laid over `tile`, or of
 // Particle.
 export function writeCaptured(
-	sys: ParticleSystem, visual: boolean, tile: Vec4f, cameraVelocity: Vec3, instances: uint32,
+	sys: ParticleSystem, visual: boolean, tile: Vec4f, cameraVelocity: Vec3, instances: BufferId,
 ): void {
 	const at: int32 = sys.gpuSim;
 	if (at < 0 || held[at].madeIn != contextGeneration()) { return; }

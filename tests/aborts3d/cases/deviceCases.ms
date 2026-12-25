@@ -98,6 +98,7 @@ import {
 	releaseTexture,
 	drawItem,
 } from "../../../src/void3d/draw";
+import { ImageId, ImageViewId, NO_BUFFER, NO_VIEW } from "../../../src/gpu/handles";
 @include("../../../src/host/bridge.h");
 extern function voidRun(w: int32, h: int32, init: () => void, frame: () => void): void;
 
@@ -152,7 +153,7 @@ function texturedDraw(name: string): boolean {
 	}
 	let context: DrawContext = DrawContext.withUniformCapacity(0);
 	let other: DrawContext = DrawContext.withUniformCapacity(0);
-	const mesh = addMesh(context, GpuMesh.fullscreen(0, 3));
+	const mesh = addMesh(context, GpuMesh.fullscreen(NO_BUFFER, 3));
 	const own: TextureId = textureOf(context);
 	const textured: Material = {
 		...Material.plain(Program.LitTextured, RenderState.defaults(), Phase.Opaque),
@@ -182,7 +183,7 @@ function plainCase(name: string): boolean {
 		let colors: Vec<ColorAttachment> = [];
 		for (let i = 0; i < 5; i++) {
 			colors.push({
-				view: 0, format: PixelFormat.Rgba8, load: LoadAction.Clear,
+				view: NO_VIEW, format: PixelFormat.Rgba8, load: LoadAction.Clear,
 				clear: { x: 0.0, y: 0.0, z: 0.0, w: 0.0 },
 			});
 		}
@@ -205,11 +206,11 @@ function plainCase(name: string): boolean {
 		closePipelines(cache);
 		const _shader = shaderFor(cache, 0);
 	} else if (name == "texture.closedAfterDetach") {
-		const texture: Texture = Texture.adopt(3, 9, 2, 2);
+		const texture: Texture = Texture.adopt(3 as ImageId, 9 as ImageViewId, 2, 2);
 		const _handles = texture.detach();
 		texture.close();
 	} else if (name == "texture.detachedTwice") {
-		const texture: Texture = Texture.adopt(3, 9, 2, 2);
+		const texture: Texture = Texture.adopt(3 as ImageId, 9 as ImageViewId, 2, 2);
 		const _first = texture.detach();
 		const _second = texture.detach();
 	} else if (name == "view.idAfterRecreate") {

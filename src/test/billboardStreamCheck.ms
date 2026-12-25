@@ -1,3 +1,4 @@
+import { NO_BUFFER } from "../gpu/handles";
 // A Void-owned billboard stream: made, written, grown and released by the context, so a consumer
 // never holds a buffer handle. It makes buffers on a device: the dummy device under -d:voidDummy.
 
@@ -67,7 +68,7 @@ when (voidDummy) {
 		assert grown.ok && grown.value == 8;
 		assert context.meshes[stream.index].instanceCapacity == 8;
 		assert context.meshes[stream.index].instanceBuffer != before;
-		assert context.meshes[stream.index].instanceBuffer != 0;
+		assert context.meshes[stream.index].instanceBuffer != NO_BUFFER;
 		assert context.meshes[stream.index].layout == VertexLayout.Billboard;
 		const kept: Result<int32, StreamError> = reserveStream(context, stream, 6);
 		assert kept.ok && kept.value == 8;
@@ -95,7 +96,7 @@ when (voidDummy) {
 		const remade: Result<int32, StreamError> = writeStream(context, stream, two, 2);
 		assert remade.ok && remade.value == 2;
 		assert !context.meshes[stream.index].isStale(contextGeneration());
-		assert context.meshes[stream.index].instanceBuffer != 0;
+		assert context.meshes[stream.index].instanceBuffer != NO_BUFFER;
 		assert context.meshes[stream.index].layout == VertexLayout.Billboard;
 		assert releaseMesh(context, stream).ok;
 		closeDevice(context);

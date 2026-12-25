@@ -4,9 +4,10 @@ import { Texture, DetachedHandles } from "../../gpu/texture";
 import { releaseImage } from "../../assets/imageLoad";
 import { GpuMesh, EXTERNAL_GENERATION } from "./gpuMesh";
 import { DrawContext, requireOpen } from "./context";
+import { BufferId, NO_BUFFER, NO_IMAGE, NO_VIEW } from "../../gpu/handles";
 
-export function doom(context: DrawContext, buffer: uint32, generation: int32): void {
-	if (buffer != 0) { context.doomed.push({ buffer: buffer, generation: generation }); }
+export function doom(context: DrawContext, buffer: BufferId, generation: int32): void {
+	if (buffer != NO_BUFFER) { context.doomed.push({ buffer: buffer, generation: generation }); }
 }
 
 // A caller's buffers (EXTERNAL_GENERATION) are not ours to destroy.
@@ -20,7 +21,7 @@ export function doomBuffersOf(context: DrawContext, mesh: GpuMesh): void {
 
 export function doomOwner(context: DrawContext, owner: Texture): void {
 	const handles: DetachedHandles = owner.detach();
-	if (handles.image != 0 || handles.view != 0) {
+	if (handles.image != NO_IMAGE || handles.view != NO_VIEW) {
 		context.doomedTextures.push({
 			image: handles.image,
 			view: handles.view,

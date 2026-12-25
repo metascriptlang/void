@@ -10,6 +10,7 @@ import { RenderTarget } from "../../gpu/target";
 import { closeRun, openRun, projecting } from "./run";
 import { clearEffect, restoreEffect } from "./effects";
 import { stop } from "../stop";
+import { ImageViewId, NO_VIEW } from "../../gpu/handles";
 
 export function currentRenderScale(): float32 {
 	const ctx: DrawContext2D = currentContext();
@@ -45,16 +46,16 @@ export function beginTarget(
 	clear: Color,
 ): void {
 	target.requireCurrent("beginTarget");
-	if (target.format != PixelFormat.Rgba8 || target.attachment == 0 || scale <= 0.0) {
+	if (target.format != PixelFormat.Rgba8 || target.attachment == NO_VIEW || scale <= 0.0) {
 		stopOnTarget(target, scale);
 	}
-	const rt: uint32 = target.attachment;
+	const rt: ImageViewId = target.attachment;
 	const ctx: DrawContext2D = currentContext();
 	if (projecting(ctx)) { stop("beginTarget inside setHomography; clearHomography first"); }
 	ctx.targetsFlushed = false;
 	closeRun();
 	if (targetDepth() == (ctx.savedView.length as int32)) {
-		ctx.savedView.push(0 as uint32);
+		ctx.savedView.push(NO_VIEW);
 		for (let k: int32 = 0; k < SAVED_RUN_FLOATS; k++) { ctx.savedRun.push(0.0 as float32); }
 		for (let k: int32 = 0; k < 4; k++) { ctx.savedSize.push(0.0 as float32); }
 	}
@@ -106,7 +107,7 @@ export function endTarget(): void {
 
 // One separable-blur tap pass (h2d.filter.Blur) recorded into the stream. `step` is the
 // per-tap UV offset; run horizontal (step,0) then vertical (0,step) ping-ponging two RTs.
-export function blurPass(srcView: uint32, stepX: float32, stepY: float32): void {
+export function blurPass(srcView: ImageViewId, stepX: float32, stepY: float32): void {
 	if (targetDepth() == 0) { stopOnBlurOutsideTarget(); }
 	closeRun();
 	recordBlur(srcView, stepX, stepY);

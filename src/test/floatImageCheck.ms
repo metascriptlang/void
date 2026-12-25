@@ -5,6 +5,7 @@ import { ImageEntry, imageCache, loadImage, releaseImage } from "../assets/image
 import { ImageTextureError, imageTexture, panoramaTexture, release } from "../assets/imageTexture";
 import { LoadState, settleLoads } from "../loader/load";
 import { settled } from "./loadHelpers";
+import { NO_VIEW } from "../gpu/handles";
 
 const SKY: string = "tests/fixtures/hdr/runs.hdr";
 const PLATE: string = "tests/fixtures/exr/zip.exr";
@@ -87,7 +88,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		assert early.ok && entry.returning;
 		if (!early.ok) { return; }
 		await returned(entry);
-		assert early.value.texture.asView() != 0 && early.value.texture !== colour.value.texture;
+		assert early.value.texture.asView() != NO_VIEW &&
+			early.value.texture !== colour.value.texture;
 		assert early.value.texture.linear && early.value.texture.width == 40 && early.value.texture.height == 20;
 		const lit = Environment.fromPanorama(early.value.texture, 8, 8);
 		assert lit.ok;
@@ -139,9 +141,11 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		if (!made.ok) { return; }
 		closeTestDevice();
 		openTestDevice();
-		assert made.value.texture.asView() != 0 && made.value.texture.width == 1 && !made.value.texture.linear;
+		assert made.value.texture.asView() != NO_VIEW && made.value.texture.width == 1 &&
+			!made.value.texture.linear;
 		await returned(entry);
-		assert made.value.texture.currentView() == 0 && made.value.texture.asView() != 0;
+		assert made.value.texture.currentView() == NO_VIEW &&
+			made.value.texture.asView() != NO_VIEW;
 		assert made.value.texture.width == 40 && made.value.texture.linear && made.value.texture.format == PixelFormat.Rgba16f;
 		made.value.release();
 		entry.releaseImage();

@@ -9,6 +9,7 @@ import { loadImageFile } from "../../src/assets/imageFile";
 import { doorFrameStat, DOOR_STAT_UNIFORM_APPLIES } from "../../src/gpu/doorGpu.ms";
 import { voidCaptureExit } from "../capture/capture.h";
 import { voidRunConfigured } from "../harness/window";
+import { ImageId } from "../../src/gpu/handles";
 
 // One pipeline, runs split by the sampler (runs split only by the view join into one draw): the
 // params block is equal for every run, so a run applies it only when the previous run's block is
@@ -27,7 +28,9 @@ function fail(message: string): void {
 
 function twoViews(): Texture[] {
 	const sheet = loadImageFile("assets/test.png");
-	const image: uint32 = makeImage(sheet.pixels as Readonly<Span<uint32>>, sheet.width, sheet.height);
+	const image: ImageId = makeImage(
+		sheet.pixels as Readonly<Span<uint32>>, sheet.width, sheet.height,
+	);
 	const first: Texture = Texture.adopt(image, makeView(image), sheet.width, sheet.height);
 	const second: Texture = Texture.adopt(image, makeView(image), sheet.width, sheet.height);
 	return [first, second];

@@ -1,5 +1,6 @@
 import { ScissorRect, scissorRectOf, scopeAt } from "../coverage";
 import { frame } from "./frame";
+import { BufferId, ImageViewId, NO_BUFFER } from "../../gpu/handles";
 
 // spriteMulti joins of one command list (spriteRunsJoin): end[c] is the last command drawn with c,
 // and every command of a joined group holds the group's views at tableAt, tableCount; tableCount
@@ -9,25 +10,29 @@ export class JoinPlan {
 	end: Vec<int32> = [];
 	tableAt: Vec<int32> = [];
 	tableCount: Vec<int32> = [];
-	views: Vec<uint32> = [];
+	views: Vec<ImageViewId> = [];
 	joined: int32 = 0;
 }
 
 export struct ReplaySources {
-	vertex: uint32;
+	vertex: BufferId;
 	vertexBase: int32;
-	index: uint32;
+	index: BufferId;
 	indexBase: int32;
-	sprite: uint32;
+	sprite: BufferId;
 	spriteBase: int32;
-	ui: uint32;
+	ui: BufferId;
 	uiBase: int32;
-	slot: uint32;
+	slot: BufferId;
 	slotBase: int32;
 }
 
 export const NO_SOURCES: ReplaySources = {
-	vertex: 0, vertexBase: 0, index: 0, indexBase: 0, sprite: 0, spriteBase: 0, ui: 0, uiBase: 0, slot: 0, slotBase: 0,
+	vertex: NO_BUFFER, vertexBase: 0,
+	index: NO_BUFFER, indexBase: 0,
+	sprite: NO_BUFFER, spriteBase: 0,
+	ui: NO_BUFFER, uiBase: 0,
+	slot: NO_BUFFER, slotBase: 0,
 };
 
 class ReplayInput {

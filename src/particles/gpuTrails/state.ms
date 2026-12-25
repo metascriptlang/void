@@ -10,6 +10,7 @@ import { SimTables, flag } from "../simTables";
 import { TRAIL_POINT_FLOATS } from "../trailBlock";
 import { TrailShape, trailGap, trailShape, trailTables } from "../trailTables";
 import { TrailParams } from "./bindings";
+import { BufferId } from "../../gpu/handles";
 
 export const RING_WORDS: int32 = 16;
 const LINK_WORDS: int32 = 12;
@@ -107,7 +108,7 @@ export function create(
 
 export function destroy(this trails: GpuTrails): void {
 	for (let i = 0; i < SLOTS; i++) {
-		if (trails.buffers[i] != 0) { doorDestroyBuffer(trails.buffers[i]); }
+		if (trails.buffers[i] != 0) { doorDestroyBuffer(trails.buffers[i] as BufferId); }
 	}
 }
 
@@ -121,8 +122,14 @@ export function segmentCapacity(this trails: GpuTrails): int32 {
 
 // The indirect draw of what writeTrailsGpu wrote: vertex count, instance count, first vertex and
 // first instance, from byte 0.
-export function drawRecord(this trails: GpuTrails): uint32 { return trails.buffers[SLOT_RECORD]; }
+export function drawRecord(this trails: GpuTrails): BufferId {
+	return trails.buffers[SLOT_RECORD] as BufferId;
+}
 
 // The rings and their points, for a check that reads them back.
-export function ringsBuffer(this trails: GpuTrails): uint32 { return trails.buffers[SLOT_RINGS]; }
-export function pointsBuffer(this trails: GpuTrails): uint32 { return trails.buffers[SLOT_POINTS]; }
+export function ringsBuffer(this trails: GpuTrails): BufferId {
+	return trails.buffers[SLOT_RINGS] as BufferId;
+}
+export function pointsBuffer(this trails: GpuTrails): BufferId {
+	return trails.buffers[SLOT_POINTS] as BufferId;
+}

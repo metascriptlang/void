@@ -71,6 +71,7 @@ import {
 import { contextGeneration } from "../gpu/door";
 import { sameElements as sameStages } from "./helpers";
 import { look } from "./pixelArtLook";
+import { ImageViewId, NO_BUFFER, SamplerId } from "../gpu/handles";
 
 function view(
 	width: int32,
@@ -120,12 +121,14 @@ function itemOnItsLayout(context: DrawContext, material: MaterialId): DrawItem {
 	const program: ProgramKey = context.materials[material.index].program;
 	const mesh: GpuMesh = match (vertexLayoutOf(program)) {
 		VertexLayout.Lit | VertexLayout.LitResident => litShape(),
-		VertexLayout.Particle => GpuMesh.streamMesh(1, 0, 0),
-		VertexLayout.ParticleVisual => GpuMesh.streamMesh(1, 0, 0, VertexLayout.ParticleVisual),
-		VertexLayout.Billboard => GpuMesh.billboards(0, 0),
-		VertexLayout.Fullscreen => GpuMesh.fullscreen(0, 3),
+		VertexLayout.Particle => GpuMesh.streamMesh(1, NO_BUFFER, 0),
+		VertexLayout.ParticleVisual =>
+			GpuMesh.streamMesh(1, NO_BUFFER, 0, VertexLayout.ParticleVisual),
+		VertexLayout.Billboard => GpuMesh.billboards(NO_BUFFER, 0),
+		VertexLayout.Fullscreen => GpuMesh.fullscreen(NO_BUFFER, 3),
 		VertexLayout.LitTextured => ({ ...litShape(), layout: VertexLayout.LitTextured }),
-		VertexLayout.MeshInstances => GpuMesh.streamMesh(1, 0, 0, VertexLayout.MeshInstances),
+		VertexLayout.MeshInstances =>
+			GpuMesh.streamMesh(1, NO_BUFFER, 0, VertexLayout.MeshInstances),
 		VertexLayout.LitTexturedTangent =>
 			({ ...litShape(), layout: VertexLayout.LitTexturedTangent }),
 		VertexLayout.SkinLit | VertexLayout.SkinLitTextured |
@@ -792,8 +795,8 @@ test "a billboard accepts zero ramp levels whether lit or unlit" {
 				assert writeUniforms(context, block.value, values).ok;
 				const material: Result<MaterialId, MaterialError> = addMaterial(context, {
 					...Material.keyed(cutBillboard(), RenderState.defaults(), Phase.Opaque),
-					texture0: 1,
-					sampler0: 1,
+					texture0: 1 as ImageViewId,
+					sampler0: 1 as SamplerId,
 					uniforms: block.value,
 				});
 				assert material.ok;
@@ -901,8 +904,8 @@ test "a billboard block too short to hold the ramp levels is refused by the core
 		const renderer: PixelArtRenderer = created.value;
 		const material: Result<MaterialId, MaterialError> = addMaterial(context, {
 			...Material.keyed(cutBillboard(), RenderState.defaults(), Phase.Opaque),
-			texture0: 1,
-			sampler0: 1,
+			texture0: 1 as ImageViewId,
+			sampler0: 1 as SamplerId,
 			uniforms: block.value,
 		});
 		assert material.ok;

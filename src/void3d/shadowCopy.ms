@@ -19,6 +19,7 @@ import {
 import { stop } from "./stop";
 import { PostInput, fullscreenVs } from "./post3d";
 import { makeScreenTriangle } from "./screenFx";
+import { BufferId, ImageViewId, NO_BUFFER } from "../gpu/handles";
 
 export struct DepthCopyParams {
 	copiedLayer: Vec4f;
@@ -64,7 +65,7 @@ shaderProgram(sceneDepthCopyProgram, fullscreenVs, sceneDepthCopyFs);
 export interface DepthCopy {
 	pipelines: PipelineCache;
 	bindings: Vec<uint32>;
-	triangle: uint32;
+	triangle: BufferId;
 	generation: int32;
 	closed: boolean;
 }
@@ -73,7 +74,7 @@ export function empty(this typeof DepthCopy): DepthCopy {
 	return {
 		pipelines: devicePipelines(),
 		bindings: new Array(BINDING_LENGTH),
-		triangle: 0,
+		triangle: NO_BUFFER,
 		generation: 0,
 		closed: false,
 	};
@@ -85,7 +86,7 @@ export function copyState(): RenderState {
 }
 
 export function drawDepthCopy(
-	copy: DepthCopy, source: uint32, layer: int32, targets: TargetLayout,
+	copy: DepthCopy, source: ImageViewId, layer: int32, targets: TargetLayout,
 ): void {
 	if (copy.closed) { stopOnClosedCopy("drawDepthCopy"); }
 	bindCopy(copy, depthCopyProgram, source, targets);
@@ -96,7 +97,8 @@ export function drawDepthCopy(
 
 // `turned` writes 1 minus the depth the source stores.
 export function drawSceneDepthCopy(
-	copy: DepthCopy, source: uint32, targets: TargetLayout, scaleX: float32 = 1.0, scaleY: float32 = 1.0,
+	copy: DepthCopy, source: ImageViewId, targets: TargetLayout, scaleX: float32 = 1.0,
+	scaleY: float32 = 1.0,
 	turned: boolean = false,
 ): void {
 	if (copy.closed) { stopOnClosedCopy("drawSceneDepthCopy"); }
@@ -107,9 +109,9 @@ export function drawSceneDepthCopy(
 }
 
 function bindCopy(
-	copy: DepthCopy, program: int32, source: uint32, targets: TargetLayout,
+	copy: DepthCopy, program: int32, source: ImageViewId, targets: TargetLayout,
 ): void {
-	if (copy.triangle == 0 || copy.generation != contextGeneration()) {
+	if (copy.triangle == NO_BUFFER || copy.generation != contextGeneration()) {
 		copy.triangle = makeScreenTriangle();
 		copy.generation = contextGeneration();
 	}
@@ -124,10 +126,10 @@ function bindCopy(
 
 export function closeDepthCopy(copy: DepthCopy): void {
 	if (copy.closed) { stopOnClosedCopy("closeDepthCopy"); }
-	if (copy.triangle != 0 && copy.generation == contextGeneration()) {
+	if (copy.triangle != NO_BUFFER && copy.generation == contextGeneration()) {
 		destroyBuffer(copy.triangle);
 	}
-	copy.triangle = 0;
+	copy.triangle = NO_BUFFER;
 	copy.closed = true;
 }
 

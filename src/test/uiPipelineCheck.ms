@@ -22,6 +22,7 @@ import {
 import { InstanceMode, uiInstance } from "../void2d/instance";
 import { Color, identity2d } from "../void2d/types";
 import { BlendMode, Blend, Operation, Face, Compare, RenderState } from "../gpu/state";
+import { ImageViewId, NO_VIEW } from "../gpu/handles";
 
 const WHITE: Color = { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
 const RED: Color = { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
@@ -32,7 +33,7 @@ function frame(): void {
 }
 
 function card(mode: InstanceMode, x: float32, size: float32, radius: float32): void {
-	drawUiInstance(0 as uint32, BlendMode.Alpha, {
+	drawUiInstance(NO_VIEW, BlendMode.Alpha, {
 		...uiInstance(mode, identity2d(), x, 0.0, size, size, WHITE),
 		uvRadii: [radius, radius, radius, radius],
 		borders: [1.0, 1.0, 1.0, 1.0],
@@ -43,7 +44,7 @@ function card(mode: InstanceMode, x: float32, size: float32, radius: float32): v
 
 function sprite(
 	x: float32,
-	view: uint32 = 0,
+	view: ImageViewId = NO_VIEW,
 	color: Color = WHITE,
 ): void {
 	drawSpriteAffine(
@@ -149,9 +150,9 @@ test "immediate single-view A/B/A sprites record in submission order" {
 		const viewA = viewsA[variant];
 		const viewB = viewsB[variant];
 		frame();
-		sprite(0.0, viewA, translucent);
-		sprite(2.0, viewB, translucent);
-		sprite(4.0, viewA, translucent);
+		sprite(0.0, viewA as ImageViewId, translucent);
+		sprite(2.0, viewB as ImageViewId, translucent);
+		sprite(4.0, viewA as ImageViewId, translucent);
 		finishRecording();
 		assert drawCommandCount() == 3;
 		assert recordedSpriteInstanceCount() == 3;
@@ -172,8 +173,8 @@ test "immediate single-view A/B/A sprites record in submission order" {
 }
 
 test "immediate single-view A/A/B/A sprites merge only adjacent A" {
-	const viewA: uint32 = 17;
-	const viewB: uint32 = 23;
+	const viewA: ImageViewId = 17 as ImageViewId;
+	const viewB: ImageViewId = 23 as ImageViewId;
 	const translucent: Color = { r: 1.0, g: 0.5, b: 0.25, a: 0.5 };
 	frame();
 	sprite(0.0, viewA, translucent);

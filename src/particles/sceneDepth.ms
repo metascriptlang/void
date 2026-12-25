@@ -4,6 +4,7 @@
 // camera's last).
 
 import { Mat4, Vec3, identity, inverse, inverseAffine, normalized, vec3 } from "../math/math3d";
+import { ImageViewId, NO_VIEW } from "../gpu/handles";
 
 // The camera a depth buffer of width x height was drawn from.
 export struct DepthCamera {
@@ -20,14 +21,14 @@ export struct DepthCamera {
 
 export struct SceneDepth {
 	// The depth buffer as a texture, 0 before the first frame: nothing collides with it then.
-	view: uint32;
+	view: ImageViewId;
 	camera: DepthCamera;
 }
 
 export function noSceneDepth(): SceneDepth {
 	const zero: Vec3 = vec3(0.0, 0.0, 0.0);
 	return {
-		view: 0,
+		view: NO_VIEW,
 		camera: {
 			toClip: identity(), eye: zero, forward: zero, orthographic: false, reversed: false,
 			width: 0, height: 0,

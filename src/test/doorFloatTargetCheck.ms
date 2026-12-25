@@ -9,6 +9,7 @@ import { programLayout } from "../gpu/door";
 import { Feature, featureOn } from "../gpu/feature.ms";
 import { float32FilterableRefusal } from "../webgpu/validate.ms";
 import { GPUSupportedFeatures, GPUSupportedLimits, featureBit } from "../webgpu/types.ms";
+import { NO_IMAGE, NO_VIEW } from "../gpu/handles";
 
 struct QuadInput {
 	position: Vec2f;
@@ -115,7 +116,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore)) {
 		for (const format of formats) {
 			if (!doorFormatRenderable(format as int32)) { continue; }
 			const target: RenderTarget = RenderTarget.allocate(SIZE, SIZE, format, true);
-			assert target.image != 0 && target.texture != 0;
+			assert target.image != NO_IMAGE && target.texture != NO_VIEW;
 			target.close();
 		}
 		doorShutdown();

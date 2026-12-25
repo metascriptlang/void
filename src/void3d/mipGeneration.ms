@@ -20,6 +20,7 @@ import { PostInput, fullscreenVs } from "./post3d";
 import { makeScreenTriangle, screenState } from "./screenFx";
 import { linearToSrgb, srgbToLinear } from "./shader3d";
 import { TextureMipFilter } from "./textureMip";
+import { BufferId, ImageViewId, NO_IMAGE } from "../gpu/handles";
 
 // mipSize.xy: the drawn level's size; z: 1 for colour texels, averaged decoded.
 export struct MipParams {
@@ -56,15 +57,15 @@ function drawLevel(
 	texture: Texture,
 	level: int32,
 	dataTexels: boolean,
-	triangle: uint32,
+	triangle: BufferId,
 ): void {
 	const generation: int32 = contextGeneration();
-	const source: uint32 = makeLevelView(texture.image, level - 1);
-	const target: uint32 = makeLevelView(texture.image, level);
+	const source: ImageViewId = makeLevelView(texture.image, level - 1);
+	const target: ImageViewId = makeLevelView(texture.image, level);
 	reduceLevel(context, pipelines, source, target, texture.format,
 		mipSide(texture.width, level), mipSide(texture.height, level), !dataTexels, triangle);
 	for (const view of [source, target]) {
-		context.doomedTextures.push({ image: 0, view: view, generation: generation });
+		context.doomedTextures.push({ image: NO_IMAGE, view: view, generation: generation });
 	}
 }
 
@@ -73,13 +74,13 @@ function drawLevel(
 export function reduceLevel(
 	context: DrawContext,
 	pipelines: PipelineCache,
-	source: uint32,
-	target: uint32,
+	source: ImageViewId,
+	target: ImageViewId,
 	format: PixelFormat,
 	width: int32,
 	height: int32,
 	encoded: boolean,
-	triangle: uint32,
+	triangle: BufferId,
 ): void {
 	drawOver(context, pipelines, mipReduceProgram, source, target, format, width, height, encoded, triangle);
 }
@@ -89,13 +90,13 @@ export function drawOver(
 	context: DrawContext,
 	pipelines: PipelineCache,
 	program: int32,
-	source: uint32,
-	target: uint32,
+	source: ImageViewId,
+	target: ImageViewId,
 	format: PixelFormat,
 	width: int32,
 	height: int32,
 	encoded: boolean,
-	triangle: uint32,
+	triangle: BufferId,
 ): void {
 	const colors: ColorAttachment[] = [{
 		view: target, format: format, load: LoadAction.DontCare, clear: CLEAR,
@@ -123,7 +124,7 @@ export function drawPendingMips(context: DrawContext): void {
 	if (context.undrawnMips.length == 0) { return; }
 	const generation: int32 = contextGeneration();
 	const pipelines: PipelineCache = devicePipelines();
-	const triangle: uint32 = makeScreenTriangle();
+	const triangle: BufferId = makeScreenTriangle();
 	for (const index of context.undrawnMips) {
 		const texture: Texture | null = context.textures[index].texture;
 		if (context.textureData[index].mipFilter == TextureMipFilter.None) { continue; }

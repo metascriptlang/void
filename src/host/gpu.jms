@@ -14,6 +14,7 @@ import {
 	doorSetup,
 	doorShutdown,
 } from "../gpu/doorGpu";
+import { ImageId, ImageViewId } from "../gpu/handles";
 
 extern function thrownText(
 	error: Error,
@@ -357,9 +358,9 @@ export function makeImage(
 	rgba: Readonly<Span<uint32>>,
 	width: int32,
 	height: int32,
-): uint32 {
+): ImageId {
 	return doorMakeImage(rgba, width, height);
 }
-export function makeView(image: uint32): uint32 {
+export function makeView(image: ImageId): ImageViewId {
 	return doorMakeTextureView(image);
 }

@@ -47,6 +47,7 @@ import {
 import { MeshLod, MeshLodRanges } from "../void3d/meshLod";
 import { nearVec } from "./near";
 import { unitBox } from "./meshHelpers";
+import { NO_BUFFER } from "../gpu/handles";
 
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 const UNCULLED: int32 = 0;
@@ -810,7 +811,7 @@ function flatTriangle(ref data: MeshData, x: float32): void {
 
 test "a LOD node is picked on its own level 0 slot, not on coarser levels or sibling slots" {
 	const context: DrawContext = DrawContext.withUniformCapacity(0);
-	const _mesh: MeshId = added(context, GpuMesh.fullscreen(0, 12));
+	const _mesh: MeshId = added(context, GpuMesh.fullscreen(NO_BUFFER, 12));
 	const kinds: Vec<Material> = materials();
 	for (let i = 0; i < (kinds.length as int32); i++) {
 		if (!addMaterial(context, kinds[i]).ok) { unreachable; }

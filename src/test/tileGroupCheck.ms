@@ -48,7 +48,7 @@ test "setTiles replaces the tiles and marks the group; the same tiles again mark
 	settled(g);
 	g.setTiles(three());
 	assert g.count() == 3;
-	assert cellAt(g, 2).tile.source.view() == 12;
+	assert cellAt(g, 2).tile.source.view() == (12 as uint32);
 	assert marked(g, Changed.Content);
 	settled(g);
 	g.setTiles(three());
@@ -58,7 +58,7 @@ test "setTiles replaces the tiles and marks the group; the same tiles again mark
 			cell(3.0, 4.0, tile(fakeTexture(13), 4.0, 4.0))];
 	g.setTiles(two);
 	assert g.count() == 2;
-	assert cellAt(g, 0).tile.source.view() == 13 && approx(cellAt(g, 1).y, 4.0);
+	assert cellAt(g, 0).tile.source.view() == (13 as uint32) && approx(cellAt(g, 1).y, 4.0);
 	assert marked(g, Changed.Content);
 }
 

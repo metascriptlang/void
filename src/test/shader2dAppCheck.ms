@@ -31,6 +31,7 @@ import { Texture } from "../gpu/texture";
 import { uniformSize, writeUniform } from "../shader/uniform";
 import { zeroFloats, zeroWords } from "../void2d/zeros";
 import { colorMatrixGrayscale } from "../void2d/effect";
+import { ImageId, ImageViewId, NO_VIEW } from "../gpu/handles";
 
 export struct AppTint {
 	tint: Vec4f;
@@ -419,7 +420,10 @@ test "sprites under app shaders that only moved are rewritten in place" {
 }
 
 function maskTextures(low: uint32, high: uint32, sampler: int32): AppTexture[] {
-	return [{ view: low, sampler: sampler }, { view: 0x00ABCDEF, sampler: 3 }];
+	return [
+		{ view: low as ImageViewId, sampler: sampler },
+		{ view: 0x00ABCDEF as ImageViewId, sampler: 3 },
+	];
 }
 
 test "a row with textures carries each view in 16-bit halves and its sampler after the block" {
@@ -431,8 +435,8 @@ test "a row with textures carries each view in 16-bit halves and its sampler aft
 	assert SHADER_BLOCK_FLOATS == 64 && shaderBlockField(row, 4) == 0.5;
 	assert shaderBlockField(row, 58) == 0x3456 as float32 && shaderBlockField(row, 59) == 0x12 as float32;
 	assert shaderBlockField(row, 61) == 0xCDEF as float32 && shaderBlockField(row, 62) == 0xAB as float32;
-	assert shaderRowView(row, 2, 0) == 0x00123456 && shaderRowSampler(row, 2, 0) == 1;
-	assert shaderRowView(row, 2, 1) == 0x00ABCDEF && shaderRowSampler(row, 2, 1) == 3;
+	assert shaderRowView(row, 2, 0) == (0x00123456 as uint32) && shaderRowSampler(row, 2, 0) == 1;
+	assert shaderRowView(row, 2, 1) == (0x00ABCDEF as uint32) && shaderRowSampler(row, 2, 1) == 3;
 }
 
 test "a texture change is a new row that breaks the run, and equal textures share the row" {
@@ -486,7 +490,7 @@ when (voidDummy) {
 		const program: int32 = Program2D.Sprite as int32;
 		assert shaderViewSlot(appMask.index, program, 0) == 1 && shaderViewSlot(appMask.index, program, 1) == 2;
 		writeAppTextures(words, cmd, program, blocks);
-		assert words[DOOR_BINDING_VIEW + 1] == void2dWhiteView() && void2dWhiteView() != 0;
+		assert words[DOOR_BINDING_VIEW + 1] == void2dWhiteView() && void2dWhiteView() != NO_VIEW;
 		assert words[DOOR_BINDING_VIEW + 2] == 0x00ABCDEF;
 		assert words[DOOR_BINDING_SAMPLER + 1] != 0 && words[DOOR_BINDING_SAMPLER + 2] != 0;
 		assert words[DOOR_BINDING_SAMPLER + 1] != words[DOOR_BINDING_SAMPLER + 2];
@@ -501,7 +505,8 @@ test "a node keeps its textures in the row tail, and a repaint with the same one
 	const i: int32 = first.id.index;
 	first.setShader(appMask, tintBlock(1.0, 0.5), [WHITE_SOURCE, WHITE_SOURCE], [1, 3]);
 	const held: AppTexture[] = s.shaderTexturesAt(i);
-	assert held.length == 2 && held[0].view == 0 && held[0].sampler == 1 && held[1].sampler == 3;
+	assert held.length == 2 && held[0].view == NO_VIEW && held[0].sampler == 1 &&
+		held[1].sampler == 3;
 	s.clearChanges();
 	first.setShader(appMask, tintBlock(1.0, 0.5), [WHITE_SOURCE, WHITE_SOURCE], [1, 3]);
 	assert s.changed[i].isEmpty();
@@ -512,7 +517,11 @@ test "a node keeps its textures in the row tail, and a repaint with the same one
 }
 
 function appSource(view: uint32): TextureSource {
-	return { texture: Texture.adopt(view, view, 4, 4), target: null, madeView: 0 };
+	return {
+		texture: Texture.adopt(view as ImageId, view as ImageViewId, 4, 4),
+		target: null,
+		madeView: NO_VIEW,
+	};
 }
 
 test "a node repainted with other textures leaves the textures of a later node that kept its row" {
@@ -548,7 +557,8 @@ test "a node repainted with the same textures is patched in place" {
 test "a Shader filter step keeps its app textures and the param that takes its input" {
 	const f: Filter = shaderFilter(appMask, tintBlock(0.0, 1.0), [appSource(11)], 1, [3]);
 	assert f.shaderInput == 1 && f.shaderViews.length == 2 && f.shaderSamplers.length == 2;
-	assert f.shaderViews[0] == 11 && f.shaderSamplers[0] == 3 && f.shaderSamplers[1] == 2;
+	assert f.shaderViews[0] == (11 as uint32) && f.shaderSamplers[0] == 3 &&
+		f.shaderSamplers[1] == 2;
 	const none: Filter = shaderFilter(appTint, tintBlock(0.0, 1.0));
 	assert none.shaderInput == -1 && none.shaderViews.length == 0;
 	const both: Filter = shaderFilter(appMask, tintBlock(0.0, 1.0), [], 1, [], 0);

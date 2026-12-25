@@ -16,6 +16,7 @@ import { resetContext, activeContext } from "./context";
 import { growTo } from "./grow";
 import { commandCount, commandField, commandView, drawCommandCount } from "./streamReads";
 import { Program2D, pipelineSlot, wantPipelineSlot, wantPipeline } from "./pipelineSlots";
+import { ImageViewId } from "../../gpu/handles";
 
 function commandSlot(): int32 {
 	if (!activeContext.limited || activeContext.commandTotal < activeContext.limit.commands) {
@@ -26,7 +27,7 @@ function commandSlot(): int32 {
 	return at;
 }
 
-export function writeView(base: int32, view: uint32): void {
+export function writeView(base: int32, view: ImageViewId): void {
 	activeContext.commands[base + CMD_VIEW] = (view & 0xFFFF) as float32;
 	activeContext.commands[base + CMD_VIEW_HIGH] = (view >> 16) as float32;
 }
@@ -105,7 +106,7 @@ export function recordDraw(
 	reason: BreakReason,
 	vertexOffset: int32,
 	count: int32,
-	view: uint32,
+	view: ImageViewId,
 	blend: BlendMode,
 	sampler: int32,
 	effectIndex: int32,
@@ -120,7 +121,7 @@ export function recordProjectiveDraw(
 	reason: BreakReason,
 	vertexOffset: int32,
 	count: int32,
-	view: uint32,
+	view: ImageViewId,
 	blend: BlendMode,
 	sampler: int32,
 	effectIndex: int32,
@@ -157,7 +158,7 @@ export function recordUiDraw(
 	reason: BreakReason,
 	instanceOffset: int32,
 	count: int32,
-	view: uint32,
+	view: ImageViewId,
 	blend: BlendMode,
 	sampler: int32,
 	effect: int32,
@@ -182,7 +183,7 @@ export function recordSpriteDraw(
 	reason: BreakReason,
 	instanceOffset: int32,
 	count: int32,
-	view: uint32,
+	view: ImageViewId,
 	blend: BlendMode,
 	sampler: int32,
 ): void {
@@ -221,7 +222,7 @@ export function scissorFormsDiffer(from: Pipeline, to: Pipeline): boolean {
 	return scissorClipFor(from) != scissorClipFor(to);
 }
 
-export function recordBlur(view: uint32, dirX: float32, dirY: float32): void {
+export function recordBlur(view: ImageViewId, dirX: float32, dirY: float32): void {
 	const base: int32 = startCommand(CommandKind.Blur, BreakReason.Barrier);
 	writeView(base, view);
 	activeContext.commands[base + CMD_ARG0] = dirX;
@@ -232,13 +233,16 @@ export function recordBlur(view: uint32, dirX: float32, dirY: float32): void {
 
 test "a draw command carries its range and its reason" {
 	resetContext();
-	recordDraw(BreakReason.View, 12, 6, 3, BlendMode.Add, samplerIndex(false, true), NO_EFFECT);
+	recordDraw(
+		BreakReason.View, 12, 6, 3 as ImageViewId, BlendMode.Add, samplerIndex(false, true),
+		NO_EFFECT,
+	);
 	assert commandCount() == 1;
 	assert (commandField(0, CMD_KIND) as int32) == (CommandKind.Draw as int32);
 	assert (commandField(0, CMD_BREAK) as int32) == (BreakReason.View as int32);
 	assert (commandField(0, CMD_VERTEX_OFFSET) as int32) == 12;
 	assert (commandField(0, CMD_VERTEX_COUNT) as int32) == 6;
-	assert commandView(0) == 3;
+	assert commandView(0) == (3 as ImageViewId);
 	assert (commandField(0, CMD_BLEND) as int32) == (BlendMode.Add as int32);
 	assert (commandField(0, CMD_SAMPLER) as int32) == 1;
 	assert (commandField(0, CMD_EFFECT) as int32) == NO_EFFECT;
@@ -270,7 +274,10 @@ test "a draw inherits the clip that was recorded before it" {
 		vx: 0.0, vy: 1.0, vMin: 5.0, vMax: 12.0,
 		round: { ...NO_ROUND_CLIP, uHalf: 3.0, vHalf: 3.5, bottomLeft: 2.0 },
 	});
-	recordDraw(BreakReason.First, 0, 6, 1, BlendMode.Alpha, samplerIndex(true, false), NO_EFFECT);
+	recordDraw(
+		BreakReason.First, 0, 6, 1 as ImageViewId, BlendMode.Alpha, samplerIndex(true, false),
+		NO_EFFECT,
+	);
 	assert commandField(1, CMD_CLIP_X) == 4.0;
 	assert commandField(1, CMD_CLIP_Y) == 5.0;
 	assert commandField(1, CMD_CLIP_W) == 6.0;
@@ -287,8 +294,14 @@ test "a draw inherits the clip that was recorded before it" {
 test "drawCommandCount counts draws and not scissors" {
 	resetContext();
 	recordClip({ ...NO_CLIP, w: 8.0, h: 8.0 });
-	recordDraw(BreakReason.First, 0, 6, 1, BlendMode.Alpha, samplerIndex(true, false), NO_EFFECT);
-	recordDraw(BreakReason.View, 6, 6, 2, BlendMode.Alpha, samplerIndex(true, false), NO_EFFECT);
+	recordDraw(
+		BreakReason.First, 0, 6, 1 as ImageViewId, BlendMode.Alpha, samplerIndex(true, false),
+		NO_EFFECT,
+	);
+	recordDraw(
+		BreakReason.View, 6, 6, 2 as ImageViewId, BlendMode.Alpha, samplerIndex(true, false),
+		NO_EFFECT,
+	);
 	assert commandCount() == 3;
 	assert drawCommandCount() == 2;
 }

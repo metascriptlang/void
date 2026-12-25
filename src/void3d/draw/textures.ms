@@ -19,6 +19,7 @@ import {
 	issuedTextureAt,
 } from "./textureSlots";
 import { takeImage } from "./imageTextures";
+import { NO_IMAGE, NO_SAMPLER, SamplerId } from "../../gpu/handles";
 
 function uploadPixels(
 	context: DrawContext,
@@ -39,8 +40,8 @@ function uploadPixels(
 }
 
 function uploadTexture(context: DrawContext, index: int32): Result<void, TextureUploadError> {
-	const sampler: uint32 = samplerAt(context, index);
-	if (sampler == 0) { return Result.err(TextureUploadError.SamplerRefused); }
+	const sampler: SamplerId = samplerAt(context, index);
+	if (sampler == NO_SAMPLER) { return Result.err(TextureUploadError.SamplerRefused); }
 	const owner: Texture = Texture.create(
 		context.textureData[index].width,
 		context.textureData[index].height,
@@ -116,15 +117,15 @@ export function addTargetTexture(
 	context.requireOpen("addTargetTexture");
 	if (target.isClosed()) { stop("addTargetTexture on a render target that was closed"); }
 	if (!target.sampled) { return Result.err(TextureUploadError.TargetNotSampled); }
-	if (target.image == 0 || target.generation != contextGeneration()) {
+	if (target.image == NO_IMAGE || target.generation != contextGeneration()) {
 		return Result.err(TextureUploadError.TargetNotAllocated);
 	}
 	const settings: TextureData = {
 		...TextureData.empty(), filter: filter, wrap: wrap, mipFilter: mipFilter,
 	};
 	const index: int32 = claimTexture(context, settings, target, alpha);
-	const sampler: uint32 = samplerAt(context, index);
-	if (sampler == 0) {
+	const sampler: SamplerId = samplerAt(context, index);
+	if (sampler == NO_SAMPLER) {
 		freeTexture(context, index);
 		return Result.err(TextureUploadError.SamplerRefused);
 	}
@@ -163,9 +164,9 @@ export function rebuildTextures(context: DrawContext): int32 {
 			continue;
 		}
 		if (context.textures[i].samplerGeneration != generation) {
-			const sampler: uint32 = samplerAt(context, i);
-			if (sampler == 0) {
-				if (owner !== null) { context.textures[i].sampler = 0; }
+			const sampler: SamplerId = samplerAt(context, i);
+			if (sampler == NO_SAMPLER) {
+				if (owner !== null) { context.textures[i].sampler = NO_SAMPLER; }
 				continue;
 			}
 			context.textures[i].sampler = sampler;

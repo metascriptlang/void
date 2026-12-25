@@ -14,6 +14,7 @@ import {
 } from "../../gpu/doorCompute.ms";
 import { KeyParams, simKeysCs } from "./keys";
 import { SortParams, simMergeCs, simSortBlocksCs } from "./sort";
+import { BufferId } from "../../gpu/handles";
 
 shaderCompute(simKeysProgram, simKeysCs, [64, 1, 1]);
 shaderCompute(simSortBlocksProgram, simSortBlocksCs, [128, 1, 1]);
@@ -41,8 +42,8 @@ export function destroy(this ref order: GpuOrder): void {
 
 function freeSort(ref order: GpuOrder): void {
 	for (let i = 0; i < 2; i++) {
-		if (order.keys[i] != 0) { doorDestroyBuffer(order.keys[i]); }
-		if (order.slots[i] != 0) { doorDestroyBuffer(order.slots[i]); }
+		if (order.keys[i] != 0) { doorDestroyBuffer(order.keys[i] as BufferId); }
+		if (order.slots[i] != 0) { doorDestroyBuffer(order.slots[i] as BufferId); }
 		order.keys[i] = 0;
 		order.slots[i] = 0;
 	}
@@ -118,11 +119,11 @@ export function ordered(ref order: GpuOrder, sim: GpuSimState, view: DrawView): 
 	reserveSort(order, sim.capacity);
 	recordKeys(order, sim, view, shown);
 	const half = recordSort(order, sim, shown);
-	return { ...shown, slots: order.slots[half] };
+	return { ...shown, slots: order.slots[half] as BufferId };
 }
 
 // The slots of `sim`'s alive list in `view`'s order, in a pass of its own.
-export function orderGpu(ref order: GpuOrder, sim: GpuSimState, view: DrawView): uint32 {
+export function orderGpu(ref order: GpuOrder, sim: GpuSimState, view: DrawView): BufferId {
 	beginComputePass();
 	const listed = ordered(order, sim, view);
 	endComputePass();

@@ -2,6 +2,7 @@ import { destroyBuffer } from "../../void3d/gpu3d";
 import { EXTERNAL_GENERATION, GpuMesh, rebuildMeshes } from "../../void3d/draw";
 import { context } from "./stage";
 import { rebuildBillboards } from "./billboards";
+import { NO_BUFFER } from "../../gpu/handles";
 
 const NEVER_REBUILD: int32 = -1;
 
@@ -17,9 +18,9 @@ export function configureCampfireRebuildAt(frame: int32): void {
 }
 
 function loseHandles(ref mesh: GpuMesh): void {
-	if (mesh.vertexBuffer != 0) { destroyBuffer(mesh.vertexBuffer); }
-	if (mesh.indexBuffer != 0) { destroyBuffer(mesh.indexBuffer); }
-	if (mesh.isStream() && mesh.instanceBuffer != 0) { destroyBuffer(mesh.instanceBuffer); }
+	if (mesh.vertexBuffer != NO_BUFFER) { destroyBuffer(mesh.vertexBuffer); }
+	if (mesh.indexBuffer != NO_BUFFER) { destroyBuffer(mesh.indexBuffer); }
+	if (mesh.isStream() && mesh.instanceBuffer != NO_BUFFER) { destroyBuffer(mesh.instanceBuffer); }
 	mesh.generation = 0;
 }
 

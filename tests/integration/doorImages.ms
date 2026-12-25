@@ -15,6 +15,7 @@ import {
 } from "../../src/gpu/draw";
 import { NO_DEPTH, RenderTarget, beginPass, layoutOf } from "../../src/gpu/target";
 import { PipelineCache, closePipelines, pipelineFor } from "../../src/gpu/pipeline";
+import { ImageId, NO_IMAGE } from "../../src/gpu/handles";
 
 struct QuadInput {
 	position: Vec2f;
@@ -78,7 +79,7 @@ function pixel(bytes: Readonly<Span<uint8>>, x: int32, y: int32): uint32 {
 	}
 
 	function drawWith(
-		program: int32, array: uint32, volume: uint32, target: RenderTarget, cache: PipelineCache,
+		program: int32, array: ImageId, volume: ImageId, target: RenderTarget, cache: PipelineCache,
 	): Vec<uint8> {
 		const black: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
 		const layout = layoutOf([target.asColor(LoadAction.Clear, black)], NO_DEPTH);
@@ -108,7 +109,9 @@ function pixel(bytes: Readonly<Span<uint8>>, x: int32, y: int32): uint32 {
 		defer doorShutdown();
 		const array = makeArrayImage(2, 2, 3, PixelFormat.Rgba8, words(3));
 		const volume = makeVolumeImage(2, 2, 2, PixelFormat.Rgba8, words(2));
-		if (array == 0 || volume == 0) { throw new Error("an uploaded image was refused"); }
+		if (array == NO_IMAGE || volume == NO_IMAGE) {
+			throw new Error("an uploaded image was refused");
+		}
 		const target = RenderTarget.allocate(SIZE, SIZE, PixelFormat.Rgba8, false);
 		defer target.close();
 		const cache = PipelineCache.empty();

@@ -16,6 +16,7 @@ import { PostInput, fullscreenVs } from "./post3d";
 import { copyScenesWith } from "./sceneCopyHook";
 import { TextureAlpha, TextureId } from "./texture";
 import { TextureMipFilter } from "./textureMip";
+import { BufferId, ImageViewId } from "../gpu/handles";
 
 // One texel to one, so a sampler between texels still reads the texel itself.
 export function sceneCopyFs(input: PostInput, b: MipBindings): Vec4f {
@@ -67,13 +68,13 @@ export function holdSceneCopy(context: DrawContext): TextureId | null {
 }
 
 // Between two passes over `scene`. An Rgba8 scene is stored encoded and is averaged decoded.
-function takeScene(context: DrawContext, scene: RenderTarget, triangle: uint32): void {
+function takeScene(context: DrawContext, scene: RenderTarget, triangle: BufferId): void {
 	const copy = copyIn(context);
 	if (copy === null) { return; }
 	const target: RenderTarget = copy.target;
 	target.resize(scene.width, scene.height, scene.format);
 	copy.levels.follow(target);
-	const views: Vec<uint32> = copy.levels.views;
+	const views: Vec<ImageViewId> = copy.levels.views;
 	const pipelines: PipelineCache = devicePipelines();
 	drawOver(context, pipelines, sceneCopyProgram, scene.asTexture(), views[0], target.format,
 		target.width, target.height, false, triangle);

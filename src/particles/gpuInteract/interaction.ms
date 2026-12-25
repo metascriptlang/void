@@ -18,6 +18,9 @@ import {
 } from "../../gpu/door";
 import { simInteractCs } from "./kernel";
 import { GpuVolume, destroy, noGpuVolume, upload } from "./volume";
+import {
+	BufferId, ImageViewId, NO_BUFFER, NO_SAMPLER, NO_VIEW, SamplerId,
+} from "../../gpu/handles";
 
 shaderCompute(simInteractProgram, simInteractCs, [64, 1, 1]);
 
@@ -27,13 +30,13 @@ export struct GpuInteraction {
 	updates: boolean;
 	spawns: boolean;
 	// The buffer of placeSpawnMesh's mesh, the rows it holds and which giving of the mesh they are.
-	patches: uint32;
+	patches: BufferId;
 	patchRows: int32;
 	patchesAt: int32;
 	colliders: ColliderTable;
 	fields: FieldTable;
 	view: DepthRows;
-	sceneDepth: uint32;
+	sceneDepth: ImageViewId;
 	vectorField: GpuVolume;
 	distanceField: GpuVolume;
 }
@@ -47,10 +50,11 @@ export function create(this typeof GpuInteraction, asset: ParticleSystemAsset): 
 	return {
 		needed: interacts(asset) || onPlaced(asset.shape), updates: interacts(asset),
 		spawns: onPlaced(asset.shape),
-		patches: 0, patchRows: 0, patchesAt: 0, colliders: inTable(colliderTable(asset, [])),
+		patches: NO_BUFFER, patchRows: 0, patchesAt: 0,
+		colliders: inTable(colliderTable(asset, [])),
 		fields: inTable(fieldTable(
 			asset, [], vectorFieldRows(asset.vectorField, noVolume()), sdfRows(false, noVolume()),
-		)), view: noDepth(), sceneDepth: 0,
+		)), view: noDepth(), sceneDepth: NO_VIEW,
 		vectorField: noGpuVolume(), distanceField: noGpuVolume(),
 	};
 }
@@ -58,8 +62,8 @@ export function create(this typeof GpuInteraction, asset: ParticleSystemAsset): 
 export function freeInteraction(ref it: GpuInteraction): void {
 	it.vectorField.destroy();
 	it.distanceField.destroy();
-	if (it.patches != 0) { doorDestroyBuffer(it.patches); }
-	it.patches = 0;
+	if (it.patches != NO_BUFFER) { doorDestroyBuffer(it.patches); }
+	it.patches = NO_BUFFER;
 }
 
 // Puts the mesh's rows on the GPU, in the buffer that held the last ones when they fit it; `alive`
@@ -67,15 +71,15 @@ export function freeInteraction(ref it: GpuInteraction): void {
 export function placePatches(
 	ref it: GpuInteraction, rows: Vec<Vec4f>, at: int32, alive: boolean,
 ): void {
-	if (!alive) { it.patches = 0; }
+	if (!alive) { it.patches = NO_BUFFER; }
 	it.patchesAt = at;
 	const count: int32 = rows.length as int32;
 	if (count == 0) { return; }
-	if (it.patches != 0 && it.patchRows == count) {
+	if (it.patches != NO_BUFFER && it.patchRows == count) {
 		const _written = doorUpdateBufferOf(it.patches, rows[0..count]);
 		return;
 	}
-	if (it.patches != 0) { doorDestroyBuffer(it.patches); }
+	if (it.patches != NO_BUFFER) { doorDestroyBuffer(it.patches); }
 	it.patches = doorMakeBufferOf(DOOR_BUFFER_STORAGE, rows[0..count]);
 	it.patchRows = count;
 }
@@ -83,7 +87,7 @@ export function placePatches(
 // What the step meets and is pushed by.
 export function gather(
 	ref it: GpuInteraction, colliders: ColliderTable, fields: FieldTable, view: DepthRows,
-	sceneDepth: uint32,
+	sceneDepth: ImageViewId,
 ): void {
 	it.colliders = colliders;
 	it.fields = fields;
@@ -94,14 +98,21 @@ export function gather(
 // Bound where a system has no texture of its own.
 struct Spares {
 	generation: int32;
-	volume: uint32;
-	image: uint32;
-	repeats: uint32;
-	held: uint32;
-	rows: uint32;
+	volume: ImageViewId;
+	image: ImageViewId;
+	repeats: SamplerId;
+	held: SamplerId;
+	rows: BufferId;
 }
 
-let spares: Spares = { generation: -1, volume: 0, image: 0, repeats: 0, held: 0, rows: 0 };
+let spares: Spares = {
+	generation: -1,
+	volume: NO_VIEW,
+	image: NO_VIEW,
+	repeats: NO_SAMPLER,
+	held: NO_SAMPLER,
+	rows: NO_BUFFER,
+};
 
 function sparesNow(): Spares {
 	if (spares.generation != contextGeneration()) {
@@ -125,11 +136,11 @@ export function updateOf(ref it: GpuInteraction): GpuUpdate {
 	const spare = sparesNow();
 	return {
 		program: it.updates ? simInteractProgram : -1, init: it.spawns ? spawnOnProgram() : -1,
-		patches: it.patches != 0 ? it.patches : spare.rows, colliders: it.colliders,
+		patches: it.patches != NO_BUFFER ? it.patches : spare.rows, colliders: it.colliders,
 		fields: it.fields, view: it.view,
-		vectorField: it.vectorField.view != 0 ? it.vectorField.view : spare.volume,
-		distanceField: it.distanceField.view != 0 ? it.distanceField.view : spare.volume,
-		sceneDepth: it.sceneDepth != 0 ? it.sceneDepth : spare.image,
+		vectorField: it.vectorField.view != NO_VIEW ? it.vectorField.view : spare.volume,
+		distanceField: it.distanceField.view != NO_VIEW ? it.distanceField.view : spare.volume,
+		sceneDepth: it.sceneDepth != NO_VIEW ? it.sceneDepth : spare.image,
 		repeats: spare.repeats, held: spare.held,
 	};
 }

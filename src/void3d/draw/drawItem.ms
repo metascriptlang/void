@@ -46,6 +46,7 @@ import { applyOnce, applyBlockHead } from "./blocks";
 import { SceneTexture, NO_SCENE_TEXTURE, bindItem, textureReady } from "./bindings";
 import { takeListRows, stageRows, writeItemRow, appendRows } from "./rows";
 import { precompiled, pipelineOf, appProgramOf } from "./pipelines";
+import { BufferId, NO_BUFFER } from "../../gpu/handles";
 
 function stopOnSharedPalette(program: ProgramKey): void {
 	stop(`drawItem batches skins on ${program.describe()}, which reads one ` +
@@ -132,7 +133,9 @@ export function drawItemWith(
 		stageRows(context, 1);
 		writeItemRow(context.rows, 0, item);
 	}
-	drawStaged(context, item, 1, rowOffset, program, state, targets, globals, scene, 0, family);
+	drawStaged(
+		context, item, 1, rowOffset, program, state, targets, globals, scene, NO_BUFFER, family,
+	);
 }
 
 // The items at `batch`, neighbours that differ only in their world matrices, as one instanced
@@ -182,7 +185,7 @@ export function drawKeptBatch(
 	targets: TargetLayout,
 	globals: Readonly<Span<UniformBlock>>,
 	scene: SceneTexture,
-	kept: uint32,
+	kept: BufferId,
 ): void {
 	context.requireOpen("drawKeptBatch");
 	if (count == 0) { return; }
@@ -205,7 +208,7 @@ function drawStaged(
 	targets: TargetLayout,
 	globals: Readonly<Span<UniformBlock>>,
 	scene: SceneTexture,
-	kept: uint32 = 0,
+	kept: BufferId = NO_BUFFER,
 	family: AppMaterialFamily | null = null,
 ): void {
 	requireHeld(context, item, globals);
@@ -238,7 +241,7 @@ function drawStagedAs(
 	targets: TargetLayout,
 	globals: Readonly<Span<UniformBlock>>,
 	scene: SceneTexture,
-	kept: uint32,
+	kept: BufferId,
 ): void {
 	const mesh: GpuMesh = context.meshes[item.mesh.index];
 	requireDrawable(context, item, mesh, program, staged);
@@ -258,8 +261,10 @@ function drawStagedAs(
 	if (!texturesReady(context, material, program, declared, colored)) { return; }
 	const doorId: int32 =
 		material.appFamily == 0 ? doorProgram(program) : appProgramOf(material, program);
-	if (program.jointStorage && context.joints.rows.buffer == 0) { stopOnNoJointBuffer(program); }
-	const layout: VertexLayout = kept != 0 ? VertexLayout.LitResident : mesh.layout;
+	if (program.jointStorage && context.joints.rows.buffer == NO_BUFFER) {
+		stopOnNoJointBuffer(program);
+	}
+	const layout: VertexLayout = kept != NO_BUFFER ? VertexLayout.LitResident : mesh.layout;
 	applyPipeline(context.pipelineOf(doorId, mesh, layout, state, targets));
 	if (state.stencil != null) { applyStencilReference(state.stencil.reference); }
 	bindRows(context, item, mesh, material, scene, staged, rowOffset, program, doorId, kept);
@@ -332,9 +337,9 @@ function bindRows(
 	rowOffset: int32,
 	program: ProgramKey,
 	doorId: int32,
-	kept: uint32,
+	kept: BufferId,
 ): void {
-	if (kept != 0) {
+	if (kept != NO_BUFFER) {
 		bindItem(context, mesh, context.listBuffer, rowOffset, material, scene, doorId, kept);
 		return;
 	}
@@ -350,10 +355,10 @@ function bindRows(
 		return;
 	}
 	if (!readsInstanceRows(mesh.layout)) {
-		bindItem(context, mesh, 0, 0, material, scene, doorId);
+		bindItem(context, mesh, NO_BUFFER, 0, material, scene, doorId);
 		return;
 	}
-	const joints: uint32 = program.jointStorage ? context.joints.rows.buffer : 0;
+	const joints: BufferId = program.jointStorage ? context.joints.rows.buffer : NO_BUFFER;
 	const morph = item.morph;
 	if (rowOffset != NOT_STAGED) {
 		bindItem(context, mesh, context.listBuffer, rowOffset, material, scene, doorId, joints,
@@ -404,9 +409,9 @@ function drawElements(
 ): void {
 	const run = item.instances;
 	const range = item.range;
-	const record: uint32 =
+	const record: BufferId =
 		run !== null ? context.meshes[run.stream.index].drawRecord : mesh.drawRecord;
-	if (record != 0) {
+	if (record != NO_BUFFER) {
 		if (!mesh.isIndexed() || range !== null) { stopOnIndirectShape(); }
 		drawCounted(record);
 	} else if (range === null) {

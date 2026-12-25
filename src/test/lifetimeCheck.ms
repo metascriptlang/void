@@ -48,11 +48,12 @@ import {
 	syncMeshFrame,
 	update,
 } from "../void3d/animation";
+import { BufferId, NO_BUFFER } from "../gpu/handles";
 
 const NO_ID: NodeId3D = NO_NODE_ID;
 
 function quad(): GpuMesh {
-	return GpuMesh.billboards(0, 0);
+	return GpuMesh.billboards(NO_BUFFER, 0);
 }
 
 function plainMaterial(context: DrawContext): MaterialId {
@@ -95,21 +96,21 @@ test "a freed slot comes back a generation later, and the old id stays stale" {
 
 test "the buffers the context made for a freed mesh are doomed, a caller's never" {
 	const context: DrawContext = DrawContext.withUniformCapacity(0);
-	const stream: MeshId = added(context, GpuMesh.streamMesh(4, 77, 5));
-	const external: MeshId = added(context, GpuMesh.billboards(12, 1));
-	const neverMade: MeshId = added(context, GpuMesh.streamMesh(4, 0, 0));
+	const stream: MeshId = added(context, GpuMesh.streamMesh(4, 77 as BufferId, 5));
+	const external: MeshId = added(context, GpuMesh.billboards(12 as BufferId, 1));
+	const neverMade: MeshId = added(context, GpuMesh.streamMesh(4, NO_BUFFER, 0));
 	for (const id of [stream, external, neverMade]) {
 		assert holders(releaseMesh(context, id)) == 0;
 	}
 	assert (context.doomed.length as int32) == 1;
-	assert context.doomed[0].buffer == 77 && context.doomed[0].generation == 5;
-	assert context.meshes[stream.index].instanceBuffer == 0;
+	assert context.doomed[0].buffer == (77 as uint32) && context.doomed[0].generation == 5;
+	assert context.meshes[stream.index].instanceBuffer == NO_BUFFER;
 }
 
 test "a doomed buffer of an older GPU context is dropped, not destroyed" {
 	const context: DrawContext = DrawContext.withUniformCapacity(0);
 	for (const buffer of [31, 32, 77]) {
-		const id: MeshId = added(context, GpuMesh.streamMesh(4, buffer as uint32, 5));
+		const id: MeshId = added(context, GpuMesh.streamMesh(4, buffer as BufferId, 5));
 		assert holders(releaseMesh(context, id)) == 0;
 	}
 	assert (context.doomed.length as int32) == 3;
@@ -120,15 +121,17 @@ test "a doomed buffer of an older GPU context is dropped, not destroyed" {
 test "addMesh refuses a mesh made in a context that it could not remake" {
 	const context: DrawContext = DrawContext.withUniformCapacity(0);
 	const lit: Result<MeshId, MeshUploadError> =
-		addMesh(context, { ...MeshData.empty().meshFor(31, 0, 5), indexBuffer: 32 });
+		addMesh(context, {
+			...MeshData.empty().meshFor(31 as BufferId, NO_BUFFER, 5), indexBuffer: 32 as BufferId,
+		});
 	assert !lit.ok;
 	if (!lit.ok) { assert lit.error == MeshUploadError.Unrebuildable; }
 	assert context.liveMeshes() == 0;
-	assert addMesh(context, GpuMesh.streamMesh(4, 77, 5)).ok;
-	assert !addMesh(context, MeshData.empty().meshFor(0, 0, 0)).ok;
-	assert !addMesh(context, { ...GpuMesh.billboards(12, 4), generation: 0 }).ok;
-	assert !addMesh(context, GpuMesh.streamMesh(16, 9, 0)).ok;
-	assert addMesh(context, GpuMesh.fullscreen(9, 3)).ok;
+	assert addMesh(context, GpuMesh.streamMesh(4, 77 as BufferId, 5)).ok;
+	assert !addMesh(context, MeshData.empty().meshFor(NO_BUFFER, NO_BUFFER, 0)).ok;
+	assert !addMesh(context, { ...GpuMesh.billboards(12 as BufferId, 4), generation: 0 }).ok;
+	assert !addMesh(context, GpuMesh.streamMesh(16, 9 as BufferId, 0)).ok;
+	assert addMesh(context, GpuMesh.fullscreen(9 as BufferId, 3)).ok;
 }
 
 test "an upload refused before the driver frees its slot" {

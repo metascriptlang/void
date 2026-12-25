@@ -18,15 +18,16 @@ import {
 import { fullMipChain } from "./doorGpu/textureBytes";
 import { ColorAttachment } from "./target";
 import { stop } from "./stop";
+import { ImageId, ImageViewId, NO_IMAGE, NO_VIEW } from "./handles";
 
 export interface CubeTarget {
 	size: int32;
 	levels: int32;
 	format: PixelFormat;
-	image: uint32;
+	image: ImageId;
 	// One attachment view per face and mip, face-major: faces[face * levels + level].
-	faces: Vec<uint32>;
-	texture: uint32;
+	faces: Vec<ImageViewId>;
+	texture: ImageViewId;
 	generation: int32;
 	closed: boolean;
 }
@@ -52,27 +53,27 @@ export function unallocated(
 		size: size,
 		levels: levels,
 		format: format,
-		image: 0,
+		image: NO_IMAGE,
 		faces: [],
-		texture: 0,
+		texture: NO_VIEW,
 		generation: 0,
 		closed: false,
 	};
 }
 
 function forgetHandles(target: CubeTarget): void {
-	target.image = 0;
+	target.image = NO_IMAGE;
 	target.faces = [];
-	target.texture = 0;
+	target.texture = NO_VIEW;
 	target.generation = 0;
 }
 
 function destroyHandles(target: CubeTarget): void {
-	if (target.texture != 0) { destroyView(target.texture); }
+	if (target.texture != NO_VIEW) { destroyView(target.texture); }
 	for (const view of target.faces) {
-		if (view != 0) { destroyView(view); }
+		if (view != NO_VIEW) { destroyView(view); }
 	}
-	if (target.image != 0) { destroyImage(target.image); }
+	if (target.image != NO_IMAGE) { destroyImage(target.image); }
 	forgetHandles(target);
 }
 
@@ -86,7 +87,7 @@ function stopOnRefusedCube(target: CubeTarget, what: string): never {
 // after context loss, when what was drawn into the cube is gone.
 export function isCurrent(this target: CubeTarget): boolean {
 	if (target.closed) { stopOnClosedCube("isCurrent"); }
-	if (target.image == 0 || target.generation != contextGeneration()) { return false; }
+	if (target.image == NO_IMAGE || target.generation != contextGeneration()) { return false; }
 	if (!imageAlive(target.image)) {
 		stop("isCurrent on a cube target whose image was released");
 	}
@@ -100,16 +101,16 @@ export function allocate(this target: CubeTarget): void {
 	if (target.isCurrent()) { destroyHandles(target); }
 	forgetHandles(target);
 	target.image = makeCubeTargetImage(target.size, target.levels, target.format);
-	if (target.image == 0) { stopOnRefusedCube(target, "image"); }
+	if (target.image == NO_IMAGE) { stopOnRefusedCube(target, "image"); }
 	for (let face = 0; face < CUBE_FACES; face++) {
 		for (let level = 0; level < target.levels; level++) {
-			const view: uint32 = makeCubeAttachmentView(target.image, face, level);
-			if (view == 0) { stopOnRefusedCube(target, `face ${face} mip ${level} view`); }
+			const view: ImageViewId = makeCubeAttachmentView(target.image, face, level);
+			if (view == NO_VIEW) { stopOnRefusedCube(target, `face ${face} mip ${level} view`); }
 			target.faces.push(view);
 		}
 	}
 	target.texture = makeTextureView(target.image);
-	if (target.texture == 0) { stopOnRefusedCube(target, "texture view"); }
+	if (target.texture == NO_VIEW) { stopOnRefusedCube(target, "texture view"); }
 	target.generation = contextGeneration();
 }
 
@@ -142,14 +143,16 @@ export function asColor(
 	};
 }
 
-export function asTexture(this target: CubeTarget): uint32 {
+export function asTexture(this target: CubeTarget): ImageViewId {
 	requireCurrentCube(target, "asTexture");
 	return target.texture;
 }
 
 export function close(this target: CubeTarget): void {
 	if (target.closed) { stopOnClosedCube("close"); }
-	if (target.image != 0 && target.generation == contextGeneration()) { destroyHandles(target); }
+	if (target.image != NO_IMAGE && target.generation == contextGeneration()) {
+		destroyHandles(target);
+	}
 	forgetHandles(target);
 	target.closed = true;
 }

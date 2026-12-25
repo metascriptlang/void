@@ -63,6 +63,7 @@ import {
 	MeshFrameAnimation,
 } from "../void3d/animation";
 import { contextOf } from "./drawHelpers";
+import { NO_IMAGE } from "../gpu/handles";
 
 function refused(result: Result<int32, HandleError>, expected: HandleError): boolean {
 	return !result.ok && result.error == expected;
@@ -194,7 +195,7 @@ test "both presets draw the context they were made on and refuse another's item 
 	const copied: Result<int32, ForwardError> =
 		renderFrame(copy, foreign, camera, lights, 640, 480);
 	assert !copied.ok && copied.error == ForwardError.ForeignMesh;
-	assert copy.core.generation == 0 && copy.colorTarget.image == 0;
+	assert copy.core.generation == 0 && copy.colorTarget.image == NO_IMAGE;
 	const look: PixelArtLook = {
 		background: background,
 		outline: {
@@ -217,7 +218,7 @@ test "both presets draw the context they were made on and refuse another's item 
 	const drawn: Result<int32, PixelArtError> =
 		renderPixelArt(pixelArt, foreign, camera, lights, view);
 	assert !drawn.ok && drawn.error == PixelArtError.ForeignMesh;
-	assert pixelArt.core.generation == 0 && pixelArt.colorTarget.image == 0;
+	assert pixelArt.core.generation == 0 && pixelArt.colorTarget.image == NO_IMAGE;
 }
 
 test "a scene refuses another context's mesh or material by name and keeps its pins" {
@@ -273,7 +274,7 @@ test "both presets refuse a frame whose own screen material's block was replaced
 	const copied: Result<int32, ForwardError> =
 		renderFrame(copy, none, camera, lights, 640, 480);
 	assert !copied.ok && copied.error == ForwardError.UniformsReplaced;
-	assert copy.core.generation == 0 && copy.colorTarget.image == 0;
+	assert copy.core.generation == 0 && copy.colorTarget.image == NO_IMAGE;
 	const look: PixelArtLook = {
 		background: background,
 		outline: {

@@ -1,3 +1,4 @@
+import { NO_BUFFER } from "../gpu/handles";
 // A MeshInstances stream keeps the rows it was written: a partial write uploads and changes only
 // its rows, and a context change or a growth refills the buffer from them. It makes buffers on a
 // device: the dummy device under -d:voidDummy.
@@ -90,7 +91,7 @@ when (voidDummy) {
 		assert context.meshes[stream.index].isStale(contextGeneration());
 		assert rebuildMeshes(context) >= 1;
 		assert !context.meshes[stream.index].isStale(contextGeneration());
-		assert context.meshes[stream.index].instanceBuffer != 0;
+		assert context.meshes[stream.index].instanceBuffer != NO_BUFFER;
 		assert context.meshes[stream.index].instanceCount == 3;
 		const grown: Result<int32, StreamError> = reserveStream(context, stream, 8);
 		assert grown.ok && grown.value == 8;

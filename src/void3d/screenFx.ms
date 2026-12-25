@@ -44,6 +44,7 @@ import {
 	reserveUniforms,
 } from "./draw";
 import { UniformError } from "./uniformPool";
+import { BufferId, ImageViewId, SamplerId } from "../gpu/handles";
 
 // One triangle covering clip space; the rasterizer clips it to the target.
 const FULLSCREEN_TRIANGLE: Vec<float32> = [
@@ -58,11 +59,11 @@ export function screenState(): RenderState {
 }
 
 // The mesh every screen effect draws; `vertexBuffer` from makeScreenTriangle.
-export function screenMesh(vertexBuffer: uint32): GpuMesh {
+export function screenMesh(vertexBuffer: BufferId): GpuMesh {
 	return GpuMesh.fullscreen(vertexBuffer, 3);
 }
 
-export function makeScreenTriangle(): uint32 {
+export function makeScreenTriangle(): BufferId {
 	return makeVertexBuffer(FULLSCREEN_TRIANGLE);
 }
 
@@ -169,9 +170,9 @@ export function empty(this typeof ScaledCopy): ScaledCopy {
 // `over` blends it premultiplied over what the pass holds, else it replaces it.
 export function drawScaledCopy(
 	copy: ScaledCopy,
-	source: uint32,
-	sampler: uint32,
-	triangle: uint32,
+	source: ImageViewId,
+	sampler: SamplerId,
+	triangle: BufferId,
 	width: int32,
 	height: int32,
 	over: boolean,

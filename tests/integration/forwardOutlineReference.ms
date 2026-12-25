@@ -27,6 +27,7 @@ import {
 	draw,
 	makeVertexBuffer,
 } from "../../src/gpu/draw";
+import { BufferId, NO_BUFFER } from "../../src/gpu/handles";
 
 struct ReferenceAttributes {
 	position: Vec2f;
@@ -79,7 +80,7 @@ function outlineReferenceFs(input: ReferenceInput, b: ReferenceBindings): Vec4f 
 
 shaderProgram(outlineReference, outlineReferenceVs, outlineReferenceFs);
 
-let referenceVertices: uint32 = 0;
+let referenceVertices: BufferId = NO_BUFFER;
 
 export function outlineReferenceProgram(): int32 {
 	return outlineReference;
@@ -93,7 +94,7 @@ export function outlineReferenceDraw(
 	pipeline: uint32, view: uint32, sampler: uint32,
 	sizeX: float32, sizeY: float32, complement: float32,
 ): void {
-	if (referenceVertices == 0) {
+	if (referenceVertices == NO_BUFFER) {
 		const triangle: Vec<float32> = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
 		referenceVertices = makeVertexBuffer(triangle);
 	}
@@ -110,6 +111,6 @@ export function outlineReferenceDraw(
 }
 
 export function outlineReferenceClose(): void {
-	if (referenceVertices != 0) { destroyBuffer(referenceVertices); }
-	referenceVertices = 0;
+	if (referenceVertices != NO_BUFFER) { destroyBuffer(referenceVertices); }
+	referenceVertices = NO_BUFFER;
 }

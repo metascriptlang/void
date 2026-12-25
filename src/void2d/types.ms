@@ -6,6 +6,7 @@ import { Mat4, identity } from "../math/math3d";
 import { KEPT_WHOLE, Texture } from "../gpu/texture";
 import { RenderTarget } from "../gpu/target";
 import { Color, rgba } from "./color";
+import { ImageViewId, NO_VIEW } from "../gpu/handles";
 export { Color, rgba } from "./color";
 
 export struct Vec2 {
@@ -47,7 +48,7 @@ export struct Filter {
 	shader: int32;
 	shaderBlock: Vec<float32>;
 	matrix: Mat4;
-	shaderViews: Vec<uint32>;
+	shaderViews: Vec<ImageViewId>;
 	shaderSamplers: Vec<int32>;
 	shaderInput: int32;
 	shaderSource: int32;
@@ -127,29 +128,29 @@ export function withReach(this f: Filter, reach: float32): Filter {
 export struct TextureSource {
 	texture: Texture | null;
 	target: RenderTarget | null;
-	madeView: uint32;
+	madeView: ImageViewId;
 }
 
-export const WHITE_SOURCE: TextureSource = { texture: null, target: null, madeView: 0 };
+export const WHITE_SOURCE: TextureSource = { texture: null, target: null, madeView: NO_VIEW };
 
-export function view(this source: TextureSource): uint32 {
+export function view(this source: TextureSource): ImageViewId {
 	const target: RenderTarget | null = source.target;
 	if (target !== null) { return target.asTexture(); }
 	const texture: Texture | null = source.texture;
 	if (texture !== null) { return texture.asView(); }
-	return 0;
+	return NO_VIEW;
 }
 
-export const STALE_VIEW: uint32 = 0xFFFFFFFF;
+export const STALE_VIEW: ImageViewId = 0xFFFFFFFF as ImageViewId;
 
-export function currentView(this source: TextureSource): uint32 {
+export function currentView(this source: TextureSource): ImageViewId {
 	const target: RenderTarget | null = source.target;
 	if (target !== null) { return target.asTexture(); }
 	const texture: Texture | null = source.texture;
-	if (texture === null) { return 0; }
+	if (texture === null) { return NO_VIEW; }
 	texture.seen = KEPT_WHOLE;
-	const view: uint32 = texture.currentView();
-	return view != 0 ? view : STALE_VIEW;
+	const view: ImageViewId = texture.currentView();
+	return view != NO_VIEW ? view : STALE_VIEW;
 }
 
 export function sameAs(this source: TextureSource, other: TextureSource): boolean {
@@ -175,7 +176,8 @@ export struct Tile {
 }
 
 function sourceTile(
-	texture: Texture | null, target: RenderTarget | null, madeView: uint32, w: float32, h: float32,
+	texture: Texture | null, target: RenderTarget | null, madeView: ImageViewId, w: float32,
+	h: float32,
 	premultiplied: boolean,
 ): Tile {
 	return {
@@ -198,7 +200,7 @@ export function premultipliedTargetTile(target: RenderTarget, w: float32, h: flo
 }
 
 export function whiteTile(w: float32, h: float32): Tile {
-	return sourceTile(null, null, 0, w, h, false);
+	return sourceTile(null, null, NO_VIEW, w, h, false);
 }
 
 export function premultiplied(this t: Tile): Tile {

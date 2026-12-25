@@ -55,6 +55,7 @@ import { drawSceneLists, looksThrough } from "./scenePasses";
 import { drawToScreen } from "./toScreen";
 import { outlinePhases, drawOutlined } from "./outlined";
 import { drawTail } from "./tail";
+import { NO_SAMPLER } from "../../gpu/handles";
 
 function adoptContext(renderer: ForwardRenderer): void {
 	renderer.sampler = Sampler.create(renderer.sampler.filter, renderer.sampler.wrap);
@@ -206,7 +207,7 @@ export function prepareFrame(
 	drawFrame(renderer, outline, items, width, height);
 	const fxaa: FxaaPass | null = renderer.fxaa;
 	if (fxaa !== null) {
-		if (fxaa.sampler.handle == 0) { fxaa.adoptContext(); }
+		if (fxaa.sampler.handle == NO_SAMPLER) { fxaa.adoptContext(); }
 		fxaa.draw(renderer.core, renderer.shown.at, renderer.colorTarget);
 	}
 	if (renderer.keepsSeen) {

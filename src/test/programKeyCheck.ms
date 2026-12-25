@@ -159,6 +159,7 @@ import {
 	toneCurved,
 } from "../void3d/toneMap";
 import { BLOOM_UNIFORM_SLOT, BLOOM_UNIFORM_LENGTH } from "../void3d/bloom";
+import { BufferId, ImageViewId, NO_BUFFER, NO_IMAGE, SamplerId } from "../gpu/handles";
 
 function pixelArt(program: Program): ProgramKey {
 	return ProgramKey.of(program).withPreset(Preset.PixelArt);
@@ -203,8 +204,8 @@ function billboardMaterial(context: DrawContext, texture: uint32, sampler: uint3
 		) catch NO_UNIFORMS;
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.keyed(cutBillboard(), RenderState.defaults(), Phase.Opaque),
-		texture0: texture,
-		sampler0: sampler,
+		texture0: texture as ImageViewId,
+		sampler0: sampler as SamplerId,
 		uniforms: block,
 	});
 	if (!added.ok) { unreachable; }
@@ -525,7 +526,7 @@ test "the forward preset takes the core's blocks and a copy material and draws c
 		const preset: Result<int32, ForwardError> =
 			renderFrame(forward, items, camera, lights, 640, 480);
 		assert !preset.ok && preset.error == ForwardError.ProgramNotDrawn;
-		assert forward.core.generation == 0 && forward.colorTarget.image == 0;
+		assert forward.core.generation == 0 && forward.colorTarget.image == NO_IMAGE;
 	}
 }
 
@@ -779,8 +780,8 @@ function cubeRefusal(reflection: boolean, placed: boolean): RendererError {
 			RenderState.defaults(), Phase.Opaque),
 		uniforms: block.value,
 	};
-	material.texture15 = 21;
-	material.sampler8 = 22;
+	material.texture15 = 21 as ImageViewId;
+	material.sampler8 = 22 as SamplerId;
 	if (!addMaterial(context, material).ok) { unreachable; }
 	const created: Result<Renderer, RendererError> = Renderer.create(context);
 	if (!created.ok) { unreachable; }
@@ -845,7 +846,7 @@ test "the core refuses a billboard with half its texture binding, or off the qua
 	assert created.ok;
 	if (created.ok) {
 		let core: Renderer = created.value;
-		const quads: MeshId = added(context, GpuMesh.billboards(9, 1));
+		const quads: MeshId = added(context, GpuMesh.billboards(9 as BufferId, 1));
 		const camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 		const shortCamera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH - 1);
 		const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
@@ -858,9 +859,11 @@ test "the core refuses a billboard with half its texture binding, or off the qua
 			assert !began.ok && began.error == RendererError.MaterialTexture;
 			assert releaseMaterial(context, unsampled).ok;
 		}
-		const cornered: GpuMesh = { ...GpuMesh.billboards(9, 1), vertexBuffer: 7 };
-		const unbuffered: GpuMesh = GpuMesh.billboards(0, 1);
-		const strip: GpuMesh = { ...GpuMesh.billboards(9, 1), vertexCount: 4 };
+		const cornered: GpuMesh = {
+			...GpuMesh.billboards(9 as BufferId, 1), vertexBuffer: 7 as BufferId,
+		};
+		const unbuffered: GpuMesh = GpuMesh.billboards(NO_BUFFER, 1);
+		const strip: GpuMesh = { ...GpuMesh.billboards(9 as BufferId, 1), vertexCount: 4 };
 		const material: MaterialId = billboardMaterial(context, 5, 6);
 		for (const offShape of [cornered, unbuffered, strip]) {
 			const mesh: MeshId = added(context, offShape);
@@ -869,7 +872,7 @@ test "the core refuses a billboard with half its texture binding, or off the qua
 				beginFrame(core, offItems, camera, lights);
 			assert !refused.ok && refused.error == RendererError.QuadMesh;
 		}
-		const unwritten: MeshId = added(context, GpuMesh.billboards(0, 0));
+		const unwritten: MeshId = added(context, GpuMesh.billboards(NO_BUFFER, 0));
 		let emptyItems: Vec<DrawItem> = [{ ...itemOf(context, material), mesh: unwritten }];
 		const empty: Result<boolean, RendererError> =
 			beginFrame(core, emptyItems, shortCamera, lights);
@@ -1399,7 +1402,7 @@ test "particleVisual declares additive program14 layout9 with original billboard
 	const material = Material.ofKind(Program.ParticleVisual, MaterialKind.Alpha);
 	assert material.pass.culling == Face.None && !material.pass.depthWrite;
 	assert !castIn(material.program).ok;
-	const mesh = GpuMesh.streamMesh(5, 17, 3, VertexLayout.ParticleVisual);
+	const mesh = GpuMesh.streamMesh(5, 17 as BufferId, 3, VertexLayout.ParticleVisual);
 	assert mesh.layout == VertexLayout.ParticleVisual && mesh.instanceCapacity == 5;
 	assert mesh.vertexCount == 6 && mesh.isStream();
 	assert layoutFloats(VertexLayout.Particle, 0) == 8;

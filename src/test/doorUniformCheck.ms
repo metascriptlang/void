@@ -3,6 +3,7 @@ import {
 	Vec2f, Vec4f, Vec4u, binding, builtin, bitcastF32toU32, vec4f,
 } from "../shader/std";
 import { uniformSize } from "../shader/uniform";
+import { BufferId } from "../gpu/handles";
 
 struct SnapshotParams {
 	tag: float32;
@@ -130,7 +131,7 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 
 	function consume(mode: int32, indirect: uint32, x: int32, y: int32): void {
 		doorApplyScissor(x, y, SIZE / 2, SIZE / 2);
-		if (mode == 2) { doorDrawIndirect(indirect, 0, 1); }
+		if (mode == 2) { doorDrawIndirect(indirect as BufferId, 0, 1); }
 		else { doorDraw(0, 6, 1); }
 	}
 

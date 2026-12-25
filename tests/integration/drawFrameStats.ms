@@ -43,6 +43,7 @@ import { texelRow } from "../harness/texels";
 import { addFacingSquare } from "../harness/squares";
 import { placedMesh } from "../harness/placedMesh";
 import { voidRunConfigured } from "../harness/window";
+import { BufferId, ImageId } from "../../src/gpu/handles";
 
 // Three rows of eight quads. The first row is one pipeline. The second alternates two pipelines
 // (the second turns culling off) through a layer per quad, so no sort can group them. The third
@@ -211,11 +212,11 @@ function checkResidentBytes(): void {
 	const images: int64 = doorFrameStat(DOOR_STAT_RESIDENT_IMAGE_BYTES);
 	const targets: int64 = doorFrameStat(DOOR_STAT_RESIDENT_TARGET_BYTES);
 	const empty: Vec<uint8> = [];
-	const buffer: uint32 = doorMakeBuffer(DOOR_BUFFER_VERTEX, empty, BUFFER_BYTES);
-	const odd: uint32 = doorMakeBuffer(DOOR_BUFFER_VERTEX, empty, ODD_BUFFER_BYTES);
-	const image: uint32 = doorMakeImage(pixels(8 * 4), 8, 4);
-	const mips: uint32 = doorMakeImageMips(pixels(21), 4, 4, 3);
-	const target: uint32 = doorMakeTargetImage(16, 16, 2);
+	const buffer: BufferId = doorMakeBuffer(DOOR_BUFFER_VERTEX, empty, BUFFER_BYTES);
+	const odd: BufferId = doorMakeBuffer(DOOR_BUFFER_VERTEX, empty, ODD_BUFFER_BYTES);
+	const image: ImageId = doorMakeImage(pixels(8 * 4), 8, 4);
+	const mips: ImageId = doorMakeImageMips(pixels(21), 4, 4, 3);
+	const target: ImageId = doorMakeTargetImage(16, 16, 2);
 	expectResident("made", DOOR_STAT_RESIDENT_BUFFER_BYTES, buffers + BUFFER_BYTES + ODD_BUFFER_ALIGNED);
 	expectResident("made", DOOR_STAT_RESIDENT_IMAGE_BYTES, images + IMAGE_BYTES + MIP_IMAGE_BYTES);
 	expectResident("made", DOOR_STAT_RESIDENT_TARGET_BYTES, targets + TARGET_BYTES);

@@ -13,6 +13,7 @@ import { DirShadowMap } from "../dirShadowMap";
 import { CameraView } from "../camera";
 import { ClusterFrame } from "../clusterFrame";
 import { DistanceFog } from "../fog";
+import { ImageId, ImageViewId, SamplerId } from "../../gpu/handles";
 
 // h3d.scene.pbr.Renderer's `toneMode`, in ToneMapping's `mode` order: the curve the exposed
 // colour goes through. Heaps defaults to Reinhard; void3d to Linear, which leaves every colour
@@ -80,7 +81,7 @@ export interface Renderer {
 	// Whether the opaque list reads `occlusion`, the view its preset drew the ambient occlusion
 	// into after beginFrame; both are the preset's to set.
 	occluded: boolean;
-	occlusion: uint32;
+	occlusion: ImageViewId;
 	clusters: ClusterFrame;
 	// The light block as written: the caller's ambient and sun, then the clusters' fields, then
 	// the cookie spot's record and the matrix to its map.
@@ -110,13 +111,13 @@ export interface Renderer {
 	// h3d.scene.pbr.Renderer's `env`: the image-based light of every pbr key (attachEnvironment).
 	environment: Environment | null;
 	// What a pbr key reads with no environment attached, made once per GPU context.
-	blackCube: uint32;
-	blackCubeView: uint32;
-	blackCubeSampler: uint32;
+	blackCube: ImageId;
+	blackCubeView: ImageViewId;
+	blackCubeSampler: SamplerId;
 	// The cookie slot's texel when no spot has a cookie or its texture is not drawable this
 	// frame: clear, so a cookie that failed to upload lights nothing, as a material draws nothing.
-	clearTexel: uint32;
-	clearTexelView: uint32;
+	clearTexel: ImageId;
+	clearTexelView: ImageViewId;
 	screenMesh: MeshId;
 	// The GPU context the handles in play belong to; 0 before the first frame.
 	generation: int32;

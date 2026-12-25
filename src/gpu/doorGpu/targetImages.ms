@@ -4,12 +4,13 @@ import { makeTexture, noteArrayImage, noteCubeImage, texture2dSize } from "./ima
 import { cubeSize } from "./layeredImages";
 import { PixelFormat, isDepthFormat } from "./pixelFormat";
 import { fullMipChain } from "./textureBytes";
+import { ImageId, NO_IMAGE } from "../handles";
 
 export function doorMakeTargetImage(
 	width: int32, height: int32, format: int32, levels: int32 = 1,
-): uint32 {
-	if (width <= 0 || height <= 0 || levels < 1) { return 0; }
-	if (levels > fullMipChain(Math.max(width, height))) { return 0; }
+): ImageId {
+	if (width <= 0 || height <= 0 || levels < 1) { return NO_IMAGE; }
+	if (levels > fullMipChain(Math.max(width, height))) { return NO_IMAGE; }
 	const pixelFormat = format as PixelFormat;
 	requireRenderable("makeTargetImage", pixelFormat);
 	return makeTexture({
@@ -22,13 +23,13 @@ export function doorMakeTargetImage(
 			GPUTextureUsage.COPY_SRC,
 		sampleCount: 1,
 		mipLevelCount: levels,
-	}, true).id;
+	}, true).id as ImageId;
 }
 
-export function doorMakeCubeTargetImage(size: int32, levels: int32, format: int32): uint32 {
+export function doorMakeCubeTargetImage(size: int32, levels: int32, format: int32): ImageId {
 	const pixelFormat = format as PixelFormat;
 	if (size <= 0 || levels < 1 || levels > fullMipChain(size) || isDepthFormat(pixelFormat)) {
-		return 0;
+		return NO_IMAGE;
 	}
 	requireRenderable("makeCubeTargetImage", pixelFormat);
 	const texture = makeTexture({
@@ -40,14 +41,14 @@ export function doorMakeCubeTargetImage(size: int32, levels: int32, format: int3
 		sampleCount: 1,
 		mipLevelCount: levels,
 	}, true);
-	if (texture.id == 0) { return 0; }
-	noteCubeImage(texture.id);
-	return texture.id;
+	if (texture.id == 0) { return NO_IMAGE; }
+	noteCubeImage(texture.id as ImageId);
+	return texture.id as ImageId;
 }
 
-export function doorMakeArrayTargetImage(size: int32, layers: int32, format: int32): uint32 {
+export function doorMakeArrayTargetImage(size: int32, layers: int32, format: int32): ImageId {
 	const pixelFormat = format as PixelFormat;
-	if (size <= 0 || layers < 1 || !isDepthFormat(pixelFormat)) { return 0; }
+	if (size <= 0 || layers < 1 || !isDepthFormat(pixelFormat)) { return NO_IMAGE; }
 	const texture = makeTexture({
 		label: "makeArrayTargetImage",
 		size: { width: size, height: size, depthOrArrayLayers: layers },
@@ -56,7 +57,7 @@ export function doorMakeArrayTargetImage(size: int32, layers: int32, format: int
 		sampleCount: 1,
 		textureBindingViewDimension: "2d-array",
 	}, true);
-	if (texture.id == 0) { return 0; }
-	noteArrayImage(texture.id);
-	return texture.id;
+	if (texture.id == 0) { return NO_IMAGE; }
+	noteArrayImage(texture.id as ImageId);
+	return texture.id as ImageId;
 }

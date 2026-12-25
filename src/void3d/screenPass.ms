@@ -19,6 +19,7 @@ import {
 	keepsItsUniforms,
 } from "./draw";
 import { Renderer, RendererError, drawScreen, openScreen } from "./renderer";
+import { NO_IMAGE } from "../gpu/handles";
 
 export const NO_CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
 
@@ -69,6 +70,6 @@ export function cameraViewFits(this core: Renderer, width: int32, height: int32)
 }
 
 export function isAllocatedAt(this target: RenderTarget, width: int32, height: int32): boolean {
-	return target.image != 0 && target.generation == contextGeneration() &&
+	return target.image != NO_IMAGE && target.generation == contextGeneration() &&
 		target.width == width && target.height == height;
 }

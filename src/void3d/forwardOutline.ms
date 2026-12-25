@@ -25,6 +25,7 @@ import {
 	reserveScreenBlock,
 } from "./screenFx";
 import { NO_CLEAR, finishScreenPass, screenRefusal } from "./screenPass";
+import { ImageViewId, NO_SAMPLER, SamplerId } from "../gpu/handles";
 
 export struct ForwardOutlineSettings {
 	// Straight RGBA in [0,1]; premultiplied once after the coverage filter.
@@ -208,7 +209,7 @@ export function reserve(this typeof ForwardOutlinePass, context: DrawContext): F
 		depth: RenderTarget.unallocated(PixelFormat.Depth, true),
 		mask: RenderTarget.unallocated(PixelFormat.Rgba8, true),
 		width: RenderTarget.unallocated(PixelFormat.Rgba8, true),
-		linearSampler: { filter: FilterMode.Linear, wrap: Wrap.Clamp, handle: 0 },
+		linearSampler: { filter: FilterMode.Linear, wrap: Wrap.Clamp, handle: NO_SAMPLER },
 		maskMaterial:
 			addScreenMaterial(context, Program.OutlineMask, screenState(), mask.block, call),
 		mixMaterial:
@@ -310,8 +311,8 @@ export function prepare(
 	context: DrawContext,
 	settings: ForwardOutlineSettings,
 	blend: float32,
-	pointSampler: uint32,
-	lit: uint32,
+	pointSampler: SamplerId,
+	lit: ImageViewId,
 ): void {
 	pass.writeSettings(context, settings, blend);
 	context.materials[pass.maskMaterial.index].texture0 = pass.normal.asTexture();

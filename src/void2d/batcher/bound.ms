@@ -24,11 +24,12 @@ import { SPRITE_MULTI_SLOTS } from "../shader2d";
 import { fail, field, samplerOf } from "./command";
 import { device } from "./deviceResources";
 import { RecordedFrame, ReplayPass, runScissor } from "./input";
+import { BufferId, ImageViewId, NO_VIEW, SamplerId } from "../../gpu/handles";
 
 let lastPipeline: uint32 = 0;
 let paramsValid: boolean = false;
 let fxValid: boolean = false;
-let drawnView: uint32 = 0;
+let drawnView: ImageViewId = NO_VIEW;
 let shaderBlockValid: boolean = false;
 let lastShaderBlock: int32 = 0;
 let scissorApplied: boolean = false;
@@ -58,7 +59,8 @@ export function writeAppTextures(
 			);
 		}
 		const bound: AppTexture = readAppTexture(blocks, row, count, t);
-		words[DOOR_BINDING_VIEW + viewSlot] = bound.view == 0 ? device.whiteView : bound.view;
+		const view: ImageViewId = bound.view == NO_VIEW ? device.whiteView : bound.view;
+		words[DOOR_BINDING_VIEW + viewSlot] = view;
 		words[
 			DOOR_BINDING_SAMPLER + shaderSamplerSlot(shader, program, t) - DOOR_SAMPLER_BINDING_BASE
 		] = device.samplers[bound.sampler];
@@ -99,7 +101,7 @@ export function ensureScissor(
 }
 
 export function startBindings(
-	vertex0: uint32, offset0: int32, vertex1: uint32, offset1: int32, indices: uint32,
+	vertex0: BufferId, offset0: int32, vertex1: BufferId, offset1: int32, indices: BufferId,
 ): void {
 	for (let i: int32 = 0; i < DOOR_BINDING_LENGTH; i++) { bindWords[i] = 0; }
 	bindOffsets[0] = offset0;
@@ -109,13 +111,13 @@ export function startBindings(
 	bindWords[DOOR_BINDING_INDEX_BUFFER] = indices;
 }
 
-export function bindSource(view: uint32, sampler: uint32): void {
+export function bindSource(view: ImageViewId, sampler: SamplerId): void {
 	bindWords[DOOR_BINDING_VIEW + VIEW_SLOT] = view;
 	bindWords[DOOR_BINDING_SAMPLER + SAMPLER_SLOT] = sampler;
 }
 
 // Unused slots repeat the first view, because every slot the program declares is bound.
-export function bindTable(views: Readonly<Span<uint32>>): void {
+export function bindTable(views: Readonly<Span<ImageViewId>>): void {
 	const count: int32 = views.length as int32;
 	for (let k: int32 = 0; k < SPRITE_MULTI_SLOTS; k++) {
 		bindWords[DOOR_BINDING_VIEW + k] = views[k < count ? k : 0];
@@ -127,7 +129,8 @@ export function applyBindings(): void {
 }
 
 export function applyRunBindings(
-	cmd: Readonly<Span<float32>>, program: int32, view: uint32, blocks: Readonly<Span<float32>>,
+	cmd: Readonly<Span<float32>>, program: int32, view: ImageViewId,
+	blocks: Readonly<Span<float32>>,
 ): void {
 	bindSource(view, device.samplers[samplerOf(cmd)]);
 	writeAppTextures(bindWords, cmd, program, blocks);
@@ -171,7 +174,7 @@ export function applyEffect(words: float32[], last: float32[]): void {
 }
 
 export function drawsLikeLast(
-	cmd: Readonly<Span<float32>>, view: uint32, effects: Readonly<Span<float32>> = [],
+	cmd: Readonly<Span<float32>>, view: ImageViewId, effects: Readonly<Span<float32>> = [],
 ): boolean {
 	if (!paramsValid || view != drawnView || !sameBits(cmd[CMD_SAMPLER], drawnState[CMD_SAMPLER]) ||
 		!sameBits(cmd[CMD_RT_MODE], drawnState[CMD_RT_MODE])) {
@@ -191,7 +194,7 @@ function sameEffect(effects: Readonly<Span<float32>>, a: int32, b: int32): boole
 	return floatsMatch(effects, a * EFFECT_FLOATS, effects, b * EFFECT_FLOATS, EFFECT_FLOATS);
 }
 
-export function keepDrawn(cmd: Readonly<Span<float32>>, view: uint32): void {
+export function keepDrawn(cmd: Readonly<Span<float32>>, view: ImageViewId): void {
 	drawnView = view;
 	copyFloats(drawnState, 0, cmd, 0, cmd.length as int32);
 }

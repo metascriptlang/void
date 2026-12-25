@@ -16,8 +16,9 @@ import { axisAligned, snapStroke } from "../snap";
 import { transparent, faded } from "./colours";
 import { shadowOffset, dropMargin } from "./extents";
 import { rowUnseen } from "./unseen";
+import { ImageViewId } from "../../gpu/handles";
 
-export function sharedGlyphView(): uint32 {
+export function sharedGlyphView(): ImageViewId {
 	return glyphPageView(firstGlyphPageHandle());
 }
 

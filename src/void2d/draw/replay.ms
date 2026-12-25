@@ -20,6 +20,7 @@ import { fbWidth, fbHeight } from "../../host/gpu";
 import { resolvePipelines } from "./pipelines";
 import { finishRecording } from "./run";
 import { stop } from "../stop";
+import { NO_IMAGE, NO_VIEW } from "../../gpu/handles";
 
 // Upload the frame and run every render-target pass. Called with NO pass open, before the
 // swapchain pass is begun: that ordering is the phase's whole point, because a target pass
@@ -158,7 +159,7 @@ function requireTargetDraw(ctx: DrawContext2D, target: RenderTarget): void {
 	if (ctx.screenCursor > 0) { stop(`drawTarget context ${ctx.id} after drawScreenUntil`); }
 	target.requireCurrent("drawTarget");
 	if (target.format != PixelFormat.Rgba8 || target.width <= 0 || target.height <= 0 ||
-		target.image == 0 || target.attachment == 0) {
+		target.image == NO_IMAGE || target.attachment == NO_VIEW) {
 		stop("drawTarget needs an allocated Rgba8 target with a positive pixel size");
 	}
 	if (!imageAlive(target.image) || !viewAlive(target.attachment)) {

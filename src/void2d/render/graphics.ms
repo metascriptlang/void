@@ -13,6 +13,7 @@ import {
 } from "../graphics";
 import { sharedGlyphView } from "./box";
 import { emitPictureMask } from "./mask";
+import { ImageViewId, NO_VIEW } from "../../gpu/handles";
 
 const ROUND_MIN_HALF: float32 = 1.5;
 
@@ -81,7 +82,7 @@ function placeGraphics(geometry: GraphicsMesh, world: Transform2D, alpha: float3
 }
 
 function drawRange(
-	geometry: GraphicsMesh, kept: boolean, offset: int32, count: int32, view: uint32,
+	geometry: GraphicsMesh, kept: boolean, offset: int32, count: int32, view: ImageViewId,
 	premultiplied: boolean, blend: BlendMode, world: Transform2D,
 ): void {
 	if (kept) {
@@ -98,7 +99,7 @@ export function emitGraphics(
 ): void {
 	if (emitPictureMask(s, i, world, na)) { return; }
 	const geometry: GraphicsMesh = s.meshes[s.payloads[i]];
-	const plain: boolean = s.shaderOf(i) == NO_SHADER && geometry.source.view() == 0;
+	const plain: boolean = s.shaderOf(i) == NO_SHADER && geometry.source.view() == NO_VIEW;
 	const ops: float32[] = geometry.records;
 	const byFormula: boolean = plain && allRoundFit(ops, evenScale(world));
 	const opTotal: int32 = ops.length as int32;
@@ -152,7 +153,7 @@ export function emitGraphics(
 					ops[oi + GFX_OP_PARAMS], ops[oi + GFX_OP_PARAMS + 1],
 					ops[oi + GFX_OP_PARAMS + 2], ops[oi + GFX_OP_PARAMS + 3],
 					c0, c1, c2, geometry.ramps[rampAt..rampAt + rampFloats(kind)]);
-				drawRange(geometry, kept, offset, count, 0, false, blend, world);
+				drawRange(geometry, kept, offset, count, NO_VIEW, false, blend, world);
 			}
 		}
 	}

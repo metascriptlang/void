@@ -40,6 +40,7 @@ export {
 	fromFormatBits,
 	toString,
 } from "./target/layout";
+import { ImageId, ImageViewId, NO_IMAGE, NO_VIEW } from "./handles";
 export { Sampler, create, comparing, released, asHandle } from "./target/sampler";
 
 export interface RenderTarget {
@@ -51,15 +52,15 @@ export interface RenderTarget {
 	mipped: boolean;
 	// A depth target that runs from 1 at the near plane to 0 at the far one.
 	reversed: boolean;
-	image: uint32;
-	attachment: uint32;
-	texture: uint32;
+	image: ImageId;
+	attachment: ImageViewId;
+	texture: ImageViewId;
 	generation: int32;
 	closed: boolean;
 }
 
 export const NO_DEPTH: DepthAttachment = {
-	view: 0,
+	view: NO_VIEW,
 	format: PixelFormat.None,
 	load: LoadAction.DontCare,
 	store: StoreAction.DontCare,
@@ -86,31 +87,31 @@ function stopOnClosedTarget(call: string): never {
 	stop(`${call} on a render target that was closed`);
 }
 
-function stopOnDestroyedView(call: string, view: uint32): never {
+function stopOnDestroyedView(call: string, view: ImageViewId): never {
 	stop(`${call} on a render target whose view ${view} was destroyed`);
 }
 
 function holdsLive(this target: RenderTarget, call: string): boolean {
-	if (target.image == 0 || target.generation != contextGeneration()) { return false; }
+	if (target.image == NO_IMAGE || target.generation != contextGeneration()) { return false; }
 	if (!imageAlive(target.image)) { stopOnReleased(call, "render target"); }
 	return true;
 }
 
 export function requireCurrent(this target: RenderTarget, call: string): void {
 	if (target.closed) { stopOnClosedTarget(call); }
-	if (target.image == 0 || target.generation == contextGeneration()) { return; }
+	if (target.image == NO_IMAGE || target.generation == contextGeneration()) { return; }
 	stopOnOtherContext(call, "render target", target.generation, "resize allocates it again");
 }
 
-function requireLive(this target: RenderTarget, call: string, view: uint32): void {
+function requireLive(this target: RenderTarget, call: string, view: ImageViewId): void {
 	target.requireCurrent(call);
-	if (target.image == 0) { return; }
+	if (target.image == NO_IMAGE) { return; }
 	if (!imageAlive(target.image)) { stopOnReleased(call, "render target"); }
-	if (view != 0 && !viewAlive(view)) { stopOnDestroyedView(call, view); }
+	if (view != NO_VIEW && !viewAlive(view)) { stopOnDestroyedView(call, view); }
 }
 
 function destroyHandles(target: RenderTarget): void {
-	if (target.texture != 0) { destroyView(target.texture); }
+	if (target.texture != NO_VIEW) { destroyView(target.texture); }
 	destroyView(target.attachment);
 	destroyImage(target.image);
 }
@@ -125,7 +126,7 @@ export function close(this target: RenderTarget): void {
 export function isClosed(this target: RenderTarget): boolean { return target.closed; }
 
 export function isAttachedToOpenPass(this target: RenderTarget): boolean {
-	if (target.attachment == 0 || target.generation != contextGeneration()) { return false; }
+	if (target.attachment == NO_VIEW || target.generation != contextGeneration()) { return false; }
 	return passAttachesView(target.attachment);
 }
 
@@ -142,25 +143,25 @@ export function unallocated(
 		sampled: sampled,
 		mipped: mipped,
 		reversed: false,
-		image: 0,
-		attachment: 0,
-		texture: 0,
+		image: NO_IMAGE,
+		attachment: NO_VIEW,
+		texture: NO_VIEW,
 		generation: 0,
 		closed: false,
 	};
 }
 
 function forgetHandles(target: RenderTarget): void {
-	target.image = 0;
-	target.attachment = 0;
-	target.texture = 0;
+	target.image = NO_IMAGE;
+	target.attachment = NO_VIEW;
+	target.texture = NO_VIEW;
 	target.generation = 0;
 }
 
 function stopOnRefusedTarget(target: RenderTarget, what: string): never {
-	if (target.texture != 0) { destroyView(target.texture); }
-	if (target.attachment != 0) { destroyView(target.attachment); }
-	if (target.image != 0) { destroyImage(target.image); }
+	if (target.texture != NO_VIEW) { destroyView(target.texture); }
+	if (target.attachment != NO_VIEW) { destroyView(target.attachment); }
+	if (target.image != NO_IMAGE) { destroyImage(target.image); }
 	forgetHandles(target);
 	stop(`resize refused a ${target.width}x${target.height} ` +
 		`${target.format.toString()} target ${what}`);
@@ -181,11 +182,13 @@ export function resize(
 	target.height = height;
 	const levels: int32 = target.mipped ? fullMipChain(Math.max(width, height)) : 1;
 	target.image = makeTargetImage(width, height, target.format, levels);
-	if (target.image == 0) { stopOnRefusedTarget(target, "image"); }
+	if (target.image == NO_IMAGE) { stopOnRefusedTarget(target, "image"); }
 	target.attachment = target.mipped ? makeLevelView(target.image, 0) : makeTextureView(target.image);
-	if (target.attachment == 0) { stopOnRefusedTarget(target, "attachment view"); }
-	target.texture = target.sampled ? makeTextureView(target.image) : 0;
-	if (target.sampled && target.texture == 0) { stopOnRefusedTarget(target, "texture view"); }
+	if (target.attachment == NO_VIEW) { stopOnRefusedTarget(target, "attachment view"); }
+	target.texture = target.sampled ? makeTextureView(target.image) : NO_VIEW;
+	if (target.sampled && target.texture == NO_VIEW) {
+		stopOnRefusedTarget(target, "texture view");
+	}
 	target.generation = contextGeneration();
 }
 
@@ -234,11 +237,11 @@ function stopOnUnsampledTarget(): never {
 	stop("asTexture on a render target allocated without a texture view");
 }
 
-export function asTexture(this target: RenderTarget): uint32 {
+export function asTexture(this target: RenderTarget): ImageViewId {
 	if (target.closed) { stopOnClosedTarget("asTexture"); }
-	if (target.image == 0) { stopOnEmptyTarget(); }
+	if (target.image == NO_IMAGE) { stopOnEmptyTarget(); }
 	target.requireLive("asTexture", target.texture);
-	if (target.image != 0 && target.texture == 0) { stopOnUnsampledTarget(); }
+	if (target.image != NO_IMAGE && target.texture == NO_VIEW) { stopOnUnsampledTarget(); }
 	return target.texture;
 }
 
@@ -260,11 +263,11 @@ export function beginPass(
 	stopOnTooManyColors("beginPass", colors);
 	const generation: int32 = contextGeneration();
 	for (let i = 0; i < (colors.length as int32); i++) {
-		if (colors[i].view == 0) { stopOnEmptyAttachment(i); }
+		if (colors[i].view == NO_VIEW) { stopOnEmptyAttachment(i); }
 		if (colors[i].generation != generation) { stopOnStaleAttachment(i, colors[i].generation); }
 	}
-	if (depth.view == 0 && depth.format != PixelFormat.None) { stopOnEmptyAttachment(-1); }
-	if (depth.view != 0 && depth.generation != generation) {
+	if (depth.view == NO_VIEW && depth.format != PixelFormat.None) { stopOnEmptyAttachment(-1); }
+	if (depth.view != NO_VIEW && depth.generation != generation) {
 		stopOnStaleAttachment(-1, depth.generation);
 	}
 	beginPassWith(colors, depth, name);

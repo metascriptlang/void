@@ -9,6 +9,7 @@ import { BlendMode } from "../../gpu/state";
 import { useRun } from "./run";
 import { currentRenderScale } from "./targets";
 import { copyFloats } from "../wordCopy";
+import { ImageViewId, NO_VIEW } from "../../gpu/handles";
 
 function pushVertex(
 	x: float32, y: float32, u: float32, v: float32,
@@ -19,7 +20,7 @@ function pushVertex(
 }
 
 function quad(
-	view: uint32, premultiplied: boolean, blend: BlendMode,
+	view: ImageViewId, premultiplied: boolean, blend: BlendMode,
 	x: float32, y: float32, w: float32, h: float32, c: Color,
 	u0: float32, v0: float32, u1: float32, v1: float32,
 ): void {
@@ -46,7 +47,7 @@ export function drawImage(t: Tile, pos: Vec2, size: Vec2, tint: Color, blend: Bl
 // ===== arbitrary-corner quads (for rotated/affine nodes; a=TL b=TR c=BR d=BL) =====
 
 function quad4(
-	view: uint32, premultiplied: boolean, blend: BlendMode, a: Vec2, b: Vec2, c: Vec2, d: Vec2,
+	view: ImageViewId, premultiplied: boolean, blend: BlendMode, a: Vec2, b: Vec2, c: Vec2, d: Vec2,
 	u0: float32, v0: float32, u1: float32, v1: float32, color: Color,
 ): void {
 	useRun(Pipeline.Vertex, view, premultiplied, blend);
@@ -76,7 +77,7 @@ export function imageQuad(
 
 // explicit-UV textured quad — ScaleGrid 9-slice cells carry their own UV sub-rect.
 export function imageQuadUV(
-	view: uint32, premultiplied: boolean, u0: float32, v0: float32, u1: float32, v1: float32,
+	view: ImageViewId, premultiplied: boolean, u0: float32, v0: float32, u1: float32, v1: float32,
 	a: Vec2, b: Vec2, c: Vec2, d: Vec2, color: Color, blend: BlendMode,
 ): void {
 	quad4(view, premultiplied, blend, a, b, c, d, u0, v0, u1, v1, color);
@@ -213,10 +214,10 @@ export function placeMesh(
 // first index to its largest.
 export function drawMeshRange(
 	placed: Readonly<Span<float32>>, indices: Readonly<Span<int32>>, offset: int32, count: int32,
-	view: uint32, premultiplied: boolean, blend: BlendMode, tx: float32, ty: float32,
+	view: ImageViewId, premultiplied: boolean, blend: BlendMode, tx: float32, ty: float32,
 ): void {
 	if (count <= 0 || offset + count > (indices.length as int32)) { return; }
-	useRun(Pipeline.Vertex, view == 0 ? void2dWhiteView() : view, premultiplied, blend);
+	useRun(Pipeline.Vertex, view == NO_VIEW ? void2dWhiteView() : view, premultiplied, blend);
 	const ctx: DrawContext2D = currentContext();
 	const first: int32 = indices[offset];
 	let last: int32 = first;

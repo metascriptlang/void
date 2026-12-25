@@ -40,6 +40,7 @@ import {
 	tuftAtlas,
 	flameAtlas,
 } from "./atlases";
+import { BufferId, ImageId, ImageViewId, NO_IMAGE, NO_SAMPLER, NO_VIEW } from "../../gpu/handles";
 
 const GRASS_RADIUS: float32 = 22.0;
 const GRASS_SPACING: float32 = 0.42;
@@ -55,16 +56,16 @@ struct Billboards {
 	instances: Vec<float32>;
 	perMesh: int32;
 	atlas: Atlas;
-	buffers: Vec<uint32>;
-	image: uint32;
-	view: uint32;
+	buffers: Vec<BufferId>;
+	image: ImageId;
+	view: ImageViewId;
 	block: UniformBlock;
 	material: MaterialId;
 	meshes: Vec<MeshId>;
 }
 
 let flameAnchor: Anchor = ANCHOR_BOTTOM_CENTER;
-let pointSampler: Sampler = { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: 0 };
+let pointSampler: Sampler = { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: NO_SAMPLER };
 let grass: Billboards = Billboards.unmade();
 let flame: Billboards = Billboards.unmade();
 
@@ -78,8 +79,8 @@ function unmade(this typeof Billboards): Billboards {
 		perMesh: 0,
 		atlas: { pixels: [], width: 0, height: 0 },
 		buffers: [],
-		image: 0,
-		view: 0,
+		image: NO_IMAGE,
+		view: NO_VIEW,
 		block: NO_UNIFORMS,
 		material: NO_MATERIAL,
 		meshes: [],

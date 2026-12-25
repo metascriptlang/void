@@ -10,6 +10,7 @@ import {
 	voidCaptureBackend, voidCaptureExit, voidCaptureGrab, voidCapturePixel,
 } from "../capture/capture.h";
 import { voidRunConfigured } from "../harness/window";
+import { BufferId, NO_BUFFER } from "../../src/gpu/handles";
 
 // One compressed image a frame, stretched over the screen: every format this device has, then each
 // level of a BC1 chain. The colour read back is the one its blocks were written for.
@@ -23,7 +24,7 @@ interface Shown {
 const SIDE: int32 = 64;
 let context: DrawContext | null = null;
 let copy: ScaledCopy | null = null;
-let triangle: uint32 = 0;
+let triangle: BufferId = NO_BUFFER;
 const shown: Shown[] = [];
 let at: int32 = 0;
 

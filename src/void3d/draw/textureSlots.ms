@@ -8,12 +8,15 @@ import { claim, vacate } from "../slots";
 import { GpuTexture, DrawContext, requireOpen } from "./context";
 import { HandleError, textureRefusal, hasTexture } from "./handles";
 import { doomOwner } from "./doomed";
+import { NO_SAMPLER } from "../../gpu/handles";
 
 export function imageAt(context: DrawContext, index: int32): ImageEntry | null {
 	return index < (context.textureImages.length as int32) ? context.textureImages[index] : null;
 }
 
-export const VACANT_TEXTURE: GpuTexture = { texture: null, sampler: 0, samplerGeneration: 0 };
+export const VACANT_TEXTURE: GpuTexture = {
+	texture: null, sampler: NO_SAMPLER, samplerGeneration: 0,
+};
 
 export function uploadError(error: TextureError): TextureUploadError {
 	return match (error) {

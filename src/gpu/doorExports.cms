@@ -8,6 +8,7 @@ import { doorPassState } from "./doorGpu/openPass";
 import { doorBeginColorPass, doorEndPass } from "./doorGpu/passes";
 import { doorMakeTexture } from "./doorGpu/textures";
 import { doorMakeTextureView } from "./doorGpu/views";
+import { ImageId, ImageViewId } from "./handles";
 
 @exportName("doorSetup")
 export function exportSetup(
@@ -35,12 +36,14 @@ export function exportMakeTexture(
 	height: int32,
 	format: int32,
 	data: Readonly<Span<uint8>>,
-): uint32 {
+): ImageId {
 	return doorMakeTexture(width, height, format, data);
 }
 
 @exportName("doorMakeTextureView")
-export function exportMakeTextureView(image: uint32): uint32 { return doorMakeTextureView(image); }
+export function exportMakeTextureView(image: ImageId): ImageViewId {
+	return doorMakeTextureView(image);
+}
 
 @exportName("doorReadScreen")
 export function exportReadScreen(out: Span<uint8>): int32 { return doorReadScreen(out); }
@@ -52,7 +55,7 @@ export function exportBeginScreenPass(red: float32, green: float32, blue: float3
 
 @exportName("doorBeginColorPass")
 export function exportBeginColorPass(
-	view: uint32,
+	view: ImageViewId,
 	red: float32,
 	green: float32,
 	blue: float32,

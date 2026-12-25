@@ -1,6 +1,7 @@
 import { FontInfo, newBuf } from "../trueType";
 import { FontLayout, fontOver, layoutOf } from "../trueType/fontInfo";
 import { PlatformHandle } from "./platformHandle";
+import { ImageId, NO_IMAGE } from "../../gpu/handles";
 
 export const FACE_UNREADABLE: int32 = -1;
 export const FACE_NOT_A_FONT: int32 = -2;
@@ -115,7 +116,7 @@ export class GlyphPage {
 	usedRows: int32 = 0;
 	live: boolean = false;
 	generation: uint32 = 0;
-	image: uint32 = 0;
+	image: ImageId = NO_IMAGE;
 }
 
 export class GlyphState {

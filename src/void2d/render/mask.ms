@@ -15,6 +15,7 @@ import { Color, Transform2D, Smooth } from "../types";
 import { BlendMode } from "../../gpu/state";
 import { faded } from "./colours";
 import { deviceGrid, GlyphSpace, emitGlyph } from "./label";
+import { ImageViewId } from "../../gpu/handles";
 
 export function emitIcon(s: Scene2D, i: int32, world: Transform2D, col: Color): void {
 	const scale: float32 = currentRenderScale();
@@ -67,7 +68,7 @@ function emitMask(
 	};
 	setSampler(Smooth.On, false);
 	markGlyphPageDrawn(glyph.page);
-	const view: uint32 = glyphPageView(glyphPageHandle(glyph.page));
+	const view: ImageViewId = glyphPageView(glyphPageHandle(glyph.page));
 	if (space.instanced) { useGlyphRun(view, blend); }
 	emitGlyph(space, blend, view, glyph, kind, col);
 	setSampler(Smooth.Inherit, false);

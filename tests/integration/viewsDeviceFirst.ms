@@ -4,6 +4,7 @@ import { commit, endPass, makeImage, makeSampler } from "../../src/gpu/door";
 import { beginScreenPass } from "../../src/gpu/target";
 import { vec4 } from "../../src/math/math3d";
 import { embedRegister, viewCreate, viewDestroy, viewFrame, viewsDeviceEnsure } from "../../src/host/gpu";
+import { NO_IMAGE, NO_SAMPLER } from "../../src/gpu/handles";
 
 when (linux) {
 	import { hostContextMake, hostContextIsCurrent } from "./viewsHostContext.h";
@@ -14,8 +15,10 @@ const skipEnsure: string = @comptime { return define("viewsDeviceFirstSkipEnsure
 
 function makeTexturePair(label: string): void {
 	const texels: Vec<uint32> = [0xFF0000FF, 0xFF00FF00, 0xFFFF0000, 0xFFFFFFFF];
-	if (makeImage(texels, 2, 2) == 0) { throw new Error(`${label}: makeImage returned no image`); }
-	if (makeSampler(FilterMode.Linear, Wrap.Clamp) == 0) { throw new Error(`${label}: makeSampler returned no sampler`); }
+	if (makeImage(texels, 2, 2) == NO_IMAGE) { throw new Error(`${label}: makeImage returned no image`); }
+	if (makeSampler(FilterMode.Linear, Wrap.Clamp) == NO_SAMPLER) {
+		throw new Error(`${label}: makeSampler returned no sampler`);
+	}
 }
 
 function hostKeepsItsContext(label: string): void {

@@ -11,6 +11,7 @@ import {
 	makeStreamBuffer,
 	updateBuffer,
 } from "../gpu/draw";
+import { NO_BUFFER } from "../gpu/handles";
 
 test "the draw surface binds two vertex buffers, the index buffer, nineteen views, sixteen samplers and the instance offset" {
 	assert BINDING_VERTEX_BUFFER == 0;
@@ -25,9 +26,9 @@ test "an empty buffer or update is refused before it reaches sokol" {
 	const floats: Vec<float32> = [];
 	const shorts: Vec<uint16> = [];
 	const words: Vec<uint32> = [];
-	assert makeVertexBuffer(floats) == 0;
-	assert makeIndexBuffer(shorts) == 0;
-	assert makeIndexBuffer32(words) == 0;
-	assert makeStreamBuffer(0) == 0;
-	assert !updateBuffer(0, floats);
+	assert makeVertexBuffer(floats) == NO_BUFFER;
+	assert makeIndexBuffer(shorts) == NO_BUFFER;
+	assert makeIndexBuffer32(words) == NO_BUFFER;
+	assert makeStreamBuffer(0) == NO_BUFFER;
+	assert !updateBuffer(NO_BUFFER, floats);
 }

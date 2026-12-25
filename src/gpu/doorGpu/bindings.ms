@@ -25,6 +25,7 @@ import {
 import { pipelines } from "./pipelines";
 import { DOOR_SAMPLER_SLOTS, DOOR_VIEW_SLOTS, readsSlot } from "./slots";
 import { countBind } from "./stats";
+import { BufferId, NO_BUFFER } from "../handles";
 
 function bindVertexBuffers(
 	bindings: Readonly<Span<uint32>>, vertexOffsets: Readonly<Span<int32>>,
@@ -42,7 +43,7 @@ function bindVertexBuffers(
 	}
 }
 
-function bindIndexBuffer(buffer: uint32): void {
+function bindIndexBuffer(buffer: BufferId): void {
 	const held = applied.valid && buffer == applied.words[DOOR_BINDING_INDEX_BUFFER];
 	if (pipelines[currentPipeline].indexed && !held) {
 		pass.setIndexBuffer({ id: buffer }, pipelines[currentPipeline].indexFormat, 0);
@@ -69,7 +70,7 @@ function holdsResources(
 	}
 	for (let i = 0; i < DOOR_VIEW_SLOTS; i++) {
 		if (!readsSlot(storageMask, i)) { continue; }
-		const same = i < (storage.length as int32) && storage[i].buffer != 0 &&
+		const same = i < (storage.length as int32) && storage[i].buffer != NO_BUFFER &&
 			storage[i] == applied.storage[i];
 		if (!same) { return false; }
 	}
@@ -92,7 +93,7 @@ function bindResources(
 	}
 	for (let i = 0; i < DOOR_VIEW_SLOTS; i++) {
 		if (!readsSlot(storageMask, i)) { continue; }
-		if (i >= (storage.length as int32) || storage[i].buffer == 0) {
+		if (i >= (storage.length as int32) || storage[i].buffer == NO_BUFFER) {
 			stop(`applyBindings holds no buffer for the storage slot ${i} pipeline ` +
 				`${pipelines[currentPipeline].pipeline.id} reads`);
 		}
@@ -131,7 +132,7 @@ export function doorApplyStorageBindings(
 	}
 	if (currentPipeline < 0) { stop("applyBindings before applyPipeline"); }
 	bindVertexBuffers(bindings, vertexOffsets);
-	bindIndexBuffer(bindings[DOOR_BINDING_INDEX_BUFFER]);
+	bindIndexBuffer(bindings[DOOR_BINDING_INDEX_BUFFER] as BufferId);
 	const textureMask = pipelines[currentPipeline].textureMask;
 	const samplerMask = pipelines[currentPipeline].samplerMask;
 	const storageMask = pipelines[currentPipeline].storageMask;

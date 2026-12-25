@@ -12,6 +12,7 @@ import { keptColors } from "../screenEffect";
 import {
 	ForwardRenderer, FORWARD_LAYOUT, FAR_DEPTH, litColours, sceneLayout, screenTriangle,
 } from "./state";
+import { ImageViewId, NO_VIEW } from "../../gpu/handles";
 
 const NO_COLORS: Vec<ColorAttachment> = [];
 const SOFT_DEPTH_LAYOUT: TargetLayout = { ...FORWARD_LAYOUT, color0: PixelFormat.None };
@@ -33,7 +34,7 @@ export function drawSceneLists(
 	beginPass(colors, renderer.sceneDepth, "scene");
 	drawPhase(core, Phase.Opaque, items, layout);
 	drawSkyPass(renderer, layout);
-	let depthView: uint32 = 0;
+	let depthView: ImageViewId = NO_VIEW;
 	if (core.softParticles || behind !== null) {
 		endPass();
 		if (core.softParticles) { depthView = copySoftDepth(renderer, renderer.depthTarget); }
@@ -45,7 +46,7 @@ export function drawSceneLists(
 	endPass();
 }
 
-export function copySoftDepth(renderer: ForwardRenderer, depth: RenderTarget): uint32 {
+export function copySoftDepth(renderer: ForwardRenderer, depth: RenderTarget): ImageViewId {
 	renderer.softDepth.resize(depth.width, depth.height);
 	beginPass(NO_COLORS,
 		renderer.softDepth.asDepth(LoadAction.DontCare, FAR_DEPTH, StoreAction.Store), "depth copy");

@@ -35,6 +35,7 @@ import {
 	environmentRadianceFs,
 	environmentResampleFs,
 } from "./environmentShader";
+import { BufferId, ImageViewId, NO_BUFFER, NO_SAMPLER, NO_VIEW, SamplerId } from "../gpu/handles";
 
 shaderProgram(environmentPanorama, fullscreenVs, environmentPanoramaFs);
 shaderProgram(environmentResample, fullscreenVs, environmentResampleFs);
@@ -83,14 +84,14 @@ export interface Environment {
 	power: float32;
 	rotation: float32;
 	// The source's view the cubes were baked from: another one holds another picture.
-	bakedView: uint32;
+	bakedView: ImageViewId;
 	env: CubeTarget;
 	scratch: CubeTarget;
 	diffuse: CubeTarget;
 	specular: CubeTarget;
 	pipelines: PipelineCache;
-	triangle: uint32;
-	sampler: uint32;
+	triangle: BufferId;
+	sampler: SamplerId;
 	params: Vec<float32>;
 	bindings: Vec<uint32>;
 	closed: boolean;
@@ -145,14 +146,14 @@ function unbaked(
 		srgb: true,
 		power: 1.0,
 		rotation: 0.0,
-		bakedView: 0,
+		bakedView: NO_VIEW,
 		env: CubeTarget.unallocated(size, cubeFullLevels(size), BAKE_FORMAT),
 		scratch: CubeTarget.unallocated(size >> 1, cubeFullLevels(size) - 1, BAKE_FORMAT),
 		diffuse: CubeTarget.unallocated(diffSize, 1, BAKE_FORMAT),
 		specular: CubeTarget.unallocated(specSize, cubeFullLevels(specSize), BAKE_FORMAT),
 		pipelines: devicePipelines(),
-		triangle: 0,
-		sampler: 0,
+		triangle: NO_BUFFER,
+		sampler: NO_SAMPLER,
 		params: new Array(ENVIRONMENT_PARAMS_FLOATS),
 		bindings: new Array(BINDING_LENGTH),
 		closed: false,
@@ -230,7 +231,7 @@ function bakeFace(
 	target: CubeTarget,
 	face: int32,
 	level: int32,
-	view: uint32,
+	view: ImageViewId,
 ): void {
 	environment.writeFace(face);
 	const colors: ColorAttachment[] = [target.asColor(face, level, LoadAction.DontCare, CLEAR)];
@@ -254,7 +255,7 @@ function bakeCube(
 	program: EnvironmentProgram,
 	target: CubeTarget,
 	level: int32,
-	view: uint32,
+	view: ImageViewId,
 ): void {
 	for (let face = 0; face < CUBE_FACES; face++) {
 		environment.bakeFace(program, target, face, level, view);
@@ -267,8 +268,8 @@ function radianceSamples(roughness: float32): float32 {
 }
 
 function allocateGpu(this environment: Environment): void {
-	if (environment.triangle == 0) { environment.triangle = makeScreenTriangle(); }
-	if (environment.sampler == 0) {
+	if (environment.triangle == NO_BUFFER) { environment.triangle = makeScreenTriangle(); }
+	if (environment.sampler == NO_SAMPLER) {
 		environment.sampler = makeSamplerEx(FilterMode.Linear as int32, FilterMode.Linear as int32,
 			TextureMipFilter.Linear as int32, Wrap.Clamp as int32, Wrap.Clamp as int32, 0.0, 1000.0,
 			1);
@@ -279,7 +280,7 @@ function allocateGpu(this environment: Environment): void {
 	environment.specular.allocate();
 }
 
-function sourceView(this environment: Environment): uint32 {
+function sourceView(this environment: Environment): ImageViewId {
 	const source = environment.source;
 	if (source !== null) { return source.asView(); }
 	const cube = environment.sourceCube;
@@ -318,7 +319,7 @@ export function compute(this environment: Environment): void {
 			environment.scratch.asTexture());
 	}
 
-	const baked: uint32 = env.asTexture();
+	const baked: ImageViewId = env.asTexture();
 	environment.writeBake(0.0, IRRADIANCE_SAMPLES, size, environment.diffSize);
 	environment.bakeCube(EnvironmentProgram.Irradiance, environment.diffuse, 0, baked);
 
@@ -341,9 +342,9 @@ export function close(this environment: Environment): void {
 	environment.scratch.close();
 	environment.diffuse.close();
 	environment.specular.close();
-	if (environment.triangle != 0) { destroyBuffer(environment.triangle); }
-	if (environment.sampler != 0) { destroySampler(environment.sampler); }
-	environment.triangle = 0;
-	environment.sampler = 0;
+	if (environment.triangle != NO_BUFFER) { destroyBuffer(environment.triangle); }
+	if (environment.sampler != NO_SAMPLER) { destroySampler(environment.sampler); }
+	environment.triangle = NO_BUFFER;
+	environment.sampler = NO_SAMPLER;
 	environment.closed = true;
 }

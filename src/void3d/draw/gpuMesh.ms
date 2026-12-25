@@ -2,6 +2,7 @@ import { VertexLayout } from "../gpu3d";
 import { MeshData } from "../meshData";
 import { BILLBOARD_INSTANCE_STRIDE } from "../billboard";
 import { IndexType } from "../../gpu/pipeline";
+import { BufferId, NO_BUFFER } from "../../gpu/handles";
 
 // GPU side of a mesh: buffer handles plus what sg_draw needs. `instanceBuffer` holds particle
 // and billboard instances, 0 when not instanced; a quad layout has no vertex buffer, its
@@ -17,12 +18,12 @@ import { IndexType } from "../../gpu/pipeline";
 // would be uploaded twice and the first pair of buffers would leak.
 export struct GpuMesh {
 	layout: VertexLayout;
-	vertexBuffer: uint32;
-	instanceBuffer: uint32;
-	indexBuffer: uint32;
+	vertexBuffer: BufferId;
+	instanceBuffer: BufferId;
+	indexBuffer: BufferId;
 	index32: boolean;
 	// The indexed indirect record a GPU-written stream is drawn with, 0 for every other mesh.
-	drawRecord: uint32;
+	drawRecord: BufferId;
 	vertexCount: int32;
 	indexCount: int32;
 	instanceCount: int32;
@@ -33,7 +34,7 @@ export struct GpuMesh {
 }
 
 export function isIndexed(this mesh: GpuMesh): boolean {
-	return mesh.indexBuffer != 0;
+	return mesh.indexBuffer != NO_BUFFER;
 }
 
 export function indexType(this mesh: GpuMesh): IndexType {
@@ -66,15 +67,15 @@ function layoutOf(this data: MeshData): VertexLayout {
 // indexed flag are is decided here, so the rebuild path can be checked without a GPU.
 export function meshFor(
 	this data: MeshData,
-	vertexBuffer: uint32,
-	indexBuffer: uint32,
+	vertexBuffer: BufferId,
+	indexBuffer: BufferId,
 	generation: int32,
 ): GpuMesh {
 	return {
 		layout: data.layoutOf(),
 		vertexBuffer: vertexBuffer,
-		instanceBuffer: 0,
-		indexBuffer: data.isIndexed() ? indexBuffer : (0 as uint32),
+		instanceBuffer: NO_BUFFER,
+		indexBuffer: data.isIndexed() ? indexBuffer : NO_BUFFER,
 		index32: data.wideIndices !== null,
 		vertexCount: data.vertexCount(),
 		indexCount: data.indexCount(),
@@ -98,14 +99,14 @@ export const QUAD_INDICES: uint16[QUAD_VERTEX_COUNT] = [0, 1, 2, 0, 2, 5];
 
 export function fullscreen(
 	this typeof GpuMesh,
-	vertexBuffer: uint32,
+	vertexBuffer: BufferId,
 	vertexCount: int32,
 ): GpuMesh {
 	return {
 		layout: VertexLayout.Fullscreen,
 		vertexBuffer: vertexBuffer,
-		instanceBuffer: 0,
-		indexBuffer: 0,
+		instanceBuffer: NO_BUFFER,
+		indexBuffer: NO_BUFFER,
 		vertexCount: vertexCount,
 		indexCount: 0,
 		instanceCount: 1,
@@ -117,16 +118,16 @@ export function fullscreen(
 
 function quadMesh(
 	layout: VertexLayout,
-	instanceBuffer: uint32,
+	instanceBuffer: BufferId,
 	instanceCount: int32,
 	instanceCapacity: int32,
 	generation: int32,
 ): GpuMesh {
 	return {
 		layout: layout,
-		vertexBuffer: 0,
+		vertexBuffer: NO_BUFFER,
 		instanceBuffer: instanceBuffer,
-		indexBuffer: 0,
+		indexBuffer: NO_BUFFER,
 		vertexCount: QUAD_VERTEX_COUNT,
 		indexCount: 0,
 		instanceCount: instanceCount,
@@ -138,15 +139,15 @@ function quadMesh(
 
 export function billboards(
 	this typeof GpuMesh,
-	instanceBuffer: uint32,
+	instanceBuffer: BufferId,
 	instanceCount: int32,
 ): GpuMesh {
 	return quadMesh(VertexLayout.Billboard, instanceBuffer, instanceCount, 0, EXTERNAL_GENERATION);
 }
 
 export function isQuadShaped(this mesh: GpuMesh): boolean {
-	return mesh.vertexBuffer == 0 && mesh.vertexCount == QUAD_VERTEX_COUNT &&
-		(mesh.instanceBuffer != 0 || mesh.instanceCount == 0);
+	return mesh.vertexBuffer == NO_BUFFER && mesh.vertexCount == QUAD_VERTEX_COUNT &&
+		(mesh.instanceBuffer != NO_BUFFER || mesh.instanceCount == 0);
 }
 
 export function hasNothingToDraw(this mesh: GpuMesh): boolean {
@@ -162,8 +163,8 @@ export function isStale(this mesh: GpuMesh, generation: int32): boolean {
 export function drawsNothing(this mesh: GpuMesh): GpuMesh {
 	return {
 		...mesh,
-		vertexBuffer: 0,
-		indexBuffer: 0,
+		vertexBuffer: NO_BUFFER,
+		indexBuffer: NO_BUFFER,
 		vertexCount: 0,
 		indexCount: 0,
 		generation: 0,
@@ -198,7 +199,7 @@ function stopOnNoStream(layout: VertexLayout): never {
 export function streamMesh(
 	this typeof GpuMesh,
 	capacity: int32,
-	instanceBuffer: uint32,
+	instanceBuffer: BufferId,
 	generation: int32,
 	layout: VertexLayout = VertexLayout.Particle,
 ): GpuMesh {
@@ -208,9 +209,9 @@ export function streamMesh(
 
 export const VACANT_MESH: GpuMesh = {
 	layout: VertexLayout.Lit,
-	vertexBuffer: 0,
-	instanceBuffer: 0,
-	indexBuffer: 0,
+	vertexBuffer: NO_BUFFER,
+	instanceBuffer: NO_BUFFER,
+	indexBuffer: NO_BUFFER,
 	vertexCount: 0,
 	indexCount: 0,
 	instanceCount: 0,

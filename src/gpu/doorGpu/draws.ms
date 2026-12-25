@@ -29,6 +29,7 @@ import {
 	countStat,
 } from "./stats";
 import { clearUniformSlots, uniformStamps } from "./uniforms";
+import { BufferId } from "../handles";
 
 export function doorApplyPipeline(pipeline: uint32): void {
 	stopInComputePass("applyPipeline");
@@ -90,7 +91,7 @@ export function doorDraw(
 
 // Heaps' drawInstanced with a command buffer: `drawCount` records of five uint32 (index count,
 // instance count, first index, base vertex, first instance) from byte `offset` of `buffer`.
-export function doorDrawIndirect(buffer: uint32, offset: int64, drawCount: int32): void {
+export function doorDrawIndirect(buffer: BufferId, offset: int64, drawCount: int32): void {
 	if (screenDropped) { return; }
 	beforeIndirect("drawIndirect");
 	pass.multiDrawIndexedIndirect({ id: buffer }, offset, drawCount);
@@ -98,7 +99,7 @@ export function doorDrawIndirect(buffer: uint32, offset: int64, drawCount: int32
 
 // One record at the start of `buffer` whose last three words stay 0: a compute pass writes its two
 // counts alone, and the vertex stage may read vertex_index and instance_index.
-export function doorDrawCounted(buffer: uint32): void {
+export function doorDrawCounted(buffer: BufferId): void {
 	if (screenDropped) { return; }
 	beforeIndirect("drawCounted");
 	pass.drawIndexedCounted({ id: buffer }, 0);

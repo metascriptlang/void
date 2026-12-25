@@ -8,6 +8,7 @@ import { fail } from "./command";
 import { retireBuffer, closeBuffer, makeBuffer } from "./buffers";
 import { replay } from "./input";
 import { releaseContext } from "./contexts";
+import { BufferId, NO_BUFFER } from "../../gpu/handles";
 
 export const LIST_VERTEX: int32 = 0;
 export const LIST_SPRITE: int32 = 1;
@@ -17,7 +18,7 @@ export const LIST_INDEX: int32 = 4;
 const LIST_BUFFERS: int32 = 5;
 
 export class DisplayList {
-	buf: uint32[] = [0, 0, 0, 0, 0];
+	buf: BufferId[] = new Array<BufferId>(LIST_BUFFERS);
 	cap: int32[] = [0, 0, 0, 0, 0];
 	slots: Vec<float32> = [];
 	updatedFrame: int32 = -1;
@@ -41,7 +42,7 @@ export function void2dReleaseList(id: int32): void {
 	if (id >= (lists.length as int32)) { return; }
 	const l: DisplayList = lists[id];
 	for (let i: int32 = 0; i < LIST_BUFFERS; i++) {
-		if (l.buf[i] != 0) { closeBuffer(l.buf[i]); }
+		if (l.buf[i] != NO_BUFFER) { closeBuffer(l.buf[i]); }
 	}
 	lists[id] = new DisplayList();
 }
@@ -49,7 +50,7 @@ export function void2dReleaseList(id: int32): void {
 export function forgetLists(): void {
 	for (const l of lists) {
 		for (let which: int32 = 0; which < LIST_BUFFERS; which++) {
-			l.buf[which] = 0;
+			l.buf[which] = NO_BUFFER;
 			l.cap[which] = 0;
 		}
 		l.stale = true;
@@ -57,10 +58,10 @@ export function forgetLists(): void {
 }
 
 export function ensureListBuffer(l: DisplayList, which: int32, bytes: int32): boolean {
-	if (l.buf[which] != 0 && bytes <= l.cap[which]) { return true; }
+	if (l.buf[which] != NO_BUFFER && bytes <= l.cap[which]) { return true; }
 	const want: int32 = listTarget(bytes);
 	if (want == 0) { return false; }
-	if (l.buf[which] != 0 && !retireBuffer(l.buf[which])) { return false; }
+	if (l.buf[which] != NO_BUFFER && !retireBuffer(l.buf[which])) { return false; }
 	l.buf[which] = makeBuffer(
 		which == LIST_INDEX ? DOOR_BUFFER_INDEX : DOOR_BUFFER_VERTEX, want, "display list",
 	);
@@ -122,7 +123,8 @@ export function writeUiRanges(
 // A retained list keeps its slot stream in its own buffer and rewrites it only when the slots
 // differ from the ones it holds, so a clean frame uploads nothing.
 export function writeListSlots(l: DisplayList, sprites: int32, stale: boolean): boolean {
-	let same: boolean = !stale && l.buf[LIST_SLOT] != 0 && (l.slots.length as int32) == sprites;
+	let same: boolean = !stale && l.buf[LIST_SLOT] != NO_BUFFER &&
+		(l.slots.length as int32) == sprites;
 	for (let i: int32 = 0; same && i < sprites; i++) { same = l.slots[i] == replay.slots[i]; }
 	if (!same) {
 		if (!writeListBuffer(l, LIST_SLOT, replay.slots[0..sprites])) { return false; }

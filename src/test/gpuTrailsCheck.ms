@@ -13,6 +13,7 @@ import { trailGap } from "../particles/trailTables";
 import { TrailEnd, pointTravel, trailQuad, trailShare, trailU } from "../particles/trailBlock";
 import { vec3f, vec4f } from "../shader/std";
 import { vec3 } from "../math/math3d";
+import { BufferId } from "../gpu/handles";
 
 const STEP: float32 = 1.0 / 60.0;
 
@@ -193,7 +194,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 		cpu: ParticleSystem;
 		gpu: ParticleSystem;
 		trails: GpuTrails;
-		instances: uint32;
+		instances: BufferId;
 	}
 
 	// T0 with its trails and the GPU target with the kernels' beside it, after STEPS steps.
@@ -247,7 +248,10 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 	}
 
 	function quadsOnGpu(pair: Pair, order: uint32): Quads {
-		writeTrailsGpu(pair.trails, gpuTargetOf(pair.gpu), viewAt(worldAt(STEPS)), pair.instances, order);
+		writeTrailsGpu(
+			pair.trails, gpuTargetOf(pair.gpu), viewAt(worldAt(STEPS)), pair.instances,
+			order as BufferId,
+		);
 		doorSubmitFrame();
 		const record = words(pair.trails.drawRecord(), 4);
 		const count = record[1] as int32;

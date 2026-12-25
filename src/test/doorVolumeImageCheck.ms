@@ -5,6 +5,7 @@ import { shaderProgram } from "../shader/program";
 import { Texture3d, Vec2f, Vec4f, binding, builtin, sampleType, textureLoad, vec3i, vec4f } from "../shader/std";
 import { PixelFormat } from "../gpu/doorGpu.ms";
 import { programLayout } from "../gpu/door";
+import { NO_IMAGE, NO_VIEW } from "../gpu/handles";
 
 const WIDTH = 2;
 const HEIGHT = 2;
@@ -71,15 +72,15 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore)) {
 		openDoor();
 		const words = sliceWords();
 		const image = makeVolumeImage(WIDTH, HEIGHT, DEPTH, PixelFormat.Rgba8, words);
-		assert image != 0 && imageAlive(image);
-		assert makeTextureView(image) != 0;
+		assert image != NO_IMAGE && imageAlive(image);
+		assert makeTextureView(image) != NO_VIEW;
 		const oneSlice: Vec<uint32> = [texelWord(0, 0, 0), texelWord(1, 0, 0), texelWord(0, 1, 0), texelWord(1, 1, 0)];
-		assert makeVolumeImage(WIDTH, HEIGHT, DEPTH, PixelFormat.Rgba8, oneSlice) == 0;
-		assert makeVolumeImage(WIDTH, HEIGHT, 0, PixelFormat.Rgba8, words) == 0;
-		assert makeVolumeImage(0, HEIGHT, DEPTH, PixelFormat.Rgba8, words) == 0;
-		assert makeVolumeImage(WIDTH, HEIGHT, DEPTH, PixelFormat.Depth, words) == 0;
+		assert makeVolumeImage(WIDTH, HEIGHT, DEPTH, PixelFormat.Rgba8, oneSlice) == NO_IMAGE;
+		assert makeVolumeImage(WIDTH, HEIGHT, 0, PixelFormat.Rgba8, words) == NO_IMAGE;
+		assert makeVolumeImage(0, HEIGHT, DEPTH, PixelFormat.Rgba8, words) == NO_IMAGE;
+		assert makeVolumeImage(WIDTH, HEIGHT, DEPTH, PixelFormat.Depth, words) == NO_IMAGE;
 		const single = makeVolumeImage(WIDTH, HEIGHT, 1, PixelFormat.Rgba8, oneSlice);
-		assert single != 0 && makeTextureView(single) != 0;
+		assert single != NO_IMAGE && makeTextureView(single) != NO_VIEW;
 		doorShutdown();
 	}
 

@@ -19,6 +19,7 @@ import { Ray } from "../void3d/ray";
 import { PassList, collectVisible } from "../void3d/passList";
 import { added, contextOf, meshAt, materialAt, lastMaterial } from "./drawHelpers";
 import { resolvedView } from "./cameraHelpers";
+import { BufferId, NO_BUFFER } from "../gpu/handles";
 
 function forestContext(): DrawContext {
 	const context: DrawContext = contextOf(1, 1);
@@ -27,10 +28,10 @@ function forestContext(): DrawContext {
 		bounds: Bounds3D.fromPoints(vec3(-1.0, -1.0, -1.0), vec3(1.0, 1.0, 1.0)),
 	};
 	const _stream: MeshId = added(context, {
-		...GpuMesh.streamMesh(8, 5, 1, VertexLayout.MeshInstances), instanceCount: 8,
+		...GpuMesh.streamMesh(8, 5 as BufferId, 1, VertexLayout.MeshInstances), instanceCount: 8,
 	});
 	const _particles: MeshId = added(context, {
-		...GpuMesh.streamMesh(8, 6, 1, VertexLayout.ParticleVisual), instanceCount: 8,
+		...GpuMesh.streamMesh(8, 6 as BufferId, 1, VertexLayout.ParticleVisual), instanceCount: 8,
 	});
 	return context;
 }
@@ -188,7 +189,7 @@ test "an instanced node is culled by its mesh bounds at each row, recounted when
 
 test "an instanced node is recounted when its mesh or the mesh's bounds change, on every refresh" {
 	const context: DrawContext = forestContext();
-	const wide: MeshId = added(context, GpuMesh.fullscreen(0, 3));
+	const wide: MeshId = added(context, GpuMesh.fullscreen(NO_BUFFER, 3));
 	context.meshData[wide.index] = {
 		...context.meshData[wide.index],
 		bounds: Bounds3D.fromPoints(vec3(-30.0, -1.0, -30.0), vec3(30.0, 1.0, 30.0)),

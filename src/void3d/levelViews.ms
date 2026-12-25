@@ -3,15 +3,16 @@
 import { contextGeneration, destroyView, makeLevelView, viewAlive } from "../gpu/door";
 import { RenderTarget } from "../gpu/target";
 import { mipLevelCount } from "../gpu/texture";
+import { ImageId, ImageViewId, NO_IMAGE } from "../gpu/handles";
 
 export interface LevelViews {
-	views: Vec<uint32>;
-	image: uint32;
+	views: Vec<ImageViewId>;
+	image: ImageId;
 	generation: int32;
 }
 
 export function none(this typeof LevelViews): LevelViews {
-	return { views: [], image: 0, generation: 0 };
+	return { views: [], image: NO_IMAGE, generation: 0 };
 }
 
 export function follow(this levels: LevelViews, target: RenderTarget): void {
@@ -37,5 +38,5 @@ export function drop(this levels: LevelViews): void {
 		}
 	}
 	levels.views = [];
-	levels.image = 0;
+	levels.image = NO_IMAGE;
 }

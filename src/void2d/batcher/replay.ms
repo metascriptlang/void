@@ -14,6 +14,7 @@ import {
 	writeUiRanges, writeListSlots,
 } from "./lists";
 import { runCommands } from "./runs";
+import { BufferId } from "../../gpu/handles";
 
 function dropFrame(): boolean {
 	frame.dropped++;
@@ -73,7 +74,7 @@ export function void2dReplayTargets(
 	}
 	frame.vertexBytes = frameBytes as int32;
 	frame.indexBytes = indexBytes as int32;
-	const buffer: uint32 = vertexFrame.id;
+	const buffer: BufferId = vertexFrame.id;
 	replay.sources = {
 		...replay.sources, vertex: buffer, vertexBase, index: indexFrame.id, indexBase,
 		sprite: buffer, spriteBase, ui: buffer, uiBase,
@@ -137,7 +138,7 @@ export function void2dReplayList(
 		return dropList(l);
 	}
 	if (uiRangeCount != 0 && uiCount > 0) {
-		const before: uint32 = l.buf[LIST_UI];
+		const before: BufferId = l.buf[LIST_UI];
 		const fits: boolean = ensureListBuffer(l, LIST_UI, uiCount * UI_STRIDE);
 		const whole: boolean = uiRangeCount < 0 || l.buf[LIST_UI] != before || runningVulkan();
 		if (!fits || !(whole

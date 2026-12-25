@@ -12,6 +12,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCaptureSlotsDiffer, voidCaptureExit,
 } from "../capture/capture.h";
 import { voidRunConfigured } from "../harness/window";
+import { ImageId, NO_IMAGE } from "../../src/gpu/handles";
 
 const WIDTH: int32 = 160;
 const HEIGHT: int32 = 120;
@@ -24,7 +25,7 @@ const CLEAR = rgba(0.05, 0.05, 0.1, 1.0);
 const s: Scene2D = Scene2D.create(CLEAR);
 let stage: int32 = 0;
 let kept: Texture | null = null;
-let keptImage: uint32 = 0;
+let keptImage: ImageId = NO_IMAGE;
 let paintedBuffers: int32 = 0;
 let paintedTargets: int32 = 0;
 let paintedImages: int32 = 0;

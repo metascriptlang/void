@@ -14,6 +14,7 @@ import { DoorLayout, doorLayout } from "../gpu/doorGpu.ms";
 import { Feature, featureOn } from "../gpu/feature.ms";
 import { GPUSupportedFeatures, GPUSupportedLimits } from "../webgpu/types.ms";
 import { storageSlotMask } from "../gpu/door";
+import { BufferId, ImageId, NO_BUFFER } from "../gpu/handles";
 
 const ROW_SLOT = 14;
 
@@ -176,7 +177,7 @@ when (voidDummy || (windows && !voidVulkan) || macos) {
 	// The pixel of column `x` and row `y` as 0xAABBGGRR.
 	function pixelAt(image: uint32, x: int32, y: int32): uint32 {
 		let out: Vec<uint8> = new Array(SIZE * SIZE * 4);
-		if (doorReadTexture(image, 0, 0, SIZE, SIZE, out) != 1) {
+		if (doorReadTexture(image as ImageId, 0, 0, SIZE, SIZE, out) != 1) {
 			console.log("doorVertexStorageCheck: readTexture refused the target");
 			unreachable;
 		}
@@ -199,7 +200,9 @@ when (voidDummy || (windows && !voidVulkan) || macos) {
 		words[BINDING_VERTEX_BUFFER] = doorMakeBufferOf(DOOR_BUFFER_VERTEX, leftQuad());
 		words[BINDING_VERTEX_BUFFER + 1] = doorMakeBufferOf(DOOR_BUFFER_VERTEX, slots);
 		let storage: Vec<DoorStorageBinding> = [];
-		for (let i = 0; i <= ROW_SLOT; i++) { storage.push({ buffer: 0, offset: 0, size: 0 }); }
+		for (let i = 0; i <= ROW_SLOT; i++) {
+			storage.push({ buffer: NO_BUFFER, offset: 0, size: 0 });
+		}
 		storage[ROW_SLOT] = { buffer: doorMakeBufferOf(DOOR_BUFFER_STORAGE, rows()), offset: 0, size: 256 };
 		const state = RenderState.defaults().withCulling(Face.None).withDepth(false, Compare.Always);
 		beginPass(colors, NO_DEPTH);
@@ -211,7 +214,9 @@ when (voidDummy || (windows && !voidVulkan) || macos) {
 			assert pixelAt(color.image, 2, 4) == RED;
 			assert pixelAt(color.image, 6, 4) == GREEN;
 		}
-		const twoTables: uint32 = doorMakeBufferOf(DOOR_BUFFER_STORAGE, [...rows(), ...swappedRows()]);
+		const twoTables: BufferId = doorMakeBufferOf(
+			DOOR_BUFFER_STORAGE, [...rows(), ...swappedRows()],
+		);
 		beginPass(colors, NO_DEPTH);
 		applyPipeline(pipelineFor(cache, program, programLayout(program), false, state, layoutOf(colors, NO_DEPTH)));
 		applyStorageBindings(words, storage);

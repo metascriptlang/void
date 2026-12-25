@@ -18,6 +18,7 @@ import {
 	claimTexture,
 	issuedTextureAt,
 } from "./textureSlots";
+import { NO_SAMPLER, SamplerId } from "../../gpu/handles";
 
 // A texture of a ready image entry (assets/imageLoad.ms), holding the entry until the texture's
 // last holder lets go, so a rebuild copies the same image again. While the entry is Pending, what
@@ -91,8 +92,8 @@ export function takeImage(
 	context.textureData[index].width = size.width;
 	context.textureData[index].height = size.height;
 	const data: TextureData = context.textureData[index];
-	const sampler: uint32 = samplerAt(context, index);
-	if (sampler == 0) { return Result.err(TextureUploadError.SamplerRefused); }
+	const sampler: SamplerId = samplerAt(context, index);
+	if (sampler == NO_SAMPLER) { return Result.err(TextureUploadError.SamplerRefused); }
 	const levels: ImageLevels = data.drawsMips()
 		? (data.dataTexels ? ImageLevels.Data : ImageLevels.Colours)
 		: (data.dataTexels ? ImageLevels.Linear : ImageLevels.One);

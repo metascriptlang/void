@@ -9,6 +9,7 @@ import {
 	countStat,
 } from "./stats";
 import { uniformRing } from "./uniforms";
+import { BufferId, ImageId } from "../handles";
 
 struct Resident { id: uint32; bytes: int64; stat: int32; }
 
@@ -39,18 +40,18 @@ function untrack(ref list: Vec<Resident>, kind: string, id: uint32): void {
 	stop(`destroy of ${kind} ${id}, which the door did not make or already destroyed`);
 }
 
-export function trackBuffer(id: uint32, bytes: int64): void {
+export function trackBuffer(id: BufferId, bytes: int64): void {
 	track(residentBuffers, "buffer", { id, bytes, stat: DOOR_STAT_RESIDENT_BUFFER_BYTES });
 }
 
-export function untrackBuffer(id: uint32): void { untrack(residentBuffers, "buffer", id); }
+export function untrackBuffer(id: BufferId): void { untrack(residentBuffers, "buffer", id); }
 
-export function trackTexture(id: uint32, bytes: int64, target: boolean): void {
+export function trackTexture(id: ImageId, bytes: int64, target: boolean): void {
 	const stat = target ? DOOR_STAT_RESIDENT_TARGET_BYTES : DOOR_STAT_RESIDENT_IMAGE_BYTES;
 	track(residentTextures, "image", { id, bytes, stat });
 }
 
-export function untrackTexture(id: uint32): void { untrack(residentTextures, "image", id); }
+export function untrackTexture(id: ImageId): void { untrack(residentTextures, "image", id); }
 
 function doorOwnedBuffers(): int32 { return (uniformRing.isAlive() ? 1 : 0) + timerBufferCount(); }
 

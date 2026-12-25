@@ -152,6 +152,7 @@ import {
 	DIR_SHADOW_UNIFORM_LENGTH,
 	closeDirShadow,
 } from "../../../src/void3d/dirShadowMap";
+import { NO_BUFFER, NO_SAMPLER, NO_VIEW } from "../../../src/gpu/handles";
 @include("../../../src/host/bridge.h");
 extern function voidRun(w: int32, h: int32, init: () => void, frame: () => void): void;
 
@@ -370,7 +371,7 @@ function rendererCase(name: string): boolean {
 		drawPhase(openCore(false), Phase.Opaque, items,
 			{ ...SWAPCHAIN_LAYOUT, color0: PixelFormat.Rgba16f });
 	} else if (name == "renderer.closed.drawDecals") {
-		drawDecals(closedCore(), Phase.Decal, items, SWAPCHAIN_LAYOUT, 0, 0);
+		drawDecals(closedCore(), Phase.Decal, items, SWAPCHAIN_LAYOUT, NO_VIEW, NO_SAMPLER);
 	} else if (name == "renderer.decal.drawPhase") {
 		drawPhase(openCore(false), Phase.Decal, items, SWAPCHAIN_LAYOUT);
 	} else if (name == "renderer.soft.drawPhase") {
@@ -378,14 +379,14 @@ function rendererCase(name: string): boolean {
 		core.softParticles = true;
 		drawPhase(core, Phase.Alpha, items, SWAPCHAIN_LAYOUT);
 	} else if (name == "renderer.decal.withDepth") {
-		drawDecals(openCore(false), Phase.Decal, items, SWAPCHAIN_LAYOUT, 0, 0);
+		drawDecals(openCore(false), Phase.Decal, items, SWAPCHAIN_LAYOUT, NO_VIEW, NO_SAMPLER);
 	} else if (name == "renderer.decalAfter.drawPhase") {
 		drawPhase(openCore(false), Phase.DecalAfterToneMap, items, SWAPCHAIN_LAYOUT);
 	} else if (name == "renderer.opaque.drawDecals") {
-		drawDecals(openCore(false), Phase.Opaque, items, SWAPCHAIN_LAYOUT, 0, 0);
+		drawDecals(openCore(false), Phase.Opaque, items, SWAPCHAIN_LAYOUT, NO_VIEW, NO_SAMPLER);
 	} else if (name == "renderer.decalAfter.intoLinear") {
 		drawDecals(openCore(true), Phase.DecalAfterToneMap, items,
-			{ ...SWAPCHAIN_LAYOUT, color0: PixelFormat.Rgba16f }, 0, 0);
+			{ ...SWAPCHAIN_LAYOUT, color0: PixelFormat.Rgba16f }, NO_VIEW, NO_SAMPLER);
 	} else {
 		return false;
 	}
@@ -450,7 +451,7 @@ function passOpenCase(name: string, context: DrawContext): boolean {
 		beginScreenPass(BLACK);
 		closeScene(scene);
 	} else if (name == "closeInside.closeMeshFrames") {
-		const mesh: Result<MeshId, MeshUploadError> = addMesh(context, GpuMesh.fullscreen(0, 3));
+		const mesh: Result<MeshId, MeshUploadError> = addMesh(context, GpuMesh.fullscreen(NO_BUFFER, 3));
 		if (!mesh.ok) { unreachable; }
 		let meshes: Vec<MeshId> = [mesh.value];
 		const clock: Result<AnimationClock, AnimationError> =

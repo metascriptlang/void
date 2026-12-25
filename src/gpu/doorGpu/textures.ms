@@ -5,6 +5,7 @@ import { writeQueue } from "./frame";
 import { makeTexture, texture2dSize } from "./images";
 import { PixelFormat, textureFormatOf } from "./pixelFormat";
 import { DOOR_STAT_IMAGE_BYTES, countStat } from "./stats";
+import { ImageId, NO_IMAGE } from "../handles";
 
 // A sampled texture of PixelFormat `format`; `data` empty leaves it to doorUpdateTexture.
 export function doorMakeTexture(
@@ -12,8 +13,8 @@ export function doorMakeTexture(
 	height: int32,
 	format: int32,
 	data: Readonly<Span<uint8>>,
-): uint32 {
-	if (width <= 0 || height <= 0) { return 0; }
+): ImageId {
+	if (width <= 0 || height <= 0) { return NO_IMAGE; }
 	const texture = makeTexture({
 		label: "makeTexture",
 		size: texture2dSize(width, height),
@@ -22,16 +23,16 @@ export function doorMakeTexture(
 			GPUTextureUsage.COPY_SRC,
 		sampleCount: 1,
 	}, false);
-	if (texture.id != 0 && data.length > 0) { doorUpdateTexture(texture.id, data); }
-	return texture.id;
+	if (texture.id != 0 && data.length > 0) { doorUpdateTexture(texture.id as ImageId, data); }
+	return texture.id as ImageId;
 }
 
 // sokol's sg_update_image: the whole texture, `data` exactly its rows.
-export function doorUpdateTexture(id: uint32, data: Readonly<Span<uint8>>): void {
+export function doorUpdateTexture(id: ImageId, data: Readonly<Span<uint8>>): void {
 	doorUpdateTextureOf(id, data);
 }
 
-export function doorUpdateTextureOf<T>(id: uint32, data: Readonly<Span<T>>): void {
+export function doorUpdateTextureOf<T>(id: ImageId, data: Readonly<Span<T>>): void {
 	const texture: GPUTexture = { id };
 	if (!texture.isAlive()) { return; }
 	const width = texture.width();
@@ -53,7 +54,7 @@ export function doorUpdateTextureOf<T>(id: uint32, data: Readonly<Span<T>>): voi
 // A partial sampled-texture write: `data` starts at the rectangle's first texel and holds rows
 // `bytesPerRow` apart, the last one only as far as the rectangle's width.
 export function doorUpdateTextureRect(
-	id: uint32,
+	id: ImageId,
 	x: int32,
 	y: int32,
 	width: int32,
@@ -72,14 +73,14 @@ export function doorUpdateTextureRect(
 	);
 }
 
-export function doorTextureWidth(id: uint32): int32 {
-	if (id == 0) { return 0; }
+export function doorTextureWidth(id: ImageId): int32 {
+	if (id == NO_IMAGE) { return 0; }
 	const texture: GPUTexture = { id };
 	return texture.width();
 }
 
-export function doorTextureHeight(id: uint32): int32 {
-	if (id == 0) { return 0; }
+export function doorTextureHeight(id: ImageId): int32 {
+	if (id == NO_IMAGE) { return 0; }
 	const texture: GPUTexture = { id };
 	return texture.height();
 }

@@ -39,6 +39,7 @@ import { NO_CLEAR, finishScreenPass } from "./screenPass";
 import { Renderer } from "./renderer";
 import { CameraView } from "./camera";
 import { pcgHash } from "../particles/curve";
+import { NO_SAMPLER } from "../gpu/handles";
 
 // SAO's USE_START_FADE or USE_FADE range, in world units from the camera.
 export struct SaoFade {
@@ -187,8 +188,12 @@ export function reserve(this typeof ScalableAoPass, context: DrawContext): Scala
 		settings: null,
 		occlusion: RenderTarget.unallocated(PixelFormat.Rgba8, true),
 		noise: null,
-		pointSampler: { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: 0, generation: 0 },
-		noiseSampler: { filter: FilterMode.Linear, wrap: Wrap.Repeat, handle: 0, generation: 0 },
+		pointSampler: {
+			filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: NO_SAMPLER, generation: 0,
+		},
+		noiseSampler: {
+			filter: FilterMode.Linear, wrap: Wrap.Repeat, handle: NO_SAMPLER, generation: 0,
+		},
 		block: block,
 		material: material,
 		values: new Array(SAO_UNIFORM_LENGTH),

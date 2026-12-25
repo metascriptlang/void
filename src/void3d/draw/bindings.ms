@@ -64,6 +64,9 @@ import {
 } from "./context";
 import { slotBit } from "./materialFits";
 import { linearClampSampler } from "./samplers";
+import {
+	BufferId, ImageId, ImageViewId, NO_BUFFER, NO_IMAGE, NO_SAMPLER, NO_VIEW, SamplerId,
+} from "../../gpu/handles";
 
 // Godot e7cfa29 get_default_texture_id (renderer_rd/storage_rd/material_storage.cpp:1077): a
 // sampler no texture is set for reads white, and a normal map's reads the flat normal.
@@ -73,8 +76,8 @@ export function makeTextureStandIns(context: DrawContext): void {
 	if (context.standIns.generation == generation) { return; }
 	const whiteTexel: uint32[] = [0xFFFFFFFF];
 	const flatNormalTexel: uint32[] = [0xFFFF8080];
-	const white: uint32 = makeImage(whiteTexel, 1, 1);
-	const flatNormal: uint32 = makeImage(flatNormalTexel, 1, 1);
+	const white: ImageId = makeImage(whiteTexel, 1, 1);
+	const flatNormal: ImageId = makeImage(flatNormalTexel, 1, 1);
 	const made: TextureStandIns = {
 		white: white,
 		whiteView: makeTextureView(white),
@@ -83,7 +86,7 @@ export function makeTextureStandIns(context: DrawContext): void {
 		sampler: context.linearClampSampler(),
 		generation: generation,
 	};
-	if (made.whiteView == 0 || made.flatNormalView == 0 || made.sampler == 0) {
+	if (made.whiteView == NO_VIEW || made.flatNormalView == NO_VIEW || made.sampler == NO_SAMPLER) {
 		stop("the GPU refused the 1x1 texels a material without a texture reads");
 	}
 	context.standIns = made;
@@ -99,7 +102,7 @@ export function closeStandIns(context: DrawContext): void {
 	context.standIns = NO_STAND_INS;
 }
 
-export function standInViewOf(this context: DrawContext, role: int32): uint32 {
+export function standInViewOf(this context: DrawContext, role: int32): ImageViewId {
 	return role == NORMAL_TEXTURE_ROLE ?
 		context.standIns.flatNormalView : context.standIns.whiteView;
 }
@@ -108,40 +111,43 @@ export function standInViewOf(this context: DrawContext, role: int32): uint32 {
 // environment's cubes (pbrIndirect's irrDiffuse and irrSpecular), the frame's clustered
 // lights (clusterFrame.ms) and, for the decals, the scene depth, bound past a material's slots.
 export struct SceneTexture {
-	view: uint32;
-	sampler: uint32;
-	spotView: uint32;
-	spotSampler: uint32;
-	cubeView: uint32;
-	envDiffuse: uint32;
-	envSpecular: uint32;
-	envSampler: uint32;
-	lightRecords: uint32;
-	clusterRecords: uint32;
-	clusterSampler: uint32;
-	cookieView: uint32;
-	cookieSampler: uint32;
-	occlusion: uint32;
-	depthView: uint32;
-	depthSampler: uint32;
+	view: ImageViewId;
+	sampler: SamplerId;
+	spotView: ImageViewId;
+	spotSampler: SamplerId;
+	cubeView: ImageViewId;
+	envDiffuse: ImageViewId;
+	envSpecular: ImageViewId;
+	envSampler: SamplerId;
+	lightRecords: ImageViewId;
+	clusterRecords: ImageViewId;
+	clusterSampler: SamplerId;
+	cookieView: ImageViewId;
+	cookieSampler: SamplerId;
+	occlusion: ImageViewId;
+	depthView: ImageViewId;
+	depthSampler: SamplerId;
 }
 
 export const NO_SCENE_TEXTURE: SceneTexture = {
-	view: 0, sampler: 0, spotView: 0, spotSampler: 0, cubeView: 0, envDiffuse: 0, envSpecular: 0,
-	envSampler: 0, lightRecords: 0, clusterRecords: 0, clusterSampler: 0,
-	cookieView: 0, cookieSampler: 0, occlusion: 0, depthView: 0, depthSampler: 0,
+	view: NO_VIEW, sampler: NO_SAMPLER, spotView: NO_VIEW, spotSampler: NO_SAMPLER,
+	cubeView: NO_VIEW, envDiffuse: NO_VIEW, envSpecular: NO_VIEW,
+	envSampler: NO_SAMPLER, lightRecords: NO_VIEW, clusterRecords: NO_VIEW,
+	clusterSampler: NO_SAMPLER,
+	cookieView: NO_VIEW, cookieSampler: NO_SAMPLER, occlusion: NO_VIEW, depthView: NO_VIEW,
+	depthSampler: NO_SAMPLER,
 };
 
 // `rows` and `rowOffset` are slot 1's buffer and byte offset, 0 for a layout that reads none.
 export function bindItem(
 	context: DrawContext,
 	mesh: GpuMesh,
-	rows: uint32,
+	rows: BufferId,
 	rowOffset: int32,
 	material: Material,
 	scene: SceneTexture,
 	program: int32,
-	kept: uint32 = 0,
+	kept: BufferId = NO_BUFFER,
 	morph: Readonly<MorphInstance> | null = null,
 ): void {
 	context.bindings[GPU3D_BINDING_VERTEX_BUFFER] =
@@ -186,15 +192,17 @@ export function bindItem(
 	context.bindings[GPU3D_BINDING_VIEW + SCENE_DEPTH_VIEW_SLOT] = scene.depthView;
 	context.bindings[GPU3D_BINDING_SAMPLER + SCENE_DEPTH_SAMPLER_SLOT] = scene.depthSampler;
 	if (material.appFamily != 0) { bindAppTextures(context, material, program); }
-	if (kept == 0 && morph === null) {
+	if (kept == NO_BUFFER && morph === null) {
 		applyBindings(context.bindings);
 		return;
 	}
 	context.storage[KEPT_ROWS_SLOT] = { buffer: kept, offset: 0, size: 0 };
-	context.storage[MORPH_WEIGHTS_SLOT].buffer = morph === null ? 0 : context.morphs.weights.buffer;
-	context.storage[MORPH_OFFSETS_SLOT].buffer = morph === null ? 0 :
+	context.storage[MORPH_WEIGHTS_SLOT].buffer = morph === null
+		? NO_BUFFER
+		: context.morphs.weights.buffer;
+	context.storage[MORPH_OFFSETS_SLOT].buffer = morph === null ? NO_BUFFER :
 		context.morphs.slabs[morph.slab].offsets.buffer;
-	context.storage[MORPH_DESCRIPTORS_SLOT].buffer = morph === null ? 0 :
+	context.storage[MORPH_DESCRIPTORS_SLOT].buffer = morph === null ? NO_BUFFER :
 		context.morphs.descriptors.buffer;
 	applyStorageBindings(context.bindings, context.storage);
 }
@@ -217,7 +225,7 @@ function bindStandIns(context: DrawContext, material: Material, program: int32):
 	}
 }
 
-function sharedSamplerOf(context: DrawContext, material: Material): uint32 {
+function sharedSamplerOf(context: DrawContext, material: Material): SamplerId {
 	for (let role = 1; role < MATERIAL_TEXTURE_ROLES; role++) {
 		const texture: TextureId = material.textureOf(role);
 		if (samplerSlotOf(role) < 0 && texture.isTexture()) {
@@ -244,20 +252,20 @@ function bindAppTextures(context: DrawContext, material: Material, program: int3
 }
 
 // The view and sampler a context texture binds at, for a slot past a material's (the cookie's).
-export function viewOf(this context: DrawContext, id: TextureId): uint32 {
+export function viewOf(this context: DrawContext, id: TextureId): ImageViewId {
 	return context.viewAt(id.index);
 }
 
-export function samplerOf(this context: DrawContext, id: TextureId): uint32 {
+export function samplerOf(this context: DrawContext, id: TextureId): SamplerId {
 	return context.textures[id.index].sampler;
 }
 
 // viewAt and textureReady read `owner.view` because `asView` stops on a stale texture.
-function viewAt(this context: DrawContext, index: int32): uint32 {
+function viewAt(this context: DrawContext, index: int32): ImageViewId {
 	const target: RenderTarget | null = context.textureTargets[index];
 	if (target !== null) { return target.asTexture(); }
 	const owner: Texture | null = context.textures[index].texture;
-	if (owner === null) { return 0; }
+	if (owner === null) { return NO_VIEW; }
 	owner.markSeen();
 	return owner.view;
 }
@@ -276,12 +284,12 @@ export function textureReady(this context: DrawContext, index: int32): boolean {
 	const target: RenderTarget | null = context.textureTargets[index];
 	if (target === null) {
 		const owner: Texture | null = context.textures[index].texture;
-		return owner !== null && owner.view != 0 && owner.generation == contextGeneration() &&
-			context.textures[index].sampler != 0;
+		return owner !== null && owner.view != NO_VIEW && owner.generation == contextGeneration() &&
+			context.textures[index].sampler != NO_SAMPLER;
 	}
 	if (target.isClosed()) { stopOnClosedTargetTexture(index); }
 	const generation: int32 = contextGeneration();
-	if (target.image == 0 || target.generation != generation ||
+	if (target.image == NO_IMAGE || target.generation != generation ||
 		context.textures[index].samplerGeneration != generation) {
 		return false;
 	}

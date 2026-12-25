@@ -24,6 +24,7 @@ import { MeshId, issuedMesh, hasMesh } from "./handles";
 import { DrawContext, VertexStorage, requireOpen } from "./context";
 import { newMesh, freeMesh } from "./meshHolders";
 import { doomBuffersOf } from "./doomed";
+import { BufferId, NO_BUFFER } from "../../gpu/handles";
 
 export enum StreamError {
 	StaleMesh,
@@ -69,10 +70,10 @@ export function remakeStream(context: DrawContext, index: int32): Result<int32, 
 	const capacity: int32 = context.meshes[index].instanceCapacity;
 	const layout = context.meshes[index].layout;
 	const floats: int32 = capacity * streamStride(layout);
-	const instances: uint32 = context.streamOnGpu[index] ?
+	const instances: BufferId = context.streamOnGpu[index] ?
 		makeGpuStreamBuffer(floats) : makeStreamBuffer(floats);
-	if (instances == 0) {
-		context.meshes[index] = GpuMesh.streamMesh(capacity, 0, 0, layout);
+	if (instances == NO_BUFFER) {
+		context.meshes[index] = GpuMesh.streamMesh(capacity, NO_BUFFER, 0, layout);
 		return Result.err(StreamError.BufferRefused);
 	}
 	context.meshes[index] = GpuMesh.streamMesh(capacity, instances, contextGeneration(), layout);
@@ -80,9 +81,10 @@ export function remakeStream(context: DrawContext, index: int32): Result<int32, 
 		context.meshes[index].indexBuffer = makeIndexBuffer(QUAD_INDICES[0..QUAD_VERTEX_COUNT]);
 		context.meshes[index].indexCount = QUAD_VERTEX_COUNT;
 		context.meshes[index].drawRecord = makeDrawRecord();
-		if (context.meshes[index].indexBuffer == 0 || context.meshes[index].drawRecord == 0) {
+		if (context.meshes[index].indexBuffer == NO_BUFFER ||
+			context.meshes[index].drawRecord == NO_BUFFER) {
 			doomBuffersOf(context, context.meshes[index]);
-			context.meshes[index] = GpuMesh.streamMesh(capacity, 0, 0, layout);
+			context.meshes[index] = GpuMesh.streamMesh(capacity, NO_BUFFER, 0, layout);
 			return Result.err(StreamError.BufferRefused);
 		}
 	}
@@ -118,7 +120,7 @@ export function addStreamMesh(
 	context.requireOpen("addStreamMesh");
 	if (!fitsStream(layout, capacity)) { return Result.err(StreamError.OverCapacity); }
 	const id: MeshId = newMesh(
-		context, GpuMesh.streamMesh(capacity, 0, 0, layout), MeshData.empty(),
+		context, GpuMesh.streamMesh(capacity, NO_BUFFER, 0, layout), MeshData.empty(),
 	);
 	context.streamOnGpu[id.index] = writer == StreamWriter.Gpu;
 	const made: Result<int32, StreamError> = remakeStream(context, id.index);
@@ -196,8 +198,8 @@ export function writeStream(
 // them stale: the pass fills `instances` and the first two words of `record`, the index and
 // instance counts of an indexed indirect draw; the other three stay 0.
 export struct GpuStreamBuffers {
-	instances: uint32;
-	record: uint32;
+	instances: BufferId;
+	record: BufferId;
 }
 
 export function gpuStreamBuffers(

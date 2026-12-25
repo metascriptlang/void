@@ -2,6 +2,7 @@ import { BlendMode } from "../../gpu/state";
 import { NO_SHADER, NO_SCOPE } from "../commandFields";
 import { BreakReason, Pipeline } from "./kinds";
 import { NO_EFFECT } from "./rowFields";
+import { ImageViewId, NO_VIEW } from "../../gpu/handles";
 
 // A rounded Mask in its own frame: a world point P sits at (dot(P, (ux, uy)) - uOffset,
 // dot(P, (vx, vy)) - vOffset) from the shape's centre, in the Mask's local units times its
@@ -96,7 +97,7 @@ export struct PaintIndex {
 	runStart: int32;
 	pipeline: Pipeline;
 	reason: BreakReason;
-	view: uint32;
+	view: ImageViewId;
 	blend: BlendMode;
 	sampler: int32;
 	effect: int32;
@@ -126,7 +127,8 @@ export struct ScopeRecord {
 
 export const NO_PAINT: PaintIndex = {
 	commands: 0, effects: 0, blocks: 0, points: 0, vertices: 0, uiInstances: 0, spriteInstances: 0,
-	runOpen: false, runStart: 0, pipeline: Pipeline.Vertex, reason: BreakReason.First, view: 0,
+	runOpen: false, runStart: 0, pipeline: Pipeline.Vertex, reason: BreakReason.First,
+	view: NO_VIEW,
 	blend: BlendMode.Alpha, sampler: 0, effect: NO_EFFECT, shader: NO_SHADER, block: 0,
 	mask: NO_MASK,
 	scope: NO_SCOPE,

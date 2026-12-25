@@ -9,6 +9,7 @@ import { Material, Phase } from "../void3d/material";
 import { RenderState } from "../gpu/state";
 import { Program, ProgramKey, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH } from "../void3d/gpu3d";
 import { Renderer, RendererError, RENDERER_UNIFORM_LENGTH, beginFrame } from "../void3d/renderer";
+import { NO_BUFFER } from "../gpu/handles";
 
 test "LOD draw ranges preserve element offsets above uint16" {
 	const item: DrawItem = {
@@ -50,7 +51,7 @@ test "LOD CPU-backed range survives unavailable GPU buffers without drawing" {
 	const index: int32 = mesh.value.index;
 	context.meshData[index] = data;
 	context.meshes[index] = {
-		...context.meshes[index], vertexBuffer: 0, indexBuffer: 0,
+		...context.meshes[index], vertexBuffer: NO_BUFFER, indexBuffer: NO_BUFFER,
 		vertexCount: 0, indexCount: 0, generation: 0,
 	};
 	assert context.meshes[index].elementCount() == 0;

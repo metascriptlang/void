@@ -1,3 +1,4 @@
+import { ImageViewId } from "../../src/gpu/handles";
 when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 	import {
 		PixelFormat, doorSetup, doorShutdown, doorSubmitFrame, doorReadTexture,
@@ -120,7 +121,7 @@ when (!voidDummy && !voidVulkan && !voidGlCore && (macos || windows)) {
 		const views: Vec<uint32> = [red.view, green.view, red.view];
 		for (let i: int32 = 0; i < 3; i++) {
 			drawSpriteAffine(
-				views[i], false, BlendMode.Alpha, identity2d(),
+				views[i] as ImageViewId, false, BlendMode.Alpha, identity2d(),
 				(1 + i * 2) as float32, 1.0, 6.0, 6.0,
 				0.0, 0.0, 1.0, 1.0,
 				rgba(1.0, 1.0, 1.0, 0.5),

@@ -19,6 +19,7 @@ import {
 } from "../void3d/forwardRenderer";
 import { DrawContext, DrawItem, closeContext } from "../void3d/draw";
 import { resolvedView } from "./cameraHelpers";
+import { NO_IMAGE } from "../gpu/handles";
 
 const CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
 const NEAREST: Sampler = { nearest: true, wrap: Wrap.Clamp };
@@ -152,7 +153,7 @@ test "a frame showing a sky with no environment attached is refused before any G
 	assert renderer.core.changed && renderer.sky.blur == 0.5;
 	const refused = prepareFrame(renderer, items, camera, lights, WIDTH, HEIGHT);
 	assert !refused.ok && refused.error == ForwardError.SkyWithoutEnvironment;
-	assert renderer.colorTarget.image == 0 && renderer.core.generation == 0;
+	assert renderer.colorTarget.image == NO_IMAGE && renderer.core.generation == 0;
 	closeForward(renderer);
 	closeContext(context);
 }

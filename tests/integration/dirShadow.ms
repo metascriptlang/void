@@ -53,6 +53,7 @@ import { addFloorSquare } from "../harness/squares";
 import { placedMesh } from "../harness/placedMesh";
 import { addSunToward } from "../harness/sun";
 import { voidRunConfigured } from "../harness/window";
+import { NO_BUFFER } from "../../src/gpu/handles";
 
 enum Case {
 	Full,
@@ -358,7 +359,9 @@ function reuploadSkin(): void {
 	const generation = contextGeneration();
 	context.doomed.push({ buffer: old.vertexBuffer, generation: generation });
 	context.doomed.push({ buffer: old.indexBuffer, generation: generation });
-	context.meshes[mesh.index] = { ...old, vertexBuffer: 0, indexBuffer: 0, generation: 0 };
+	context.meshes[mesh.index] = {
+		...old, vertexBuffer: NO_BUFFER, indexBuffer: NO_BUFFER, generation: 0,
+	};
 	if (rebuildMeshes(context) != 1) { fail("skin reupload did not rebuild one shared mesh"); }
 	if (context.meshes[mesh.index].vertexBuffer == old.vertexBuffer ||
 		context.meshes[mesh.index].indexBuffer == old.indexBuffer ||

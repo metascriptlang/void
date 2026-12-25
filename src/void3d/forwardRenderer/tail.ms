@@ -17,6 +17,7 @@ import {
 import {
 	ForwardRenderer, FORWARD_LAYOUT, FORWARD_HDR_LAYOUT, SCREEN_CLEAR, litColours, screenTriangle,
 } from "./state";
+import { BufferId, ImageViewId } from "../../gpu/handles";
 
 // The decal pass's: the scene's colour, kept, and no depth, which the decals read as a texture.
 const FORWARD_DECAL_LAYOUT: TargetLayout = { ...FORWARD_LAYOUT, depth: PixelFormat.None };
@@ -29,7 +30,7 @@ function drawSceneDecals(
 	phase: Phase,
 	items: Readonly<Span<DrawItem>>,
 	frame: FrameColours,
-	depthView: uint32,
+	depthView: ImageViewId,
 ): void {
 	const core: Renderer = renderer.core;
 	if (core.phaseCount(phase) == 0) { return; }
@@ -86,7 +87,7 @@ export function drawTail(
 	renderer: ForwardRenderer,
 	items: Readonly<Span<DrawItem>>,
 	depth: DepthAttachment,
-	depthView: uint32,
+	depthView: ImageViewId,
 	outline: ForwardOutlinePass | null,
 ): void {
 	const toneMap: ToneMapPass | null = renderer.toneMap;
@@ -99,7 +100,7 @@ export function drawTail(
 			TailStage.Reflections => {
 				const reflections: FrameReflections | null = renderer.reflections;
 				if (reflections !== null) {
-					const triangle: uint32 = screenTriangle(renderer);
+					const triangle: BufferId = screenTriangle(renderer);
 					reflections.draw(renderer.core, items, lit, depth, depthView, triangle);
 				}
 			},
@@ -151,7 +152,7 @@ function effectName(place: int32): string {
 }
 
 function drawEffects(
-	renderer: ForwardRenderer, step: EffectStep, frame: FrameColours, depthView: uint32,
+	renderer: ForwardRenderer, step: EffectStep, frame: FrameColours, depthView: ImageViewId,
 	outline: ForwardOutlinePass | null,
 ): void {
 	for (let i = 0; i < renderer.effects.length; i++) {

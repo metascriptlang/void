@@ -30,6 +30,7 @@ import { noSceneDepth } from "../../particles/sceneDepth";
 import { DepthCopy, closeDepthCopy } from "../shadowCopy";
 import { ForwardRenderer, ForwardError, fromCore, stopOnClosed } from "./state";
 import { fits } from "../uniformPool";
+import { NO_SAMPLER } from "../../gpu/handles";
 
 // Creates the core and adds the copy material to `context`. No GPU object is made here: the
 // first prepareFrame makes them.
@@ -107,8 +108,8 @@ function make(
 		background: background,
 		colorTarget: colorTarget,
 		depthTarget: RenderTarget.unallocated(sceneDepthFormat(stencil), true),
-		sampler: { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: 0 },
-		linearSampler: { filter: FilterMode.Linear, wrap: Wrap.Clamp, handle: 0 },
+		sampler: { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: NO_SAMPLER },
+		linearSampler: { filter: FilterMode.Linear, wrap: Wrap.Clamp, handle: NO_SAMPLER },
 		scaledCopy: ScaledCopy.empty(),
 		sky: SkyPass.hidden(),
 		sceneColors: new Array(1),

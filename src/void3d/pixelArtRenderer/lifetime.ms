@@ -34,8 +34,9 @@ import {
 } from "./state";
 import { PixelArtSettings, planStages } from "./settings";
 import { PixelArtLook, hasValidRange } from "./look";
+import { NO_SAMPLER } from "../../gpu/handles";
 
-const NO_VIEW: LowResView = { width: 0, height: 0, scale: 0, offsetX: 0.0, offsetY: 0.0 };
+const NO_LOW_RES_VIEW: LowResView = { width: 0, height: 0, scale: 0, offsetX: 0.0, offsetY: 0.0 };
 
 // Creates the core, reserves the post and blit blocks and adds their materials to `context`.
 // No GPU object is made here: the first prepareFrame makes them.
@@ -138,7 +139,7 @@ function make(
 		depthTarget: RenderTarget.unallocated(sceneDepthFormat(stencil), true),
 		postTarget: RenderTarget.unallocated(PixelFormat.Rgba8, true),
 		overTarget: RenderTarget.unallocated(PixelFormat.Rgba8, true),
-		sampler: { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: 0 },
+		sampler: { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: NO_SAMPLER },
 		palette: palette.value,
 		sceneColors: new Array(3),
 		sceneDepth: NO_DEPTH,
@@ -156,7 +157,7 @@ function make(
 		postMaterial: post,
 		blitMaterial: blit,
 		overMaterial: over,
-		view: NO_VIEW,
+		view: NO_LOW_RES_VIEW,
 		closed: false,
 	};
 	made.core.linearOutput = hdr;

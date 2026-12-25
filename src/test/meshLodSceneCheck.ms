@@ -30,6 +30,7 @@ import { added, collect, litShape } from "./drawHelpers";
 import { approx } from "./helpers";
 import { phaseLists, sameList } from "./passListHelpers";
 import { resolvedView } from "./cameraHelpers";
+import { NO_BUFFER } from "../gpu/handles";
 
 function twoLevels(): MeshLod {
 	const made = MeshLod.create(2, [0.5], 0.1);
@@ -119,12 +120,12 @@ test "the camera block carries the projection diagonal, the eye and the near pla
 
 function shadowedContext(): DrawContext {
 	const context: DrawContext = DrawContext.withUniformCapacity(RENDERER_UNIFORM_LENGTH);
-	const mesh: MeshId = added(context, GpuMesh.fullscreen(0, 9));
+	const mesh: MeshId = added(context, GpuMesh.fullscreen(NO_BUFFER, 9));
 	context.meshData[mesh.index] = {
 		...context.meshData[mesh.index],
 		bounds: Bounds3D.fromPoints(vec3(-1.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0)),
 	};
-	const _short: MeshId = added(context, GpuMesh.fullscreen(0, 3));
+	const _short: MeshId = added(context, GpuMesh.fullscreen(NO_BUFFER, 3));
 	const casting: Material = Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque)
 		.withShadows(ShadowCasting.On, false);
 	const _material = addMaterial(context, casting);
@@ -168,7 +169,7 @@ test "a LOD node's item draws level zero until a frame picks its level" {
 
 test "a LOD node given another mesh measures that mesh's bounds" {
 	const context: DrawContext = shadowedContext();
-	const aside: MeshId = added(context, GpuMesh.fullscreen(0, 9));
+	const aside: MeshId = added(context, GpuMesh.fullscreen(NO_BUFFER, 9));
 	context.meshData[aside.index] = {
 		...context.meshData[aside.index],
 		bounds: Bounds3D.fromPoints(vec3(9.0, 0.0, 0.0), vec3(11.0, 0.0, 0.0)),

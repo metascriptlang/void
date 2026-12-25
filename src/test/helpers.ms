@@ -1,15 +1,18 @@
 import { Texture } from "../gpu/texture";
 import { bitcastF32toU32 } from "../shader/std";
+import { ImageViewId, NO_IMAGE } from "../gpu/handles";
 
 let fakeTextures: Vec<Texture> = [];
 
 export function fakeTexture(view: uint32): Texture {
 	for (let i = 0; i < fakeTextures.length; i++) {
 		if (fakeTextures[i].view != view) { continue; }
-		if (fakeTextures[i].isLost()) { fakeTextures[i] = Texture.adopt(0, view, 1, 1); }
+		if (fakeTextures[i].isLost()) {
+			fakeTextures[i] = Texture.adopt(NO_IMAGE, view as ImageViewId, 1, 1);
+		}
 		return fakeTextures[i];
 	}
-	const texture: Texture = Texture.adopt(0, view, 1, 1);
+	const texture: Texture = Texture.adopt(NO_IMAGE, view as ImageViewId, 1, 1);
 	fakeTextures.push(texture);
 	return texture;
 }

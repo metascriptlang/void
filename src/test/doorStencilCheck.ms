@@ -11,6 +11,7 @@ import { DOOR_BINDING_LENGTH } from "../gpu/doorWords";
 import { endPass, programLayout } from "../gpu/door";
 import { PipelineKey, keyText, pipelineKey, prewarmRefusal } from "../gpu/pipeline";
 import { closeDoor, openTestDevice, plain } from "./testDoor";
+import { BufferId, ImageId } from "../gpu/handles";
 
 struct QuadInput {
 	position: Vec2f;
@@ -291,15 +292,15 @@ when (voidDummy || (windows && !voidVulkan)) {
 		const scene: Scene = openScene();
 		const four: Vec<float32> = [1, 2, 3, 4];
 		const none: Vec<uint8> = [];
-		const a: uint32 = doorMakeBuffer(DOOR_BUFFER_VERTEX, none, 32);
-		const b: uint32 = doorMakeBuffer(DOOR_BUFFER_VERTEX, none, 32);
+		const a: BufferId = doorMakeBuffer(DOOR_BUFFER_VERTEX, none, 32);
+		const b: BufferId = doorMakeBuffer(DOOR_BUFFER_VERTEX, none, 32);
 		assert doorAppendBufferOf(a, four) == 0;
 		assert doorAppendBufferOf(b, four) == 0;
 		assert doorAppendBufferOf(a, four) == 16;
 		assert doorAppendBufferOf(a, four) == -1;
 		assert doorAppendBufferOf(b, [1.0]) == 16;
 		doorDestroyBuffer(a);
-		const c: uint32 = doorMakeBuffer(DOOR_BUFFER_VERTEX, none, 16);
+		const c: BufferId = doorMakeBuffer(DOOR_BUFFER_VERTEX, none, 16);
 		assert doorAppendBufferOf(c, four) == 0;
 		assert doorAppendBufferOf(c, [1.0]) == -1;
 		closeScene(scene);
@@ -339,7 +340,7 @@ when (windows && !voidDummy && !voidVulkan) {
 	// The pixel of column `x` and row `y` as 0xAABBGGRR.
 	function pixelAt(image: uint32, x: int32, y: int32): uint32 {
 		let out: Vec<uint8> = new Array(SIZE * SIZE * 4);
-		if (doorReadTexture(image, 0, 0, SIZE, SIZE, out) != 1) {
+		if (doorReadTexture(image as ImageId, 0, 0, SIZE, SIZE, out) != 1) {
 			console.log("doorStencilCheck: readTexture refused the target");
 			unreachable;
 		}

@@ -78,6 +78,7 @@ import {
 	doorViewAlive as storeViewLive,
 } from "../../src/gpu/doorGpu.ms";
 import { voidRunConfigured } from "../harness/window";
+import { BufferId, ImageViewId } from "../../src/gpu/handles";
 
 const POOL: int32 = RENDERER_UNIFORM_LENGTH + 32;
 
@@ -176,9 +177,9 @@ function twoStores(): void {
 	check("the two contexts name the same slots, so only identity tells them apart",
 		meshA.index == meshB.index && materialA.index == materialB.index &&
 		textureA.index == textureB.index && blockA.offset == blockB.offset);
-	const bufferB: uint32 = b.meshes[meshB.index].vertexBuffer;
-	const viewB: uint32 = textureViewAt(b, textureB.index);
-	const viewA: uint32 = textureViewAt(a, textureA.index);
+	const bufferB: BufferId = b.meshes[meshB.index].vertexBuffer;
+	const viewB: ImageViewId = textureViewAt(b, textureB.index);
+	const viewA: ImageViewId = textureViewAt(a, textureA.index);
 
 	check("a mesh of A is not one of B's", !b.hasMesh(meshA));
 	check("a material of A is not one of B's", !b.hasMaterial(materialA));
@@ -252,7 +253,7 @@ function aliases(): void {
 	const a: DrawContext = DrawContext.withUniformCapacity(POOL);
 	const texture: TextureId = textureOf(a);
 	const material: MaterialId = materialOf(a);
-	const view: uint32 = textureViewAt(a, texture.index);
+	const view: ImageViewId = textureViewAt(a, texture.index);
 	const alias: DrawContext = a;
 	check("the alias releases the texture", releaseTexture(alias, texture).ok);
 	check("the context sees the alias's release", !a.hasTexture(texture));
@@ -260,7 +261,7 @@ function aliases(): void {
 		buryDoomed(alias, contextGeneration()) == 0);
 	check("the texture's view is destroyed", storeViewLive(view) == 0);
 	const mesh: MeshId = meshOf(a);
-	const buffer: uint32 = a.meshes[mesh.index].vertexBuffer;
+	const buffer: BufferId = a.meshes[mesh.index].vertexBuffer;
 	check("the alias releases the mesh", releaseMesh(alias, mesh).ok && !a.hasMesh(mesh));
 	check("the mesh's two buffers are buried once", buryDoomed(a, contextGeneration()) == 2 &&
 		buryDoomed(alias, contextGeneration()) == 0 && storeBufferLive(buffer) == 0);

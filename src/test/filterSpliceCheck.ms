@@ -12,6 +12,7 @@ import { NO_COLOR_MATRIX } from "../void2d/effect";
 import { rgba, blurFilter, colorMatrixFilter } from "../void2d/types";
 
 import { doorSetup, doorShutdown } from "../gpu/doorGpu";
+import { NO_VIEW } from "../gpu/handles";
 
 when (voidDummy) {
 	const W: float32 = 200.0;
@@ -189,7 +190,7 @@ when (voidDummy) {
 		doorSetup(null, null, 2, 0, 1);
 		setup2d();
 		const view = void2dGlyphPageView(0);
-		assert view == 0 || viewAlive(view);
+		assert view == NO_VIEW || viewAlive(view);
 		doorShutdown();
 	}
 

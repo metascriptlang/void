@@ -80,6 +80,7 @@ import { ItemCulls } from "../itemCull";
 import { RendererError, materialError, meshError, castError } from "./errors";
 import { Renderer } from "./state";
 import { shadowOwner } from "./shadows";
+import { NO_SAMPLER, NO_VIEW } from "../../gpu/handles";
 
 export struct ItemsChecked {
 	readsTime: boolean;
@@ -299,15 +300,17 @@ function texturesFit(program: ProgramKey, material: Material): boolean {
 	let boundViews: uint32 = 0;
 	let boundSamplers: uint32 = 0;
 	for (let slot = 0; slot < 4; slot++) {
-		if (material.rawView(slot) != 0) { boundViews = boundViews | slotBit(slot); }
+		if (material.rawView(slot) != NO_VIEW) { boundViews = boundViews | slotBit(slot); }
 	}
 	for (let slot = 0; slot < 2; slot++) {
-		if (material.rawSampler(slot) != 0) { boundSamplers = boundSamplers | slotBit(slot); }
+		if (material.rawSampler(slot) != NO_SAMPLER) {
+			boundSamplers = boundSamplers | slotBit(slot);
+		}
 	}
-	if (material.rawView(REFLECTION_VIEW_SLOT) != 0) {
+	if (material.rawView(REFLECTION_VIEW_SLOT) != NO_VIEW) {
 		boundViews = boundViews | slotBit(REFLECTION_VIEW_SLOT);
 	}
-	if (material.rawSampler(REFLECTION_SAMPLER_SLOT) != 0) {
+	if (material.rawSampler(REFLECTION_SAMPLER_SLOT) != NO_SAMPLER) {
 		boundSamplers = boundSamplers | slotBit(REFLECTION_SAMPLER_SLOT);
 	}
 	for (let role = 0; role < MATERIAL_TEXTURE_ROLES; role++) {

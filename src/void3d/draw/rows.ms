@@ -14,6 +14,7 @@ import { DrawItem, sameBatch, jointBase } from "./item";
 import { DrawContext, requireOpen } from "./context";
 import { MESH_INSTANCE_STRIDE } from "./gpuMesh";
 import { doom } from "./doomed";
+import { NO_BUFFER } from "../../gpu/handles";
 
 // The rows of every draw drawPassList or drawCasters will make over `order`, in one append: the
 // batches are cut as those loops cut them, and each draw takes its rows by its place in the list
@@ -167,18 +168,20 @@ export function appendSlots(context: DrawContext, slots: Readonly<Span<uint32>>)
 
 function reserveStream(context: DrawContext, floats: int32): void {
 	const generation: int32 = contextGeneration();
-	if (context.rowBuffer != 0 && context.rowGeneration != generation) { context.rowBuffer = 0; }
+	if (context.rowBuffer != NO_BUFFER && context.rowGeneration != generation) {
+		context.rowBuffer = NO_BUFFER;
+	}
 	const frame: uint32 = frameIndex();
 	if (context.rowFrame != frame) {
 		context.rowFrame = frame;
 		context.rowsUsed = 0;
 	}
-	if (context.rowBuffer == 0 || context.rowsUsed + floats > context.rowFloats) {
+	if (context.rowBuffer == NO_BUFFER || context.rowsUsed + floats > context.rowFloats) {
 		let size: int32 = Math.max(context.rowFloats * 2, MIN_ROW_FLOATS);
 		while (size < floats) { size = size * 2; }
 		doom(context, context.rowBuffer, context.rowGeneration);
 		context.rowBuffer = makeTransientBuffer(size);
-		if (context.rowBuffer == 0) {
+		if (context.rowBuffer == NO_BUFFER) {
 			stop(`drawItem could not make a row buffer of ${size} floats`);
 		}
 		context.rowGeneration = generation;

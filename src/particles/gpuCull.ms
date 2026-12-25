@@ -23,6 +23,7 @@ import { DOOR_BUFFER_STORAGE, doorDestroyBuffer, doorMakeBuffer } from "../gpu/d
 import {
 	applyComputeUniformsOf, computeDispatch, computeDispatchIndirect,
 } from "../gpu/doorCompute.ms";
+import { BufferId, NO_BUFFER } from "../gpu/handles";
 
 export const PLANES: int32 = 6;
 
@@ -91,8 +92,8 @@ shaderCompute(simCullProgram, simCullCs, [64, 1, 1]);
 
 // The slots a draw reads and the counter that says how many.
 export struct Listed {
-	slots: uint32;
-	counters: uint32;
+	slots: BufferId;
+	counters: BufferId;
 	counter: int32;
 }
 
@@ -111,16 +112,18 @@ export function everything(): Seen {
 }
 
 export struct CullList {
-	slots: uint32;
-	seen: uint32;
+	slots: BufferId;
+	seen: BufferId;
 	capacity: int32;
 }
 
-export function none(this typeof CullList): CullList { return { slots: 0, seen: 0, capacity: 0 }; }
+export function none(this typeof CullList): CullList {
+	return { slots: NO_BUFFER, seen: NO_BUFFER, capacity: 0 };
+}
 
 export function destroy(this ref list: CullList): void {
-	if (list.slots != 0) { doorDestroyBuffer(list.slots); }
-	if (list.seen != 0) { doorDestroyBuffer(list.seen); }
+	if (list.slots != NO_BUFFER) { doorDestroyBuffer(list.slots); }
+	if (list.seen != NO_BUFFER) { doorDestroyBuffer(list.seen); }
 	list = CullList.none();
 }
 

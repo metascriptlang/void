@@ -5,11 +5,12 @@ import {
 import { INITIAL_BUFFER_BYTES, INITIAL_INDEX_BYTES, growthTarget } from "../coverage";
 import { frame } from "./frame";
 import { fail } from "./command";
+import { BufferId, NO_BUFFER } from "../../gpu/handles";
 
 const MAX_RETIRED_BUFFERS: int32 = 8;
 
 class FrameBuffer {
-	id: uint32 = 0;
+	id: BufferId = NO_BUFFER;
 	bytes: int32 = 0;
 }
 
@@ -17,19 +18,19 @@ export const vertexFrame: FrameBuffer = new FrameBuffer();
 export const indexFrame: FrameBuffer = new FrameBuffer();
 let buffersMade: int32 = 0;
 let buffersFreed: int32 = 0;
-const retiredBuf: uint32[] = [];
-const closedBuf: uint32[] = [];
+const retiredBuf: BufferId[] = [];
+const closedBuf: BufferId[] = [];
 
 export function void2dVertexBufferBytes(): int32 { return vertexFrame.bytes; }
 
 export function void2dBuffersAlive(): int32 { return buffersMade - buffersFreed; }
 
-function destroyBuffers(buffers: uint32[]): void {
+function destroyBuffers(buffers: BufferId[]): void {
 	for (const buffer of buffers) { destroyBuffer(buffer); }
 	buffers.length = 0;
 }
 
-function destroyBuffer(buffer: uint32): void {
+function destroyBuffer(buffer: BufferId): void {
 	doorDestroyBuffer(buffer);
 	buffersFreed++;
 }
@@ -39,19 +40,19 @@ export function releaseRetiredBuffers(): void {
 	destroyBuffers(closedBuf);
 }
 
-export function retireBuffer(buffer: uint32): boolean {
+export function retireBuffer(buffer: BufferId): boolean {
 	if ((retiredBuf.length as int32) >= MAX_RETIRED_BUFFERS) { return false; }
 	retiredBuf.push(buffer);
 	return true;
 }
 
-export function closeBuffer(buffer: uint32): void {
+export function closeBuffer(buffer: BufferId): void {
 	if (frame.open) { closedBuf.push(buffer); } else { destroyBuffer(buffer); }
 }
 
 export function forgetBuffers(): void {
 	for (const buffer of [vertexFrame, indexFrame]) {
-		buffer.id = 0;
+		buffer.id = NO_BUFFER;
 		buffer.bytes = 0;
 	}
 	retiredBuf.length = 0;
@@ -60,16 +61,18 @@ export function forgetBuffers(): void {
 	buffersFreed = 0;
 }
 
-export function makeBuffer(usage: int32, bytes: int32, what: string): uint32 {
-	const id: uint32 = doorMakeBuffer(usage, [], bytes as int64);
-	if (id == 0) { fail(`void2d: the door made no ${bytes}-byte ${what} buffer`); }
+export function makeBuffer(usage: int32, bytes: int32, what: string): BufferId {
+	const id: BufferId = doorMakeBuffer(usage, [], bytes as int64);
+	if (id == NO_BUFFER) { fail(`void2d: the door made no ${bytes}-byte ${what} buffer`); }
 	buffersMade++;
 	return id;
 }
 
-export function makeStaticBuffer<T>(usage: int32, data: Readonly<Span<T>>, what: string): uint32 {
-	const id: uint32 = doorMakeBufferOf(usage, data);
-	if (id == 0) { fail(`void2d: the door made no ${what} buffer of ${data.length} elements`); }
+export function makeStaticBuffer<T>(usage: int32, data: Readonly<Span<T>>, what: string): BufferId {
+	const id: BufferId = doorMakeBufferOf(usage, data);
+	if (id == NO_BUFFER) {
+		fail(`void2d: the door made no ${what} buffer of ${data.length} elements`);
+	}
 	buffersMade++;
 	return id;
 }
@@ -88,7 +91,7 @@ function ensureFrame(
 ): boolean {
 	const want: int32 = growthTarget(buffer.bytes, bytes, initial);
 	if (want <= buffer.bytes) { return true; }
-	if (buffer.id != 0 && !retireBuffer(buffer.id)) {
+	if (buffer.id != NO_BUFFER && !retireBuffer(buffer.id)) {
 		console.error(
 			`void2d: more than ${MAX_RETIRED_BUFFERS} ${what}-buffer growths in one frame — ` +
 			"frame dropped",

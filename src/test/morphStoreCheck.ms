@@ -19,6 +19,7 @@ import {
 	pixelArtLitTexturedVs, pixelArtLitVs, pixelArtUnlitTexturedVs,
 } from "../void3d/pixelArt3d";
 import { Mat4x4f, Vec3f, Vec4f, length, mat4x4f, vec2f, vec3f, vec4f } from "../shader/std";
+import { NO_BUFFER } from "../gpu/handles";
 
 function wave(seed: int32): float32 { return Math.sin((seed as float64) * 1.7) as float32; }
 
@@ -195,10 +196,10 @@ when (voidDummy) {
 		let store: MorphStore = MorphStore.empty();
 		const data: MorphData = morphedStrip(30, 5, 900);
 		const run: StoredOffsets = stored(store, data);
-		assert uploadMorphs(store) == 150 * 48 && store.slabs[0].offsets.buffer != 0;
+		assert uploadMorphs(store) == 150 * 48 && store.slabs[0].offsets.buffer != NO_BUFFER;
 		freeOffsets(store, run);
 		commit();
-		assert uploadMorphs(store) == 0 && store.slabs[0].offsets.buffer == 0;
+		assert uploadMorphs(store) == 0 && store.slabs[0].offsets.buffer == NO_BUFFER;
 		assert store.slabs[0].offsets.values.length == 0;
 		assert stored(store, data).slab == 0 && uploadMorphs(store) == 150 * 48;
 	}

@@ -22,6 +22,7 @@ import { axisAligned, snapStroke } from "../snap";
 import { faded } from "./colours";
 import { segmentBox, emitRunBox, emitDecorations, emitHighlights } from "./marks";
 import { stop } from "../stop";
+import { ImageViewId, NO_VIEW } from "../../gpu/handles";
 
 export const deviceGrid: Transform2D = trs2d(0.0, 0.0, 0.0, 1.0, 1.0);
 
@@ -49,7 +50,7 @@ function glyphFlag(kind: PageKind): float32 {
 export function emitGlyph(
 	space: GlyphSpace,
 	blend: BlendMode,
-	view: uint32,
+	view: ImageViewId,
 	p: PlacedGlyph,
 	kind: PageKind,
 	fill: Color,
@@ -99,7 +100,7 @@ when (voidTextOutline) {
 		const ink: Color = text.outlineColor.faded(na);
 		let viewPage: GlyphPage = NO_GLYPH_PAGE;
 		let kind: PageKind = PageKind.Coverage;
-		let view: uint32 = 0;
+		let view: ImageViewId = NO_VIEW;
 		for (const p of text.placedOutline) {
 			if (p.w <= 0.0 || p.h <= 0.0) { continue; }
 			if (p.page != viewPage) {
@@ -242,7 +243,7 @@ export function emitLabel(s: Scene2D, i: int32, world: Transform2D, col: Color, 
 		let seenPage: GlyphPage = NO_GLYPH_PAGE;
 		let kind: PageKind = PageKind.Coverage;
 		let viewPage: GlyphPage = NO_GLYPH_PAGE;
-		let view: uint32 = 0;
+		let view: ImageViewId = NO_VIEW;
 		for (let li: int32 = 0; li < lineCount; li++) {
 			const line: PlacedLine = text.placedLines[li];
 			const kept: boolean = line.emitAt != NOT_EMITTED &&

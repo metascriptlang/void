@@ -23,6 +23,7 @@ import {
 	NO_RAMP_COLORS, NO_RAMP_STOPS, clipLanes, flag, gammaRatios, matrixAt, rampColorsAt,
 	rampStopsAt, runEffect, textParams, vec4At,
 } from "./uniforms";
+import { ImageViewId, NO_BUFFER } from "../../gpu/handles";
 
 when (voidProfiler) {
 	import { coverVertexRun } from "./covered";
@@ -51,14 +52,14 @@ function plainEffect(effects: Readonly<Span<float32>>, at: int32): boolean {
 }
 
 export function drawVertexRun(
-	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: uint32, data: RecordedFrame,
+	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
 ): void {
 	const count: int32 = field(cmd, CMD_VERTEX_COUNT);
 	if (count <= 0) { return; }
 	const program: int32 = commandProgram(PROGRAM_VERTEX, cmd, 0);
 	pipelineChanged(commandPipeline(cmd, program, pass));
 	const from: ReplaySources = replay.sources;
-	startBindings(from.vertex, from.vertexBase, 0, 0, from.index);
+	startBindings(from.vertex, from.vertexBase, NO_BUFFER, 0, from.index);
 	applyRunBindings(cmd, program, view, data.blocks);
 	ensureScissor(cmd, pass, data);
 	if (!drawsLikeLast(cmd, view, data.effects)) {
@@ -76,7 +77,7 @@ export function drawVertexRun(
 }
 
 function applyVertexParams(
-	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: uint32, premultiplied: boolean,
+	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: ImageViewId, premultiplied: boolean,
 	data: RecordedFrame,
 ): void {
 	const scale: float32 = deviceScaleOf(cmd, frame.dpiScale);

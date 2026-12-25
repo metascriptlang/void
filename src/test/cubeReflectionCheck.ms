@@ -24,6 +24,7 @@ import {
 import { SceneLights, sceneLights } from "./lightHelpers";
 import { plainLitBindings } from "./litBindings";
 import { none, same, white } from "./shaderValues";
+import { ImageViewId, NO_SAMPLER, NO_VIEW, SamplerId } from "../gpu/handles";
 
 const BASE: Vec4f = vec4f(0.8, 0.6, 0.9, 0.75);
 const POSITION: Vec3f = vec3f(0.5, 0.5, 0.5);
@@ -191,9 +192,11 @@ test "a material names its cube as the raw view and sampler of the last slots" {
 	let material: Material = Material.keyed(
 		ProgramKey.of(Program.Lit).withCubeMap(false), RenderState.defaults(), Phase.Opaque,
 	);
-	assert material.rawView(REFLECTION_VIEW_SLOT) == 0 && material.rawSampler(REFLECTION_SAMPLER_SLOT) == 0;
-	material.texture15 = 21;
-	material.sampler8 = 22;
-	assert material.rawView(REFLECTION_VIEW_SLOT) == 21 && material.rawSampler(REFLECTION_SAMPLER_SLOT) == 22;
-	assert material.rawView(5) == 0 && material.rawSampler(1) == 0;
+	assert material.rawView(REFLECTION_VIEW_SLOT) == NO_VIEW &&
+		material.rawSampler(REFLECTION_SAMPLER_SLOT) == NO_SAMPLER;
+	material.texture15 = 21 as ImageViewId;
+	material.sampler8 = 22 as SamplerId;
+	assert material.rawView(REFLECTION_VIEW_SLOT) == (21 as uint32) &&
+		material.rawSampler(REFLECTION_SAMPLER_SLOT) == (22 as uint32);
+	assert material.rawView(5) == NO_VIEW && material.rawSampler(1) == NO_SAMPLER;
 }

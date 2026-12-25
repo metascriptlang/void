@@ -86,6 +86,7 @@ export {
 	doorLiveShaders as liveShaders,
 	doorLiveViews as liveViews,
 } from "./doorGpu/resident";
+import { ImageId, ImageViewId, SamplerId } from "./handles";
 
 when (emcc && !voidDummy) {
 	export { doorMakeExternalImage as makeExternalImage } from "./doorGpu/uploadedImages";
@@ -100,52 +101,52 @@ export function layoutPerInstance(layout: int32, buffer: int32): boolean {
 
 export function makeTargetImage(
 	width: int32, height: int32, format: PixelFormat, levels: int32 = 1,
-): uint32 {
+): ImageId {
 	return doorMakeTargetImage(width, height, format as int32, levels);
 }
 
-export function makeCubeTargetImage(size: int32, levels: int32, format: PixelFormat): uint32 {
+export function makeCubeTargetImage(size: int32, levels: int32, format: PixelFormat): ImageId {
 	return doorMakeCubeTargetImage(size, levels, format as int32);
 }
 
-export function makeArrayTargetImage(size: int32, layers: int32, format: PixelFormat): uint32 {
+export function makeArrayTargetImage(size: int32, layers: int32, format: PixelFormat): ImageId {
 	return doorMakeArrayTargetImage(size, layers, format as int32);
 }
 
 export function makeArrayImage<T>(
 	width: int32, height: int32, layers: int32, format: PixelFormat, data: Readonly<Span<T>>,
-): uint32 {
+): ImageId {
 	return doorMakeArrayImage(width, height, layers, format as int32, data);
 }
 
 export function makeVolumeImage<T>(
 	width: int32, height: int32, depth: int32, format: PixelFormat, data: Readonly<Span<T>>,
-): uint32 {
+): ImageId {
 	return doorMakeVolumeImage(width, height, depth, format as int32, data);
 }
 
-export function makeDataImage(width: int32, height: int32, format: PixelFormat): uint32 {
+export function makeDataImage(width: int32, height: int32, format: PixelFormat): ImageId {
 	return doorMakeDataImage(width, height, format as int32);
 }
 
-export function updateDataFloats(image: uint32, data: Readonly<Span<float32>>): boolean {
+export function updateDataFloats(image: ImageId, data: Readonly<Span<float32>>): boolean {
 	return doorUpdateDataFloats(image, data) != 0;
 }
 
-export function updateDataWords(image: uint32, data: Readonly<Span<uint32>>): boolean {
+export function updateDataWords(image: ImageId, data: Readonly<Span<uint32>>): boolean {
 	return doorUpdateDataWords(image, data) != 0;
 }
 
-export function makeSampler(filter: FilterMode, wrap: Wrap): uint32 {
+export function makeSampler(filter: FilterMode, wrap: Wrap): SamplerId {
 	return doorMakeSampler(filter as int32, wrap as int32);
 }
 
-export function makeComparisonSampler(filter: FilterMode, wrap: Wrap): uint32 {
+export function makeComparisonSampler(filter: FilterMode, wrap: Wrap): SamplerId {
 	return doorMakeComparisonSampler(filter as int32, wrap as int32);
 }
 
-export function imageAlive(image: uint32): boolean { return doorImageAlive(image) != 0; }
-export function viewAlive(view: uint32): boolean { return doorViewAlive(view) != 0; }
+export function imageAlive(image: ImageId): boolean { return doorImageAlive(image) != 0; }
+export function viewAlive(view: ImageViewId): boolean { return doorViewAlive(view) != 0; }
 
 export function passState(): PassState { return doorPassState() as PassState; }
 

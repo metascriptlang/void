@@ -15,6 +15,7 @@ import {
 	setBackground,
 } from "../void3d/forwardRenderer";
 import { DrawContext, closeContext } from "../void3d/draw";
+import { ImageId, NO_IMAGE } from "../gpu/handles";
 
 const CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
 
@@ -77,7 +78,7 @@ test "a linear scaled copy blends neighbouring texels between their centres" {
 }
 
 function heldFrame(renderer: ForwardRenderer, width: int32, height: int32): void {
-	renderer.colorTarget.image = 1;
+	renderer.colorTarget.image = 1 as ImageId;
 	renderer.colorTarget.generation = contextGeneration();
 	renderer.colorTarget.width = width;
 	renderer.colorTarget.height = height;
@@ -111,7 +112,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		heldFrame(renderer, 64, 48);
 		renderer.core.kept = false;
 		assert !recompose(renderer, 64, 48);
-		renderer.colorTarget.image = 0;
+		renderer.colorTarget.image = NO_IMAGE;
 		closeForward(renderer);
 		closeContext(context);
 	}

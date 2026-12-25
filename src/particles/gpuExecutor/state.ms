@@ -4,6 +4,7 @@ import {
 } from "../../gpu/doorGpu.ms";
 import { BIRTH_ROWS, COUNTERS } from "./counters";
 import { ARGS_WORDS } from "./dispatchArgs";
+import { BufferId } from "../../gpu/handles";
 
 // Storage slots, the same in every kernel that binds them.
 const SLOT_COLUMNS: int32 = 0;
@@ -72,21 +73,37 @@ export function create(
 
 export function destroy(this sim: GpuSimState): void {
 	for (let i = 0; i < SLOTS; i++) {
-		if (sim.buffers[i] != 0) { doorDestroyBuffer(sim.buffers[i]); }
+		if (sim.buffers[i] != 0) { doorDestroyBuffer(sim.buffers[i] as BufferId); }
 	}
 }
 
 // The slots of the particles the last step left alive, COUNT_ALIVE of them.
-export function aliveList(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_ALIVE]; }
-export function columnsBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_COLUMNS]; }
-export function seedsBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_SEEDS]; }
-export function countersBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_COUNTERS]; }
-export function eventsBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_EVENTS]; }
-export function birthsBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_BIRTHS]; }
-export function birthSeedsBuffer(this sim: GpuSimState): uint32 {
-	return sim.buffers[SLOT_BIRTH_SEEDS];
+export function aliveList(this sim: GpuSimState): BufferId {
+	return sim.buffers[SLOT_ALIVE] as BufferId;
 }
-export function deadBuffer(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_DEAD]; }
+export function columnsBuffer(this sim: GpuSimState): BufferId {
+	return sim.buffers[SLOT_COLUMNS] as BufferId;
+}
+export function seedsBuffer(this sim: GpuSimState): BufferId {
+	return sim.buffers[SLOT_SEEDS] as BufferId;
+}
+export function countersBuffer(this sim: GpuSimState): BufferId {
+	return sim.buffers[SLOT_COUNTERS] as BufferId;
+}
+export function eventsBuffer(this sim: GpuSimState): BufferId {
+	return sim.buffers[SLOT_EVENTS] as BufferId;
+}
+export function birthsBuffer(this sim: GpuSimState): BufferId {
+	return sim.buffers[SLOT_BIRTHS] as BufferId;
+}
+export function birthSeedsBuffer(this sim: GpuSimState): BufferId {
+	return sim.buffers[SLOT_BIRTH_SEEDS] as BufferId;
+}
+export function deadBuffer(this sim: GpuSimState): BufferId {
+	return sim.buffers[SLOT_DEAD] as BufferId;
+}
 
 // Dispatch indirectly from ALIVE_ARGS_OFFSET or SORT_ARGS_OFFSET of it, in a later compute pass.
-export function aliveArgs(this sim: GpuSimState): uint32 { return sim.buffers[SLOT_ARGS]; }
+export function aliveArgs(this sim: GpuSimState): BufferId {
+	return sim.buffers[SLOT_ARGS] as BufferId;
+}

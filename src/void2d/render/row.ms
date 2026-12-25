@@ -25,6 +25,7 @@ import { SELECTION_RADIUS } from "./marks";
 import { emitLabel } from "./label";
 import { emitIcon } from "./mask";
 import { emitGraphics } from "./graphics";
+import { ImageViewId } from "../../gpu/handles";
 
 function emitStyledImage(
 	s: Scene2D,
@@ -60,7 +61,7 @@ function emitPlainImage(
 	instanced: boolean, tl: Vec2, sizeX: float32, sizeY: float32,
 ): boolean {
 	if (!instanced || s.imageStyleOf(i) != NO_IMAGE_STYLE) { return false; }
-	const view: uint32 = t.source.currentView();
+	const view: ImageViewId = t.source.currentView();
 	if (view == STALE_VIEW) { return false; }
 	drawSpriteAffine(
 		view, t.alphaPremultiplied, blend, world, tl.x, tl.y, sizeX, sizeY,

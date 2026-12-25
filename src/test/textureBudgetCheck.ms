@@ -2,6 +2,7 @@ import { Buffer } from "std/core/buffer";
 import { sleepAsync } from "std/core/promise";
 import { readKtx2 } from "../assets/ktx2";
 import { levelKtx2 } from "../../tests/harness/levelKtx2";
+import { NO_VIEW } from "../gpu/handles";
 
 const RED: uint16 = 0xF800;
 const GREEN: uint16 = 0x07E0;
@@ -48,7 +49,7 @@ when (voidDummy) {
 		let held: int64 = 0;
 		for (let i = 0; i < frames; i++) {
 			held = keepTexturesWithin(budget);
-			if (context.viewOf(seen) == 0) { unreachable; }
+			if (context.viewOf(seen) == NO_VIEW) { unreachable; }
 			commit();
 		}
 		return held;
@@ -85,7 +86,8 @@ when (voidDummy) {
 		const picture = imageTexture(flat);
 		assert picture.ok;
 		if (!picture.ok) { return; }
-		assert picture.value.texture.asView() != 0 && picture.value.texture.seen == KEPT_WHOLE;
+		assert picture.value.texture.asView() != NO_VIEW &&
+			picture.value.texture.seen == KEPT_WHOLE;
 		assert draw(context, seenId, 70, 0) == WHOLE * 2;
 		picture.value.release();
 		assert releaseTexture(context, seenId).ok;

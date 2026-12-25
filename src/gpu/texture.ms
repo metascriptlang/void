@@ -21,6 +21,7 @@ import { blockFormatOn } from "./doorGpu/deviceFormats";
 import { blockImageBytes, fullMipChain, mipSide } from "./doorGpu/textureBytes";
 import { longestTextureSide } from "./feature";
 import { stop } from "./stop";
+import { ImageId, ImageViewId, NO_IMAGE, NO_VIEW } from "./handles";
 
 export enum TextureError {
 	BadSize,
@@ -37,8 +38,8 @@ export interface Texture {
 	// light, where an 8-bit image's is sRGB-encoded.
 	format: PixelFormat;
 	linear: boolean;
-	image: uint32;
-	view: uint32;
+	image: ImageId;
+	view: ImageViewId;
 	generation: int32;
 	owned: boolean;
 	closed: boolean;
@@ -69,8 +70,8 @@ export function create(
 		height: height,
 		format: PixelFormat.Rgba8,
 		linear: false,
-		image: 0,
-		view: 0,
+		image: NO_IMAGE,
+		view: NO_VIEW,
 		generation: 0,
 		owned: true,
 		closed: false,
@@ -128,8 +129,7 @@ export function fromPixels(
 	keep: boolean,
 ): Result<Texture, TextureError> {
 	const texture: Texture = Texture.create(width, height, null);
-	const uploaded: Result<int32, TextureError> = texture.upload(pixels);
-	if (!uploaded.ok) { return Result.err(uploaded.error); }
+	try texture.upload(pixels);
 	if (keep) {
 		let kept: Vec<uint32> = new Array(pixels.length);
 		for (let i = 0; i < (pixels.length as int32); i++) { kept[i] = pixels[i]; }
@@ -140,8 +140,8 @@ export function fromPixels(
 
 export function adopt(
 	this typeof Texture,
-	image: uint32,
-	view: uint32,
+	image: ImageId,
+	view: ImageViewId,
 	width: int32,
 	height: int32,
 ): Texture {
@@ -171,14 +171,14 @@ function stopOnRefusedRealloc(texture: Texture, error: TextureError): never {
 }
 
 function holdsCurrent(this texture: Texture): boolean {
-	return texture.view != 0 && texture.generation == contextGeneration();
+	return texture.view != NO_VIEW && texture.generation == contextGeneration();
 }
 
 function forgetHandles(texture: Texture): void {
 	texture.format = PixelFormat.Rgba8;
 	texture.linear = false;
-	texture.image = 0;
-	texture.view = 0;
+	texture.image = NO_IMAGE;
+	texture.view = NO_VIEW;
 	texture.generation = 0;
 }
 
@@ -253,7 +253,7 @@ export function uploadMips(
 		return Result.err(TextureError.BadSize);
 	}
 	requireVacant(texture, "upload");
-	const image: uint32 = levels == 1
+	const image: ImageId = levels == 1
 		? makeImage(pixels, texture.width, texture.height)
 		: makeImageMips(pixels, texture.width, texture.height, levels);
 	return texture.viewMade(image);
@@ -305,10 +305,10 @@ export function uploadHalves(
 	return made;
 }
 
-function viewMade(this texture: Texture, image: uint32): Result<int32, TextureError> {
-	if (image == 0) { return Result.err(TextureError.ImageRefused); }
-	const view: uint32 = makeTextureView(image);
-	if (view == 0) {
+function viewMade(this texture: Texture, image: ImageId): Result<int32, TextureError> {
+	if (image == NO_IMAGE) { return Result.err(TextureError.ImageRefused); }
+	const view: ImageViewId = makeTextureView(image);
+	if (view == NO_VIEW) {
 		destroyImage(image);
 		return Result.err(TextureError.ViewRefused);
 	}
@@ -318,7 +318,9 @@ function viewMade(this texture: Texture, image: uint32): Result<int32, TextureEr
 	return Result.ok(0);
 }
 
-function baseMade(this texture: Texture, image: uint32, levels: int32): Result<int32, TextureError> {
+function baseMade(
+	this texture: Texture, image: ImageId, levels: int32,
+): Result<int32, TextureError> {
 	const made: Result<int32, TextureError> = texture.viewMade(image);
 	if (made.ok) { texture.levelsUndrawn = levels > 1; }
 	return made;
@@ -343,22 +345,22 @@ function stopOnLost(texture: Texture): never {
 		`is now ${contextGeneration()} and ${remedy} (isLost tells when)`);
 }
 
-export function currentView(this texture: Texture): uint32 {
+export function currentView(this texture: Texture): ImageViewId {
 	if (texture.closed) { stopOnClosed("asView"); }
-	if (!texture.holdsCurrent()) { return 0; }
+	if (!texture.holdsCurrent()) { return NO_VIEW; }
 	if (texture.owned && (!imageAlive(texture.image) || !viewAlive(texture.view))) {
 		stop("asView on a texture whose image or view was destroyed");
 	}
 	return texture.view;
 }
 
-export function asView(this texture: Texture): uint32 {
+export function asView(this texture: Texture): ImageViewId {
 	texture.seen = KEPT_WHOLE;
-	const current: uint32 = texture.currentView();
-	if (current != 0) { return current; }
+	const current: ImageViewId = texture.currentView();
+	if (current != NO_VIEW) { return current; }
 	const realloc = texture.realloc;
 	if (realloc === null) {
-		if (texture.view == 0) {
+		if (texture.view == NO_VIEW) {
 			stop(`asView on a ${texture.width}x${texture.height} texture with ` +
 				"no pixels uploaded and no realloc");
 		} else {
@@ -376,8 +378,8 @@ export function asView(this texture: Texture): uint32 {
 }
 
 export struct DetachedHandles {
-	image: uint32;
-	view: uint32;
+	image: ImageId;
+	view: ImageViewId;
 	generation: int32;
 }
 

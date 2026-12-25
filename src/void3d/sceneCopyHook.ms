@@ -3,11 +3,12 @@
 import { RenderTarget } from "../gpu/target";
 import { DrawContext } from "./draw";
 import { TextureId } from "./texture";
+import { BufferId } from "../gpu/handles";
 
 export interface SceneCopier {
 	// The texture the scene is copied into, null while no material of the context reads one.
 	texture: (context: DrawContext) => TextureId | null;
-	take: (context: DrawContext, scene: RenderTarget, triangle: uint32) => void;
+	take: (context: DrawContext, scene: RenderTarget, triangle: BufferId) => void;
 }
 
 let copier: SceneCopier | null = null;

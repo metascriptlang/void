@@ -23,6 +23,7 @@ import { cullRanges } from "../void3d/cullFanOut";
 import { added, litShape } from "./drawHelpers";
 import { perspective } from "./frustumHelpers";
 import { sameList } from "./passListHelpers";
+import { NO_BUFFER } from "../gpu/handles";
 when (voidDummy) {
 	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
 }
@@ -71,7 +72,7 @@ function agreed(scene: Scene3D, items: Vec<DrawItem>, frustum: Frustum3D): int32
 
 function boxContext(): DrawContext {
 	const context: DrawContext = DrawContext.withUniformCapacity(RENDERER_UNIFORM_LENGTH);
-	const mesh: MeshId = added(context, GpuMesh.fullscreen(0, 9));
+	const mesh: MeshId = added(context, GpuMesh.fullscreen(NO_BUFFER, 9));
 	context.meshData[mesh.index] = {
 		...context.meshData[mesh.index],
 		bounds: Bounds3D.fromValues(-0.3, -0.25, -0.1, 0.6, 0.5, 0.2),

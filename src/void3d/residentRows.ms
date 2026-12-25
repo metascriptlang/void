@@ -11,13 +11,14 @@ import { stop } from "./stop";
 import { MESH_INSTANCE_STRIDE } from "./draw";
 import { ItemCulls } from "./itemCull";
 import { SPARSE_UPLOAD_SHARE } from "./gpuWork";
+import { BufferId, NO_BUFFER } from "../gpu/handles";
 
 const ROW_BYTES: int64 = (MESH_INSTANCE_STRIDE as int64) * 4;
 const MIN_ROWS: int32 = 1024;
 
 // `ranges` is scratch: a first slot and a slot count per upload.
 export interface ResidentRows {
-	buffer: uint32;
+	buffer: BufferId;
 	capacity: int32;
 	generation: int32;
 	ranges: Vec<int32>;
@@ -25,14 +26,14 @@ export interface ResidentRows {
 }
 
 export function empty(this typeof ResidentRows): ResidentRows {
-	return { buffer: 0, capacity: 0, generation: 0, ranges: [], slots: [] };
+	return { buffer: NO_BUFFER, capacity: 0, generation: 0, ranges: [], slots: [] };
 }
 
 export function releaseResidentRows(resident: ResidentRows): void {
-	if (resident.buffer != 0 && resident.generation == contextGeneration()) {
+	if (resident.buffer != NO_BUFFER && resident.generation == contextGeneration()) {
 		destroyBuffer(resident.buffer);
 	}
-	resident.buffer = 0;
+	resident.buffer = NO_BUFFER;
 	resident.capacity = 0;
 }
 
@@ -76,14 +77,17 @@ export function uploadResidentRows(resident: ResidentRows, culls: ItemCulls): in
 	const sparse: boolean = takeRowRanges(culls, count, resident.ranges);
 	if (count == 0) { return 0; }
 	const generation: int32 = contextGeneration();
-	if (resident.buffer == 0 || resident.generation != generation || resident.capacity < count) {
-		if (resident.buffer != 0 && resident.generation == generation) {
+	if (resident.buffer == NO_BUFFER || resident.generation != generation ||
+		resident.capacity < count) {
+		if (resident.buffer != NO_BUFFER && resident.generation == generation) {
 			destroyBuffer(resident.buffer);
 		}
 		let capacity: int32 = Math.max(resident.capacity * 2, MIN_ROWS);
 		while (capacity < count) { capacity = capacity * 2; }
 		resident.buffer = doorMakeBuffer(DOOR_BUFFER_STORAGE, [], (capacity as int64) * ROW_BYTES);
-		if (resident.buffer == 0) { stop(`could not make a kept-rows buffer of ${capacity} rows`); }
+		if (resident.buffer == NO_BUFFER) {
+			stop(`could not make a kept-rows buffer of ${capacity} rows`);
+		}
 		resident.capacity = capacity;
 		resident.generation = generation;
 		return writeRows(resident, culls, 0, count);

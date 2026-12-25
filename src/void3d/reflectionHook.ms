@@ -5,6 +5,7 @@ import { DrawItem } from "./draw";
 import { ProgramError } from "./gpu3d";
 import { Renderer } from "./renderer";
 import { FrameColours } from "./screenEffect";
+import { BufferId, ImageViewId } from "../gpu/handles";
 
 export interface FrameReflections {
 	// Before anything of the frame changes: why an item cannot be drawn into the mirrors, or null.
@@ -15,8 +16,8 @@ export interface FrameReflections {
 		items: Readonly<Span<DrawItem>>,
 		frame: FrameColours,
 		depth: DepthAttachment,
-		depthView: uint32,
-		triangle: uint32,
+		depthView: ImageViewId,
+		triangle: BufferId,
 	) => void;
 	close: () => void;
 }

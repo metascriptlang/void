@@ -46,6 +46,7 @@ import { DOOR_MAX_COLOR_ATTACHMENTS } from "./slots";
 import { DOOR_STAT_PASSES, countStat, countedThisFrame } from "./stats";
 import { mipSide } from "./textureBytes";
 import { doorViewAlive, doorViewImage } from "./views";
+import { ImageViewId, NO_VIEW } from "../handles";
 
 export enum LoadAction {
 	Clear,
@@ -61,7 +62,7 @@ export enum StoreAction {
 }
 
 export struct ColorAttachment {
-	view: uint32;
+	view: ImageViewId;
 	format: PixelFormat;
 	load: LoadAction;
 	clear: Vec4;
@@ -69,7 +70,7 @@ export struct ColorAttachment {
 }
 
 export struct DepthAttachment {
-	view: uint32;
+	view: ImageViewId;
 	format: PixelFormat;
 	load: LoadAction;
 	store: StoreAction;
@@ -109,7 +110,7 @@ function startTargetPass(
 	let passWidth: int32 = 0;
 	let passHeight: int32 = 0;
 	for (const view of views) {
-		if (view == 0) { continue; }
+		if (view == NO_VIEW) { continue; }
 		const attachment: GPUTextureView = { id: view };
 		const level = attachment.baseMipLevel();
 		passWidth = mipSide(attachment.texture().width(), level);
@@ -182,11 +183,11 @@ export function doorBeginPass(
 	let descriptor = { label: name } as GPURenderPassDescriptor;
 	let views: uint32[PASS_VIEW_SLOTS] = [0, 0, 0, 0, 0];
 	for (let i = 0; i < count; i++) {
-		if (colors[i].view == 0) { continue; }
+		if (colors[i].view == NO_VIEW) { continue; }
 		views[i] = colors[i].view;
 		descriptor.colorAttachments[i] = colorAttachmentOf(colors[i], i);
 	}
-	if (depth.view != 0) {
+	if (depth.view != NO_VIEW) {
 		views[DOOR_MAX_COLOR_ATTACHMENTS] = depth.view;
 		descriptor.depthStencilAttachment = depthAttachmentOf(depth);
 	}
@@ -195,7 +196,7 @@ export function doorBeginPass(
 }
 
 export function doorBeginColorPass(
-	view: uint32,
+	view: ImageViewId,
 	red: float32,
 	green: float32,
 	blue: float32,

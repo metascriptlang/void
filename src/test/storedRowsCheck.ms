@@ -1,4 +1,5 @@
 import { StoredRows, storedRows, giveRun, hasRoom, takeRun } from "../void3d/storedRows";
+import { BufferId } from "../gpu/handles";
 
 test "freed rows are reused first-fit and merge with their neighbours" {
 	let rows: StoredRows<float32> = storedRows("test rows", 1, 4, 1024, 0.0 as float32);
@@ -29,7 +30,7 @@ when (voidDummy) {
 
 	function uploadedMatches(rows: StoredRows<float32>): boolean {
 		const bytes: int32 = rows.count * rows.width * 4;
-		const wanted: uint32 = doorMakeBufferOf(
+		const wanted: BufferId = doorMakeBufferOf(
 			DOOR_BUFFER_STORAGE, rows.values[0..rows.count * rows.width]);
 		let expected: Vec<uint8> = new Array(bytes);
 		let kept: Vec<uint8> = new Array(rows.capacity * rows.width * 4);

@@ -13,6 +13,7 @@ import { simBirthCs, simInitCs } from "./init";
 import { GpuStepPlan, PART_BIRTH, PART_INIT, endPart, firstPart, planStep } from "./plan";
 import { GpuSimState, SLOTS, SLOT_ARGS } from "./state";
 import { simUpdateCs } from "./update";
+import { BufferId, ImageViewId, SamplerId } from "../../gpu/handles";
 
 export const SIM_WORKGROUP: int32 = 64;
 
@@ -39,15 +40,15 @@ export struct GpuUpdate {
 	// -1 keeps simUpdateProgram, or simInitProgram.
 	program: int32;
 	init: int32;
-	patches: uint32;
+	patches: BufferId;
 	colliders: ColliderTable;
 	fields: FieldTable;
 	view: DepthRows;
-	vectorField: uint32;
-	distanceField: uint32;
-	sceneDepth: uint32;
-	repeats: uint32;
-	held: uint32;
+	vectorField: ImageViewId;
+	distanceField: ImageViewId;
+	sceneDepth: ImageViewId;
+	repeats: SamplerId;
+	held: SamplerId;
 }
 
 // `program` with a step's buffers and what the app placed around the system.
@@ -60,7 +61,7 @@ function bindPlaced(
 	bound[SLOT_VECTOR_FIELD + 1] = placed.distanceField;
 	bound[SLOT_VECTOR_FIELD + 2] = placed.sceneDepth;
 	bound[SLOT_PATCHES] = placed.patches;
-	const samplers: uint32[2] = [placed.repeats, placed.held];
+	const samplers: SamplerId[2] = [placed.repeats, placed.held];
 	const block: SimParams[1] = [params];
 	const fields: FieldTable[1] = [placed.fields];
 	const view: DepthRows[1] = [placed.view];
@@ -78,7 +79,7 @@ export function recordPart(
 ): void {
 	const init: int32 = part - PART_INIT;
 	const after: int32 = init - (plan.tables.length as int32);
-	const args: uint32 = plan.resources[SLOT_ARGS];
+	const args: BufferId = plan.resources[SLOT_ARGS] as BufferId;
 	if (init < 0) {
 		run(
 			part == PART_BIRTH ? simBirthProgram : simBirthArgsProgram, plan.params,

@@ -8,6 +8,7 @@ import { copyFile, mkdir, remove } from "std/fs";
 import { createObjectURL, fileCache, loadFile, releaseFile, revokeObjectURL } from "../loader/file";
 import { shrunk, within } from "../assets/shrink";
 import { settled } from "./loadHelpers";
+import { NO_IMAGE, NO_VIEW } from "../gpu/handles";
 
 const FIXTURE = "tests/fixtures/png/alpha2x2.png";
 // 16 by 4.
@@ -289,7 +290,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		assert flat.ok && deep.ok;
 		if (!flat.ok || !deep.ok) { return; }
 		const image = flat.value.texture.image;
-		assert image != 0 && liveImages() == before + 1 && !entry.hasContents();
+		assert image != NO_IMAGE && liveImages() == before + 1 && !entry.hasContents();
 		flat.value.release();
 		assert releaseTexture(context, deep.value).ok;
 		closeContext(context);
@@ -299,7 +300,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		const mounted = imageTexture(again);
 		assert again === entry && mounted.ok;
 		if (!mounted.ok) { return; }
-		assert mounted.value.texture.currentView() != 0 && mounted.value.texture.image == image;
+		assert mounted.value.texture.currentView() != NO_VIEW &&
+			mounted.value.texture.image == image;
 		mounted.value.release();
 		again.releaseImage();
 		imageCache().limitIdle(0);
@@ -318,7 +320,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		assert flat.value.texture.width == entry.width && entry.hasContents() && imagesArrived(context);
 		openAlone();
 		defer closeAlone();
-		assert flat.value.texture.asView() != 0 && flat.value.texture.width == entry.width;
+		assert flat.value.texture.asView() != NO_VIEW && flat.value.texture.width == entry.width;
 		takeArrivedImages(context);
 		assert context.textureReady(deep.value.index) && !entry.hasContents();
 		flat.value.release();
@@ -339,7 +341,8 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		assert flat.ok && entry.state == LoadState.Pending;
 		if (!flat.ok) { return; }
 		for (let i = 0; i < 2000 && flat.value.texture.width == 1; i++) { await sleepAsync(1); }
-		assert flat.value.texture.width == 2 && flat.value.texture.asView() != 0 && !entry.hasContents();
+		assert flat.value.texture.width == 2 && flat.value.texture.asView() != NO_VIEW &&
+			!entry.hasContents();
 		flat.value.release();
 		entry.releaseImage();
 	}
@@ -385,11 +388,11 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		closeTestDevice();
 		openTestDevice();
 		assert rebuildTextures(context) == 0 && !context.textureReady(deep.value.index);
-		assert flat.value.texture.asView() != 0 && flat.value.texture.width == 1;
+		assert flat.value.texture.asView() != NO_VIEW && flat.value.texture.width == 1;
 		await returned(lasting);
 		await returned(leaving);
 		takeArrivedImages(context);
-		assert context.textureReady(deep.value.index) && flat.value.texture.asView() != 0;
+		assert context.textureReady(deep.value.index) && flat.value.texture.asView() != NO_VIEW;
 		assert flat.value.texture.width == lasting.width && lasting.loadState() == LoadState.Ready;
 		assert leaving.loadState() == LoadState.Failed && leaving.error.includes("lost with the device");
 		assert !context.textureReady(gone.value.index) && context.awaitedImages.length == 0;
@@ -411,14 +414,14 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		if (!made.ok || !clear.ok) { return; }
 		const texture = made.value.texture;
 		const placeholder = texture.asView();
-		assert placeholder != 0 && texture.width == 1 && slow.holders == 2;
+		assert placeholder != NO_VIEW && texture.width == 1 && slow.holders == 2;
 		slow.arrives = LoadState.Ready;
 		broken.arrives = LoadState.Failed;
 		assert texture.asView() == placeholder;
 		assert settleLoads() == 0;
-		assert texture.currentView() == 0 && texture.width == 2 && texture.height == 1;
-		assert texture.asView() != 0;
-		assert clear.value.texture.width == 1 && clear.value.texture.asView() != 0;
+		assert texture.currentView() == NO_VIEW && texture.width == 2 && texture.height == 1;
+		assert texture.asView() != NO_VIEW;
+		assert clear.value.texture.width == 1 && clear.value.texture.asView() != NO_VIEW;
 		made.value.release();
 		clear.value.release();
 		assert slow.holders == 1 && broken.holders == 1;
@@ -468,7 +471,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		assert early.ok && late.ok && entry.width > 16;
 		if (!early.ok || !late.ok) { return; }
 		for (const made of [early.value, late.value]) {
-			assert made.texture.asView() != 0;
+			assert made.texture.asView() != NO_VIEW;
 			assert made.texture.width == entry.width && made.texture.height == entry.height;
 			made.release();
 		}
@@ -500,7 +503,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		assert early.ok && late.ok;
 		if (!early.ok || !late.ok) { return; }
 		for (const made of [early.value, late.value]) {
-			assert made.texture.asView() != 0 && made.texture.width == 16;
+			assert made.texture.asView() != NO_VIEW && made.texture.width == 16;
 			made.release();
 		}
 		const context: DrawContext = DrawContext.withUniformCapacity(0);
@@ -526,7 +529,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		assert !late.ok && late.error == ImageTextureError.TooLarge;
 		assert early.ok;
 		if (!early.ok) { return; }
-		assert early.value.texture.asView() != 0 && early.value.texture.width == 1;
+		assert early.value.texture.asView() != NO_VIEW && early.value.texture.width == 1;
 		early.value.release();
 		const context: DrawContext = DrawContext.withUniformCapacity(0);
 		const mapped = addImageTexture(context, entry, FilterMode.Linear, Wrap.Clamp);
@@ -563,7 +566,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		const made = imageTexture(entry);
 		assert made.ok;
 		if (!made.ok) { return; }
-		assert made.value.texture.currentView() != 0 && entry.holders == 2;
+		assert made.value.texture.currentView() != NO_VIEW && entry.holders == 2;
 		entry.releaseImage();
 		made.value.release();
 		assert entry.holders == 0;

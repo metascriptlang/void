@@ -176,6 +176,7 @@ import {
 	addGltfNodes,
 	closeGltfAssets,
 } from "../../../src/void3d/gltfScene";
+import { BufferId, NO_BUFFER } from "../../../src/gpu/handles";
 
 const DOCUMENT: string = "{\"asset\":{\"version\":\"2.0\"},\"scenes\":[{\"nodes\":[0]}],"
 	+ "\"nodes\":[{\"name\":\"only\"}],\"meshes\":[],\"accessors\":[],"
@@ -190,7 +191,7 @@ function cameraRequest(): Camera3D {
 }
 
 function meshOf(context: DrawContext): MeshId {
-	const added: Result<MeshId, MeshUploadError> = addMesh(context, GpuMesh.fullscreen(0, 3));
+	const added: Result<MeshId, MeshUploadError> = addMesh(context, GpuMesh.fullscreen(NO_BUFFER, 3));
 	if (!added.ok) { unreachable; }
 	return added.value;
 }
@@ -638,7 +639,9 @@ function meshColorMisuse(name: string): boolean {
 	if (!instanced && name != "coloured.setMeshInstances") { return false; }
 	const context: DrawContext = DrawContext.withUniformCapacity(0);
 	let scene: Scene3D = Scene3D.create(context);
-	const rows = addMesh(context, GpuMesh.streamMesh(8, 5, 1, VertexLayout.MeshInstances));
+	const rows = addMesh(
+		context, GpuMesh.streamMesh(8, 5 as BufferId, 1, VertexLayout.MeshInstances),
+	);
 	if (!rows.ok) { unreachable; }
 	const node: NodeId3D = meshNode(scene, scene.rootId(), meshOf(context), materialOf(context));
 	if (!instanced) { setMeshColor(scene, node, vec4(1.0, 0.0, 0.0, 1.0)); }

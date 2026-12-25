@@ -24,6 +24,7 @@ export {
 	CHAR_ADVANCE, LINE_ADVANCE, PANEL_PADDING, CHART_WIDTH, CHART_PLOT_HEIGHT, CHART_HEIGHT,
 	CHART_GRID, CHART_LEAST_NS, CellRect, OverlayLayout, chartTop, layoutOverlay,
 } from "./profilerOverlay/layout";
+import { NO_VIEW } from "../gpu/handles";
 
 export const PANEL_MARGIN: int32 = 6;
 export const PANEL_RADIUS: int32 = 8;
@@ -142,7 +143,7 @@ function recordLayout(layout: OverlayLayout, w: float32, h: float32, dpi: float3
 			rect.border = rect.fill;
 			rect.fill = rgba(0.0, 0.0, 0.0, 0.0);
 		}
-		drawUiInstance(0 as uint32, BlendMode.Alpha, rect);
+		drawUiInstance(NO_VIEW, BlendMode.Alpha, rect);
 	}
 }
 

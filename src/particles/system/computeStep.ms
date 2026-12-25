@@ -21,6 +21,7 @@ import { endOfStep, simStepOf } from "./gpuStep";
 import { requireVolumes } from "./placed";
 import { FrameSteps, ParticleSystem } from "./state";
 import { trailsMoved } from "./trails";
+import { NO_VIEW } from "../../gpu/handles";
 
 // What one step asks of the GPU, made without it: the runs advanceEmitter left and the system's
 // frame, so a caller holding its systems in an array takes no reference across the device.
@@ -56,7 +57,7 @@ function meetSurroundings(sys: Borrow<ParticleSystem>, at: int32): void {
 	requireVolumes(sys.asset, sys.vectorField, sys.distanceField);
 	const local: boolean = sys.asset.main.simulationSpace == SimulationSpace.Local;
 	const reads: boolean = readsDistanceField(sys.asset);
-	const seen: boolean = cpuSimGap(sys.asset) != "" && sys.sceneDepth.view != 0;
+	const seen: boolean = cpuSimGap(sys.asset) != "" && sys.sceneDepth.view != NO_VIEW;
 	const camera: DepthCamera = local
 		? seenFrom(sys.sceneDepth.camera, sys.world) : sys.sceneDepth.camera;
 	gather(
@@ -66,7 +67,7 @@ function meetSurroundings(sys: Borrow<ParticleSystem>, at: int32): void {
 			sdfRows(reads, sys.distanceField),
 		)),
 		seen ? depthRows(camera, sys.asset.collision.depthThickness) : noDepth(),
-		seen ? sys.sceneDepth.view : 0,
+		seen ? sys.sceneDepth.view : NO_VIEW,
 	);
 	const lost: boolean = targets[at].madeIn != contextGeneration();
 	if (lost || targets[at].interaction.patchesAt != sys.patchesAt) {
@@ -74,10 +75,11 @@ function meetSurroundings(sys: Borrow<ParticleSystem>, at: int32): void {
 		placePatches(met, sys.patches, sys.patchesAt, !lost);
 		targets[at].interaction = met;
 	}
-	if (sys.asset.vectorField.enabled && (lost || targets[at].interaction.vectorField.view == 0)) {
+	if (sys.asset.vectorField.enabled &&
+		(lost || targets[at].interaction.vectorField.view == NO_VIEW)) {
 		targets[at].interaction.vectorField = waitingVolume(sys.vectorField.texture);
 	}
-	if (reads && (lost || targets[at].interaction.distanceField.view == 0)) {
+	if (reads && (lost || targets[at].interaction.distanceField.view == NO_VIEW)) {
 		targets[at].interaction.distanceField = waitingVolume(sys.distanceField.texture);
 	}
 }

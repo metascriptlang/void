@@ -44,6 +44,7 @@ import { materialBlock } from "../harness/materialBlock";
 import { texelRow } from "../harness/texels";
 import { addSun } from "../harness/sun";
 import { voidRunConfigured } from "../harness/window";
+import { ImageId, ImageViewId, NO_IMAGE, NO_VIEW } from "../../src/gpu/handles";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -86,10 +87,10 @@ let control: boolean = false;
 let misuse: string = "";
 let litMaterial: MaterialId = { store: 0, index: 0, generation: 0 };
 let sampling: Vec<MaterialId> = [];
-let paintedImage: uint32 = 0;
-let lostImage: uint32 = 0;
-let lostAttachment: uint32 = 0;
-let lostView: uint32 = 0;
+let paintedImage: ImageId = NO_IMAGE;
+let lostImage: ImageId = NO_IMAGE;
+let lostAttachment: ImageViewId = NO_VIEW;
+let lostView: ImageViewId = NO_VIEW;
 let stage: int32 = 0;
 
 function fail(message: string): void {
@@ -340,7 +341,7 @@ function frame(): void {
 	}
 	if (stage == 1) {
 		checkOpenPassViews();
-		paintedImage = 0;
+		paintedImage = NO_IMAGE;
 	}
 	if (misuse.equals("feedback") && stage == 2) { sampleOwnScene(); }
 	if (stage == 3) { loseContext(); }

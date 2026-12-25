@@ -24,6 +24,7 @@ import { ToneMapPass, TONE_MAP_PASS_UNIFORM_LENGTH } from "../toneMap";
 import { Renderer, RendererError, RENDERER_UNIFORM_LENGTH, sceneDepthFormat } from "../renderer";
 import { SceneDepth } from "../../particles/sceneDepth";
 import { DepthCopy } from "../shadowCopy";
+import { BufferId } from "../../gpu/handles";
 
 export interface ForwardRenderer {
 	core: Renderer;
@@ -229,7 +230,7 @@ export function litColours(this renderer: ForwardRenderer): FrameColours {
 	return renderer.toneMap === null ? renderer.shown : renderer.hdr;
 }
 
-export function screenTriangle(renderer: ForwardRenderer): uint32 {
+export function screenTriangle(renderer: ForwardRenderer): BufferId {
 	const core: Renderer = renderer.core;
 	return core.context.meshes[core.screenMesh.index].vertexBuffer;
 }

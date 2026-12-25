@@ -19,6 +19,7 @@ import { encodedHalves } from "./hdrHalf";
 import { shrunkHalves } from "./shrink";
 import { LoadState, whenSettledWithoutFrame } from "../loader/load";
 import { ImageEntry, dropDrawnWith, holdImage, releaseImage } from "./imageLoad";
+import { NO_VIEW } from "../gpu/handles";
 
 when (hcr || voidLiveAssets) { import { whenReloaded } from "../loader/live"; }
 
@@ -275,7 +276,7 @@ export function textureOf(entry: ImageEntry, levels: ImageLevels): Result<Textur
 	}
 	const drawn = drawnImage(entry, levels);
 	const texture = drawn.texture;
-	if (texture.currentView() != 0) {
+	if (texture.currentView() != NO_VIEW) {
 		if (!drawn.clear) { return Result.ok(texture); }
 		if (!entry.hasContents()) { return Result.ok(null); }
 	}

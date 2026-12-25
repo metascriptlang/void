@@ -23,6 +23,7 @@ import { DrawContext, VertexStorage, requireOpen } from "./context";
 import { newMesh, freeMesh } from "./meshHolders";
 import { remakeStream, uploadKeptRows } from "./streams";
 import { doomBuffersOf } from "./doomed";
+import { BufferId, NO_BUFFER } from "../../gpu/handles";
 
 export function logicalElementCount(this context: DrawContext, index: int32): int32 {
 	if (context.meshData[index].vertexCount() == 0) {
@@ -60,7 +61,8 @@ export function addMesh(context: DrawContext, mesh: GpuMesh): Result<MeshId, Mes
 		return Result.err(MeshUploadError.Unrebuildable);
 	}
 	const buffers: boolean =
-		mesh.vertexBuffer != 0 || mesh.indexBuffer != 0 || mesh.instanceBuffer != 0;
+		mesh.vertexBuffer != NO_BUFFER || mesh.indexBuffer != NO_BUFFER ||
+		mesh.instanceBuffer != NO_BUFFER;
 	if (mesh.generation == 0 && buffers) { return Result.err(MeshUploadError.Unrebuildable); }
 	return Result.ok(newMesh(context, mesh, MeshData.empty()));
 }
@@ -84,11 +86,11 @@ function uploadMesh(context: DrawContext, index: int32): Result<void, MeshUpload
 		return emptied(context, index, MeshUploadError.EmptyMesh);
 	}
 	const dynamic: boolean = context.meshStorage[index] != VertexStorage.Immutable;
-	const vertexBuffer: uint32 = dynamic
+	const vertexBuffer: BufferId = dynamic
 		? makeStreamBuffer(context.meshData[index].vertices.length as int32)
 		: makeVertexBuffer(context.meshData[index].vertices);
 	if (dynamic) { context.meshStorage[index] = VertexStorage.Pending; }
-	let indexBuffer: uint32 = 0;
+	let indexBuffer: BufferId = NO_BUFFER;
 	if (context.meshData[index].isIndexed()) {
 		if (context.meshData[index].wideIndices !== null) {
 			indexBuffer = makeIndexBuffer32(context.meshData[index].wideIndices);
@@ -96,11 +98,11 @@ function uploadMesh(context: DrawContext, index: int32): Result<void, MeshUpload
 			indexBuffer = makeIndexBuffer(context.meshData[index].indices);
 		}
 	}
-	if (vertexBuffer == 0) {
-		if (indexBuffer != 0) { destroyBuffer(indexBuffer); }
+	if (vertexBuffer == NO_BUFFER) {
+		if (indexBuffer != NO_BUFFER) { destroyBuffer(indexBuffer); }
 		return emptied(context, index, MeshUploadError.VertexBufferRefused);
 	}
-	if (context.meshData[index].isIndexed() && indexBuffer == 0) {
+	if (context.meshData[index].isIndexed() && indexBuffer == NO_BUFFER) {
 		destroyBuffer(vertexBuffer);
 		return emptied(context, index, MeshUploadError.IndexBufferRefused);
 	}
@@ -149,7 +151,7 @@ function addUploaded(
 	storage: VertexStorage,
 ): Result<MeshId, MeshUploadError> {
 	if (!data.validIndexStorage()) { return Result.err(MeshUploadError.InvalidIndices); }
-	const id: MeshId = newMesh(context, data.meshFor(0, 0, 0), data);
+	const id: MeshId = newMesh(context, data.meshFor(NO_BUFFER, NO_BUFFER, 0), data);
 	context.meshStorage[id.index] = storage;
 	const uploaded: Result<void, MeshUploadError> = uploadMesh(context, id.index);
 	if (!uploaded.ok) {

@@ -8,6 +8,7 @@ import {
 } from "../textureMip";
 import { TextureData } from "../texture";
 import { DrawContext, SAMPLER_SETTINGS } from "./context";
+import { NO_SAMPLER, SamplerId } from "../../gpu/handles";
 
 export function samplerSlot(filter: FilterMode, wrap: Wrap): int32 {
 	const row: int32 = match (filter) {
@@ -32,33 +33,33 @@ function refreshSamplers(context: DrawContext): void {
 }
 
 function forgetSamplers(context: DrawContext): void {
-	for (let i = 0; i < SAMPLER_SETTINGS; i++) { context.samplers[i] = 0; }
+	for (let i = 0; i < SAMPLER_SETTINGS; i++) { context.samplers[i] = NO_SAMPLER; }
 	context.mipSamplers.shrink(0);
 }
 
 export function closeSamplers(context: DrawContext): void {
 	if (context.samplerGeneration == contextGeneration()) {
 		for (const sampler of context.samplers) {
-			if (sampler != 0) { destroySampler(sampler); }
+			if (sampler != NO_SAMPLER) { destroySampler(sampler); }
 		}
 		for (const entry of context.mipSamplers) { destroySampler(entry.id); }
 	}
 	forgetSamplers(context);
 }
 
-function samplerFor(context: DrawContext, filter: FilterMode, wrap: Wrap): uint32 {
+function samplerFor(context: DrawContext, filter: FilterMode, wrap: Wrap): SamplerId {
 	refreshSamplers(context);
 	const at: int32 = samplerSlot(filter, wrap);
-	if (context.samplers[at] == 0) { context.samplers[at] = makeSampler(filter, wrap); }
+	if (context.samplers[at] == NO_SAMPLER) { context.samplers[at] = makeSampler(filter, wrap); }
 	return context.samplers[at];
 }
 
-export function linearClampSampler(this context: DrawContext): uint32 {
+export function linearClampSampler(this context: DrawContext): SamplerId {
 	return samplerFor(context, FilterMode.Linear, Wrap.Clamp);
 }
 
 // Smooth within a level and never between two.
-export function levelSampler(this context: DrawContext): uint32 {
+export function levelSampler(this context: DrawContext): SamplerId {
 	return mipSamplerFor(context, {
 		minFilter: FilterMode.Linear, magFilter: FilterMode.Linear, mipFilter: TextureMipFilter.Nearest,
 		wrapU: Wrap.Clamp, wrapV: Wrap.Clamp, minLod: 0.0, maxLod: MAX_TEXTURE_MIP_LEVELS as float32,
@@ -67,17 +68,17 @@ export function levelSampler(this context: DrawContext): uint32 {
 }
 
 // One sampler per distinct sampling, shared as the six above are; 0 when the door refuses it.
-function mipSamplerFor(context: DrawContext, sampling: TextureSampler2D): uint32 {
+function mipSamplerFor(context: DrawContext, sampling: TextureSampler2D): SamplerId {
 	refreshSamplers(context);
 	for (const entry of context.mipSamplers) {
 		if (entry.sampling.sameSampling(sampling)) { return entry.id; }
 	}
 	const call: SamplerCall = sampling.doorCall();
-	const id: uint32 = makeSamplerEx(
+	const id: SamplerId = makeSamplerEx(
 		call.minFilter, call.magFilter, call.mipFilter, call.wrapU, call.wrapV,
 		call.minLod, call.maxLod, call.maxAnisotropy,
 	);
-	if (id != 0) { context.mipSamplers.push({ sampling: sampling, id: id }); }
+	if (id != NO_SAMPLER) { context.mipSamplers.push({ sampling: sampling, id: id }); }
 	return id;
 }
 
@@ -86,7 +87,7 @@ export function hasMips(this context: DrawContext, index: int32): boolean {
 		(context.textureMips[index].levels.length as int32) > 0;
 }
 
-export function samplerAt(context: DrawContext, index: int32): uint32 {
+export function samplerAt(context: DrawContext, index: int32): SamplerId {
 	if (context.hasMips(index)) {
 		return mipSamplerFor(context, context.textureMips[index].sampler);
 	}

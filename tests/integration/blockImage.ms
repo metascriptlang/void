@@ -12,6 +12,7 @@ import {
 	voidCaptureBackend, voidCaptureExit, voidCaptureGrab, voidCapturePixel,
 } from "../capture/capture.h";
 import { voidRunConfigured } from "../harness/window";
+import { BufferId, NO_BUFFER } from "../../src/gpu/handles";
 
 // KTX2 files loaded by URL and stretched over the screen, one a frame: a gradient whose red is
 // 16 a texel to the right and green 32 a texel down, so the middle of the screen is 120, 112, 128.
@@ -27,7 +28,7 @@ const FILES: { url: string; format: PixelFormat }[] = [
 const CUT = "cut.ktx2";
 let context: DrawContext | null = null;
 let copy: ScaledCopy | null = null;
-let triangle: uint32 = 0;
+let triangle: BufferId = NO_BUFFER;
 let entries: ImageEntry[] = [];
 let shown: ImageTexture[] = [];
 let cut: ImageEntry | null = null;

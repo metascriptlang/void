@@ -8,6 +8,7 @@ import {
 import { Bounds2D, Color, Transform2D } from "../types";
 import { BlendMode } from "../../gpu/state";
 import { useRun } from "./run";
+import { ImageViewId, NO_VIEW } from "../../gpu/handles";
 
 // One instanced sprite: the node's world affine, the origin its local bounds map to, and
 // its local size. The shader rebuilds the corners, so the walk stops writing six transformed
@@ -17,7 +18,7 @@ import { useRun } from "./run";
 // colorAdd, no colorKey - so a node with one stays on the vertex path. That is a decision the
 // caller makes, not a silent fallback: `spriteInstancingAvailable` is what render.ms asks.
 export function drawSpriteAffine(
-	view: uint32,
+	view: ImageViewId,
 	premultiplied: boolean,
 	blend: BlendMode,
 	world: Transform2D,
@@ -48,8 +49,8 @@ export function rewriteSprite(
 	);
 }
 
-export function beginSprites(view: uint32, premultiplied: boolean, blend: BlendMode): void {
-	useRun(Pipeline.Sprite, view == 0 ? void2dWhiteView() : view, premultiplied, blend);
+export function beginSprites(view: ImageViewId, premultiplied: boolean, blend: BlendMode): void {
+	useRun(Pipeline.Sprite, view == NO_VIEW ? void2dWhiteView() : view, premultiplied, blend);
 }
 
 export function appendSprite(
@@ -80,15 +81,15 @@ export function appendSprite(
 // which is what forces its BoundsTree (guardrail 1).
 //
 // The modes that leave a lane unused pass zeros; `instance.ms` says which lane means what.
-export function drawUiInstance(view: uint32, blend: BlendMode, inst: UiInstance): void {
-	useRun(Pipeline.Ui, view == 0 ? void2dWhiteView() : view, false, blend);
+export function drawUiInstance(view: ImageViewId, blend: BlendMode, inst: UiInstance): void {
+	useRun(Pipeline.Ui, view == NO_VIEW ? void2dWhiteView() : view, false, blend);
 	pushUiInstance(inst, originXOffset(), originYOffset());
 }
 
 export function drawUiInstancePart(
-	view: uint32, blend: BlendMode, inst: UiInstance, part: Bounds2D,
+	view: ImageViewId, blend: BlendMode, inst: UiInstance, part: Bounds2D,
 ): void {
-	useRun(Pipeline.Ui, view == 0 ? void2dWhiteView() : view, false, blend);
+	useRun(Pipeline.Ui, view == NO_VIEW ? void2dWhiteView() : view, false, blend);
 	pushUiInstancePart(inst, part, originXOffset(), originYOffset());
 }
 
@@ -98,11 +99,11 @@ export function instancePartsAvailable(): boolean {
 	return ctx.clip.uMax <= ctx.clip.uMin;
 }
 
-export function useGlyphRun(view: uint32, blend: BlendMode): void {
-	useRun(Pipeline.Ui, view == 0 ? void2dWhiteView() : view, false, blend);
+export function useGlyphRun(view: ImageViewId, blend: BlendMode): void {
+	useRun(Pipeline.Ui, view == NO_VIEW ? void2dWhiteView() : view, false, blend);
 }
 
-export function glyphPageView(handle: GlyphPageHandle): uint32 {
+export function glyphPageView(handle: GlyphPageHandle): ImageViewId {
 	return void2dGlyphPageView(handle as int32);
 }
 

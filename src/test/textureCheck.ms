@@ -62,6 +62,7 @@ import {
 } from "../void3d/pixelArtRenderer";
 import { LowResView } from "../void3d/blit";
 import { added, addedOwner, loseTextureAt, litShape } from "./drawHelpers";
+import { ImageId, ImageViewId, NO_IMAGE, NO_SAMPLER, NO_VIEW, SamplerId } from "../gpu/handles";
 
 let FIRST_SLOT: TextureId = { store: 0, index: 0, generation: 1 };
 
@@ -166,10 +167,10 @@ test "a material naming a texture refuses a view or sampler at slot 0 too, and a
 	const context: DrawContext = DrawContext.withUniformCapacity(MATERIAL_UNIFORM_LENGTH);
 	const material: Material = { ...texturedLit(context), texture: firstSlotOf(context) };
 	const viewToo: Result<MaterialId, MaterialError> =
-		addMaterial(context, { ...material, texture0: 7 });
+		addMaterial(context, { ...material, texture0: 7 as ImageViewId });
 	assert materialError(viewToo) == MaterialError.TextureNamedTwice;
 	const samplerToo: Result<MaterialId, MaterialError> =
-		addMaterial(context, { ...material, sampler0: 7 });
+		addMaterial(context, { ...material, sampler0: 7 as SamplerId });
 	assert materialError(samplerToo) == MaterialError.TextureNamedTwice;
 	const stale: Result<MaterialId, MaterialError> = addMaterial(context, material);
 	assert materialError(stale) == MaterialError.StaleTexture;
@@ -197,7 +198,7 @@ test "the core takes a textured material with no texture, and refuses half a bin
 		beginFrame(core, bareItems, shortCamera, lights);
 	assert !unset.ok && unset.error == RendererError.CameraBlockLength;
 	const unsampled: Result<MaterialId, MaterialError> =
-		addMaterial(context, { ...texturedLit(context), texture0: 1 });
+		addMaterial(context, { ...texturedLit(context), texture0: 1 as ImageViewId });
 	assert unsampled.ok;
 	if (!unsampled.ok) { return; }
 	let unsampledItems: Vec<DrawItem> = [texturedItem(context, unsampled.value)];
@@ -205,7 +206,10 @@ test "the core takes a textured material with no texture, and refuses half a bin
 		beginFrame(core, unsampledItems, camera, lights);
 	assert !half.ok && half.error == RendererError.MaterialTexture;
 	const raw: Result<MaterialId, MaterialError> =
-		addMaterial(context, { ...texturedLit(context), texture0: 1, sampler0: 1 });
+		addMaterial(
+			context,
+			{ ...texturedLit(context), texture0: 1 as ImageViewId, sampler0: 1 as SamplerId },
+		);
 	assert raw.ok;
 	if (!raw.ok) { return; }
 	let rawItems: Vec<DrawItem> = [texturedItem(context, raw.value)];
@@ -238,7 +242,7 @@ test "the forward preset passes a replaced texture on by name" {
 	const refused: Result<int32, ForwardError> =
 		renderFrame(forward, items, camera, lights, 640, 480);
 	assert !refused.ok && refused.error == ForwardError.TextureReplaced;
-	assert forward.core.generation == 0 && forward.colorTarget.image == 0;
+	assert forward.core.generation == 0 && forward.colorTarget.image == NO_IMAGE;
 }
 
 test "a material names a texture only on a program that reads one at slot 0" {
@@ -348,7 +352,7 @@ function movingLit(context: DrawContext, key: ProgramKey): Material {
 	if (!writeUniforms(context, block.value, values).ok) { unreachable; }
 	return {
 		...Material.keyed(key, RenderState.defaults(), Phase.Opaque),
-		texture0: 1, sampler0: 1, uniforms: block.value,
+		texture0: 1 as ImageViewId, sampler0: 1 as SamplerId, uniforms: block.value,
 	};
 }
 
@@ -365,11 +369,11 @@ test "a back or noise texture is refused off its program, beside a raw view, or 
 		addMaterial(context, { ...movingLit(context, back), dissolveTexture: slot });
 	assert materialError(noNoise) == MaterialError.TextureNotSampled;
 	const twiceBack: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...movingLit(context, back), backTexture: slot, texture1: 3,
+		...movingLit(context, back), backTexture: slot, texture1: 3 as ImageViewId,
 	});
 	assert materialError(twiceBack) == MaterialError.TextureNamedTwice;
 	const twiceNoise: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...movingLit(context, dissolve), dissolveTexture: slot, sampler1: 3,
+		...movingLit(context, dissolve), dissolveTexture: slot, sampler1: 3 as SamplerId,
 	});
 	assert materialError(twiceNoise) == MaterialError.TextureNamedTwice;
 	const foreign: Result<MaterialId, MaterialError> =
@@ -399,7 +403,10 @@ test "the core takes a moving material with no back or noise texture, and refuse
 		let items: Vec<DrawItem> = [texturedItem(context, bare.value)];
 		const unset: Result<boolean, RendererError> = beginFrame(core, items, shortCamera, lights);
 		assert !unset.ok && unset.error == RendererError.CameraBlockLength;
-		const raw: Material = { ...movingLit(context, key), texture1: 2, texture2: 2, sampler1: 2 };
+		const raw: Material = {
+			...movingLit(context, key),
+			texture1: 2 as ImageViewId, texture2: 2 as ImageViewId, sampler1: 2 as SamplerId,
+		};
 		const bound: Result<MaterialId, MaterialError> = addMaterial(context, raw);
 		assert bound.ok;
 		if (!bound.ok) { return; }
@@ -432,7 +439,7 @@ test "an emissive or normal map is refused off its program, beside a raw view, o
 		addMaterial(context, { ...movingLit(context, emissive), normalTexture: slot });
 	assert materialError(noNormals) == MaterialError.TextureNotSampled;
 	const twice: Result<MaterialId, MaterialError> = addMaterial(context, {
-		...movingLit(context, emissive), emissiveTexture: slot, texture3: 3,
+		...movingLit(context, emissive), emissiveTexture: slot, texture3: 3 as ImageViewId,
 	});
 	assert materialError(twice) == MaterialError.TextureNamedTwice;
 	const foreign: Result<MaterialId, MaterialError> =
@@ -462,7 +469,7 @@ test "the core takes an emissive or normal-mapped material with no map" {
 	const unset: Result<boolean, RendererError> = beginFrame(core, items, shortCamera, lights);
 	assert !unset.ok && unset.error == RendererError.CameraBlockLength;
 	const raw: Result<MaterialId, MaterialError> =
-		addMaterial(context, { ...movingLit(context, emissive), texture3: 2 });
+		addMaterial(context, { ...movingLit(context, emissive), texture3: 2 as ImageViewId });
 	assert raw.ok;
 	if (!raw.ok) { return; }
 	let rawItems: Vec<DrawItem> = [texturedItem(context, raw.value)];
@@ -489,28 +496,30 @@ test "the core takes an emissive or normal-mapped material with no map" {
 
 test "a freed texture gives its handles to buryDoomed and closes its owner without destroying" {
 	const context: DrawContext = DrawContext.withUniformCapacity(0);
-	const owner: Texture = Texture.adopt(0, 77, 1, 1);
+	const owner: Texture = Texture.adopt(NO_IMAGE, 77 as ImageViewId, 1, 1);
 	const id: TextureId = addedOwner(context, owner);
 	assert context.liveTextures() == 1 && rebuildTextures(context) == 0;
 	assert releaseTexture(context, id).ok;
-	assert owner.isClosed() && owner.view == 0 && owner.generation == 0;
+	assert owner.isClosed() && owner.view == NO_VIEW && owner.generation == 0;
 	assert context.liveTextures() == 0 && context.doomedTextures.length == 1;
-	assert context.doomedTextures[0].view == 77 &&
+	assert context.doomedTextures[0].view == (77 as uint32) &&
 		context.doomedTextures[0].generation == contextGeneration();
 	assert buryDoomed(context, contextGeneration() + 1) == 0;
 	assert context.doomedTextures.length == 0;
 }
 
 test "detach leaves the texture closed and returns the handles of an adopted one" {
-	const owner: Texture = Texture.adopt(3, 9, 2, 2);
+	const owner: Texture = Texture.adopt(3 as ImageId, 9 as ImageViewId, 2, 2);
 	const handles: DetachedHandles = owner.detach();
-	assert handles.image == 3 && handles.view == 9 && handles.generation == contextGeneration();
-	assert owner.isClosed() && owner.view == 0 && owner.image == 0 && owner.generation == 0;
+	assert handles.image == (3 as uint32) && handles.view == (9 as uint32) &&
+		handles.generation == contextGeneration();
+	assert owner.isClosed() && owner.view == NO_VIEW && owner.image == NO_IMAGE &&
+		owner.generation == 0;
 }
 
 test "a freed texture's slot holds no owner, and its id is refused as stale" {
 	const context: DrawContext = DrawContext.withUniformCapacity(0);
-	const id: TextureId = addedOwner(context, Texture.adopt(0, 5, 1, 1));
+	const id: TextureId = addedOwner(context, Texture.adopt(NO_IMAGE, 5 as ImageViewId, 1, 1));
 	assert releaseTexture(context, id).ok;
 	assert buryDoomed(context, contextGeneration() + 1) == 0;
 	assert !context.hasTexture(id) && context.textures[id.index].texture === null;
@@ -520,7 +529,7 @@ test "a freed texture's slot holds no owner, and its id is refused as stale" {
 
 test "a texture whose image is of an older context is not ready until it is remade" {
 	const context: DrawContext = DrawContext.withUniformCapacity(0);
-	const id: TextureId = addedOwner(context, Texture.adopt(0, 77, 1, 1));
+	const id: TextureId = addedOwner(context, Texture.adopt(NO_IMAGE, 77 as ImageViewId, 1, 1));
 	assert context.textureReady(id.index);
 	loseTextureAt(context, id.index);
 	assert !context.textureReady(id.index);
@@ -571,10 +580,11 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		if (!map.ok) { unreachable; }
 		const key: ProgramKey = ProgramKey.of(Program.LitTextured).withEmissive();
 		drawOne(context, {
-			...movingLit(context, key), texture0: 0, sampler0: 0, emissiveTexture: map.value,
+			...movingLit(context, key), texture0: NO_VIEW, sampler0: NO_SAMPLER,
+			emissiveTexture: map.value,
 		}, false);
 		const bound: Vec<uint32> = context.bindings;
-		assert context.standIns.whiteView != 0;
+		assert context.standIns.whiteView != NO_VIEW;
 		assert bound[BINDING_VIEW] == context.standIns.whiteView;
 		assert bound[BINDING_VIEW + EMISSIVE_VIEW_SLOT] == context.viewOf(map.value);
 		assert bound[BINDING_SAMPLER] == context.samplerOf(map.value);
@@ -586,7 +596,9 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		defer closeTestDevice();
 		const context: DrawContext = DrawContext.withGrowingUniforms(FORWARD_UNIFORM_LENGTH);
 		const key: ProgramKey = ProgramKey.of(Program.LitTextured).withNormalMap();
-		drawOne(context, { ...movingLit(context, key), texture0: 0, sampler0: 0 }, true);
+		drawOne(
+			context, { ...movingLit(context, key), texture0: NO_VIEW, sampler0: NO_SAMPLER }, true,
+		);
 		const bound: Vec<uint32> = context.bindings;
 		assert bound[BINDING_VIEW + NORMAL_VIEW_SLOT] == context.standIns.flatNormalView;
 		assert bound[BINDING_VIEW] == context.standIns.whiteView;

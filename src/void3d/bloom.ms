@@ -30,6 +30,7 @@ import {
 } from "./screenFx";
 import { NO_CLEAR, finishScreenPass, screenRefusal } from "./screenPass";
 import { Renderer, RendererError } from "./renderer";
+import { NO_SAMPLER } from "../gpu/handles";
 
 // settings.rs BloomCompositeMode.
 export enum BloomCompositeMode {
@@ -194,7 +195,7 @@ export function reserve(this typeof BloomPass, context: DrawContext): BloomPass 
 		settings: null,
 		mips: [],
 		colors: new Array(1),
-		sampler: { filter: FilterMode.Linear, wrap: Wrap.Clamp, handle: 0, generation: 0 },
+		sampler: { filter: FilterMode.Linear, wrap: Wrap.Clamp, handle: NO_SAMPLER, generation: 0 },
 		firstBlock: firstBlock,
 		downBlock: downBlock,
 		upBlock: upBlock,

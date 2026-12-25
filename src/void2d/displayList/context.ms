@@ -9,6 +9,7 @@ import "../face";
 import { BreakReason, Pipeline } from "./kinds";
 import { EFFECT_FLOATS, SHADER_BLOCK_FLOATS, VERTEX_FLOATS, NO_EFFECT } from "./rowFields";
 import { Clip, NO_CLIP, MaskClip, PaintState, PaintIndex, ScopeRecord, NO_PAINT } from "./records";
+import { ImageViewId, NO_VIEW } from "../../gpu/handles";
 
 export const NO_WATCHED_ROW: int32 = -1;
 
@@ -85,7 +86,7 @@ export interface DrawContext2D {
 	runOpen: boolean;
 	curPipeline: Pipeline;
 	runReason: BreakReason;
-	curView: uint32;
+	curView: ImageViewId;
 	curBlend: BlendMode;
 	curSampler: int32;
 	sceneSmooth: boolean;
@@ -103,7 +104,7 @@ export interface DrawContext2D {
 	screenCursor: int32;
 	openingInstances: int32;
 	openingPass: int64;
-	savedView: Vec<uint32>;
+	savedView: Vec<ImageViewId>;
 	savedRun: Vec<float32>;
 	savedSize: Vec<float32>;
 	curMat: Mat4;
@@ -226,7 +227,7 @@ export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 		runOpen: false,
 		curPipeline: Pipeline.Vertex,
 		runReason: BreakReason.First,
-		curView: 0,
+		curView: NO_VIEW,
 		curBlend: BlendMode.Alpha,
 		curSampler: 0,
 		sceneSmooth: true,

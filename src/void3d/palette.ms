@@ -16,6 +16,7 @@ import {
 	contextGeneration,
 	passState,
 } from "../gpu/door";
+import { ImageId, ImageViewId, NO_IMAGE, NO_VIEW } from "../gpu/handles";
 
 export const DEFAULT_PALETTE_LEVELS: int32 = 16;
 // 32 * 32 = 1024 texels across, half of GLES3's minimum texture size limit.
@@ -35,8 +36,8 @@ export interface PaletteLut {
 	levels: int32;
 	// Texture byte order, as makeImage takes it: 0xAABBGGRR.
 	pixels: Vec<uint32>;
-	image: uint32;
-	texture: uint32;
+	image: ImageId;
+	texture: ImageViewId;
 	generation: int32;
 	// The pixels changed since the last upload.
 	dirty: boolean;
@@ -71,8 +72,8 @@ export function withLevels(
 	return Result.ok({
 		levels: levels,
 		pixels: pixels,
-		image: 0,
-		texture: 0,
+		image: NO_IMAGE,
+		texture: NO_VIEW,
 		generation: 0,
 		dirty: true,
 		closed: false,
@@ -170,8 +171,8 @@ export function fill(
 // per frame.
 export function upload(lut: PaletteLut): void {
 	if (lut.closed) { stopOnClosed("upload"); }
-	if (lut.image != 0 && lut.generation != contextGeneration()) { forgetGpu(lut); }
-	if (lut.image == 0) {
+	if (lut.image != NO_IMAGE && lut.generation != contextGeneration()) { forgetGpu(lut); }
+	if (lut.image == NO_IMAGE) {
 		lut.image = makeDynamicImage(lut.width(), lut.height());
 		lut.texture = makeTextureView(lut.image);
 		lut.generation = contextGeneration();
@@ -186,15 +187,15 @@ export function upload(lut: PaletteLut): void {
 // After a context loss: the handles are stale (and may name new objects), so they are dropped
 // without destroying anything; the next upload rebuilds the image from `pixels`.
 export function forgetGpu(lut: PaletteLut): void {
-	lut.image = 0;
-	lut.texture = 0;
+	lut.image = NO_IMAGE;
+	lut.texture = NO_VIEW;
 	lut.generation = 0;
 	lut.dirty = true;
 }
 
 export function releaseGpu(lut: PaletteLut): void {
 	if (lut.closed) { stopOnClosed("releaseGpu"); }
-	if (lut.image != 0 && lut.generation == contextGeneration()) {
+	if (lut.image != NO_IMAGE && lut.generation == contextGeneration()) {
 		destroyView(lut.texture);
 		destroyImage(lut.image);
 	}

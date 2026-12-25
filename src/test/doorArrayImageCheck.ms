@@ -5,6 +5,7 @@ import { shaderProgram } from "../shader/program";
 import { Texture2dArray, Vec2f, Vec4f, binding, builtin, sampleType, textureLoad, vec2i, vec4f } from "../shader/std";
 import { PixelFormat } from "../gpu/doorGpu.ms";
 import { programLayout } from "../gpu/door";
+import { NO_IMAGE, NO_VIEW } from "../gpu/handles";
 
 const WIDTH = 2;
 const HEIGHT = 2;
@@ -71,15 +72,15 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore)) {
 		openDoor();
 		const words = layerWords();
 		const image = makeArrayImage(WIDTH, HEIGHT, LAYERS, PixelFormat.Rgba8, words);
-		assert image != 0 && imageAlive(image);
-		assert makeTextureView(image) != 0;
+		assert image != NO_IMAGE && imageAlive(image);
+		assert makeTextureView(image) != NO_VIEW;
 		const oneLayer: Vec<uint32> = [texelWord(0, 0, 0), texelWord(1, 0, 0), texelWord(0, 1, 0), texelWord(1, 1, 0)];
-		assert makeArrayImage(WIDTH, HEIGHT, LAYERS, PixelFormat.Rgba8, oneLayer) == 0;
-		assert makeArrayImage(WIDTH, HEIGHT, 0, PixelFormat.Rgba8, words) == 0;
-		assert makeArrayImage(0, HEIGHT, LAYERS, PixelFormat.Rgba8, words) == 0;
-		assert makeArrayImage(WIDTH, HEIGHT, LAYERS, PixelFormat.Depth, words) == 0;
+		assert makeArrayImage(WIDTH, HEIGHT, LAYERS, PixelFormat.Rgba8, oneLayer) == NO_IMAGE;
+		assert makeArrayImage(WIDTH, HEIGHT, 0, PixelFormat.Rgba8, words) == NO_IMAGE;
+		assert makeArrayImage(0, HEIGHT, LAYERS, PixelFormat.Rgba8, words) == NO_IMAGE;
+		assert makeArrayImage(WIDTH, HEIGHT, LAYERS, PixelFormat.Depth, words) == NO_IMAGE;
 		const single = makeArrayImage(WIDTH, HEIGHT, 1, PixelFormat.Rgba8, oneLayer);
-		assert single != 0 && makeTextureView(single) != 0;
+		assert single != NO_IMAGE && makeTextureView(single) != NO_VIEW;
 		doorShutdown();
 	}
 

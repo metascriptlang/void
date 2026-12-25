@@ -22,6 +22,7 @@ import { AtlasError } from "./errors";
 import { addPage } from "./pages";
 import { TileBox, TileSpot, forget, inked, release } from "./tiles";
 import { stopIn } from "../stop";
+import { ImageId, NO_IMAGE } from "../../gpu/handles";
 
 // Gives a placed tile's slot back to its page with its texels zeroed, so a later tile there, or
 // one beside it sampling its 1 px gutter, reads no stale coverage.
@@ -62,8 +63,8 @@ function holdsLive(this atlas: GlyphAtlas, page: GlyphPage): boolean {
 // A page a replay read this frame takes no queue write until the frame's submit
 // (webgpu/validate.ms writeTextureRefusal), so a new tile goes elsewhere.
 function writable(this atlas: GlyphAtlas, page: int32): boolean {
-	const image: uint32 = void2dGlyphPageImage(atlas.pages[page].handle as int32);
-	return image == 0 || doorImageReadThisFrame(image) == 0;
+	const image: ImageId = void2dGlyphPageImage(atlas.pages[page].handle as int32);
+	return image == NO_IMAGE || doorImageReadThisFrame(image) == 0;
 }
 
 function placeOnPage(

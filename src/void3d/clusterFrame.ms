@@ -54,6 +54,7 @@ import {
 	SHADOW_CASTERS_MAX,
 	LIGHT_UNIFORM_LENGTH,
 } from "./gpu3d";
+import { ImageId, ImageViewId, NO_IMAGE, NO_SAMPLER, NO_VIEW, SamplerId } from "../gpu/handles";
 
 export enum ClusterFrameError {
 	RecordLength,
@@ -63,12 +64,12 @@ export enum ClusterFrameError {
 }
 
 struct DataImage {
-	image: uint32;
-	view: uint32;
+	image: ImageId;
+	view: ImageViewId;
 	height: int32;
 }
 
-const NO_IMAGE: DataImage = { image: 0, view: 0, height: 0 };
+const NO_DATA_IMAGE: DataImage = { image: NO_IMAGE, view: NO_VIEW, height: 0 };
 const NOT_KEPT: int32 = -1;
 
 // With no view the depth is 0, which the perspective slice would take the log of.
@@ -78,7 +79,7 @@ export interface ClusterFrame {
 	config: ClusterConfig;
 	recordImage: DataImage;
 	clusterImage: DataImage;
-	sampler: uint32;
+	sampler: SamplerId;
 	generation: int32;
 	writtenFrame: uint32;
 	farthestZ: float32 | null;
@@ -94,9 +95,9 @@ export interface ClusterFrame {
 export function create(this typeof ClusterFrame, config: ClusterConfig): ClusterFrame {
 	return {
 		config: config,
-		recordImage: NO_IMAGE,
-		clusterImage: NO_IMAGE,
-		sampler: 0,
+		recordImage: NO_DATA_IMAGE,
+		clusterImage: NO_DATA_IMAGE,
+		sampler: NO_SAMPLER,
 		generation: 0,
 		writtenFrame: 0,
 		farthestZ: null,
@@ -294,8 +295,8 @@ function stopOnRefusedImage(): void {
 }
 
 function release(this image: DataImage): void {
-	if (image.view != 0) { destroyView(image.view); }
-	if (image.image != 0) { destroyImage(image.image); }
+	if (image.view != NO_VIEW) { destroyView(image.view); }
+	if (image.image != NO_IMAGE) { destroyImage(image.image); }
 }
 
 // The image to hold `height` rows: kept when it is current, the same size and not yet written
@@ -308,12 +309,12 @@ function imageFor(
 	rewrite: boolean,
 ): DataImage {
 	const current: boolean = frame.generation == contextGeneration();
-	if (image.image != 0 && current && !rewrite && image.height == height) { return image; }
+	if (image.image != NO_IMAGE && current && !rewrite && image.height == height) { return image; }
 	if (current) { image.release(); }
-	const made: uint32 = makeDataImage(DATA_TEXTURE_WIDTH, height, format);
-	if (made == 0) { stopOnRefusedImage(); }
-	const view: uint32 = makeTextureView(made);
-	if (view == 0) { stopOnRefusedImage(); }
+	const made: ImageId = makeDataImage(DATA_TEXTURE_WIDTH, height, format);
+	if (made == NO_IMAGE) { stopOnRefusedImage(); }
+	const view: ImageViewId = makeTextureView(made);
+	if (view == NO_VIEW) { stopOnRefusedImage(); }
 	return { image: made, view: view, height: height };
 }
 
@@ -329,16 +330,16 @@ export function uploadFrame(
 	const rewrite: boolean = frame.writtenFrame == now;
 	fillRecordTexture(frame.recordStaging, lights, LIGHT_UNIFORM_LENGTH, frame.keptRecords);
 	fillClusterTexture(frame.clusterStaging, assignment);
-	if (frame.generation != contextGeneration()) { frame.sampler = 0; }
+	if (frame.generation != contextGeneration()) { frame.sampler = NO_SAMPLER; }
 	const recordRows: int32 = frame.recordStaging.height;
 	const clusterRows: int32 = frame.clusterStaging.height;
 	frame.recordImage =
 		imageFor(frame, frame.recordImage, recordRows, PixelFormat.Rgba32f, rewrite);
 	frame.clusterImage =
 		imageFor(frame, frame.clusterImage, clusterRows, PixelFormat.Rgba32ui, rewrite);
-	if (frame.sampler == 0) {
+	if (frame.sampler == NO_SAMPLER) {
 		frame.sampler = makeSampler(FilterMode.Nearest, Wrap.Clamp);
-		if (frame.sampler == 0) { stopOnRefusedImage(); }
+		if (frame.sampler == NO_SAMPLER) { stopOnRefusedImage(); }
 	}
 	frame.generation = contextGeneration();
 	if (!updateDataFloats(frame.recordImage.image, frame.recordStaging.floats) ||
@@ -349,9 +350,13 @@ export function uploadFrame(
 	return Result.ok(assignment.lightIndices.length as int32);
 }
 
-export function recordsView(this frame: ClusterFrame): uint32 { return frame.recordImage.view; }
-export function clustersView(this frame: ClusterFrame): uint32 { return frame.clusterImage.view; }
-export function clusterSampler(this frame: ClusterFrame): uint32 { return frame.sampler; }
+export function recordsView(this frame: ClusterFrame): ImageViewId {
+	return frame.recordImage.view;
+}
+export function clustersView(this frame: ClusterFrame): ImageViewId {
+	return frame.clusterImage.view;
+}
+export function clusterSampler(this frame: ClusterFrame): SamplerId { return frame.sampler; }
 
 function stopOnClosed(call: string): void {
 	stop(`${call} on a closed cluster frame`);
@@ -362,10 +367,10 @@ export function closeClusterFrame(frame: ClusterFrame): void {
 	if (frame.generation == contextGeneration()) {
 		frame.recordImage.release();
 		frame.clusterImage.release();
-		if (frame.sampler != 0) { destroySampler(frame.sampler); }
+		if (frame.sampler != NO_SAMPLER) { destroySampler(frame.sampler); }
 	}
-	frame.recordImage = NO_IMAGE;
-	frame.clusterImage = NO_IMAGE;
-	frame.sampler = 0;
+	frame.recordImage = NO_DATA_IMAGE;
+	frame.clusterImage = NO_DATA_IMAGE;
+	frame.sampler = NO_SAMPLER;
 	frame.closed = true;
 }

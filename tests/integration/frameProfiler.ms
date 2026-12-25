@@ -26,6 +26,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
 import { voidRunConfigured } from "../harness/window";
+import { NO_VIEW } from "../../src/gpu/handles";
 
 const FRAMES: int32 = 120;
 const WHITE: Color = rgba(1.0, 1.0, 1.0, 1.0);
@@ -41,7 +42,7 @@ function fail(message: string): void {
 }
 
 function card(x: float32): void {
-	drawUiInstance(0 as uint32, BlendMode.Alpha,
+	drawUiInstance(NO_VIEW, BlendMode.Alpha,
 		uiInstance(InstanceMode.Box, identity2d(), x, 0.0, 8.0, 8.0, WHITE));
 }
 
@@ -50,7 +51,7 @@ function recordTwoContexts(): void {
 	openBracket(120.0, 60.0, 1.0);
 	startContext();
 	for (let i: int32 = 0; i < 5; i++) { card(10.0 * (i as float32)); }
-	drawSpriteAffine(0 as uint32, false, BlendMode.Alpha, identity2d(),
+	drawSpriteAffine(NO_VIEW, false, BlendMode.Alpha, identity2d(),
 		0.0, 20.0, 8.0, 8.0, 0.0, 0.0, 1.0, 1.0, WHITE);
 	useContext(b);
 	openBracket(120.0, 60.0, 1.0);

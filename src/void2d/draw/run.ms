@@ -5,6 +5,7 @@ import {
 } from "../displayList";
 import { BlendMode } from "../../gpu/state";
 import { stop } from "../stop";
+import { ImageViewId } from "../../gpu/handles";
 
 // Close the open run as one Draw command. Called when the state changes, when a clip moves,
 // and at the end of the bracket — never in the middle of a primitive.
@@ -65,7 +66,7 @@ export function openRun(reason: BreakReason): void {
 }
 
 export function useRun(
-	pipeline: Pipeline, view: uint32, premultiplied: boolean, blend: BlendMode,
+	pipeline: Pipeline, view: ImageViewId, premultiplied: boolean, blend: BlendMode,
 ): void {
 	const ctx: DrawContext2D = currentContext();
 	const sampler: int32 = (ctx.curSampler % SOURCE_PREMULTIPLIED) +

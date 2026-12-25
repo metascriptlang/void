@@ -26,6 +26,7 @@ import {
 	stopOnClosed,
 	stopOnLostBlocks,
 } from "./state";
+import { NO_SAMPLER } from "../../gpu/handles";
 
 export enum ShadowError {
 	UniformPoolFull,
@@ -100,7 +101,9 @@ function buildMap(
 		staticClips: [],
 		staticRedraws: 0,
 		copy: DepthCopy.empty(),
-		sampler: { filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: 0, generation: 0 },
+		sampler: {
+			filter: FilterMode.Nearest, wrap: Wrap.Clamp, handle: NO_SAMPLER, generation: 0,
+		},
 		casters: PassList.forPhase(Phase.Opaque),
 		layerCasters: PassList.forPhase(Phase.Opaque),
 		cast: DepthPrograms.none(),

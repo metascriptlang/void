@@ -1,3 +1,5 @@
+import { ImageViewId } from "../gpu/handles";
+
 export const COMMAND_FLOATS: int32 = 53;
 
 // Field offsets inside one command record. Named, because `commands[base + 7]` in the
@@ -60,6 +62,6 @@ export const SCOPE_DEEP: int32 = 6;
 export const SCOPE_DEPTH: int32 = 7;
 export const NO_SCOPE: int32 = -1;
 
-export function commandViewOf(cmd: Readonly<Span<float32>>): uint32 {
-	return (cmd[CMD_VIEW] as uint32) | ((cmd[CMD_VIEW_HIGH] as uint32) << 16);
+export function commandViewOf(cmd: Readonly<Span<float32>>): ImageViewId {
+	return ((cmd[CMD_VIEW] as uint32) | ((cmd[CMD_VIEW_HIGH] as uint32) << 16)) as ImageViewId;
 }

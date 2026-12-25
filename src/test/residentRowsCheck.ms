@@ -6,6 +6,7 @@ import { DrawContext, DrawItem, MESH_INSTANCE_STRIDE } from "../void3d/draw";
 import { MeshData } from "../void3d/meshData";
 import { ItemCulls, writeItemCull } from "../void3d/itemCull";
 import { ResidentRows, uploadResidentRows } from "../void3d/residentRows";
+import { BufferId } from "../gpu/handles";
 
 when (voidDummy) {
 	import {
@@ -33,7 +34,7 @@ when (voidDummy) {
 		const count: int32 = culls.rows.length as int32;
 		let kept: Vec<uint8> = new Array(resident.capacity * ROW_BYTES);
 		if (doorReadBuffer(resident.buffer, kept) != 1) { return false; }
-		const reference: uint32 =
+		const reference: BufferId =
 			doorMakeBufferOf(DOOR_BUFFER_STORAGE, culls.worldRows[0..count * MESH_INSTANCE_STRIDE]);
 		let expected: Vec<uint8> = new Array(count * ROW_BYTES);
 		const read: int32 = doorReadBuffer(reference, expected);

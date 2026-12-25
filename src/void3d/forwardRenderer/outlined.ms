@@ -17,6 +17,7 @@ import {
 } from "./state";
 import { copySoftDepth, looksThrough, takeBehind, drawSkyPass } from "./scenePasses";
 import { drawTail } from "./tail";
+import { ImageViewId, NO_SAMPLER, NO_VIEW } from "../../gpu/handles";
 
 export function outlinePhases(
 	context: DrawContext,
@@ -47,7 +48,7 @@ export function drawOutlined(
 	height: int32,
 ): void {
 	const core: Renderer = renderer.core;
-	if (outline.linearSampler.handle == 0) { outline.adoptContext(); }
+	if (outline.linearSampler.handle == NO_SAMPLER) { outline.adoptContext(); }
 	const reversedDepth: boolean = core.reversedDepth;
 	outline.resize(width, height, renderer.outlineSettings.pixelWidth != 2.0, reversedDepth);
 	const toneMap: ToneMapPass | null = renderer.toneMap;
@@ -68,12 +69,12 @@ export function drawOutlined(
 	}
 	outline.splitOpaque(core, items);
 	beginPass(outline.sceneColors, outline.sceneDepth, "scene");
-	drawPhase(core, Phase.Opaque, items, opaqueLayout, 0, outline.together);
+	drawPhase(core, Phase.Opaque, items, opaqueLayout, NO_VIEW, outline.together);
 	endPass();
 	const apart: ListPart = outline.apart;
 	if (apart.order.length > 0) {
 		beginPass(outline.translucentColors, outline.translucentDepth, "scene without normals");
-		drawPhase(core, Phase.Opaque, items, layout, 0, apart);
+		drawPhase(core, Phase.Opaque, items, layout, NO_VIEW, apart);
 		endPass();
 		beginPass(outline.normalColors, outline.translucentDepth, "normals");
 		const normals: ApartNormals = outline.apartNormals;
@@ -82,7 +83,9 @@ export function drawOutlined(
 	}
 	if (core.phaseCount(Phase.Alpha) + core.phaseCount(Phase.Additive) > 0 ||
 		renderer.sky.shows()) {
-		const depthView: uint32 = core.softParticles ? copySoftDepth(renderer, outline.depth) : 0;
+		const depthView: ImageViewId = core.softParticles
+			? copySoftDepth(renderer, outline.depth)
+			: NO_VIEW;
 		beginPass(outline.translucentColors, outline.translucentDepth, "blended");
 		drawSkyPass(renderer, layout);
 		if (looksThrough(core, items)) {

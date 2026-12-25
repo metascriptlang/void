@@ -56,6 +56,7 @@ import { Renderer } from "./renderer";
 import { FrameColours, keptColors } from "./screenEffect";
 import { screenState } from "./screenFx";
 import { NO_CLEAR } from "./screenPass";
+import { BufferId, ImageViewId, NO_SAMPLER, NO_VIEW, SamplerId } from "../gpu/handles";
 
 shaderProgram(ssrDepthProgram, fullscreenVs, ssrDepthFs);
 shaderProgram(ssrNearestProgram, fullscreenVs, ssrNearestFs);
@@ -190,7 +191,7 @@ function drawLevel(
 	program: int32,
 	colors: Readonly<Span<ColorAttachment>>,
 	values: Readonly<Span<float32>>,
-	triangle: uint32,
+	triangle: BufferId,
 	state: RenderState,
 	name: string,
 ): void {
@@ -212,12 +213,12 @@ function drawLevel(
 	endPass();
 }
 
-function bind(pass: SsrPass, at: int32, view: uint32, sampler: uint32): void {
+function bind(pass: SsrPass, at: int32, view: ImageViewId, sampler: SamplerId): void {
 	pass.bindings[BINDING_VIEW + at] = view;
 	pass.bindings[BINDING_SAMPLER + at] = sampler;
 }
 
-function into(pass: SsrPass, view: uint32, format: PixelFormat): void {
+function into(pass: SsrPass, view: ImageViewId, format: PixelFormat): void {
 	pass.one[0] = {
 		view: view,
 		format: format,
@@ -229,17 +230,17 @@ function into(pass: SsrPass, view: uint32, format: PixelFormat): void {
 
 // The pyramid holds a depth that grows away from the eye, whichever way the scene's runs.
 function drawNearest(
-	pass: SsrPass, depthView: uint32, reversedDepth: boolean, triangle: uint32,
+	pass: SsrPass, depthView: ImageViewId, reversedDepth: boolean, triangle: BufferId,
 ): void {
 	pass.level[2] = reversedDepth ? 1.0 : 0.0;
 	pass.level[3] = reversedDepth ? -1.0 : 1.0;
 	const target: RenderTarget = pass.nearest;
-	const views: Vec<uint32> = pass.nearestLevels.views;
+	const views: Vec<ImageViewId> = pass.nearestLevels.views;
 	for (let level = 0; level < views.length; level++) {
 		const above: int32 = level > 0 ? level - 1 : 0;
 		pass.level[0] = mipSide(target.width, above) as float32;
 		pass.level[1] = mipSide(target.height, above) as float32;
-		bind(pass, 0, level > 0 ? views[above] : depthView, 0);
+		bind(pass, 0, level > 0 ? views[above] : depthView, NO_SAMPLER);
 		into(pass, views[level], target.format);
 		drawLevel(
 			pass,
@@ -253,9 +254,9 @@ function drawNearest(
 	}
 }
 
-function drawBlurs(pass: SsrPass, sampler: uint32, triangle: uint32): void {
+function drawBlurs(pass: SsrPass, sampler: SamplerId, triangle: BufferId): void {
 	const target: RenderTarget = pass.reflections;
-	const views: Vec<uint32> = pass.reflectionLevels.views;
+	const views: Vec<ImageViewId> = pass.reflectionLevels.views;
 	for (let level = 1; level < views.length; level++) {
 		pass.blur[0] = 1.0 / (mipSide(target.width, level - 1) as float32);
 		pass.blur[1] = 1.0 / (mipSide(target.height, level - 1) as float32);
@@ -284,8 +285,8 @@ export function draw(
 	items: Readonly<Span<DrawItem>>,
 	frame: FrameColours,
 	depth: DepthAttachment,
-	depthView: uint32,
-	triangle: uint32,
+	depthView: ImageViewId,
+	triangle: BufferId,
 ): void {
 	const context: DrawContext = core.context;
 	const view: CameraView | null = core.cameraView;
@@ -303,7 +304,7 @@ export function draw(
 	pass.reflections.resize(width, height);
 	pass.reflectionLevels.follow(pass.reflections);
 	pass.levels.resize(width, height);
-	const smooth: uint32 = context.linearClampSampler();
+	const smooth: SamplerId = context.linearClampSampler();
 	drawNearest(pass, depthView, depth.reversed, triangle);
 
 	writeSsrBlock(
@@ -314,8 +315,8 @@ export function draw(
 		pass.nearestLevels.views.length as int32,
 		pass.values,
 	);
-	bind(pass, 0, pass.nearest.asTexture(), 0);
-	bind(pass, 1, pass.surfaces.target.asTexture(), 0);
+	bind(pass, 0, pass.nearest.asTexture(), NO_SAMPLER);
+	bind(pass, 1, pass.surfaces.target.asTexture(), NO_SAMPLER);
 	bind(pass, 2, frame.at.asTexture(), smooth);
 	pass.traced[0] = pass.reflections.asColor(LoadAction.DontCare, NO_CLEAR);
 	pass.traced[1] = pass.levels.asColor(LoadAction.DontCare, NO_CLEAR);
@@ -328,14 +329,14 @@ export function draw(
 		screenState(),
 		"reflections",
 	);
-	bind(pass, 1, 0, 0);
-	bind(pass, 2, 0, 0);
+	bind(pass, 1, NO_VIEW, NO_SAMPLER);
+	bind(pass, 2, NO_VIEW, NO_SAMPLER);
 	drawBlurs(pass, smooth, triangle);
 
 	pass.level[0] = width as float32;
 	pass.level[1] = height as float32;
 	bind(pass, 0, pass.reflections.asTexture(), context.levelSampler());
-	bind(pass, 1, pass.levels.asTexture(), 0);
+	bind(pass, 1, pass.levels.asTexture(), NO_SAMPLER);
 	drawLevel(
 		pass,
 		ssrResolveProgram,
@@ -345,7 +346,7 @@ export function draw(
 		screenState().withBlendMode(BlendMode.AlphaAdd),
 		"reflections over the frame",
 	);
-	bind(pass, 1, 0, 0);
+	bind(pass, 1, NO_VIEW, NO_SAMPLER);
 }
 
 export function close(this pass: SsrPass): void {
@@ -400,8 +401,8 @@ export function setSsr(renderer: ForwardRenderer, settings: SsrSettings | null):
 			items: Readonly<Span<DrawItem>>,
 			frame: FrameColours,
 			depth: DepthAttachment,
-			depthView: uint32,
-			triangle: uint32,
+			depthView: ImageViewId,
+			triangle: BufferId,
 		): void => pass.draw(core, items, frame, depth, depthView, triangle),
 		close: (): void => pass.close(),
 	};

@@ -11,6 +11,7 @@ import {
 	TextureSamplerError,
 	SamplerCall,
 } from "../void3d/textureMip";
+import { NO_IMAGE, NO_VIEW } from "../gpu/handles";
 
 function trilinear(lastLod: float32): TextureSampler2D {
 	return {
@@ -91,7 +92,7 @@ test "an upload of the wrong pixel count for its chain is refused before any ima
 	assert !partial.ok && partial.error == TextureError.BadSize;
 	const none: Result<int32, TextureError> = texture.uploadMips(pixelsFor(21), 0);
 	assert !none.ok && none.error == TextureError.BadSize;
-	assert texture.view == 0 && texture.image == 0 && texture.generation == 0;
+	assert texture.view == NO_VIEW && texture.image == NO_IMAGE && texture.generation == 0;
 }
 
 test "a sampler reaches the door as enum ordinals, with a max lod of 0 written positive" {

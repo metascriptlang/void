@@ -15,6 +15,7 @@ import {
 	readsSlot,
 } from "./slots";
 import { countGroupMade } from "./stats";
+import { SamplerId } from "../handles";
 
 const BIND_GROUP_CACHE: int32 = 1024;
 
@@ -181,7 +182,7 @@ export function doorStorageGroup(
 	resources: Readonly<Span<uint32>>,
 	offsets: Readonly<Span<int64>>,
 	sizes: Readonly<Span<int64>>,
-	samplers: Readonly<Span<uint32>>,
+	samplers: Readonly<Span<SamplerId>>,
 ): GPUBindGroup {
 	let key: BindKey = { pipeline: pipeline.id, storage: buffers };
 	for (let i = 0; i < DOOR_VIEW_SLOTS; i++) {

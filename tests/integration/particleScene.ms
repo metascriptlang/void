@@ -41,6 +41,7 @@ import {
 } from "../capture/capture.h";
 import { depthAsAsked } from "../harness/reverseDepth";
 import { voidRunConfigured } from "../harness/window";
+import { BufferId } from "../../src/gpu/handles";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -482,7 +483,7 @@ when (webgl2 || webgpu) {
 
 	function words(buffer: uint32, count: int32): Vec<uint32> {
 		let bytes: Vec<uint8> = new Array(count * 4);
-		if (doorReadBuffer(buffer, bytes) != 1) { fail("a buffer readback failed"); }
+		if (doorReadBuffer(buffer as BufferId, bytes) != 1) { fail("a buffer readback failed"); }
 		let out: Vec<uint32> = [];
 		for (let i = 0; i < count; i++) {
 			out.push((bytes[i * 4] as uint32) | ((bytes[i * 4 + 1] as uint32) << 8) |

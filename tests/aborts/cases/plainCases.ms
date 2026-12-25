@@ -57,6 +57,7 @@ import { sqrt } from "../../../src/shader/std";
 import { svgMaskParse } from "../../../src/void2d/svgMask";
 import { shaperBegin, ShapeDirection } from "../../../src/void2d/shaper";
 import "../../../src/webgpu/device.ms";
+import { ImageId, ImageViewId, NO_VIEW } from "../../../src/gpu/handles";
 
 function run(name: string): void {
 	if (name == "addChildCycle") {
@@ -93,7 +94,7 @@ function run(name: string): void {
 		console.log("time ran backwards");
 	} else if (name == "blurOutsideTarget") {
 		begin2d(16.0, 16.0, 1.0);
-		blurPass(1, 1.0 / 16.0, 0.0);
+		blurPass(1 as ImageViewId, 1.0 / 16.0, 0.0);
 		console.log("a blur was recorded into the screen list");
 	} else if (name == "boxFillCellZero") {
 		const s: Scene2D = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
@@ -230,9 +231,9 @@ function run(name: string): void {
 			height: 16,
 			format: PixelFormat.Depth,
 			sampled: false,
-			image: 1,
-			attachment: 2,
-			texture: 0,
+			image: 1 as ImageId,
+			attachment: 2 as ImageViewId,
+			texture: NO_VIEW,
 			generation: contextGeneration(),
 			closed: false,
 		};
@@ -245,9 +246,9 @@ function run(name: string): void {
 			height: 16,
 			format: PixelFormat.Rgba8,
 			sampled: true,
-			image: 1,
-			attachment: 2,
-			texture: 3,
+			image: 1 as ImageId,
+			attachment: 2 as ImageViewId,
+			texture: 3 as ImageViewId,
 			generation: 7,
 			closed: false,
 		};
@@ -260,9 +261,9 @@ function run(name: string): void {
 			height: 16,
 			format: PixelFormat.Rgba8,
 			sampled: true,
-			image: 1,
-			attachment: 2,
-			texture: 3,
+			image: 1 as ImageId,
+			attachment: 2 as ImageViewId,
+			texture: 3 as ImageViewId,
 			generation: contextGeneration(),
 			closed: false,
 		};

@@ -75,6 +75,7 @@ import { plainLook } from "../harness/pixelArt";
 import { channelOf, rgbOf } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
 import { perspectiveView } from "../harness/views";
+import { NO_SAMPLER } from "../../src/gpu/handles";
 
 const FIXTURE: string = "tests/fixtures/gltf/texturedScene.glb";
 const WIDTH: int32 = 320;
@@ -387,7 +388,7 @@ function checkRemade(): void {
 	const remade: GpuTexture = context.textures[texture.index];
 	const remadeView: uint32 = textureViewAt(context, texture.index);
 	if (remadeView == viewBefore || remadeView == 0 || remade.sampler == samplerBefore ||
-		remade.sampler == 0 || remade.samplerGeneration != contextGeneration() ||
+		remade.sampler == NO_SAMPLER || remade.samplerGeneration != contextGeneration() ||
 		textureGenerationAt(context, texture.index) != contextGeneration()) {
 		fail(`the new context kept view ${remadeView} or sampler ${remade.sampler}`);
 	}

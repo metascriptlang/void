@@ -130,6 +130,7 @@ import { decodeAnimation } from "../../src/assets/image";
 import { loadImageFile } from "../../src/assets/imageFile";
 import { GifFrame, animatedGif } from "../../src/test/imageBytes";
 import { AnimationSheet, uploadAnimation, animation } from "../../src/void2d/animation";
+import { ImageId, NO_VIEW } from "../../src/gpu/handles";
 
 const DARK: Color = { r: 0.08, g: 0.09, b: 0.12, a: 1.0 };
 const LIGHT: Color = { r: 0.90, g: 0.91, b: 0.94, a: 1.0 };
@@ -143,7 +144,7 @@ function sheet(): Tile {
 		const loaded = loadImageFile("assets/test.png");
 		const w: int32 = loaded.width;
 		const h: int32 = loaded.height;
-		const image: uint32 = makeImage(loaded.pixels as Readonly<Span<uint32>>, w, h);
+		const image: ImageId = makeImage(loaded.pixels as Readonly<Span<uint32>>, w, h);
 		sheetTile = tile(Texture.adopt(image, makeView(image), w, h), w as float32, h as float32);
 		sheetLoaded = true;
 	}
@@ -2104,7 +2105,7 @@ function quadrantSource(): TextureSource {
 		console.log(`FAIL golden: a 4x4 texture was refused, ${made.error.toString()}`);
 		unreachable;
 	}
-	return { texture: made.value, target: null, madeView: 0 };
+	return { texture: made.value, target: null, madeView: NO_VIEW };
 }
 
 function shaderTextureScene(): Scene2D {

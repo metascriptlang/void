@@ -55,6 +55,9 @@ import {
 	endPrepared as endPixelArt,
 } from "../void3d/pixelArtRenderer";
 import { LowResView } from "../void3d/blit";
+import {
+	BufferId, ImageId, ImageViewId, NO_BUFFER, NO_IMAGE, NO_SAMPLER, NO_VIEW,
+} from "../gpu/handles";
 
 const BLACK: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
 
@@ -106,7 +109,7 @@ test "closing a forward preset gives back its copy and over materials and closes
 	assert forward.isClosed() && forward.core.isClosed();
 	assert context.liveMeshes() == 0 && context.liveMaterials() == 0;
 	assert !context.uniforms.holds(forward.core.cameraBlock);
-	assert forward.colorTarget.image == 0 && forward.sampler.handle == 0;
+	assert forward.colorTarget.image == NO_IMAGE && forward.sampler.handle == NO_SAMPLER;
 }
 
 test "a forward preset skips a core an alias already closed" {
@@ -158,17 +161,18 @@ test "a palette table made under an older GPU context forgets its image instead 
 	if (!made.ok) { return; }
 	const lut: PaletteLut = made.value;
 	const alias: PaletteLut = lut;
-	alias.image = 7;
-	alias.texture = 9;
+	alias.image = 7 as ImageId;
+	alias.texture = 9 as ImageViewId;
 	alias.generation = contextGeneration() + 1;
 	alias.dirty = false;
 	releaseGpu(lut);
-	assert alias.image == 0 && alias.texture == 0 && alias.generation == 0 && alias.dirty;
-	alias.image = 7;
-	alias.texture = 9;
+	assert alias.image == NO_IMAGE && alias.texture == NO_VIEW && alias.generation == 0 &&
+		alias.dirty;
+	alias.image = 7 as ImageId;
+	alias.texture = 9 as ImageViewId;
 	alias.generation = contextGeneration() + 1;
 	closePalette(alias);
-	assert lut.isClosed() && lut.image == 0 && lut.texture == 0;
+	assert lut.isClosed() && lut.image == NO_IMAGE && lut.texture == NO_VIEW;
 }
 
 test "a renderer made under an older GPU context forgets its screen buffer, destroying nothing" {
@@ -178,10 +182,10 @@ test "a renderer made under an older GPU context forgets its screen buffer, dest
 	if (!made.ok) { return; }
 	const core: Renderer = made.value;
 	const screen: int32 = core.screenMesh.index;
-	context.meshes[screen].vertexBuffer = 7;
+	context.meshes[screen].vertexBuffer = 7 as BufferId;
 	core.generation = contextGeneration() + 1;
 	closeRenderer(core);
-	assert core.isClosed() && context.meshes[screen].vertexBuffer == 0;
+	assert core.isClosed() && context.meshes[screen].vertexBuffer == NO_BUFFER;
 	assert context.liveMeshes() == 0;
 }
 
@@ -230,7 +234,8 @@ test "a pool counts the ranges it handed out and has not had back" {
 
 test "an emptied context closes with its pool and its pipeline cache, and answers false after" {
 	const context: DrawContext = DrawContext.withUniformCapacity(4);
-	const mesh: Result<MeshId, MeshUploadError> = addMesh(context, GpuMesh.fullscreen(0, 3));
+	const mesh: Result<MeshId, MeshUploadError> =
+		addMesh(context, GpuMesh.fullscreen(NO_BUFFER, 3));
 	const plain: Material = Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque);
 	const material: Result<MaterialId, MaterialError> = addMaterial(context, plain);
 	assert mesh.ok && material.ok;

@@ -6,6 +6,7 @@ import { Scene2D } from "./store";
 import { NodeRef, liveRow, markChanged } from "./nodeRef";
 import { SMOOTH_CLAMP_SAMPLER, samplerAt } from "./shader";
 import { stop } from "../stop";
+import { ImageViewId, NO_VIEW } from "../../gpu/handles";
 
 export function filterChain(this n: NodeRef): FilterChain {
 	return n.scene.filters[n.liveRow("filterChain")];
@@ -64,12 +65,12 @@ export function shaderFilter(
 	}
 	let copy: Vec<float32> = [];
 	for (let k: int32 = 0; k < floats; k++) { copy.push(block[k]); }
-	let views: Vec<uint32> = [];
+	let views: Vec<ImageViewId> = [];
 	let smoothing: Vec<int32> = [];
 	let next: int32 = 0;
 	for (let t: int32 = 0; t < count; t++) {
 		if (t == inputParam || t == sourceParam) {
-			views.push(0);
+			views.push(NO_VIEW);
 			smoothing.push(SMOOTH_CLAMP_SAMPLER);
 			continue;
 		}

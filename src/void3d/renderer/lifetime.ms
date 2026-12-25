@@ -32,6 +32,7 @@ import { ClusterFrame, closeClusterFrame } from "../clusterFrame";
 import { RendererError } from "./errors";
 import { ToneMode, Renderer, stopOnClosed } from "./state";
 import { closeStandIns } from "./standIns";
+import { BufferId, NO_BUFFER, NO_IMAGE, NO_SAMPLER, NO_VIEW } from "../../gpu/handles";
 
 // Floats of the uniform pool the core reserves: camera, lights, the frame block and the late one.
 export const RENDERER_UNIFORM_LENGTH: int32 =
@@ -66,7 +67,7 @@ export function createDrawing(
 		reserveOwned(context, FRAME_UNIFORM_SLOT, FRAME_UNIFORM_LENGTH);
 	const lateFrameBlock: UniformBlock =
 		reserveOwned(context, FRAME_UNIFORM_SLOT, FRAME_UNIFORM_LENGTH);
-	const screen: Result<MeshId, MeshUploadError> = addMesh(context, screenMesh(0));
+	const screen: Result<MeshId, MeshUploadError> = addMesh(context, screenMesh(NO_BUFFER));
 	if (!screen.ok) { unreachable; }
 	return Result.ok({
 		context: context,
@@ -100,7 +101,7 @@ export function createDrawing(
 		cameraPosition: null,
 		cameraView: null,
 		occluded: false,
-		occlusion: 0,
+		occlusion: NO_VIEW,
 		clusters: ClusterFrame.create(ClusterConfig.defaults()),
 		lightValues: new Array(LIGHT_UNIFORM_LENGTH),
 		cookie: NO_TEXTURE,
@@ -118,11 +119,11 @@ export function createDrawing(
 		reversedDepth: false,
 		cameraValues: new Array(VERTEX_UNIFORM_LENGTH),
 		environment: null,
-		blackCube: 0,
-		blackCubeView: 0,
-		blackCubeSampler: 0,
-		clearTexel: 0,
-		clearTexelView: 0,
+		blackCube: NO_IMAGE,
+		blackCubeView: NO_VIEW,
+		blackCubeSampler: NO_SAMPLER,
+		clearTexel: NO_IMAGE,
+		clearTexelView: NO_VIEW,
 		screenMesh: screen.value,
 		generation: 0,
 		adoptPending: false,
@@ -142,12 +143,14 @@ export function closeRenderer(renderer: Renderer): void {
 	const context: DrawContext = renderer.context;
 	if (!context.hasMesh(renderer.screenMesh)) { stopOnLostScreenMesh(context, renderer); }
 	const screen: int32 = renderer.screenMesh.index;
-	const buffer: uint32 = context.meshes[screen].vertexBuffer;
-	if (buffer != 0 && renderer.generation == contextGeneration()) { destroyBuffer(buffer); }
+	const buffer: BufferId = context.meshes[screen].vertexBuffer;
+	if (buffer != NO_BUFFER && renderer.generation == contextGeneration()) {
+		destroyBuffer(buffer);
+	}
 	closeStandIns(renderer);
 	closeClusterFrame(renderer.clusters);
 	releaseResidentRows(renderer.resident);
-	context.meshes[screen].vertexBuffer = 0;
+	context.meshes[screen].vertexBuffer = NO_BUFFER;
 	const released: Result<int32, HandleError> = releaseMesh(context, renderer.screenMesh);
 	if (!released.ok) { stopOnLostScreenMesh(context, renderer); }
 	const camera: Result<int32, UniformError> = disownRange(context.uniforms, renderer.cameraBlock);

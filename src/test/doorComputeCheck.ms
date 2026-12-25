@@ -8,6 +8,7 @@ import { AtomicI32, Vec3u, access, atomicStore, binding, builtin } from "../shad
 import { GPUComputePipeline, GPUShaderModuleDescriptor } from "../webgpu/types.ms";
 import { PassState, computeCallRefusal, openPassRefusal, renderCallRefusal } from "../gpu/doorGpu.ms";
 import { computeDescriptor } from "./computeDescriptor";
+import { BufferId, NO_IMAGE, SamplerId } from "../gpu/handles";
 
 when (voidDummy || (windows && !voidVulkan)) {
 	import {
@@ -201,7 +202,10 @@ when (voidDummy || (windows && !voidVulkan)) {
 
 	function readWords(buffer: uint32, count: int32): Vec<uint8> {
 		let out: Vec<uint8> = new Array(count * 4);
-		if (doorReadBuffer(buffer, out) != 1) { console.log(`readBuffer of ${buffer} failed`); unreachable; }
+		if (doorReadBuffer(buffer as BufferId, out) != 1) {
+			console.log(`readBuffer of ${buffer} failed`);
+			unreachable;
+		}
 		return out;
 	}
 
@@ -292,7 +296,7 @@ when (voidDummy || (windows && !voidVulkan)) {
 		const none: Vec<uint8> = [];
 		const cells = doorMakeBuffer(DOOR_BUFFER_STORAGE, none, 1024);
 		const result = doorMakeBuffer(DOOR_BUFFER_STORAGE, none, 256);
-		const noSamplers: Vec<uint32> = [];
+		const noSamplers: Vec<SamplerId> = [];
 		const resources: Vec<uint32> = [cells, result];
 		const atStart: Vec<int64> = [0, 0];
 		const atNext: Vec<int64> = [256, 0];
@@ -334,7 +338,7 @@ when (voidDummy || (windows && !voidVulkan)) {
 		beginComputePass();
 		endComputePass();
 		const halves: Vec<uint16> = [0, 0, 0, 0];
-		assert doorMakeHalfImage(halves, 1, 1) != 0;
+		assert doorMakeHalfImage(halves, 1, 1) != NO_IMAGE;
 		assert doorTakeLingeringComputePass().id == 0;
 		doorShutdown();
 	}
@@ -349,7 +353,7 @@ when (voidDummy || (windows && !voidVulkan)) {
 		const resources: Vec<uint32> = [source, result];
 		const offsets: Vec<int64> = [0, 256];
 		const sizes: Vec<int64> = [0, 32];
-		const noSamplers: Vec<uint32> = [];
+		const noSamplers: Vec<SamplerId> = [];
 		beginComputePass();
 		applyComputePipeline(computePipelineFor(base));
 		applyComputeResources(resources, offsets, sizes, noSamplers);

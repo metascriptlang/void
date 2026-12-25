@@ -17,6 +17,7 @@ import {
 	GpuTrails, SLOTS, SLOT_COLUMNS, SLOT_COUNTERS, SLOT_INSTANCES, SLOT_ORDER, SLOT_RECORD,
 	SLOT_SEEDS, isRibbon,
 } from "./state";
+import { BufferId, NO_BUFFER } from "../../gpu/handles";
 
 const TRAIL_WORKGROUP: int32 = 64;
 
@@ -78,8 +79,8 @@ function row(v: Vec3): Vec4f {
 // four words of their draw into `record`, or drawRecord() when it is 0, in a compute pass of its
 // own. `order` holds the live slots, youngest first, and is read by ribbons only.
 export function writeTrailsGpu(
-	trails: GpuTrails, sim: GpuSimState, view: TrailView, instances: uint32, order: uint32 = 0,
-	record: uint32 = 0,
+	trails: GpuTrails, sim: GpuSimState, view: TrailView, instances: BufferId,
+	order: BufferId = NO_BUFFER, record: BufferId = NO_BUFFER,
 ): void {
 	const placed = axisRows(view.world);
 	const same = axisRows(identity());
@@ -101,7 +102,7 @@ export function writeTrailsGpu(
 	let resources = bound(trails, sim);
 	resources[SLOT_INSTANCES] = instances;
 	resources[SLOT_ORDER] = order;
-	if (record != 0) { resources[SLOT_RECORD] = record; }
+	if (record != NO_BUFFER) { resources[SLOT_RECORD] = record; }
 	beginComputePass();
 	apply(trailBeginProgram, params, resources[0..SLOTS]);
 	computeDispatch(1, 1, 1);

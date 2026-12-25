@@ -36,6 +36,7 @@ import { accepted } from "../harness/accepted";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
 import { voidRunConfigured } from "../harness/window";
+import { NO_BUFFER } from "../../src/gpu/handles";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -279,17 +280,19 @@ function checkOutlinedFrame(view: CameraView): void {
 function reuploadSameContext(): void {
 	const generation: int32 = contextGeneration();
 	const old = context.meshes[mesh.index];
-	if (old.generation != generation || old.vertexBuffer == 0 || old.indexBuffer == 0) {
+	if (old.generation != generation || old.vertexBuffer == NO_BUFFER ||
+		old.indexBuffer == NO_BUFFER) {
 		fail("reupload started without current owned buffers");
 	}
 	context.doomed.push({ buffer: old.vertexBuffer, generation: generation });
 	context.doomed.push({ buffer: old.indexBuffer, generation: generation });
 	context.meshes[mesh.index] = {
-		...old, vertexBuffer: 0, indexBuffer: 0, generation: 0,
+		...old, vertexBuffer: NO_BUFFER, indexBuffer: NO_BUFFER, generation: 0,
 	};
 	if (rebuildMeshes(context) != 1) { fail("reupload did not rebuild exactly one mesh"); }
 	const rebuilt = context.meshes[mesh.index];
-	if (rebuilt.generation != generation || rebuilt.vertexBuffer == 0 || rebuilt.indexBuffer == 0 ||
+	if (rebuilt.generation != generation || rebuilt.vertexBuffer == NO_BUFFER ||
+		rebuilt.indexBuffer == NO_BUFFER ||
 		rebuilt.vertexBuffer == old.vertexBuffer || rebuilt.indexBuffer == old.indexBuffer) {
 		fail("reupload did not replace buffers in current generation");
 	}

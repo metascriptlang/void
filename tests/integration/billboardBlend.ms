@@ -33,6 +33,7 @@ import { nativeSettings, plainLook } from "../harness/pixelArt";
 import { flatView } from "../harness/views";
 import { capturedAt } from "../capture3d/viewPixels";
 import { voidRunConfigured } from "../harness/window";
+import { BufferId, ImageViewId } from "../../src/gpu/handles";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -76,7 +77,7 @@ function halves(premultiplied: boolean): uint32 {
 	return makeTextureView(makeImage(pixels, 2, 1));
 }
 
-function instanceBuffer(x: float32, y: float32): uint32 {
+function instanceBuffer(x: float32, y: float32): BufferId {
 	const tile: AtlasTile = { u: 0.0, v: 0.0, u2: 1.0, v2: 1.0 };
 	const instance: BillboardInstance = {
 		position: vec3(x, y, 0.0), width: SIDE, height: SIDE, anchor: ANCHOR_CENTER,
@@ -97,7 +98,7 @@ function billboard(
 	if (!writeUniforms(context, reserved.value, values).ok) { unreachable; }
 	const added: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.keyed(key, pass, phase),
-		texture0: texels,
+		texture0: texels as ImageViewId,
 		sampler0: Sampler.create(FilterMode.Nearest, Wrap.Clamp).asHandle(),
 		uniforms: reserved.value,
 	});

@@ -13,6 +13,7 @@ import { visualRows } from "../visual";
 import { ParticleSystem } from "./state";
 import { gpuTrails, targets } from "./computeTarget";
 import { recordWaiting } from "./computeTurns";
+import { BufferId, NO_BUFFER } from "../../gpu/handles";
 
 // The executor holding a GPU-target system's particles.
 export function gpuTargetOf(sys: ParticleSystem): GpuSimState {
@@ -98,7 +99,7 @@ export function writeGpuTargetTrails(
 	if (sys.gpuSim < 0 || targets[sys.gpuSim].trails < 0) { return; }
 	recordWaiting();
 	const trails = gpuTrails[targets[sys.gpuSim].trails];
-	let slots: uint32 = 0;
+	let slots: BufferId = NO_BUFFER;
 	if (trails.isRibbon()) {
 		const zero = vec3(0.0, 0.0, 0.0);
 		let order = targets[sys.gpuSim].order;

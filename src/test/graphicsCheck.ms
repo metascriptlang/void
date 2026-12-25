@@ -31,6 +31,7 @@ import { EDGE_FLOATS, EDGE_SHIFT, EDGE_LIMIT_BEFORE, EDGE_LIMIT_AFTER } from "..
 import {
 	approx, approxRel, drawnColumn, fakeTexture, meshHasVert, meshHasVertUV, meshTriArea,
 } from "./helpers";
+import { NO_VIEW } from "../gpu/handles";
 
 const QUARTER: float32 = 1.5707963;
 const FULL_TURN: float32 = 6.2831853;
@@ -366,7 +367,7 @@ test "fillRoundedRect clamps radius to half min side" {
 test "fillTexRect writes tile UVs and view" {
 	const t = tile(fakeTexture(7), 64.0, 64.0).sub(16.0, 16.0, 32.0, 32.0);
 	const g = body().fillTexRect(t, 0.0, 0.0, 32.0, 32.0, rgba(1.0, 1.0, 1.0, 1.0));
-	assert geometry(g).source.view() === 7;
+	assert geometry(g).source.view() === (7 as uint32);
 	assert (drawn(g).length as int32) === 48;
 	assert meshHasVertUV(drawn(g), 0.0, 0.0, 0.25, 0.25);
 	assert meshHasVertUV(drawn(g), 32.0, 32.0, 0.75, 0.75);
@@ -376,7 +377,7 @@ test "fillTexPolygon maps UVs from origin over tile size" {
 	const t = tile(fakeTexture(9), 64.0, 64.0);
 	const pts: Vec2[] = [vec2(0.0, 0.0), vec2(10.0, 0.0), vec2(10.0, 10.0), vec2(0.0, 10.0)];
 	const g = s.graphics().fillTexPolygon(t, pts, 0.0, 0.0, 10.0, 10.0, rgba(1.0, 1.0, 1.0, 1.0));
-	assert geometry(g).source.view() === 9;
+	assert geometry(g).source.view() === (9 as uint32);
 	assert meshHasVertUV(drawn(g), 0.0, 0.0, 0.0, 0.0);
 	assert meshHasVertUV(drawn(g), 10.0, 10.0, 1.0, 1.0);
 }
@@ -385,7 +386,7 @@ test "clear resets mesh and view" {
 	const g = s.graphics().fillRect(0.0, 0.0, 5.0, 5.0, rgba(1.0, 1.0, 1.0, 1.0));
 	g.clear();
 	assert (drawn(g).length as int32) === 0;
-	assert geometry(g).source.view() === 0;
+	assert geometry(g).source.view() === NO_VIEW;
 	assert geometry(g).stale;
 }
 

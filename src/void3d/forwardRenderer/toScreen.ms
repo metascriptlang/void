@@ -8,6 +8,7 @@ import { openScreen } from "../renderer";
 import { copyToScreen } from "../screenPass";
 import { drawSceneDepthCopy } from "../shadowCopy";
 import { ForwardRenderer, screenTriangle, stopOnClosed } from "./state";
+import { NO_VIEW } from "../../gpu/handles";
 
 // Copy preserves the final premultiplied RGBA, including an outlined transparent clear.
 export function drawToScreen(renderer: ForwardRenderer): void {
@@ -64,7 +65,7 @@ export function drawDepthToScreen(
 		stop("drawDepthToScreen outside a screen pass; open one with beginScreenPass");
 	}
 	const seen: SceneDepth = renderer.depthSeen();
-	if (seen.view == 0 || !screenHasDepth()) { return false; }
+	if (seen.view == NO_VIEW || !screenHasDepth()) { return false; }
 	drawSceneDepthCopy(renderer.softDepthCopy, seen.view, SWAPCHAIN_LAYOUT,
 		(seen.camera.width as float32) / (screenWidth as float32),
 		(seen.camera.height as float32) / (screenHeight as float32), seen.camera.reversed);

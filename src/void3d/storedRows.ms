@@ -6,6 +6,7 @@ import { DOOR_BUFFER_STORAGE, doorMakeBuffer, doorUpdateBufferRangeOf } from "..
 import { contextGeneration } from "../gpu/door";
 import { destroyBuffer } from "../gpu/draw";
 import { stop } from "./stop";
+import { BufferId, NO_BUFFER } from "../gpu/handles";
 
 export struct RowRun {
 	first: int32;
@@ -20,7 +21,7 @@ export struct StoredRows<T> {
 	values: Vec<T>;
 	count: int32;
 	free: Vec<RowRun>;
-	buffer: uint32;
+	buffer: BufferId;
 	capacity: int32;
 	generation: int32;
 	changedFrom: int32;
@@ -32,7 +33,7 @@ export function storedRows<T>(
 	name: string, width: int32, firstRows: int32, mostRows: int32, zero: T,
 ): StoredRows<T> {
 	return {
-		name, width, mostRows, zero, values: [], count: 0, free: [], buffer: 0,
+		name, width, mostRows, zero, values: [], count: 0, free: [], buffer: NO_BUFFER,
 		capacity: Math.min(firstRows, mostRows) as int32, generation: 0, changedFrom: 0, changedTo: 0,
 	};
 }
@@ -43,8 +44,10 @@ export function hasRoom<T>(this rows: Readonly<StoredRows<T>>, count: int32): bo
 }
 
 export function releaseBuffer<T>(this ref rows: StoredRows<T>): void {
-	if (rows.buffer != 0 && rows.generation == contextGeneration()) { destroyBuffer(rows.buffer); }
-	rows.buffer = 0;
+	if (rows.buffer != NO_BUFFER && rows.generation == contextGeneration()) {
+		destroyBuffer(rows.buffer);
+	}
+	rows.buffer = NO_BUFFER;
 }
 
 export function takeRun<T>(this ref rows: StoredRows<T>, count: int32): int32 {
@@ -111,13 +114,16 @@ export function markWritten<T>(this ref rows: StoredRows<T>, first: int32, count
 export function upload<T>(this ref rows: StoredRows<T>): int64 {
 	if (rows.count == 0) { return 0; }
 	const rowBytes: int64 = (rows.width as int64) * (sizeof(T) as int64);
-	if (rows.buffer == 0 || rows.generation != contextGeneration() || rows.capacity < rows.count) {
+	if (rows.buffer == NO_BUFFER || rows.generation != contextGeneration() ||
+		rows.capacity < rows.count) {
 		rows.releaseBuffer();
 		while (rows.capacity < rows.count) {
 			rows.capacity = rows.capacity > rows.mostRows / 2 ? rows.mostRows : rows.capacity * 2;
 		}
 		rows.buffer = doorMakeBuffer(DOOR_BUFFER_STORAGE, [], (rows.capacity as int64) * rowBytes);
-		if (rows.buffer == 0) { stopOnRows(rows.name, `no buffer of ${rows.capacity} rows was made`); }
+		if (rows.buffer == NO_BUFFER) {
+			stopOnRows(rows.name, `no buffer of ${rows.capacity} rows was made`);
+		}
 		rows.generation = contextGeneration();
 		rows.changedFrom = 0;
 		rows.changedTo = rows.count;

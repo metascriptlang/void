@@ -7,6 +7,7 @@ import { Vec2f, Vec4f, access, binding, builtin, vec4f } from "../shader/std";
 import { PassState, PixelFormat, renderCallRefusal } from "../gpu/doorGpu.ms";
 import { TargetLayout } from "../gpu/target";
 import { programLayout, storageSlotMask, textureSlotMask } from "../gpu/door";
+import { BufferId, ImageId, NO_BUFFER } from "../gpu/handles";
 
 const STORAGE_SLOT = 2;
 
@@ -132,8 +133,12 @@ when (voidDummy || (windows && !voidVulkan)) {
 
 	function secondTint(scene: Scene): Vec<DoorStorageBinding> {
 		let storage: Vec<DoorStorageBinding> = [];
-		for (let i = 0; i <= STORAGE_SLOT; i++) { storage.push({ buffer: 0, offset: 0, size: 0 }); }
-		storage[STORAGE_SLOT] = { buffer: scene.tints, offset: SECOND_TINT_BYTES, size: 16 };
+		for (let i = 0; i <= STORAGE_SLOT; i++) {
+			storage.push({ buffer: NO_BUFFER, offset: 0, size: 0 });
+		}
+		storage[STORAGE_SLOT] = {
+			buffer: scene.tints as BufferId, offset: SECOND_TINT_BYTES, size: 16,
+		};
 		return storage;
 	}
 
@@ -174,7 +179,7 @@ when (windows && !voidDummy && !voidVulkan) {
 	// The pixel of column `x` and row `y` as 0xAABBGGRR.
 	function pixelAt(image: uint32, x: int32, y: int32): uint32 {
 		let out: Vec<uint8> = new Array(SIZE * SIZE * 4);
-		if (doorReadTexture(image, 0, 0, SIZE, SIZE, out) != 1) {
+		if (doorReadTexture(image as ImageId, 0, 0, SIZE, SIZE, out) != 1) {
 			console.log("doorStorageCheck: readTexture refused the target");
 			unreachable;
 		}

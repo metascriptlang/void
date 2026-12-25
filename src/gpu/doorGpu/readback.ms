@@ -18,6 +18,7 @@ import { frameEncoder, submitCommands } from "./frame";
 import { texture2dSize } from "./images";
 import { stopOnOpenPass } from "./openPass";
 import { texelBytes } from "./textureBytes";
+import { BufferId, ImageId } from "../handles";
 
 const READBACK_ROW_ALIGNMENT = 256;
 
@@ -90,7 +91,7 @@ function readTexelRows(
 	takeRows(staging, height, rowBytes, bytesPerRow, out);
 }
 
-function liveTexture(call: string, image: uint32): GPUTexture {
+function liveTexture(call: string, image: ImageId): GPUTexture {
 	const texture: GPUTexture = { id: image };
 	if (!texture.isAlive()) { stop(`${call} of image ${image}, which is not alive`); }
 	return texture;
@@ -140,7 +141,7 @@ export struct TextureRead {
 // passes so far left it, without waiting for the GPU where the backend can. Bevy's readback works so
 // (bevy_render/src/gpu_readback.rs @451aa55b1): copy, map, and look again each frame.
 export function doorStartRead(
-	image: uint32, x: int32, y: int32, width: int32, height: int32,
+	image: ImageId, x: int32, y: int32, width: int32, height: int32,
 ): TextureRead {
 	const texture = liveTexture("startRead", image);
 	stopOnOpenPass("startRead");
@@ -181,7 +182,7 @@ export function doorFinishRead(read: TextureRead, out: Span<uint8>): ReadState {
 // (doorReadTexture swizzles to RGBA8 and takes only RGBA8 and BGRA8). 0 when `out` is not exactly
 // w * h * texelBytes(format) bytes.
 export function doorReadTextureTexels(
-	image: uint32, x: int32, y: int32, width: int32, height: int32, out: Span<uint8>,
+	image: ImageId, x: int32, y: int32, width: int32, height: int32, out: Span<uint8>,
 ): int32 {
 	const texture = liveTexture("readTextureTexels", image);
 	stopOnOpenPass("readTextureTexels");
@@ -197,7 +198,7 @@ export function doorReadTextureTexels(
 }
 
 export function doorReadTexture(
-	image: uint32,
+	image: ImageId,
 	x: int32,
 	y: int32,
 	width: int32,
@@ -209,7 +210,7 @@ export function doorReadTexture(
 
 // The bytes of a buffer that copies out (a storage buffer), all of them; 0 when `out` is not its
 // size. The copy rides the frame's encoder and submits it, so earlier passes have run.
-export function doorReadBuffer(id: uint32, out: Span<uint8>): int32 {
+export function doorReadBuffer(id: BufferId, out: Span<uint8>): int32 {
 	stopOnOpenPass("readBuffer");
 	const buffer: GPUBuffer = { id };
 	if (!buffer.isAlive()) { stop(`readBuffer of buffer ${id}, which is not alive`); }

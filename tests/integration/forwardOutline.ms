@@ -37,6 +37,7 @@ import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
 import { depthAsAsked } from "../harness/reverseDepth";
 import { voidRunConfigured } from "../harness/window";
+import { ImageViewId, NO_IMAGE } from "../../src/gpu/handles";
 
 const FACTOR: int32 = voidCaptureEnvInt("VOID_OUTLINE_FRAMEBUFFER_FACTOR", 1);
 // VOID_OUTLINE_STENCIL=1: the renderer draws into a DepthStencil scene depth, which the mask samples.
@@ -251,7 +252,7 @@ function movingProfile(view: CameraView, width: int32, height: int32): void {
 }
 
 function copyCapture(view: uint32): void {
-	context.materials[rawCopy.index].texture0 = view;
+	context.materials[rawCopy.index].texture0 = view as ImageViewId;
 	context.materials[rawCopy.index].sampler0 = renderer.sampler.asHandle();
 	closePrepare(renderer.core);
 	beginScreenPass(CLEAR);
@@ -573,7 +574,7 @@ function frame(): void {
 		fail("projection/recreate variant lost lines or leaked alpha into uncovered pixels");
 	}
 	if (stage == 27 && renderer.targetEpoch != 1) { fail("fresh issuer did not allocate anew"); }
-	if (stage == 2 && renderer.outline !== null && renderer.outline.width.image != 0) {
+	if (stage == 2 && renderer.outline !== null && renderer.outline.width.image != NO_IMAGE) {
 		fail("basewidth2 allocated extra width target");
 	}
 	if (stage == 28 || stage == 29) { creaseProfile(current,width,height); }

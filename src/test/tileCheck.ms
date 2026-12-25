@@ -3,7 +3,7 @@ import { approx, fakeTexture } from "./helpers";
 
 test "tile covers full texture" {
 	const t = tile(fakeTexture(3), 64.0, 32.0);
-	assert t.source.view() === 3;
+	assert t.source.view() === (3 as uint32);
 	assert approx(t.u0, 0.0);
 	assert approx(t.v0, 0.0);
 	assert approx(t.u1, 1.0);
@@ -31,7 +31,7 @@ test "center and setCenterRatio place the visual origin without changing UVs" {
 
 test "sub maps pixel rect to UVs" {
 	const s = tile(fakeTexture(3), 64.0, 64.0).sub(16.0, 16.0, 32.0, 32.0);
-	assert s.source.view() === 3;
+	assert s.source.view() === (3 as uint32);
 	assert approx(s.u0, 0.25);
 	assert approx(s.v0, 0.25);
 	assert approx(s.u1, 0.75);

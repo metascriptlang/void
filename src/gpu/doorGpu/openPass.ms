@@ -2,6 +2,7 @@ import { GPURenderPassEncoder, GPU_MAX_VERTEX_BUFFERS } from "../../webgpu/types
 import { DOOR_BINDING_LENGTH } from "../doorWords.ms";
 import { stop } from "../stop";
 import { DOOR_MAX_COLOR_ATTACHMENTS, DOOR_VIEW_SLOTS } from "./slots";
+import { BufferId, ImageViewId, NO_VIEW } from "../handles";
 
 export const PASS_VIEW_SLOTS: int32 = 5;
 
@@ -14,7 +15,7 @@ export enum PassState {
 
 // A storage buffer bound to a render program's slot, as WebGPU's GPUBufferBinding: `size` 0 is the
 // rest of the buffer past `offset`.
-export struct DoorStorageBinding { buffer: uint32; offset: int64; size: int64; }
+export struct DoorStorageBinding { buffer: BufferId; offset: int64; size: int64; }
 
 // What the open pass holds from the last applyBindings: a word equal to its slot here is bound
 // already. Anything that changes the pipeline or destroys a handle clears `valid`, so the next
@@ -129,8 +130,8 @@ export function forgetPass(): void {
 
 export function doorPassState(): int32 { return openPass as int32; }
 
-export function doorPassAttachesView(view: uint32): boolean {
-	if (view == 0 || openPass != PassState.Target) { return false; }
+export function doorPassAttachesView(view: ImageViewId): boolean {
+	if (view == NO_VIEW || openPass != PassState.Target) { return false; }
 	for (const attached of passViews) { if (attached == view) { return true; } }
 	return false;
 }

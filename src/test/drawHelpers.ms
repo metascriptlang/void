@@ -21,6 +21,7 @@ import {
 	addMesh,
 	addMaterial,
 } from "../void3d/draw";
+import { ImageViewId, NO_BUFFER, NO_VIEW, SamplerId } from "../gpu/handles";
 
 export { closeTestDevice, openTestDevice } from "./testDoor";
 
@@ -29,7 +30,7 @@ export { closeTestDevice, openTestDevice } from "./testDoor";
 export function contextOf(meshes: int32, materials: int32): DrawContext {
 	const context: DrawContext = DrawContext.withUniformCapacity(0);
 	for (let i = 0; i < meshes; i++) {
-		const _mesh: MeshId = added(context, GpuMesh.fullscreen(0, 3));
+		const _mesh: MeshId = added(context, GpuMesh.fullscreen(NO_BUFFER, 3));
 	}
 	for (let i = 0; i < materials; i++) {
 		const plain: Material = Material.plain(Program.Lit, RenderState.defaults(), Phase.Opaque);
@@ -40,7 +41,10 @@ export function contextOf(meshes: int32, materials: int32): DrawContext {
 
 // A Lit mesh with nothing to draw, marked the caller's so that addMesh takes it.
 export function litShape(): GpuMesh {
-	return { ...MeshData.empty().meshFor(0, 0, 0), generation: EXTERNAL_GENERATION };
+	return {
+		...MeshData.empty().meshFor(NO_BUFFER, NO_BUFFER, 0),
+		generation: EXTERNAL_GENERATION,
+	};
 }
 
 // A mesh addMesh takes: the caller's, or a stream.
@@ -83,9 +87,9 @@ export function writeTables(
 	}
 }
 
-export function textureViewAt(context: DrawContext, index: int32): uint32 {
+export function textureViewAt(context: DrawContext, index: int32): ImageViewId {
 	const owner: Texture | null = context.textures[index].texture;
-	return owner !== null ? owner.view : 0;
+	return owner !== null ? owner.view : NO_VIEW;
 }
 
 // What a lost context leaves of the texture at `index`: its image and its sampler of an older
@@ -107,7 +111,7 @@ export function addedOwner(context: DrawContext, owner: Texture): TextureId {
 	if (index != (context.textures.length as int32)) { unreachable; }
 	context.textures.push({
 		texture: owner,
-		sampler: 1,
+		sampler: 1 as SamplerId,
 		samplerGeneration: contextGeneration(),
 	});
 	context.textureData.push(TextureData.empty());

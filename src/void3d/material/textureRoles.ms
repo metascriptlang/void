@@ -11,6 +11,7 @@ import {
 } from "../gpu3d";
 import { TextureId } from "../texture";
 import { Material } from "../material";
+import { ImageViewId, NO_SAMPLER, NO_VIEW, SamplerId } from "../../gpu/handles";
 
 export function namesTexture(this material: Material): boolean {
 	return material.texture.isTexture();
@@ -50,8 +51,8 @@ export function samplerSlotOf(role: int32): int32 {
 // the context's stand-in (draw.ms standInViewOf).
 export function leavesUnset(this material: Material, role: int32): boolean {
 	const sampler: int32 = samplerSlotOf(role);
-	return !material.textureOf(role).isTexture() && material.rawView(viewSlotOf(role)) == 0 &&
-		(sampler < 0 || material.rawSampler(sampler) == 0);
+	return !material.textureOf(role).isTexture() && material.rawView(viewSlotOf(role)) == NO_VIEW &&
+		(sampler < 0 || material.rawSampler(sampler) == NO_SAMPLER);
 }
 
 // The roles whose texels are colour, so their alpha must match the program's (M27); the noise,
@@ -60,16 +61,16 @@ export function colorRole(role: int32): boolean {
 	return role != 2 && role < 4;
 }
 
-export function rawView(this material: Material, slot: int32): uint32 {
+export function rawView(this material: Material, slot: int32): ImageViewId {
 	if (slot == REFLECTION_VIEW_SLOT) { return material.texture15; }
 	if (slot == 5) { return material.texture5; }
-	if (slot > 3) { return 0; }
+	if (slot > 3) { return NO_VIEW; }
 	if (slot == 0) { return material.texture0; }
 	if (slot == 1) { return material.texture1; }
 	return slot == 2 ? material.texture2 : material.texture3;
 }
 
-export function rawSampler(this material: Material, slot: int32): uint32 {
+export function rawSampler(this material: Material, slot: int32): SamplerId {
 	if (slot == REFLECTION_SAMPLER_SLOT) { return material.sampler8; }
 	return slot == 0 ? material.sampler0 : material.sampler1;
 }

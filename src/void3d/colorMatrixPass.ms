@@ -26,6 +26,7 @@ import {
 } from "./screenFx";
 import { NO_CLEAR, finishScreenPass } from "./screenPass";
 import { Renderer } from "./renderer";
+import { NO_SAMPLER } from "../gpu/handles";
 
 export enum ColorMatrixError {
 	NonFinite,
@@ -171,7 +172,7 @@ export function reserve(
 		addScreenMaterial(context, Program.ColorMatrix, screenState(), block, call);
 	return {
 		settings: settings,
-		sampler: { filter: FilterMode.Linear, wrap: Wrap.Clamp, handle: 0, generation: 0 },
+		sampler: { filter: FilterMode.Linear, wrap: Wrap.Clamp, handle: NO_SAMPLER, generation: 0 },
 		block: block,
 		material: material,
 		values: new Array(COLOR_MATRIX_UNIFORM_LENGTH),

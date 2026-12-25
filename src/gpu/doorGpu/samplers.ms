@@ -8,6 +8,7 @@ import {
 import { FilterMode, Wrap } from "../state";
 import { device } from "./device";
 import { forgetApplied } from "./openPass";
+import { NO_SAMPLER, SamplerId } from "../handles";
 
 const FILTERS: GPUFilterMode[2] = ["nearest", "linear"];
 // TextureMipFilter None, Nearest, Linear: None is a nearest mip filter whose lod range the caller
@@ -15,7 +16,7 @@ const FILTERS: GPUFilterMode[2] = ["nearest", "linear"];
 const MIP_FILTERS: GPUMipmapFilterMode[3] = ["nearest", "nearest", "linear"];
 const WRAPS: GPUAddressMode[3] = ["clamp-to-edge", "repeat", "mirror-repeat"];
 
-export function doorMakeSampler(filter: int32, wrap: int32): uint32 {
+export function doorMakeSampler(filter: int32, wrap: int32): SamplerId {
 	const f = FILTERS[filter as FilterMode as int32];
 	const w = WRAPS[wrap as Wrap as int32];
 	return device.createSampler({
@@ -24,10 +25,10 @@ export function doorMakeSampler(filter: int32, wrap: int32): uint32 {
 		addressModeV: w,
 		magFilter: f,
 		minFilter: f,
-	}).id;
+	}).id as SamplerId;
 }
 
-export function doorMakeComparisonSampler(filter: int32, wrap: int32): uint32 {
+export function doorMakeComparisonSampler(filter: int32, wrap: int32): SamplerId {
 	const f = FILTERS[filter as FilterMode as int32];
 	const w = WRAPS[wrap as Wrap as int32];
 	return device.createSampler({
@@ -37,19 +38,21 @@ export function doorMakeComparisonSampler(filter: int32, wrap: int32): uint32 {
 		magFilter: f,
 		minFilter: f,
 		compare: "less-equal",
-	}).id;
+	}).id as SamplerId;
 }
 
 // Ordinals of FilterMode, TextureMipFilter and Wrap (void3d/textureMip.ms `doorCall`).
 export function doorMakeSamplerEx(
 	minFilter: int32, magFilter: int32, mipFilter: int32, wrapU: int32, wrapV: int32,
 	minLod: float32, maxLod: float32, maxAnisotropy: int32,
-): uint32 {
+): SamplerId {
 	if (minFilter < 0 || minFilter >= 2 || magFilter < 0 || magFilter >= 2 || mipFilter < 0 ||
-		mipFilter >= 3 || wrapU < 0 || wrapU >= 3 || wrapV < 0 || wrapV >= 3) { return 0; }
-	if (!(minLod >= 0.0) || !(maxLod > 0.0) || maxLod < minLod) { return 0; }
-	if (maxAnisotropy < 1 || maxAnisotropy > 16) { return 0; }
-	if (maxAnisotropy > 1 && (minFilter != 1 || magFilter != 1 || mipFilter != 2)) { return 0; }
+		mipFilter >= 3 || wrapU < 0 || wrapU >= 3 || wrapV < 0 || wrapV >= 3) { return NO_SAMPLER; }
+	if (!(minLod >= 0.0) || !(maxLod > 0.0) || maxLod < minLod) { return NO_SAMPLER; }
+	if (maxAnisotropy < 1 || maxAnisotropy > 16) { return NO_SAMPLER; }
+	if (maxAnisotropy > 1 && (minFilter != 1 || magFilter != 1 || mipFilter != 2)) {
+		return NO_SAMPLER;
+	}
 	return device.createSampler({
 		label: "makeSamplerEx",
 		addressModeU: WRAPS[wrapU],
@@ -60,16 +63,16 @@ export function doorMakeSamplerEx(
 		lodMinClamp: minLod,
 		lodMaxClamp: maxLod,
 		maxAnisotropy,
-	}).id;
+	}).id as SamplerId;
 }
 
-export function doorSamplerAlive(sampler: uint32): boolean {
+export function doorSamplerAlive(sampler: SamplerId): boolean {
 	const handle: GPUSampler = { id: sampler };
 	return handle.isAlive();
 }
 
-export function doorDestroySampler(sampler: uint32): void {
-	if (sampler == 0) { return; }
+export function doorDestroySampler(sampler: SamplerId): void {
+	if (sampler == NO_SAMPLER) { return; }
 	const handle: GPUSampler = { id: sampler };
 	forgetApplied();
 	handle.destroy();

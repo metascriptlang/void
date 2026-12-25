@@ -26,6 +26,7 @@ import {
 } from "./screenFx";
 import { finishScreenPass, screenRefusal } from "./screenPass";
 import { Renderer, RendererError, ToneMode, exposureMultiplier } from "./renderer";
+import { SamplerId } from "../gpu/handles";
 
 export const TONE_MAP_UNIFORM_SLOT: int32 = 0;
 export const TONE_MAP_UNIFORM_LENGTH: int32 = uniformSize<ToneMapParams>() / 4;
@@ -193,7 +194,7 @@ export function setPresetBloom(
 
 // Binds `target` and `sampler` to the material and writes the core's exposure and curve; the
 // caller checked the material still holds its texture and block.
-export function prepare(this pass: ToneMapPass, core: Renderer, sampler: uint32): void {
+export function prepare(this pass: ToneMapPass, core: Renderer, sampler: SamplerId): void {
 	const context: DrawContext = core.context;
 	context.materials[pass.material.index].texture0 = pass.target.asTexture();
 	context.materials[pass.material.index].sampler0 = sampler;

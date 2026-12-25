@@ -6,13 +6,14 @@ import { SPRITE_MULTI_SLOTS } from "../shader2d";
 import { fail, field } from "./command";
 import { device } from "./deviceResources";
 import { JoinPlan, replay } from "./input";
+import { ImageViewId, NO_BUFFER, NO_VIEW } from "../../gpu/handles";
 
-export function replayView(cmd: Readonly<Span<float32>>): uint32 {
-	const view: uint32 = commandViewOf(cmd);
-	return view == 0 ? device.whiteView : view;
+export function replayView(cmd: Readonly<Span<float32>>): ImageViewId {
+	const view: ImageViewId = commandViewOf(cmd);
+	return view == NO_VIEW ? device.whiteView : view;
 }
 
-function slotIn(views: Readonly<Span<uint32>>, from: int32, view: uint32): int32 {
+function slotIn(views: Readonly<Span<ImageViewId>>, from: int32, view: ImageViewId): int32 {
 	for (let k: int32 = from; k < (views.length as int32); k++) {
 		if (views[k] == view) { return k - from; }
 	}
@@ -40,12 +41,14 @@ function planJoins(
 		let j: int32 = i;
 		const at: int32 = plan.views.length as int32;
 		if (isSpriteDraw(cmds[i * COMMAND_FLOATS..(i + 1) * COMMAND_FLOATS])) {
-			const first: uint32 = replayView(cmds[i * COMMAND_FLOATS..(i + 1) * COMMAND_FLOATS]);
+			const first: ImageViewId = replayView(
+				cmds[i * COMMAND_FLOATS..(i + 1) * COMMAND_FLOATS],
+			);
 			plan.views.push(first);
 			while (
 				j + 1 < count && spriteRunsJoin(cmds, j * COMMAND_FLOATS, (j + 1) * COMMAND_FLOATS)
 			) {
-				const next: uint32 = replayView(
+				const next: ImageViewId = replayView(
 					cmds[(j + 1) * COMMAND_FLOATS..(j + 2) * COMMAND_FLOATS],
 				);
 				if (slotIn(plan.views, at, next) < 0) {
@@ -86,7 +89,7 @@ export function planFrame(
 ): int64 {
 	planJoins(screen, screenCount, replay.pendingPlan, sprites);
 	planJoins(targets, targetCount, replay.targetPlan, sprites);
-	replay.sources.slot = 0;
+	replay.sources.slot = NO_BUFFER;
 	replay.sources.slotBase = 0;
 	return replay.pendingPlan.joined + replay.targetPlan.joined > 0 ? (sprites as int64) * 4 : 0;
 }

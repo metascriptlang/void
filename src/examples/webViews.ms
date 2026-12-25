@@ -15,13 +15,14 @@ import { settleReadBack, startReadBack } from "./webReadBack";
 import { loadImage, releaseImage } from "../assets/imageLoad";
 import { imageTexture, release } from "../assets/imageTexture";
 import { asView } from "../gpu/texture";
+import { ImageId, NO_VIEW } from "../gpu/handles";
 
 when (webgl2) {
 	import { doorReadTexture } from "../gpu/doorGpu.ms";
 	import { sizeOnDevice } from "../gpu/texture";
 
 	// Whether the texel is bright in the channel `high` and dark in `low`.
-	function texelShows(image: uint32, x: int32, y: int32, high: int32, low: int32): boolean {
+	function texelShows(image: ImageId, x: int32, y: int32, high: int32, low: int32): boolean {
 		let texel: Vec<uint8> = new Array(4);
 		return doorReadTexture(image, x, y, 1, 1, texel) == 1 && texel[high] > 200 &&
 			texel[low] < 50;
@@ -50,7 +51,7 @@ async function showPictures(): Promise<void> {
 	const made = imageTexture(wide);
 	if (!made.ok) { console.log("views: the wide picture was refused"); return; }
 	const texture = made.value.texture;
-	let shown = texture.asView() != 0 && texture.width == 20000;
+	let shown = texture.asView() != NO_VIEW && texture.width == 20000;
 	when (webgl2) {
 		const held = sizeOnDevice(wide.width, wide.height);
 		shown = shown && texelShows(texture.image, 0, 0, RED, BLUE) &&

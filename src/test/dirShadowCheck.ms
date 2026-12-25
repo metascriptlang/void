@@ -77,6 +77,7 @@ import { keyFor } from "../void3d/depthDraw";
 import { CameraBasis, Camera3D, CameraProjection, ProjectionKind } from "../void3d/camera";
 import { resolvedView } from "./cameraHelpers";
 import { near } from "./near";
+import { BufferId, ImageViewId, SamplerId } from "../gpu/handles";
 
 const LIT_PROGRAMS: Vec<Program> = [Program.Lit, Program.LitTextured];
 
@@ -442,15 +443,15 @@ test "a frame with a shadow map refuses a caster with no shadow output before it
 	if (!block.ok) { unreachable; }
 	const caster: Material = {
 		...Material.keyed(cutBillboard(), RenderState.defaults(), Phase.Opaque),
-		texture0: 5,
-		sampler0: 6,
+		texture0: 5 as ImageViewId,
+		sampler0: 6 as SamplerId,
 		uniforms: block.value,
 		castShadows: ShadowCasting.On,
 	};
 	const material: Result<MaterialId, MaterialError> = addMaterial(context, caster);
 	assert material.ok;
 	if (!material.ok) { return; }
-	const quads: MeshId = added(context, GpuMesh.billboards(9, 1));
+	const quads: MeshId = added(context, GpuMesh.billboards(9 as BufferId, 1));
 	let items: Vec<DrawItem> = [{ ...itemOf(context, material.value), mesh: quads }];
 	let camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 	camera[0] = 7.0;

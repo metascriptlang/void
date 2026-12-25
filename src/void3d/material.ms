@@ -49,6 +49,7 @@ export {
 	appendLodBias,
 	appendForwardSpecular,
 } from "./material/keyBlocks";
+import { ImageViewId, NO_SAMPLER, NO_VIEW, SamplerId } from "../gpu/handles";
 
 // A uniform block: `length` floats at `offset` in pool `store`, uploaded to shader slot `slot`,
 // held while `generation` is the pool's for that range (uniformPool.ms).
@@ -68,17 +69,17 @@ export struct Material {
 	program: ProgramKey;
 	pass: RenderState;
 	phase: Phase;
-	texture0: uint32;
-	texture1: uint32;
-	texture2: uint32;
-	texture3: uint32;
-	texture5: uint32;
+	texture0: ImageViewId;
+	texture1: ImageViewId;
+	texture2: ImageViewId;
+	texture3: ImageViewId;
+	texture5: ImageViewId;
 	// Heaps' CubeMap `texture`: a cube view at REFLECTION_VIEW_SLOT, read with sampler8 at
 	// REFLECTION_SAMPLER_SLOT, by a key with cubeMap.
-	texture15: uint32;
-	sampler0: uint32;
-	sampler1: uint32;
-	sampler8: uint32;
+	texture15: ImageViewId;
+	sampler0: SamplerId;
+	sampler1: SamplerId;
+	sampler8: SamplerId;
 	// Heaps' `Material.texture`: a context texture, bound at view and sampler 0 in their place.
 	texture: TextureId;
 	// Context textures of the moving features (M36), as Bevy's StandardMaterial names each map
@@ -258,15 +259,15 @@ export function keyed(
 		program: key,
 		pass: pass,
 		phase: phase,
-		texture0: 0,
-		texture1: 0,
-		texture2: 0,
-		texture3: 0,
-		texture5: 0,
-		texture15: 0,
-		sampler0: 0,
-		sampler1: 0,
-		sampler8: 0,
+		texture0: NO_VIEW,
+		texture1: NO_VIEW,
+		texture2: NO_VIEW,
+		texture3: NO_VIEW,
+		texture5: NO_VIEW,
+		texture15: NO_VIEW,
+		sampler0: NO_SAMPLER,
+		sampler1: NO_SAMPLER,
+		sampler8: NO_SAMPLER,
 		texture: NO_TEXTURE,
 		backTexture: NO_TEXTURE,
 		dissolveTexture: NO_TEXTURE,

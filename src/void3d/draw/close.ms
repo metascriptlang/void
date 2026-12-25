@@ -8,6 +8,7 @@ import { liveMeshes, liveMaterials, liveTextures } from "./handles";
 import { doom, buryDoomed } from "./doomed";
 import { closeStandIns } from "./bindings";
 import { closeSamplers } from "./samplers";
+import { NO_BUFFER } from "../../gpu/handles";
 
 export function closeContext(context: DrawContext): void {
 	context.requireOpen("closeContext");
@@ -20,7 +21,7 @@ export function closeContext(context: DrawContext): void {
 		stopOnLiveHolds(context, meshes, materials, textures, ranges);
 	}
 	doom(context, context.rowBuffer, context.rowGeneration);
-	context.rowBuffer = 0;
+	context.rowBuffer = NO_BUFFER;
 	releaseSkinJoints(context.joints);
 	releaseMorphs(context.morphs);
 	const _buried: int32 = buryDoomed(context, contextGeneration());

@@ -15,6 +15,7 @@ import {
 	keepDrawn, pipelineChanged, startBindings,
 } from "./bound";
 import { clipLanes, flag } from "./uniforms";
+import { ImageViewId, NO_BUFFER } from "../../gpu/handles";
 
 when (voidProfiler) {
 	import { coverSpriteRun } from "./covered";
@@ -27,7 +28,7 @@ const spriteParams: float32[] = zeroFloats(SPRITE_PARAMS_FLOATS);
 const lastSpriteParams: float32[] = zeroFloats(SPRITE_PARAMS_FLOATS);
 
 export function drawSpriteRun(
-	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: uint32, data: RecordedFrame,
+	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
 ): void {
 	const count: int32 = field(cmd, CMD_INSTANCE_COUNT);
 	if (count <= 0) { return; }
@@ -43,7 +44,7 @@ export function drawSpriteRun(
 // Commands first..last of `commands` as one spriteMulti draw over `views`, the group's table.
 export function drawSpriteGroup(
 	commands: Readonly<Span<float32>>, first: int32, last: int32,
-	views: Readonly<Span<uint32>>, pass: ReplayPass, data: RecordedFrame,
+	views: Readonly<Span<ImageViewId>>, pass: ReplayPass, data: RecordedFrame,
 ): void {
 	const cmd: Readonly<Span<float32>> =
 		commands[first * COMMAND_FLOATS..(first + 1) * COMMAND_FLOATS];
@@ -53,12 +54,12 @@ export function drawSpriteGroup(
 	}
 	if (count <= 0) { return; }
 	const from: ReplaySources = replay.sources;
-	if (from.slot == 0) {
+	if (from.slot == NO_BUFFER) {
 		fail("void2d: a joined sprite run reached the replay with no slot stream");
 	}
 	const program: int32 = commandProgram(PROGRAM_SPRITE_MULTI, cmd, 0);
 	pipelineChanged(commandPipeline(cmd, program, pass));
-	startBindings(from.slot, from.slotBase, from.sprite, from.spriteBase, 0);
+	startBindings(from.slot, from.slotBase, from.sprite, from.spriteBase, NO_BUFFER);
 	bindTable(views);
 	applyRunBindings(cmd, program, views[0], data.blocks);
 	drawSprites(cmd, program, pass, views[0], count, data);
@@ -72,7 +73,7 @@ export function drawSpriteGroup(
 }
 
 function drawSprites(
-	cmd: Readonly<Span<float32>>, program: int32, pass: ReplayPass, view: uint32, count: int32,
+	cmd: Readonly<Span<float32>>, program: int32, pass: ReplayPass, view: ImageViewId, count: int32,
 	data: RecordedFrame,
 ): void {
 	ensureScissor(cmd, pass, data);
@@ -86,7 +87,7 @@ function drawSprites(
 }
 
 function applySpriteParams(
-	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: uint32, data: RecordedFrame,
+	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
 ): void {
 	const params: SpriteParams = {
 		viewport: vec4f(pass.width, pass.height, 0.0, flag(premultipliedSource(cmd))),

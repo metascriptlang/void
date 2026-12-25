@@ -15,6 +15,7 @@ import {
 	voidCaptureBackend, voidCaptureGrab, voidCapturePixel, voidCaptureExit,
 } from "../capture/capture.h";
 import { voidRunConfigured } from "../harness/window";
+import { ImageId, ImageViewId, NO_IMAGE, NO_VIEW } from "../../src/gpu/handles";
 
 struct Holder { target: RenderTarget; }
 const target: RenderTarget = RenderTarget.unallocated(PixelFormat.Rgba8, true);
@@ -79,9 +80,9 @@ function init(): void {
 }
 
 function frame(): void {
-	const oldImage: uint32 = target.image;
-	const oldAttachment: uint32 = target.attachment;
-	const oldTexture: uint32 = target.texture;
+	const oldImage: ImageId = target.image;
+	const oldAttachment: ImageViewId = target.attachment;
+	const oldTexture: ImageViewId = target.texture;
 	const images: int32 = liveImages();
 	const views: int32 = liveViews();
 	if (stage == 1) {
@@ -124,8 +125,8 @@ function frame(): void {
 	}
 	if (stage == 4) {
 		held.target.close();
-		if (!target.isClosed() || !held.target.isClosed() || target.image != 0 ||
-			target.attachment != 0 || target.texture != 0 || target.generation != 0) {
+		if (!target.isClosed() || !held.target.isClosed() || target.image != NO_IMAGE ||
+			target.attachment != NO_VIEW || target.texture != NO_VIEW || target.generation != 0) {
 			fail("close did not close and clear every alias");
 		}
 		if (imageAlive(oldImage) || viewAlive(oldAttachment) || viewAlive(oldTexture) ||

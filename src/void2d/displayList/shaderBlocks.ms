@@ -3,12 +3,13 @@ import { activeContext } from "./context";
 import { growTo } from "./grow";
 import { openRow, settleRow } from "./patch";
 import { stop } from "../stop";
+import { ImageViewId } from "../../gpu/handles";
 
 export const MAX_APP_TEXTURES: int32 = 4;
 export const SHADER_TEXTURE_FLOATS: int32 = 3;
 
 export struct AppTexture {
-	view: uint32;
+	view: ImageViewId;
 	sampler: int32;
 }
 
@@ -32,7 +33,7 @@ export function readAppTexture(
 ): AppTexture {
 	const at: int32 = row * SHADER_BLOCK_FLOATS + textureTail(count) + i * SHADER_TEXTURE_FLOATS;
 	return {
-		view: ((blocks[at + 1] as uint32) << 16) | (blocks[at] as uint32),
+		view: (((blocks[at + 1] as uint32) << 16) | (blocks[at] as uint32)) as ImageViewId,
 		sampler: blocks[at + 2] as int32,
 	};
 }
@@ -46,7 +47,7 @@ export function writeAppTexture(
 	blocks[at + 2] = t.sampler as float32;
 }
 
-export function shaderRowView(row: int32, count: int32, i: int32): uint32 {
+export function shaderRowView(row: int32, count: int32, i: int32): ImageViewId {
 	return readAppTexture(activeContext.blocks, row, count, i).view;
 }
 

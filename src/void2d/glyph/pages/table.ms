@@ -7,6 +7,7 @@ import {
 	PAGE_SDF,
 	state,
 } from "../state";
+import { ImageId, NO_IMAGE } from "../../../gpu/handles";
 
 function releasedPage(page: int32): boolean {
 	console.error(`void2d: glyph page ${page} was released`);
@@ -144,14 +145,14 @@ export function void2dGlyphPageCreate(size: int32, kind: int32): int32 {
 	p.usedRows = 0;
 	markDirtyWhole(p);
 	p.live = true;
-	p.image = 0;
+	p.image = NO_IMAGE;
 	state.pageGenerations++;
 	p.generation = state.pageGenerations;
 	return slot;
 }
 
-export function void2dGlyphPageImage(page: int32): uint32 {
-	return validPage(page) ? state.pages[page].image : 0;
+export function void2dGlyphPageImage(page: int32): ImageId {
+	return validPage(page) ? state.pages[page].image : NO_IMAGE;
 }
 
 export function void2dGlyphPageRelease(page: int32): int32 {

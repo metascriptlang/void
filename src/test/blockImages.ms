@@ -10,6 +10,7 @@ import { FilterMode, Wrap } from "../gpu/state";
 import { Texture, TextureError, create, uploadBlocks } from "../gpu/texture";
 import { ScaledCopy, drawScaledCopy, empty, makeScreenTriangle } from "../void3d/screenFx";
 import { linearClampSampler, DrawContext } from "../void3d/draw";
+import { ImageId } from "../gpu/handles";
 
 export struct SolidBlock {
 	format: PixelFormat;
@@ -70,7 +71,7 @@ const SIDE: int32 = 8;
 
 // The first texel of an 8x8 draw of `level` of `texture`, alone in its view.
 function drawnLevel(context: DrawContext, texture: Texture, level: int32): uint8[] {
-	const image: uint32 = makeTargetImage(SIDE, SIDE, PixelFormat.Rgba8);
+	const image: ImageId = makeTargetImage(SIDE, SIDE, PixelFormat.Rgba8);
 	const targets: ColorAttachment[] = [{
 		view: makeTextureView(image), format: PixelFormat.Rgba8, load: LoadAction.Clear,
 		clear: { x: 0.0, y: 0.0, z: 0.0, w: 0.0 }, generation: texture.generation,

@@ -6,11 +6,12 @@ import {
 	setMeshOf, refresh,
 } from "../void3d/scene";
 import { added, contextOf, meshAt, materialAt } from "./drawHelpers";
+import { NO_BUFFER } from "../gpu/handles";
 
 function nineAndThree(): DrawContext {
 	const context: DrawContext = contextOf(0, 1);
-	const _nine: MeshId = added(context, GpuMesh.fullscreen(0, 9));
-	const _three: MeshId = added(context, GpuMesh.fullscreen(0, 3));
+	const _nine: MeshId = added(context, GpuMesh.fullscreen(NO_BUFFER, 9));
+	const _three: MeshId = added(context, GpuMesh.fullscreen(NO_BUFFER, 3));
 	return context;
 }
 

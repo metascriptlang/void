@@ -26,6 +26,7 @@ import { PixelArtLook, hasValidRange, requireFogRange, OFF, flag, writePostParam
 import { PixelArtError, PixelArtRenderer, sceneColor, fromCore, stopOnClosed } from "./state";
 import { SCREEN_CLEAR, drawScene, drawPost, drawToneMap, drawToScreen } from "./passes";
 import { phasesFitTargets, rampsHaveLevels } from "./fits";
+import { SamplerId } from "../../gpu/handles";
 
 // Where nothing is drawn: a normal facing up, at the far plane (1 in the packed alpha).
 const NORMAL_CLEAR: Vec4 = { x: 0.5, y: 1.0, z: 0.5, w: 1.0 };
@@ -128,7 +129,7 @@ function resizeTargets(renderer: PixelArtRenderer, width: int32, height: int32):
 // palette upload or a new context; rewriting them each frame costs a few stores.
 function bindScreenTextures(renderer: PixelArtRenderer): void {
 	const context: DrawContext = renderer.core.context;
-	const sampler: uint32 = renderer.sampler.asHandle();
+	const sampler: SamplerId = renderer.sampler.asHandle();
 	const packedDepth: boolean = renderer.settings.depthSource == DepthSource.NormalAlpha;
 	const post: int32 = renderer.postMaterial.index;
 	context.materials[post].texture0 = renderer.colorTarget.asTexture();

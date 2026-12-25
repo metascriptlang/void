@@ -12,6 +12,7 @@ import { approx } from "./helpers";
 import { added, writeTables } from "./drawHelpers";
 import { DrawContext, MeshId, GpuMesh, addMaterial } from "../void3d/draw";
 import { MeshLod, MeshLodRanges } from "../void3d/meshLod";
+import { NO_BUFFER } from "../gpu/handles";
 
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 
@@ -42,7 +43,7 @@ struct LodScene {
 // Level 0 spans x 0..1 at y = 0; level 1 sits above it at y = 0.5 and spans x -2..3.
 function coarseLevelAbove(): LodScene {
 	const context: DrawContext = DrawContext.withUniformCapacity(0);
-	const _mesh: MeshId = added(context, GpuMesh.fullscreen(0, 6));
+	const _mesh: MeshId = added(context, GpuMesh.fullscreen(NO_BUFFER, 6));
 	if (!addMaterial(context, unculled()).ok) { unreachable; }
 	const scene: Scene3D = Scene3D.create(context);
 	const config = MeshLod.create(2, [0.5], 0.1);

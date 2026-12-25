@@ -24,6 +24,7 @@ import {
 import { devicePipelines, pipelineFor } from "../gpu/pipeline";
 import { ColorAttachment, NO_DEPTH, RenderTarget, beginPass, layoutOf } from "../gpu/target";
 import { screenState } from "./screenFx";
+import { BufferId, ImageViewId, SamplerId } from "../gpu/handles";
 
 export enum EffectStep {
 	// Over the lit colour: linear and unclamped in an HDR preset, encoded in one made by `create`.
@@ -113,8 +114,8 @@ export function keptColors(this frame: FrameColours): Vec<ColorAttachment> {
 }
 
 export function drawEffect(
-	program: int32, params: Readonly<Span<float32>>, frame: FrameColours, triangle: uint32,
-	sampler: uint32, depthView: uint32, name: string,
+	program: int32, params: Readonly<Span<float32>>, frame: FrameColours, triangle: BufferId,
+	sampler: SamplerId, depthView: ImageViewId, name: string,
 ): void {
 	beginPass(frame.nextColors(), NO_DEPTH, name);
 	applyPipeline(pipelineFor(devicePipelines(), program, programLayout(program), false,

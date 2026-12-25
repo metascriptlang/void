@@ -12,6 +12,9 @@ import { SPRITE_CORNERS } from "../shader2d";
 import { fail, field } from "./command";
 import { makeStaticBuffer } from "./buffers";
 import { ReplayPass } from "./input";
+import {
+	BufferId, ImageViewId, NO_BUFFER, NO_SAMPLER, NO_VIEW, SamplerId,
+} from "../../gpu/handles";
 
 export const RGBA8: int32 = PixelFormat.Rgba8 as int32;
 const SAMPLER_NEAREST: int32 = 0;
@@ -41,17 +44,17 @@ const FULLSCREEN_QUAD: float32[] = [
 const WHITE_TEXEL: uint8[] = [255, 255, 255, 255];
 
 class DeviceResources {
-	unitQuad: uint32 = 0;
-	unitQuadIndices: uint32 = 0;
-	fsQuad: uint32 = 0;
-	whiteView: uint32 = 0;
-	samplers: uint32[] = zeroWords(SAMPLER_COUNT);
+	unitQuad: BufferId = NO_BUFFER;
+	unitQuadIndices: BufferId = NO_BUFFER;
+	fsQuad: BufferId = NO_BUFFER;
+	whiteView: ImageViewId = NO_VIEW;
+	samplers: SamplerId[] = new Array<SamplerId>(SAMPLER_COUNT);
 	pipelines: uint32[] = zeroWords(PIPELINE_SLOTS);
 }
 
 export const device: DeviceResources = new DeviceResources();
 
-export function void2dWhiteView(): uint32 { return device.whiteView; }
+export function void2dWhiteView(): ImageViewId { return device.whiteView; }
 
 export function void2dSetPipeline(slot: int32, pipeline: uint32): void {
 	if (slot < 0) { fail(`void2d: no pipeline slot ${slot}`); }
@@ -103,9 +106,9 @@ export function forgetPipelines(): void {
 }
 
 export function forgetDeviceResources(): void {
-	device.unitQuad = 0;
-	device.unitQuadIndices = 0;
-	device.fsQuad = 0;
-	device.whiteView = 0;
-	for (let i: int32 = 0; i < SAMPLER_COUNT; i++) { device.samplers[i] = 0; }
+	device.unitQuad = NO_BUFFER;
+	device.unitQuadIndices = NO_BUFFER;
+	device.fsQuad = NO_BUFFER;
+	device.whiteView = NO_VIEW;
+	for (let i: int32 = 0; i < SAMPLER_COUNT; i++) { device.samplers[i] = NO_SAMPLER; }
 }

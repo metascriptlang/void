@@ -83,6 +83,7 @@ import { channelOf, rgbOf } from "../capture/pixels";
 import { capturedAt } from "../capture3d/viewPixels";
 import { materialBlock } from "../harness/materialBlock";
 import { placedMesh } from "../harness/placedMesh";
+import { ImageViewId, NO_SAMPLER, NO_VIEW, SamplerId } from "../../src/gpu/handles";
 
 const WIDTH: int32 = 320;
 const HEIGHT: int32 = 240;
@@ -115,8 +116,8 @@ let lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 let pixelArt: boolean = false;
 let outlined: boolean = false;
 let rebuildAt: int32 = -1;
-let viewBefore: uint32 = 0;
-let samplerBefore: uint32 = 0;
+let viewBefore: ImageViewId = NO_VIEW;
+let samplerBefore: SamplerId = NO_SAMPLER;
 
 function createPreset(postPass: boolean): PixelArtRenderer {
 	const settings: PixelArtSettings = { ...PixelArtSettings.full(), postPass: postPass };
@@ -503,9 +504,9 @@ function loseContext(): void {
 
 function checkRemade(): void {
 	const remade: GpuTexture = context.textures[texture.index];
-	const remadeView: uint32 = textureViewAt(context, texture.index);
-	if (remadeView == viewBefore || remadeView == 0 || remade.sampler == samplerBefore ||
-		remade.sampler == 0 || remade.samplerGeneration != contextGeneration() ||
+	const remadeView: ImageViewId = textureViewAt(context, texture.index);
+	if (remadeView == viewBefore || remadeView == NO_VIEW || remade.sampler == samplerBefore ||
+		remade.sampler == NO_SAMPLER || remade.samplerGeneration != contextGeneration() ||
 		textureGenerationAt(context, texture.index) != contextGeneration()) {
 		fail(`the new context kept view ${remadeView} or sampler ${remade.sampler}`);
 	}
