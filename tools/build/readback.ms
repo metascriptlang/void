@@ -627,6 +627,7 @@ const CHECKS: Check[] = [
 	{ name: "blockFrame", runs: passes("compressed blocks:") },
 	{ name: "copyAlpha", runs: passes("copy alpha:") },
 	{ name: "drawFrameStats", runs: passes("draw frame stats:") },
+	{ name: "gltfBlocks", runs: passes("gltf blocks:") },
 	{ name: "gltfColour", runs: passes("gltf colour:") },
 	{
 		name: "materialLodBias",

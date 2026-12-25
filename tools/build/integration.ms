@@ -339,6 +339,7 @@ function checks(hostOs: string): Check[] {
 			]),
 		},
 		{ name: "filterChain", release: true, runs: passes("filterChain") },
+		{ name: "flatPicture", runs: passes("flat picture:") },
 		{ name: "filterReplay", release: true, runs: passes("filterReplay:") },
 		{ name: "perspectiveScroll", release: true, runs: passes("perspectiveScroll") },
 		{ name: "twoViews", runs: twoViews(hostOs) },
@@ -347,15 +348,47 @@ function checks(hostOs: string): Check[] {
 	// Xvfb has no window manager, so nothing there clamps the window the trap waits for.
 	if (hostOs == "linux") {
 		list.push({ name: "linuxViews", alone: true, runs: passes("linux views") });
+		list.push({
+			name: "linuxViewsParentGone",
+			alone: true,
+			runs: passes("linux views parent gone:"),
+		});
+		list.push({ name: "vulkanDevice", alone: true, runs: passes("vulkan device:") });
+		list.push({
+			name: "vulkanSwapchain",
+			defines: ["voidVulkan"],
+			runs: passes("vulkan swapchain:"),
+		});
+		list.push({
+			name: "vulkanTurn",
+			defines: ["voidVulkan"],
+			runs: passes("vulkan turn: 0 validation errors", [[], ["VULKAN_TURN_SAMPLES=4"]]),
+		});
 	} else {
 		list.push({ name: "fbTrap", release: true, runs: [refused(["the framebuffer is"], [])] });
+	}
+	if (hostOs != "windows") {
+		list.push({
+			name: "viewsDeviceFirst",
+			alone: true,
+			runs: passes("views device first:"),
+		});
 	}
 	if (hostOs != "linux") {
 		list.push({ name: "alternatingSprites", release: true, runs: passes("alternating sprites:") });
 		list.push({ name: "imagePending2d", release: true, runs: passes("image pending 2d:") });
 	}
+	if (hostOs == "windows") {
+		const says = ["^Win32 client-size: 0 failure"];
+		list.push({
+			name: "winWindowSize",
+			alone: true,
+			runs: [{ says }, { env: ["VOID_WINDOW_HIGH_DPI=0"], says }],
+		});
+	}
 	if (hostOs == "macos") {
 		list.push({ name: "doorImages", alone: true, runs: passes("door images:") });
+		list.push({ name: "macViews", alone: true, runs: passes("mac views:") });
 		list.push({
 			name: "metalReadback",
 			alone: true,

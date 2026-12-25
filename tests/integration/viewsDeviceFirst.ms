@@ -46,4 +46,4 @@ hostKeepsItsContext("after a view frame");
 viewDestroy(view);
 makeTexturePair("after the last view");
 hostKeepsItsContext("after textures after the last view");
-console.log("viewsDeviceFirst ok");
+console.log("PASS views device first: Void's calls before, during and after a view");
