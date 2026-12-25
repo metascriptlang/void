@@ -354,6 +354,14 @@ the same folder with `desk.sh run`, once nobody uses that screen. A change in on
 system's window code or one shader printer runs its window parts on that system. Windows has no GL core
 run, because d87's AMD driver lacks `WGL_ARB_create_context_robustness` and Void stops there by name.
 
+A driver that resets the GPU under a run leaves a picture that looks like a bug of the program: Void makes the
+device again, and what only the GPU held, a GPU particle system's particles among it, starts empty. On d87
+`particleScene` showed 134 of its 333 falling particles that way (2026-12-25). `C:\Windows\LiveKernelReports` holds a
+dump for each reset, LiveKernelEvent 141 in `amdkmdag.sys`: one on 24 December and three on the 25th, each while a
+windowed Void program ran, 3D or 2D. What hangs the GPU is not known.
+The host prints `the device was removed for <reason>` and the judge refuses the run (`JUDGE` in
+`tools/build/runs.ms`): run it again, and keep the reason.
+
 A change to the calls of `device.ms` needs two parts of `gate`: `backends` type-checks every backend but
 `src/webgpu/js/`, which `js` compiles (`tests/js/targetCheck.ms`).
 
