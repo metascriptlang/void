@@ -1,0 +1,20 @@
+--- a/examples/stress_tests/bevymark.rs
++++ b/examples/stress_tests/bevymark.rs
+@@ -416,10 +416,13 @@
+     waves_to_simulate: Option<usize>,
+     wave: usize,
+ ) {
+-    let bird_x = (primary_window_resolution.width() / -2.) + HALF_BIRD_SIZE;
+-    let bird_y = (primary_window_resolution.height() / 2.) - HALF_BIRD_SIZE;
+-
+-    let half_extents = 0.5 * primary_window_resolution.size();
++    // On a 2x display the window reports twice this size until its first resize, which put every
++    // bird outside it: only those fast enough came into view and were drawn.
++    let size = primary_window_resolution.size().min(Vec2::new(1800.0, 1080.0));
++    let bird_x = (size.x / -2.) + HALF_BIRD_SIZE;
++    let bird_y = (size.y / 2.) - HALF_BIRD_SIZE;
++
++    let half_extents = 0.5 * size;
+ 
+     let color = counter.color;
+     let current_count = counter.count;

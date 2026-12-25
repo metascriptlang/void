@@ -14,7 +14,7 @@
 # The whole window of S1, S2 and U2 in one job: bevyBase/window.sh <rounds> <seconds>.
 # Valid only when the output starts with "run-remote: m1m" (a local fallback prints gpu_ms=0).
 # Bevy build, on m1m in ~/work/bevy-2bddbdfd7 (a checkout of bevy 2bddbdfd7): from the checkout root run
-#   patch -p1 < msaaOff.patch; patch -p1 < resolution1800.patch; patch -p1 < spriteSide.patch
+#   patch -p1 < msaaOff.patch; patch -p1 < resolution1800.patch; patch -p1 < spriteSide.patch; patch -p1 < birdsInside.patch
 #   cargo build --release --example bevymark --example many_buttons
 # spriteSide.patch reads BEVY_SPRITE_SIDE (pixels) into the sprites' custom_size; unset, a sprite keeps its texture size.
 # Prints one "RESULT round arm n cpu_ms gpu_ms wall_ms drawable peak_mb" line per run (summary.awk).
