@@ -171,18 +171,20 @@ function moveIntoPlace(this entry: LabelText, replaced: Replaced): void {
 	const held: int32 = replaced.held;
 	const added: int32 = (entry.placed.length as int32) - held;
 	const moved: int32 = added - (replaced.oldEnd - oldStart);
-	if (moved == 0) {
-		for (let k: int32 = 0; k < added; k++) {
-			entry.placed[oldStart + k] = entry.placed[held + k];
-		}
-		entry.placed.shrink(held);
-		return;
-	}
 	previousPlaced.length = 0;
 	for (let k: int32 = held; k < held + added; k++) { previousPlaced.push(entry.placed[k]); }
-	for (let k: int32 = replaced.oldEnd; k < held; k++) { previousPlaced.push(entry.placed[k]); }
-	entry.placed.shrink(oldStart);
-	for (const p of previousPlaced) { entry.placed.push(p); }
+	if (moved > 0) {
+		for (let k: int32 = held - 1; k >= replaced.oldEnd; k--) {
+			entry.placed[k + moved] = entry.placed[k];
+		}
+	} else if (moved < 0) {
+		for (let k: int32 = replaced.oldEnd; k < held; k++) {
+			entry.placed[k + moved] = entry.placed[k];
+		}
+	}
+	for (let k: int32 = 0; k < added; k++) { entry.placed[oldStart + k] = previousPlaced[k]; }
+	entry.placed.shrink(held + moved);
+	if (moved == 0) { return; }
 	for (let li: int32 = replaced.until; li < (entry.placedLines.length as int32); li++) {
 		entry.placedLines[li].first = entry.placedLines[li].first + moved;
 	}
