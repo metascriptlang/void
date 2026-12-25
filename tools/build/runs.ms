@@ -47,10 +47,13 @@ export interface Check {
 }
 
 const JUDGE =
-	'want=$1 count=$2 counted=$3 never=$4 program=$5; shift 5; run=("$program"); ' +
+	'want=$1 count=$2 counted=$3 never=$4 program=$5 removed="the device was removed for"; shift 5; ' +
+	'run=("$program"); ' +
 	`[ -z "$VOID_XVFB" ] || run=("$VOID_XVFB" -a -s "${XVFB_SCREEN}" "$program"); ` +
 	'out=$("${run[@]}" 2>&1); code=$?; ' +
 	"out=${out//$'\\r'/}; printf '%s\\n' \"$out\"; " +
+	'[[ "$*" == *"$removed"* ]] || ! grep -q "$removed" <<< "$out" || ' +
+	'{ echo "the GPU was reset under this run, so it judges nothing: run it again"; exit 1; }; ' +
 	'if [ "$want" = any ]; then :; elif [ "$want" = "!0" ]; then [ $code -ne 0 ]; else [ $code -eq "$want" ]; fi || ' +
 	'{ echo "exit $code, expected $want"; exit 1; }; ' +
 	'for line in "$@"; do grep -qE -- "$line" <<< "$out" || { echo "no line matches: $line"; exit 1; }; done; ' +
@@ -178,13 +181,16 @@ const FAKE_RUNS =
 	"answers refuses 1 'FAIL quad' any 0 '' '^PASS quad'; " +
 	"answers refuses 0 'PASS a\\nLEAK b' 0 0 '' '^PASS a' '^LEAK'; " +
 	"answers accepts 0 'PASS a' 0 0 '' '^PASS a' '^LEAK'; " +
+	"answers refuses 0 'the device was removed for 0x887a0006\\nPASS a' 0 0 '' '^PASS a'; " +
+	"answers refuses 1 'the device was removed for 0x887a0006\\nFAIL a' '!0' 0 '' '^FAIL a'; " +
+	"answers accepts 0 'the device was removed for 0x887a0005\\nPASS a' 0 0 '' 'the device was removed for 0x887a0005'; " +
 	"exit $bad";
 
 export function judgeAnswers(): BuildNode {
 	const command = systemCommand(["bash", "-c", FAKE_RUNS, "judge", JUDGE], {
 		env: { VOID_XVFB: "" },
 		expectExitCode: 0,
-		description: "the judge refuses a wrong exit, another line and a wrong count",
+		description: "the judge refuses a wrong exit, another line, a wrong count and a reset GPU",
 	});
 	const _dir = command.addPrefixedOutputDirectoryArg("", "judge");
 	return command;
