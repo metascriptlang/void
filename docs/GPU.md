@@ -597,7 +597,7 @@ names the D3D11 set it replaced.
 | GLES3 | Linux (EGL) | captures 120/120 on llvmpipe in WSLg, byte-identical to GLX (2026-10-26) |
 | GLES3 | Android | links with NDK 28, never run on a device (`docs/TESTING.md` T5: a device's first run is the person's) |
 | Vulkan | Windows | goldens 119 pass, 4 pending of 123, D3D11 set (2026-10-28); `webgpuVulkanCheck` on AMD and NVIDIA |
-| Vulkan | Linux X11 | device, copy, clear, draw, compute and swapchain tests on lavapipe with sync validation; no goldens |
+| Vulkan | Linux X11 | device, copy, clear, draw, compute and swapchain tests on lavapipe with sync validation; no goldens; no window yet, `voidRun` stops at `requestDevice` (docs/VOID2D.md row P3) |
 | Vulkan | Android | the default; UnderRealm's launcher and duel on one phone, the Seeker (Mali-G615); no Adreno yet, no goldens |
 | WebGL2 | browser | goldens 17 pass, 99 pending, 7 fail of 123, ANGLE on Metal (2026-11-20; the 7 are the Apple GPU floor Metal budgets, whose `@webgl2` rows wait on `wt/void2d-gpui`); JS equals wasm on 123/123 (2026-11-22, `docs/WEB-JS.md`) |
 | WebGPU | browser | goldens 17 pass, 99 pending, 7 fail of 123, Chrome on an Apple M3 Max (2026-11-24, main `23c4ca74`); the 7 are WebGL2's seven, each inside its `@metal` budget, so the same Apple GPU floor; JS equals wasm on 123/123, Dawn on Metal (2026-11-22, `docs/WEB-JS.md`) |
