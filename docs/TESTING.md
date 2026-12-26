@@ -359,7 +359,8 @@ device again, and what only the GPU held, a GPU particle system's particles amon
 `particleScene` showed 134 of its 333 falling particles that way (2026-12-25). `C:\Windows\LiveKernelReports` holds a
 dump for each reset, LiveKernelEvent 141 in `amdkmdag.sys`: eight on 25 December, under 2D and 3D programs of Void, and
 between 14:44 and 14:46 with Bevy's `many_cubes` (2bddbdfd7, Vulkan) standing still beside them. The driver there is
-31.0.12027.9001 of March 2023. What hangs the GPU is not known.
+31.0.12027.9001 of March 2023. What hangs the GPU is not known. Caught once with DRED on, at run 90 of a loop of the
+`deviceLoss` program: the reason was `DEVICE_RESET` and no command list of Void's was unfinished.
 The host prints `the device was removed for <reason>` and the judge refuses the run (`JUDGE` in
 `tools/build/runs.ms`): run it again, and keep the reason.
 
