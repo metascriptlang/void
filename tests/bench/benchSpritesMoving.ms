@@ -23,6 +23,7 @@
 // per-second CPU and GPU lines; this entry only runs the scene and exits.
 
 import { env, exit } from "std/process";
+import { NO_VIEW } from "../../src/gpu/handles";
 import { gfxSetup, makeImage, makeView } from "../../src/host/gpu";
 import { BlendMode } from "../../src/gpu/state";
 import { Texture } from "../../src/gpu/texture";
@@ -105,7 +106,7 @@ when (benchMaterial) {
 
 	function birdOf(s: Scene2D, texture: Texture): NodeRef {
 		if (env.get("BENCH_MATERIAL") == "tile") { return s.sprite(tile(texture, BIRD, BIRD)).setShader(birdTint, []); }
-		const source: TextureSource = { texture: texture, target: null, madeView: 0 };
+		const source: TextureSource = { texture: texture, target: null, madeView: NO_VIEW };
 		return s.rect(BIRD, BIRD, rgba(1.0, 1.0, 1.0, 1.0)).setShader(birdMaterial, [], [source]);
 	}
 } else {

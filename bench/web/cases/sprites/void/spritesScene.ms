@@ -2,6 +2,7 @@
 // spritesMixed (../../spritesMixed/) runs it with sprite i on texture i % 4.
 
 import { Texture } from "../../../../../src/gpu/texture";
+import { ImageId } from "../../../../../src/gpu/handles";
 import { gfxSetup, makeImage, makeView } from "../../../../../src/host/gpu";
 import { BlendMode } from "../../../../../src/gpu/state";
 import { setup2d, preparePipelines } from "../../../../../src/void2d/draw";
@@ -64,7 +65,7 @@ export function spritesInitWith(name: string, textures: int32): void {
 	const s = Scene2D.create(rgba(0.08, 0.09, 0.11, 1.0));
 	let views: Vec<Texture> = [];
 	for (let k: int32 = 0; k < textures; k++) {
-		const image: uint32 = makeImage(checker(k) as Span<uint32>, TEXTURE_SIZE, TEXTURE_SIZE);
+		const image: ImageId = makeImage(checker(k) as Span<uint32>, TEXTURE_SIZE, TEXTURE_SIZE);
 		views.push(Texture.adopt(image, makeView(image), TEXTURE_SIZE, TEXTURE_SIZE));
 	}
 	for (let i: int32 = 0; i < COUNT; i++) {
