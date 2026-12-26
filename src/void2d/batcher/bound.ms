@@ -5,23 +5,19 @@ import {
 import {
 	DOOR_BINDING_LENGTH, DOOR_BINDING_SAMPLER, DOOR_BINDING_VIEW, DOOR_BINDING_INDEX_BUFFER,
 } from "../../gpu/doorWords.ms";
+import { NO_SHADER } from "../commandFields";
 import {
-	CMD_CLIP_U_X, CMD_EFFECT, CMD_RT_MODE, CMD_SAMPLER, CMD_SHADER, CMD_SHADER_BLOCK, COMMAND_FLOATS,
-	NO_SHADER,
-} from "../commandFields";
-import {
-	EFFECT_FLOATS, SHADER_BLOCK_FLOATS, readAppTexture, AppTexture,
+	Clip, DrawCommand, EFFECT_FLOATS, NO_COMMAND, SHADER_BLOCK_FLOATS, readAppTexture, AppTexture,
 } from "../displayList";
 import {
 	NO_BLOCK_SLOT, shaderBlockFloats, shaderBlockSlot, shaderTextureCount, shaderViewSlot,
 	shaderSamplerSlot,
 } from "../programs.ms";
 import { ScissorRect } from "../coverage";
-import { floatBits } from "../floatBits";
 import { copyFloats, floatsMatch } from "../wordCopy";
-import { zeroFloats, zeroWords } from "../zeros";
+import { zeroWords } from "../zeros";
 import { SPRITE_MULTI_SLOTS } from "../shader2d";
-import { fail, field, samplerOf } from "./command";
+import { fail, samplerOf } from "./command";
 import { device } from "./deviceResources";
 import { RecordedFrame, ReplayPass, runScissor } from "./input";
 import { BufferId, ImageViewId, NO_VIEW, SamplerId } from "../../gpu/handles";
@@ -40,15 +36,15 @@ const VIEW_SLOT: int32 = 0;
 const SAMPLER_SLOT: int32 = 0;
 const bindWords: uint32[] = zeroWords(DOOR_BINDING_LENGTH);
 const bindOffsets: int32[] = [0, 0];
-const drawnState: float32[] = zeroFloats(COMMAND_FLOATS);
+let drawnCommand: DrawCommand = NO_COMMAND;
 
 export function writeAppTextures(
-	words: uint32[], cmd: Readonly<Span<float32>>, program: int32, blocks: Readonly<Span<float32>>,
+	words: uint32[], cmd: DrawCommand, program: int32, blocks: Readonly<Span<float32>>,
 ): void {
-	const shader: int32 = field(cmd, CMD_SHADER);
+	const shader: int32 = cmd.shader;
 	if (shader == NO_SHADER) { return; }
 	const count: int32 = shaderTextureCount(shader);
-	const row: int32 = field(cmd, CMD_SHADER_BLOCK);
+	const row: int32 = cmd.block;
 	for (let t: int32 = 0; t < count; t++) {
 		const viewSlot: int32 = shaderViewSlot(shader, program, t);
 		if (viewSlot == NO_BLOCK_SLOT) { continue; }
@@ -68,13 +64,13 @@ export function writeAppTextures(
 }
 
 export function applyShaderBlock(
-	cmd: Readonly<Span<float32>>, program: int32, blocks: Readonly<Span<float32>>,
+	cmd: DrawCommand, program: int32, blocks: Readonly<Span<float32>>,
 ): void {
-	const shader: int32 = field(cmd, CMD_SHADER);
+	const shader: int32 = cmd.shader;
 	if (shader == NO_SHADER) { return; }
 	const slot: int32 = shaderBlockSlot(shader, program);
 	if (slot == NO_BLOCK_SLOT) { return; }
-	const row: int32 = field(cmd, CMD_SHADER_BLOCK);
+	const row: int32 = cmd.block;
 	if (shaderBlockValid && row == lastShaderBlock) { return; }
 	const from: int32 = row * SHADER_BLOCK_FLOATS;
 	const to: int32 = from + shaderBlockFloats(shader);
@@ -87,7 +83,7 @@ export function applyShaderBlock(
 }
 
 export function applyScissor(
-	cmd: Readonly<Span<float32>>, pass: ReplayPass, data: RecordedFrame,
+	cmd: DrawCommand, pass: ReplayPass, data: RecordedFrame,
 ): void {
 	const rect: ScissorRect = runScissor(cmd, pass, data);
 	doorApplyScissor(rect.x0, rect.y0, rect.x1 - rect.x0, rect.y1 - rect.y0);
@@ -95,7 +91,7 @@ export function applyScissor(
 }
 
 export function ensureScissor(
-	cmd: Readonly<Span<float32>>, pass: ReplayPass, data: RecordedFrame,
+	cmd: DrawCommand, pass: ReplayPass, data: RecordedFrame,
 ): void {
 	if (!scissorApplied) { applyScissor(cmd, pass, data); }
 }
@@ -129,7 +125,7 @@ export function applyBindings(): void {
 }
 
 export function applyRunBindings(
-	cmd: Readonly<Span<float32>>, program: int32, view: ImageViewId,
+	cmd: DrawCommand, program: int32, view: ImageViewId,
 	blocks: Readonly<Span<float32>>,
 ): void {
 	bindSource(view, device.samplers[samplerOf(cmd)]);
@@ -146,10 +142,6 @@ export function pipelineChanged(pip: uint32): void {
 		fxValid = false;
 		shaderBlockValid = false;
 	}
-}
-
-function sameBits(a: float32, b: float32): boolean {
-	return floatBits(a) == floatBits(b);
 }
 
 function sameFloats(a: float32[], b: float32[]): boolean {
@@ -174,15 +166,18 @@ export function applyEffect(words: float32[], last: float32[]): void {
 }
 
 export function drawsLikeLast(
-	cmd: Readonly<Span<float32>>, view: ImageViewId, effects: Readonly<Span<float32>> = [],
+	cmd: DrawCommand, view: ImageViewId, effects: Readonly<Span<float32>> = [],
 ): boolean {
-	if (!paramsValid || view != drawnView || !sameBits(cmd[CMD_SAMPLER], drawnState[CMD_SAMPLER]) ||
-		!sameBits(cmd[CMD_RT_MODE], drawnState[CMD_RT_MODE])) {
-		return false;
-	}
-	const rest: int32 = COMMAND_FLOATS - CMD_CLIP_U_X;
-	if (!floatsMatch(cmd, CMD_CLIP_U_X, drawnState, CMD_CLIP_U_X, rest)) { return false; }
-	return sameEffect(effects, field(cmd, CMD_EFFECT), field(drawnState, CMD_EFFECT));
+	return paramsValid && view == drawnView && cmd.sampler == drawnCommand.sampler &&
+		cmd.targetScale == drawnCommand.targetScale && cmd.scope == drawnCommand.scope &&
+		sameEdges(cmd.clip, drawnCommand.clip) && cmd.homography == drawnCommand.homography &&
+		sameEffect(effects, cmd.effect, drawnCommand.effect);
+}
+
+// The clip a shader cuts by; its rect is the scissor's.
+function sameEdges(a: Clip, b: Clip): boolean {
+	return a.ux == b.ux && a.uy == b.uy && a.uMin == b.uMin && a.uMax == b.uMax &&
+		a.vx == b.vx && a.vy == b.vy && a.vMin == b.vMin && a.vMax == b.vMax && a.round == b.round;
 }
 
 // Nodes that ask for one effect each record a row of it.
@@ -194,9 +189,9 @@ function sameEffect(effects: Readonly<Span<float32>>, a: int32, b: int32): boole
 	return floatsMatch(effects, a * EFFECT_FLOATS, effects, b * EFFECT_FLOATS, EFFECT_FLOATS);
 }
 
-export function keepDrawn(cmd: Readonly<Span<float32>>, view: ImageViewId): void {
+export function keepDrawn(cmd: DrawCommand, view: ImageViewId): void {
 	drawnView = view;
-	copyFloats(drawnState, 0, cmd, 0, cmd.length as int32);
+	drawnCommand = cmd;
 }
 
 export function forgetScissor(): void { scissorApplied = false; }

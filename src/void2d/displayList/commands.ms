@@ -1,22 +1,15 @@
+import { Color, Vec2, rgba, vec2 } from "../types";
 import { Homography2D, identityHomography } from "../homography";
 import { BlendMode } from "../../gpu/state";
-import {
-	COMMAND_FLOATS, CMD_KIND, CMD_BREAK, CMD_VERTEX_OFFSET, CMD_VERTEX_COUNT, CMD_VIEW, CMD_BLEND,
-	CMD_SAMPLER, SAMPLER_COUNT, CMD_EFFECT, CMD_CLIP_X, CMD_CLIP_Y, CMD_CLIP_W, CMD_CLIP_H,
-	CMD_ARG0, CMD_ARG1, CMD_SHADER, CMD_SHADER_BLOCK, CMD_RT_MODE, CMD_PIPELINE,
-	CMD_INSTANCE_OFFSET, CMD_INSTANCE_COUNT, CMD_CLIP_U_X, CMD_CLIP_U_Y, CMD_CLIP_U_MIN,
-	CMD_CLIP_U_MAX, CMD_CLIP_V_X, CMD_CLIP_V_Y, CMD_CLIP_V_MIN, CMD_CLIP_V_MAX, CMD_VIEW_HIGH,
-	CMD_SCOPE, CMD_CLIP_ROUND_U, CMD_CLIP_ROUND_V, CMD_CLIP_RADII, CMD_HOMOGRAPHY,
-} from "../commandFields";
-import { copyFloats } from "../wordCopy";
+import { NO_SHADER, SAMPLER_COUNT } from "../commandFields";
 import { CommandKind, BreakReason, Pipeline } from "./kinds";
 import { NO_EFFECT } from "./rowFields";
-import { RoundClip, NO_ROUND_CLIP, Clip, NO_CLIP } from "./records";
+import { RoundClip, NO_ROUND_CLIP, Clip, NO_CLIP, DrawCommand } from "./records";
 import { resetContext, activeContext } from "./context";
-import { growTo } from "./grow";
-import { commandCount, commandField, commandView, drawCommandCount } from "./streamReads";
+import { growCommands } from "./grow";
+import { commandAt, commandCount, drawCommandCount } from "./streamReads";
 import { Program2D, pipelineSlot, wantPipelineSlot, wantPipeline } from "./pipelineSlots";
-import { ImageViewId } from "../../gpu/handles";
+import { ImageViewId, NO_VIEW } from "../../gpu/handles";
 
 function commandSlot(): int32 {
 	if (!activeContext.limited || activeContext.commandTotal < activeContext.limit.commands) {
@@ -25,16 +18,6 @@ function commandSlot(): int32 {
 	const at: int32 = activeContext.spill.commands;
 	activeContext.spill = { ...activeContext.spill, commands: at + 1 };
 	return at;
-}
-
-export function writeView(base: int32, view: ImageViewId): void {
-	activeContext.commands[base + CMD_VIEW] = (view & 0xFFFF) as float32;
-	activeContext.commands[base + CMD_VIEW_HIGH] = (view >> 16) as float32;
-}
-
-function writeShader(base: int32): void {
-	activeContext.commands[base + CMD_SHADER] = activeContext.curShader as float32;
-	activeContext.commands[base + CMD_SHADER_BLOCK] = activeContext.curBlock as float32;
 }
 
 export function startCommand(kind: CommandKind, reason: BreakReason): int32 {
@@ -56,44 +39,59 @@ function scissorClipFor(pipeline: Pipeline): Clip {
 	return pipeline == Pipeline.Ui && instanceClipped(c) ? NO_CLIP : c;
 }
 
-const commandStart: float32[] = new Array(COMMAND_FLOATS);
+const FLAT: Homography2D = identityHomography();
+const NO_EXTENT: Vec2 = vec2(0.0, 0.0);
+const NO_CLEAR: Color = rgba(0.0, 0.0, 0.0, 0.0);
 
 function startCommandUnder(kind: CommandKind, reason: BreakReason, clip: Clip): int32 {
-	const base: int32 = commandSlot() * COMMAND_FLOATS;
-	growTo(activeContext.commands, base + COMMAND_FLOATS);
-	commandStart[CMD_KIND] = (kind as int32) as float32;
-	commandStart[CMD_EFFECT] = NO_EFFECT as float32;
-	commandStart[CMD_BREAK] = (reason as int32) as float32;
-	commandStart[CMD_CLIP_X] = clip.x;
-	commandStart[CMD_CLIP_Y] = clip.y;
-	commandStart[CMD_CLIP_W] = clip.w;
-	commandStart[CMD_CLIP_H] = clip.h;
-	commandStart[CMD_CLIP_U_X] = clip.ux;
-	commandStart[CMD_CLIP_U_Y] = clip.uy;
-	commandStart[CMD_CLIP_U_MIN] = clip.uMin;
-	commandStart[CMD_CLIP_U_MAX] = clip.uMax;
-	commandStart[CMD_CLIP_V_X] = clip.vx;
-	commandStart[CMD_CLIP_V_Y] = clip.vy;
-	commandStart[CMD_CLIP_V_MIN] = clip.vMin;
-	commandStart[CMD_CLIP_V_MAX] = clip.vMax;
-	const round: RoundClip = clip.round;
-	commandStart[CMD_CLIP_ROUND_U] = round.ux;
-	commandStart[CMD_CLIP_ROUND_U + 1] = round.uy;
-	commandStart[CMD_CLIP_ROUND_U + 2] = round.uOffset;
-	commandStart[CMD_CLIP_ROUND_U + 3] = round.uHalf;
-	commandStart[CMD_CLIP_ROUND_V] = round.vx;
-	commandStart[CMD_CLIP_ROUND_V + 1] = round.vy;
-	commandStart[CMD_CLIP_ROUND_V + 2] = round.vOffset;
-	commandStart[CMD_CLIP_ROUND_V + 3] = round.vHalf;
-	commandStart[CMD_CLIP_RADII] = round.topLeft;
-	commandStart[CMD_CLIP_RADII + 1] = round.topRight;
-	commandStart[CMD_CLIP_RADII + 2] = round.bottomRight;
-	commandStart[CMD_CLIP_RADII + 3] = round.bottomLeft;
-	commandStart[CMD_RT_MODE] = activeContext.renderTargetScale;
-	commandStart[CMD_SCOPE] = activeContext.scopeNow as float32;
-	copyFloats(activeContext.commands, base, commandStart, 0, COMMAND_FLOATS);
+	const at: int32 = commandSlot();
+	growCommands(activeContext.commands, at + 1);
+	blankCommand(activeContext.commands[at], kind, reason, clip);
 	activeContext.commandTotal = activeContext.commandTotal + 1;
-	return base;
+	return at;
+}
+
+function blankCommand(
+	ref c: DrawCommand, kind: CommandKind, reason: BreakReason, clip: Clip,
+): void {
+	c.kind = kind;
+	c.reason = reason;
+	c.pipeline = Pipeline.Vertex;
+	c.view = NO_VIEW;
+	c.blend = BlendMode.None;
+	c.sampler = 0;
+	c.effect = NO_EFFECT;
+	c.shader = NO_SHADER;
+	c.block = 0;
+	c.first = 0;
+	c.count = 0;
+	c.scope = activeContext.scopeNow;
+	c.targetScale = activeContext.renderTargetScale;
+	c.clip = clip;
+	c.homography = FLAT;
+	c.extent = NO_EXTENT;
+	c.clear = NO_CLEAR;
+}
+
+function fillDraw(
+	ref c: DrawCommand,
+	pipeline: Pipeline,
+	first: int32,
+	count: int32,
+	view: ImageViewId,
+	blend: BlendMode,
+	sampler: int32,
+	effect: int32,
+): void {
+	c.pipeline = pipeline;
+	c.first = first;
+	c.count = count;
+	c.view = view;
+	c.blend = blend;
+	c.sampler = sampler;
+	c.effect = effect;
+	c.shader = activeContext.curShader;
+	c.block = activeContext.curBlock;
 }
 
 // smooth * 2 + tileWrap. One function, because a packing that is open-coded in the emitter
@@ -127,33 +125,15 @@ export function recordProjectiveDraw(
 	effectIndex: int32,
 	m: Homography2D,
 ): void {
-	const base: int32 = startCommand(CommandKind.Draw, reason);
-	if (m.g != 0.0 || m.h != 0.0) {
-		const at: int32 = base + CMD_HOMOGRAPHY;
-		activeContext.commands[at] = m.a;
-		activeContext.commands[at + 1] = m.b;
-		activeContext.commands[at + 2] = m.c;
-		activeContext.commands[at + 3] = m.d;
-		activeContext.commands[at + 4] = m.tx;
-		activeContext.commands[at + 5] = m.ty;
-		activeContext.commands[at + 6] = m.g;
-		activeContext.commands[at + 7] = m.h;
-		activeContext.commands[at + 8] = m.i;
-	}
-	activeContext.commands[base + CMD_VERTEX_OFFSET] = vertexOffset as float32;
-	activeContext.commands[base + CMD_VERTEX_COUNT] = count as float32;
-	writeView(base, view);
-	activeContext.commands[base + CMD_BLEND] = (blend as int32) as float32;
-	activeContext.commands[base + CMD_SAMPLER] = sampler as float32;
-	activeContext.commands[base + CMD_EFFECT] = effectIndex as float32;
-	writeShader(base);
-	wantPipeline(Program2D.Vertex, base);
+	const at: int32 = startCommand(CommandKind.Draw, reason);
+	fillDraw(
+		activeContext.commands[at], Pipeline.Vertex, vertexOffset, count, view, blend, sampler,
+		effectIndex,
+	);
+	if (m.g != 0.0 || m.h != 0.0) { activeContext.commands[at].homography = m; }
+	wantPipeline(Program2D.Vertex, at);
 }
 
-// A run of unified-UI instances. Same shape as a sprite run - an instance range and a zero
-// vertex count - because a third pipeline needs no new machinery, only its own record
-// function and its own branch in the replay. What differs is the stream the offset indexes
-// and the program the replay binds, and CMD_PIPELINE is what says which.
 export function recordUiDraw(
 	reason: BreakReason,
 	instanceOffset: int32,
@@ -163,22 +143,13 @@ export function recordUiDraw(
 	sampler: int32,
 	effect: int32,
 ): void {
-	const base: int32 = startCommandUnder(CommandKind.Draw, reason, scissorClipFor(Pipeline.Ui));
-	activeContext.commands[base + CMD_PIPELINE] = (Pipeline.Ui as int32) as float32;
-	activeContext.commands[base + CMD_INSTANCE_OFFSET] = instanceOffset as float32;
-	activeContext.commands[base + CMD_INSTANCE_COUNT] = count as float32;
-	activeContext.commands[base + CMD_VERTEX_COUNT] = 0.0;
-	writeView(base, view);
-	activeContext.commands[base + CMD_BLEND] = (blend as int32) as float32;
-	activeContext.commands[base + CMD_SAMPLER] = sampler as float32;
-	activeContext.commands[base + CMD_EFFECT] = effect as float32;
-	writeShader(base);
-	wantPipeline(Program2D.Ui, base);
+	const at: int32 = startCommandUnder(CommandKind.Draw, reason, scissorClipFor(Pipeline.Ui));
+	fillDraw(
+		activeContext.commands[at], Pipeline.Ui, instanceOffset, count, view, blend, sampler, effect,
+	);
+	wantPipeline(Program2D.Ui, at);
 }
 
-// A run of instanced sprites. It carries an instance range and a vertex count of zero; the
-// replay branches on CMD_PIPELINE before it looks at the vertex count, which is what stops
-// a zero there from silently dropping the run.
 export function recordSpriteDraw(
 	reason: BreakReason,
 	instanceOffset: int32,
@@ -187,17 +158,12 @@ export function recordSpriteDraw(
 	blend: BlendMode,
 	sampler: int32,
 ): void {
-	const base: int32 = startCommand(CommandKind.Draw, reason);
-	activeContext.commands[base + CMD_PIPELINE] = (Pipeline.Sprite as int32) as float32;
-	activeContext.commands[base + CMD_INSTANCE_OFFSET] = instanceOffset as float32;
-	activeContext.commands[base + CMD_INSTANCE_COUNT] = count as float32;
-	activeContext.commands[base + CMD_VERTEX_COUNT] = 0.0;
-	writeView(base, view);
-	activeContext.commands[base + CMD_BLEND] = (blend as int32) as float32;
-	activeContext.commands[base + CMD_SAMPLER] = sampler as float32;
-	activeContext.commands[base + CMD_EFFECT] = NO_EFFECT as float32;
-	writeShader(base);
-	wantPipeline(Program2D.Sprite, base);
+	const at: int32 = startCommand(CommandKind.Draw, reason);
+	fillDraw(
+		activeContext.commands[at], Pipeline.Sprite, instanceOffset, count, view, blend, sampler,
+		NO_EFFECT,
+	);
+	wantPipeline(Program2D.Sprite, at);
 }
 
 // The clip the replay should be under from here on. The rect is a coarse hardware scissor;
@@ -223,11 +189,9 @@ export function scissorFormsDiffer(from: Pipeline, to: Pipeline): boolean {
 }
 
 export function recordBlur(view: ImageViewId, dirX: float32, dirY: float32): void {
-	const base: int32 = startCommand(CommandKind.Blur, BreakReason.Barrier);
-	writeView(base, view);
-	activeContext.commands[base + CMD_ARG0] = dirX;
-	activeContext.commands[base + CMD_ARG1] = dirY;
-	activeContext.commands[base + CMD_BLEND] = (BlendMode.None as int32) as float32;
+	const at: int32 = startCommand(CommandKind.Blur, BreakReason.Barrier);
+	activeContext.commands[at].view = view;
+	activeContext.commands[at].extent = vec2(dirX, dirY);
 	wantPipelineSlot(pipelineSlot(Program2D.Blur as int32, 1, BlendMode.None as int32));
 }
 
@@ -238,14 +202,14 @@ test "a draw command carries its range and its reason" {
 		NO_EFFECT,
 	);
 	assert commandCount() == 1;
-	assert (commandField(0, CMD_KIND) as int32) == (CommandKind.Draw as int32);
-	assert (commandField(0, CMD_BREAK) as int32) == (BreakReason.View as int32);
-	assert (commandField(0, CMD_VERTEX_OFFSET) as int32) == 12;
-	assert (commandField(0, CMD_VERTEX_COUNT) as int32) == 6;
-	assert commandView(0) == (3 as ImageViewId);
-	assert (commandField(0, CMD_BLEND) as int32) == (BlendMode.Add as int32);
-	assert (commandField(0, CMD_SAMPLER) as int32) == 1;
-	assert (commandField(0, CMD_EFFECT) as int32) == NO_EFFECT;
+	assert commandAt(0).kind == CommandKind.Draw;
+	assert commandAt(0).reason == BreakReason.View;
+	assert commandAt(0).first == 12;
+	assert commandAt(0).count == 6;
+	assert commandAt(0).view == (3 as ImageViewId);
+	assert commandAt(0).blend == BlendMode.Add;
+	assert commandAt(0).sampler == 1;
+	assert commandAt(0).effect == NO_EFFECT;
 }
 
 test "the sampler index packs smooth and tileWrap into the four combinations" {
@@ -278,17 +242,17 @@ test "a draw inherits the clip that was recorded before it" {
 		BreakReason.First, 0, 6, 1 as ImageViewId, BlendMode.Alpha, samplerIndex(true, false),
 		NO_EFFECT,
 	);
-	assert commandField(1, CMD_CLIP_X) == 4.0;
-	assert commandField(1, CMD_CLIP_Y) == 5.0;
-	assert commandField(1, CMD_CLIP_W) == 6.0;
-	assert commandField(1, CMD_CLIP_H) == 7.0;
-	assert commandField(1, CMD_CLIP_U_X) == 1.0;
-	assert commandField(1, CMD_CLIP_U_MIN) == 4.0;
-	assert commandField(1, CMD_CLIP_V_Y) == 1.0;
-	assert commandField(1, CMD_CLIP_V_MAX) == 12.0;
-	assert commandField(1, CMD_CLIP_ROUND_U + 3) == 3.0;
-	assert commandField(1, CMD_CLIP_ROUND_V + 3) == 3.5;
-	assert commandField(1, CMD_CLIP_RADII + 3) == 2.0;
+	assert commandAt(1).clip.x == 4.0;
+	assert commandAt(1).clip.y == 5.0;
+	assert commandAt(1).clip.w == 6.0;
+	assert commandAt(1).clip.h == 7.0;
+	assert commandAt(1).clip.ux == 1.0;
+	assert commandAt(1).clip.uMin == 4.0;
+	assert commandAt(1).clip.vy == 1.0;
+	assert commandAt(1).clip.vMax == 12.0;
+	assert commandAt(1).clip.round.uHalf == 3.0;
+	assert commandAt(1).clip.round.vHalf == 3.5;
+	assert commandAt(1).clip.round.bottomLeft == 2.0;
 }
 
 test "drawCommandCount counts draws and not scissors" {

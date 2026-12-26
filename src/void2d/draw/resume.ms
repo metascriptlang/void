@@ -1,8 +1,6 @@
 import {
-	BreakReason, COMMAND_FLOATS, NO_EFFECT, CMD_BREAK, CMD_BLEND, CMD_SAMPLER, CMD_EFFECT,
-	CMD_SHADER, CMD_SHADER_BLOCK, NO_SHADER, DrawContext2D, currentContext, commandHomography,
-	Pipeline, NO_CLIP, NO_MASK, PaintIndex, maskClipAt, scopeRow, pipelineAt, runOffset,
-	commandView,
+	BreakReason, NO_EFFECT, NO_SHADER, DrawCommand, DrawContext2D, currentContext, Pipeline, NO_CLIP,
+	NO_MASK, PaintIndex, maskClipAt, scopeRow,
 } from "../displayList";
 import { identityHomography } from "../homography";
 import { BlendMode } from "../../gpu/state";
@@ -156,17 +154,17 @@ export function reopenLast(): void {
 	const ctx: DrawContext2D = currentContext();
 	const l: DrawContext2D = currentContext();
 	const last: int32 = l.commandTotal - 1;
-	const base: int32 = last * COMMAND_FLOATS;
-	ctx.curPipeline = pipelineAt(l.commands, base);
-	ctx.curView = commandView(last);
-	ctx.curBlend = ((l.commands[base + CMD_BLEND] as int32) as BlendMode);
-	ctx.curSampler = l.commands[base + CMD_SAMPLER] as int32;
-	restoreEffect(l.commands[base + CMD_EFFECT] as int32);
-	ctx.curShader = l.commands[base + CMD_SHADER] as int32;
-	ctx.curBlock = l.commands[base + CMD_SHADER_BLOCK] as int32;
-	ctx.curHomography = commandHomography(l.commands, base);
-	ctx.runReason = (l.commands[base + CMD_BREAK] as int32) as BreakReason;
-	ctx.runStart = runOffset(l.commands, base);
+	const cmd: DrawCommand = l.commands[last];
+	ctx.curPipeline = cmd.pipeline;
+	ctx.curView = cmd.view;
+	ctx.curBlend = cmd.blend;
+	ctx.curSampler = cmd.sampler;
+	restoreEffect(cmd.effect);
+	ctx.curShader = cmd.shader;
+	ctx.curBlock = cmd.block;
+	ctx.curHomography = cmd.homography;
+	ctx.runReason = cmd.reason;
+	ctx.runStart = cmd.first;
 	ctx.runOpen = true;
 	l.commandTotal = last;
 }

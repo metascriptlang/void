@@ -1,13 +1,11 @@
 import { doorDraw } from "../../gpu/doorGpu.ms";
-import { CMD_INSTANCE_COUNT, CMD_INSTANCE_OFFSET } from "../commandFields";
-import { Program2D, commandProgram } from "../displayList";
+import { DrawCommand, Program2D, commandProgram } from "../displayList";
 import { deviceScaleOf } from "../coverage";
 import { zeroFloats } from "../zeros";
 import { Vec4f, mat4x4f, vec4f } from "../../shader/std";
 import { uniformSize, writeUniform } from "../../shader/uniform";
 import { UiEffect, UiParams } from "../shader2d";
 import { frame } from "./frame";
-import { field } from "./command";
 import { commandPipeline, device } from "./deviceResources";
 import { RecordedFrame, ReplayPass, ReplaySources, replay } from "./input";
 import {
@@ -32,12 +30,12 @@ const lastUiParams: float32[] = zeroFloats(UI_PARAMS_FLOATS);
 const lastUiFx: float32[] = zeroFloats(UI_EFFECT_FLOATS);
 
 export function drawUiRun(
-	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
+	cmd: DrawCommand, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
 	left: int32,
 ): void {
-	const count: int32 = field(cmd, CMD_INSTANCE_COUNT) - left;
+	const count: int32 = cmd.count - left;
 	if (count <= 0) { return; }
-	const program: int32 = commandProgram(PROGRAM_UI, cmd, 0);
+	const program: int32 = commandProgram(PROGRAM_UI, cmd);
 	pipelineChanged(commandPipeline(cmd, program, pass));
 	const from: ReplaySources = replay.sources;
 	startBindings(device.unitQuad, 0, from.ui, from.uiBase, device.unitQuadIndices);
@@ -49,13 +47,13 @@ export function drawUiRun(
 		keepDrawn(cmd, view);
 	}
 	applyShaderBlock(cmd, program, data.blocks);
-	doorDraw(0, 6, count, field(cmd, CMD_INSTANCE_OFFSET) + left);
+	doorDraw(0, 6, count, cmd.first + left);
 	frame.draws++;
 	when (voidProfiler) { coverUiRun(cmd, left, count, pass, data); }
 }
 
 function applyUiParams(
-	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
+	cmd: DrawCommand, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
 ): void {
 	const scale: float32 = deviceScaleOf(cmd, frame.dpiScale);
 	const params: UiParams = {

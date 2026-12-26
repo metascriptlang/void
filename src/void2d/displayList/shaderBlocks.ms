@@ -27,7 +27,7 @@ function textureTail(count: int32): int32 {
 }
 
 // Texture i of a row holding `count`: view low 16 bits, view high 16 bits, sampler index, each
-// exact in a float32 as CMD_VIEW and CMD_VIEW_HIGH are.
+// exact in a float32, which a whole id past 2^24 is not.
 export function readAppTexture(
 	blocks: Readonly<Span<float32>>, row: int32, count: int32, i: int32,
 ): AppTexture {

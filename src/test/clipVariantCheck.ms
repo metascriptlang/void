@@ -7,11 +7,9 @@ import {
 	roundClipOf,
 } from "../void2d/draw";
 import {
-	commandField, commandProgram, currentContext, drawCommandCount,
-	CMD_KIND, CMD_PIPELINE, CMD_INSTANCE_OFFSET, CMD_INSTANCE_COUNT,
+	commandAt, commandProgram, currentContext, drawCommandCount,
 	CommandKind, Program2D,
 } from "../void2d/displayList";
-import { COMMAND_FLOATS } from "../void2d/commandFields";
 import { InstanceMode, uiInstance } from "../void2d/instance";
 import { CornerRadii } from "../void2d/boxStyle";
 import { Color, identity2d, vec2 } from "../void2d/types";
@@ -47,8 +45,8 @@ function programs(): int32[] {
 	const out: int32[] = [];
 	const ctx = currentContext();
 	for (let i: int32 = 0; i < ctx.commandTotal; i++) {
-		if ((commandField(i, CMD_KIND) as int32) != (CommandKind.Draw as int32)) { continue; }
-		out.push(commandProgram(commandField(i, CMD_PIPELINE) as int32, ctx.commands, i * COMMAND_FLOATS));
+		if (commandAt(i).kind != CommandKind.Draw) { continue; }
+		out.push(commandProgram(commandAt(i).pipeline as int32, commandAt(i)));
 	}
 	return out;
 }
@@ -69,9 +67,9 @@ test "sprites with no rounded clip take the sprite program without it, and round
 	let seen: int32 = 0;
 	const ctx = currentContext();
 	for (let i: int32 = 0; i < ctx.commandTotal; i++) {
-		if ((commandField(i, CMD_KIND) as int32) != (CommandKind.Draw as int32)) { continue; }
-		assert (commandField(i, CMD_INSTANCE_OFFSET) as int32) == seen;
-		assert (commandField(i, CMD_INSTANCE_COUNT) as int32) == 1;
+		if (commandAt(i).kind != CommandKind.Draw) { continue; }
+		assert commandAt(i).first == seen;
+		assert commandAt(i).count == 1;
 		seen++;
 	}
 }

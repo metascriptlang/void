@@ -1,8 +1,6 @@
-import { CMD_CLIP_ROUND_U, CMD_CLIP_U_X, CMD_EFFECT } from "../commandFields";
-import { EFFECT_FLOATS } from "../displayList";
+import { Clip, DrawCommand, EFFECT_FLOATS, RoundClip } from "../displayList";
 import { zeroFloats } from "../zeros";
 import { Mat4x4f, Vec4f, mat4x4f, vec4f } from "../../shader/std";
-import { field } from "./command";
 import { RecordedFrame, runScope } from "./input";
 
 const textGamma: float32[] = zeroFloats(4);
@@ -48,10 +46,8 @@ export function rampColorsAt(values: Readonly<Span<float32>>, at: int32): Vec4f[
 	return out;
 }
 
-function scaledVec4At(values: Readonly<Span<float32>>, at: int32, scale: float32): Vec4f {
-	return vec4f(
-		values[at] * scale, values[at + 1] * scale, values[at + 2] * scale, values[at + 3] * scale,
-	);
+function scaled(x: float32, y: float32, z: float32, w: float32, scale: float32): Vec4f {
+	return vec4f(x * scale, y * scale, z * scale, w * scale);
 }
 
 export function matrixAt(values: Readonly<Span<float32>>, at: int32): Mat4x4f {
@@ -74,19 +70,21 @@ export struct ClipLanes {
 }
 
 export function clipLanes(
-	cmd: Readonly<Span<float32>>, scale: float32, data: RecordedFrame,
+	cmd: DrawCommand, scale: float32, data: RecordedFrame,
 ): ClipLanes {
+	const c: Clip = cmd.clip;
+	const r: RoundClip = c.round;
 	return {
-		clipU: vec4At(cmd, CMD_CLIP_U_X),
-		clipV: vec4At(cmd, CMD_CLIP_U_X + 4),
-		clipRoundU: scaledVec4At(cmd, CMD_CLIP_ROUND_U, scale),
-		clipRoundV: scaledVec4At(cmd, CMD_CLIP_ROUND_U + 4, scale),
-		clipRadii: scaledVec4At(cmd, CMD_CLIP_ROUND_U + 8, scale),
+		clipU: vec4f(c.ux, c.uy, c.uMin, c.uMax),
+		clipV: vec4f(c.vx, c.vy, c.vMin, c.vMax),
+		clipRoundU: scaled(r.ux, r.uy, r.uOffset, r.uHalf, scale),
+		clipRoundV: scaled(r.vx, r.vy, r.vOffset, r.vHalf, scale),
+		clipRadii: scaled(r.topLeft, r.topRight, r.bottomRight, r.bottomLeft, scale),
 		shift: shiftOf(data.scopes, runScope(cmd, data)),
 	};
 }
 
-export function runEffect(cmd: Readonly<Span<float32>>, data: RecordedFrame): int32 | null {
-	const index: int32 = field(cmd, CMD_EFFECT);
+export function runEffect(cmd: DrawCommand, data: RecordedFrame): int32 | null {
+	const index: int32 = cmd.effect;
 	return index >= 0 && index < data.effectCount ? index * EFFECT_FLOATS : null;
 }

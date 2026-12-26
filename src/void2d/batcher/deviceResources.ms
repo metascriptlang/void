@@ -2,14 +2,15 @@ import {
 	DOOR_BUFFER_VERTEX, DOOR_BUFFER_INDEX, PixelFormat, doorMakeTexture,
 	doorMakeTextureView, doorMakeSampler,
 } from "../../gpu/doorGpu.ms";
-import { CMD_BLEND, CMD_RT_MODE, CMD_SHADER, SAMPLER_COUNT } from "../commandFields";
+import { SAMPLER_COUNT } from "../commandFields";
 import {
+	DrawCommand,
 	PROGRAMS_2D, BLEND_MODES, DEEP_SCREEN, PIPELINE_SLOTS, PIPELINE_TARGETS, shaderPipelineSlot,
 } from "../displayList";
 import { zeroWords } from "../zeros";
 import { Vec2f } from "../../shader/std";
 import { SPRITE_CORNERS } from "../shader2d";
-import { fail, field } from "./command";
+import { fail } from "./command";
 import { makeStaticBuffer } from "./buffers";
 import { ReplayPass } from "./input";
 import {
@@ -79,10 +80,10 @@ export function pipelineAt(shader: int32, program: int32, target: int32, blend: 
 }
 
 export function commandPipeline(
-	cmd: Readonly<Span<float32>>, program: int32, pass: ReplayPass,
+	cmd: DrawCommand, program: int32, pass: ReplayPass,
 ): uint32 {
-	const target: int32 = pass.target || cmd[CMD_RT_MODE] != 0.0 ? 1 : pass.deep ? DEEP_SCREEN : 0;
-	return pipelineAt(field(cmd, CMD_SHADER), program, target, field(cmd, CMD_BLEND));
+	const target: int32 = pass.target || cmd.targetScale != 0.0 ? 1 : pass.deep ? DEEP_SCREEN : 0;
+	return pipelineAt(cmd.shader, program, target, cmd.blend as int32);
 }
 
 export function makeDeviceResources(): void {

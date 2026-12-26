@@ -43,21 +43,16 @@ import {
 	roundClipOf,
 } from "../../src/void2d/draw";
 import { scissorRectOf, scopeAt, ScissorRect } from "../../src/void2d/coverage";
-import {
-	CMD_HOMOGRAPHY, CMD_SHADER, CMD_SHADER_BLOCK, COMMAND_FLOATS, SCOPE_FLOATS,
-} from "../../src/void2d/commandFields";
+import { Homography2D } from "../../src/void2d/homography";
+import { SCOPE_FLOATS } from "../../src/void2d/commandFields";
 import {
 	commandCount, targetCommandCount, effectCount, pointCount, vertexCount, drawCommandCount,
-	commandField, targetCommandField, effectField, vertexField, commandView,
-	CMD_KIND, CMD_BREAK, CMD_VERTEX_OFFSET, CMD_VERTEX_COUNT, CMD_BLEND,
-	CMD_SAMPLER, CMD_EFFECT, CMD_CLIP_X, CMD_CLIP_Y, CMD_CLIP_W, CMD_CLIP_H, CMD_RT_MODE,
-	CMD_CLIP_U_X, CMD_CLIP_U_Y, CMD_CLIP_U_MIN, CMD_CLIP_U_MAX,
-	CMD_CLIP_V_X, CMD_CLIP_V_Y, CMD_CLIP_V_MIN, CMD_CLIP_V_MAX,
-	CMD_CLIP_ROUND_U, CMD_CLIP_ROUND_V, CMD_CLIP_RADII,
+	commandAt, targetCommandAt, effectField, vertexField, DrawCommand, Clip, RoundClip,
+	NO_ROUND_CLIP,
 	EFFECT_GRADIENT_META, EFFECT_GRADIENT_PARAMS, EFFECT_GRADIENT_COLOR0,
 	EFFECT_GRADIENT_COLOR1, EFFECT_GRADIENT_COLOR2,
 	commandKindName, breakReasonName, SOURCE_PREMULTIPLIED,
-	Pipeline, BreakReason, CMD_PIPELINE, CMD_INSTANCE_OFFSET, CMD_INSTANCE_COUNT,
+	Pipeline, BreakReason,
 	uiInstanceCount, spriteInstanceCount, spriteInstanceField, uiInstanceField, NO_EFFECT,
 	uiInstanceWord, uiInstanceChannel, NO_INSTANCE_CLIP,
 	targetDepth, currentContext, resolveScopes, DrawContext2D,
@@ -136,14 +131,12 @@ function f2(v: float32): string {
 	return `${sign}${whole}.${pad}${frac}`;
 }
 
-function floats(i: int32, field: int32): string {
-	return `${f2(commandField(i, field))},${f2(commandField(i, field + 1))},` +
-		`${f2(commandField(i, field + 2))},${f2(commandField(i, field + 3))}`;
+function four(a: float32, b: float32, c: float32, d: float32): string {
+	return `${f2(a)},${f2(b)},${f2(c)},${f2(d)}`;
 }
 
-function roundedAt(i: int32): boolean {
-	return commandField(i, CMD_CLIP_RADII) > 0.0 || commandField(i, CMD_CLIP_RADII + 1) > 0.0
-		|| commandField(i, CMD_CLIP_RADII + 2) > 0.0 || commandField(i, CMD_CLIP_RADII + 3) > 0.0;
+function rounded(r: RoundClip): boolean {
+	return r.topLeft > 0.0 || r.topRight > 0.0 || r.bottomRight > 0.0 || r.bottomLeft > 0.0;
 }
 
 // One line per command, then one per vertex. The break reason is a word and not a number: a
@@ -154,45 +147,34 @@ function formatStream(): string {
 		+ ` vertices ${vertexCount()} uiInstances ${uiInstanceCount()}`
 		+ ` spriteInstances ${spriteInstanceCount()}` + "\n";
 	for (let i: int32 = 0; i < commandCount(); i++) {
-		const kind: string = commandKindName(commandField(i, CMD_KIND) as int32);
-		const why: string = breakReasonName(commandField(i, CMD_BREAK) as int32);
-		out = out + `cmd ${i} ${kind} break:${why}`;
-		out = out + ` view:${commandView(i)}`;
-		out = out + ` blend:${commandField(i, CMD_BLEND) as int32}`;
-		out = out + ` sampler:${commandField(i, CMD_SAMPLER) as int32}`;
-		out = out + ` effect:${commandField(i, CMD_EFFECT) as int32}`;
-		out = out + ` rt:${commandField(i, CMD_RT_MODE) as int32}`;
+		const cmd: DrawCommand = commandAt(i);
+		const clip: Clip = cmd.clip;
+		const round: RoundClip = clip.round;
+		const m: Homography2D = cmd.homography;
+		const kind: string = commandKindName(cmd.kind as int32);
+		const why: string = breakReasonName(cmd.reason as int32);
+		out = out + `cmd ${i} ${kind} break:${why} view:${cmd.view} blend:${cmd.blend as int32}` +
+			` sampler:${cmd.sampler} effect:${cmd.effect} rt:${cmd.targetScale as int32}`;
 		// A run reads ONE stream, so the line names which and prints only that range.
-		// Printing `verts:0+0` for an instanced run is how a snapshot stops being able to fail.
-		if ((commandField(i, CMD_PIPELINE) as int32) == (Pipeline.Sprite as int32)) {
-			out = out + ` pipe:sprite inst:${commandField(i, CMD_INSTANCE_OFFSET) as int32}`
-				+ `+${commandField(i, CMD_INSTANCE_COUNT) as int32}`;
-		} else if ((commandField(i, CMD_PIPELINE) as int32) == (Pipeline.Ui as int32)) {
-			out = out + ` pipe:ui inst:${commandField(i, CMD_INSTANCE_OFFSET) as int32}`
-				+ `+${commandField(i, CMD_INSTANCE_COUNT) as int32}`;
-		} else {
-			out = out + ` pipe:vertex verts:${commandField(i, CMD_VERTEX_OFFSET) as int32}`
-				+ `+${commandField(i, CMD_VERTEX_COUNT) as int32}`;
+		const stream: string = match (cmd.pipeline) {
+			Pipeline.Sprite => "sprite inst",
+			Pipeline.Ui => "ui inst",
+			Pipeline.Vertex => "vertex verts",
+		};
+		out = out + ` pipe:${stream}:${cmd.first}+${cmd.count}` +
+			` clip:${four(clip.x, clip.y, clip.w, clip.h)}`;
+		if (clip.uMax > clip.uMin) {
+			out = out + ` edges:${four(clip.ux, clip.uy, clip.uMin, clip.uMax)}` +
+				` ${four(clip.vx, clip.vy, clip.vMin, clip.vMax)}`;
 		}
-		out = out + ` clip:${f2(commandField(i, CMD_CLIP_X))},${f2(commandField(i, CMD_CLIP_Y))},` +
-			`${f2(commandField(i, CMD_CLIP_W))},${f2(commandField(i, CMD_CLIP_H))}`;
-		if (commandField(i, CMD_CLIP_U_MAX) > commandField(i, CMD_CLIP_U_MIN)) {
-			out = out + ` edges:${f2(commandField(i, CMD_CLIP_U_X))},${f2(commandField(i, CMD_CLIP_U_Y))}`;
-			out = out + `,${f2(commandField(i, CMD_CLIP_U_MIN))},${f2(commandField(i, CMD_CLIP_U_MAX))}`;
-			out = out + ` ${f2(commandField(i, CMD_CLIP_V_X))},${f2(commandField(i, CMD_CLIP_V_Y))}`;
-			out = out + `,${f2(commandField(i, CMD_CLIP_V_MIN))},${f2(commandField(i, CMD_CLIP_V_MAX))}`;
+		if (rounded(round)) {
+			out = out + ` round:${four(round.ux, round.uy, round.uOffset, round.uHalf)}` +
+				` ${four(round.vx, round.vy, round.vOffset, round.vHalf)}` +
+				` radii:${four(round.topLeft, round.topRight, round.bottomRight, round.bottomLeft)}`;
 		}
-		if (roundedAt(i)) {
-			out = out + ` round:${floats(i, CMD_CLIP_ROUND_U)} ${floats(i, CMD_CLIP_ROUND_V)}`;
-			out = out + ` radii:${floats(i, CMD_CLIP_RADII)}`;
-		}
-		if (commandField(i, CMD_SHADER) != 0.0) {
-			out = out + ` shader:${commandField(i, CMD_SHADER) as int32}`
-				+ ` block:${commandField(i, CMD_SHADER_BLOCK) as int32}`;
-		}
-		if (commandField(i, CMD_HOMOGRAPHY + 6) != 0.0 || commandField(i, CMD_HOMOGRAPHY + 7) != 0.0) {
-			out = out + ` plane:${floats(i, CMD_HOMOGRAPHY)} ${floats(i, CMD_HOMOGRAPHY + 4)}`
-				+ ` ${f2(commandField(i, CMD_HOMOGRAPHY + 8))}`;
+		if (cmd.shader != 0) { out = out + ` shader:${cmd.shader} block:${cmd.block}`; }
+		if (m.g != 0.0 || m.h != 0.0) {
+			out = out + ` plane:${four(m.a, m.b, m.c, m.d)} ${four(m.tx, m.ty, m.g, m.h)} ${f2(m.i)}`;
 		}
 		out = out + "\n";
 	}
@@ -348,8 +330,8 @@ test "scene smoothing seeds the first run before recording begins" {
 	root.draw(1.0, 16.0, 16.0);
 	finishRecording();
 	assert commandCount() == 1;
-	assert commandField(0, CMD_BREAK) == (BreakReason.First as int32) as float32;
-	assert commandField(0, CMD_SAMPLER) == 0.0;
+	assert commandAt(0).reason == BreakReason.First;
+	assert commandAt(0).sampler == 0;
 	frameEnd();
 	setSceneSmooth(true);
 }
@@ -644,8 +626,8 @@ test "T1 production emitters reach every batch-break reason" {
 	assert currentRenderScale() == 1.5;
 	finishRecording();
 	assert targetCommandCount() == 3;
-	assert targetCommandField(1, CMD_BREAK) == (BreakReason.Barrier as int32) as float32;
-	assert targetCommandField(1, CMD_RT_MODE) == 1.25;
+	assert targetCommandAt(1).reason == BreakReason.Barrier;
+	assert targetCommandAt(1).targetScale == 1.25;
 	frameEnd();
 }
 
@@ -682,8 +664,8 @@ test "a colour effect drawn before a target does not reach the draw after it" {
 		BlendMode.Alpha,
 	);
 	finishRecording();
-	assert commandField(0, CMD_EFFECT) != (NO_EFFECT as float32);
-	assert commandField(commandCount() - 1, CMD_EFFECT) == (NO_EFFECT as float32);
+	assert commandAt(0).effect != NO_EFFECT;
+	assert commandAt(commandCount() - 1).effect == NO_EFFECT;
 	frameEnd();
 }
 
@@ -699,7 +681,7 @@ test "a colour effect inside a target is recorded when the draw before the targe
 	endTarget();
 	finishRecording();
 	assert targetCommandCount() == 3;
-	assert targetCommandField(1, CMD_EFFECT) != (NO_EFFECT as float32);
+	assert targetCommandAt(1).effect != NO_EFFECT;
 	frameEnd();
 }
 
@@ -759,15 +741,15 @@ function affineMaskAccepts(sx: float32, x: float32, y: float32): boolean {
 	const world = trs2d(150.0, 40.0, 0.0, sx, 1.0) * trs2d(0.0, 0.0, 0.4, 1.0, 1.0);
 	const p: Vec2 = vec2(x, y) * world;
 	for (let i: int32 = 0; i < commandCount(); i++) {
-		if (commandField(i, CMD_INSTANCE_COUNT) <= 0.0) { continue; }
-		const u: float32 = p.x * commandField(i, CMD_CLIP_U_X)
-			+ p.y * commandField(i, CMD_CLIP_U_Y);
-		const v: float32 = p.x * commandField(i, CMD_CLIP_V_X)
-			+ p.y * commandField(i, CMD_CLIP_V_Y);
-		return u >= commandField(i, CMD_CLIP_U_MIN) - 0.0001
-			&& u <= commandField(i, CMD_CLIP_U_MAX) + 0.0001
-			&& v >= commandField(i, CMD_CLIP_V_MIN) - 0.0001
-			&& v <= commandField(i, CMD_CLIP_V_MAX) + 0.0001;
+		if (commandAt(i).count <= 0) { continue; }
+		const u: float32 = p.x * commandAt(i).clip.ux
+			+ p.y * commandAt(i).clip.uy;
+		const v: float32 = p.x * commandAt(i).clip.vx
+			+ p.y * commandAt(i).clip.vy;
+		return u >= commandAt(i).clip.uMin - 0.0001
+			&& u <= commandAt(i).clip.uMax + 0.0001
+			&& v >= commandAt(i).clip.vMin - 0.0001
+			&& v <= commandAt(i).clip.vMax + 0.0001;
 	}
 	return false;
 }
@@ -853,10 +835,8 @@ function scissoredDrawArea(fbW: float32, fbH: float32): int32 {
 	const scopes: Readonly<Span<float32>> = l.scopeValues[0..l.scopeTotal * SCOPE_FLOATS];
 	let area: int32 = 0;
 	for (let i: int32 = 0; i < commandCount(); i++) {
-		if (commandField(i, CMD_VERTEX_COUNT) <= 0.0 && commandField(i, CMD_INSTANCE_COUNT) <= 0.0) {
-			continue;
-		}
-		const cmd: Readonly<Span<float32>> = l.commands[i * COMMAND_FLOATS..(i + 1) * COMMAND_FLOATS];
+		const cmd: DrawCommand = commandAt(i);
+		if (cmd.count <= 0) { continue; }
 		const r: ScissorRect = scissorRectOf(cmd, scopes, scopeAt(cmd, l.scopeTotal, l.scopeTotal > 0),
 			1.0, fbW, fbH);
 		area += (r.x1 - r.x0) * (r.y1 - r.y0);
@@ -1337,8 +1317,8 @@ test "T1 snapshot: gradients and patterns keep draw order and effect records" {
 function uiEffects(): int32 {
 	let effected: int32 = 0;
 	for (let i: int32 = 0; i < commandCount(); i++) {
-		if ((commandField(i, CMD_PIPELINE) as int32) != (Pipeline.Ui as int32)) { continue; }
-		if (commandField(i, CMD_EFFECT) == (NO_EFFECT as float32)) { return -1; }
+		if (commandAt(i).pipeline != Pipeline.Ui) { continue; }
+		if (commandAt(i).effect == NO_EFFECT) { return -1; }
 		effected = effected + 1;
 	}
 	return effected;
@@ -1392,8 +1372,8 @@ const KEY_LANE: int32 = 20;
 
 function firstUiEffect(): int32 {
 	for (let i: int32 = 0; i < commandCount(); i++) {
-		if ((commandField(i, CMD_PIPELINE) as int32) == (Pipeline.Ui as int32)) {
-			return commandField(i, CMD_EFFECT) as int32;
+		if (commandAt(i).pipeline == Pipeline.Ui) {
+			return commandAt(i).effect;
 		}
 	}
 	return NO_EFFECT;
@@ -1864,9 +1844,9 @@ test "a premultiplied tile carries its bit into the command and splits the run" 
 	straight.draw(1.0, 16.0, 16.0);
 	finishRecording();
 	assert commandCount() == 2;
-	assert commandField(0, CMD_SAMPLER) < (SOURCE_PREMULTIPLIED as float32);
-	assert commandField(1, CMD_SAMPLER) >= (SOURCE_PREMULTIPLIED as float32);
-	assert commandField(1, CMD_BREAK) == (BreakReason.Sampler as int32) as float32;
+	assert commandAt(0).sampler < SOURCE_PREMULTIPLIED;
+	assert commandAt(1).sampler >= SOURCE_PREMULTIPLIED;
+	assert commandAt(1).reason == BreakReason.Sampler;
 	frameEnd();
 }
 
@@ -2071,17 +2051,17 @@ test "T1 snapshot: a rounded Mask carries its frame and corners beside the rect 
 
 function firstDraw(): int32 {
 	for (let i: int32 = 0; i < commandCount(); i++) {
-		if (commandField(i, CMD_INSTANCE_COUNT) > 0.0) { return i; }
+		if (commandAt(i).count > 0) { return i; }
 	}
 	return -1;
 }
 
 function roundPoint(i: int32, p: Vec2): Vec2 {
 	return vec2(
-		p.x * commandField(i, CMD_CLIP_ROUND_U) + p.y * commandField(i, CMD_CLIP_ROUND_U + 1)
-			- commandField(i, CMD_CLIP_ROUND_U + 2),
-		p.x * commandField(i, CMD_CLIP_ROUND_V) + p.y * commandField(i, CMD_CLIP_ROUND_V + 1)
-			- commandField(i, CMD_CLIP_ROUND_V + 2));
+		p.x * commandAt(i).clip.round.ux + p.y * commandAt(i).clip.round.uy
+			- commandAt(i).clip.round.uOffset,
+		p.x * commandAt(i).clip.round.vx + p.y * commandAt(i).clip.round.vy
+			- commandAt(i).clip.round.vOffset);
 }
 
 // The parent's scale under the Mask's rotation is a shear, and a negative one a reflection: the
@@ -2105,9 +2085,9 @@ function roundFrameMatchesLocal(sx: float32): boolean {
 		Math.sqrt(((ey.x - o.x) * (ey.x - o.x) + (ey.y - o.y) * (ey.y - o.y)) as float64);
 	const g: float32 = Math.sqrt(xLength * yLength) as float32;
 	const i: int32 = firstDraw();
-	let ok: boolean = i >= 0 && approx(commandField(i, CMD_CLIP_RADII), 5.0 * g)
-		&& approx(commandField(i, CMD_CLIP_ROUND_U + 3), 20.0 * g)
-		&& approx(commandField(i, CMD_CLIP_ROUND_V + 3), 10.0 * g);
+	let ok: boolean = i >= 0 && approx(commandAt(i).clip.round.topLeft, 5.0 * g)
+		&& approx(commandAt(i).clip.round.uHalf, 20.0 * g)
+		&& approx(commandAt(i).clip.round.vHalf, 10.0 * g);
 	const local = [vec2(0.0, 0.0), vec2(40.0, 0.0), vec2(40.0, 20.0), vec2(0.0, 20.0),
 		vec2(20.0, 10.0), vec2(7.0, 13.0)];
 	for (const p of local) {
@@ -2127,7 +2107,7 @@ test "T1 a rounded Mask's frame is exact under a stretched, sheared or reflected
 test "T1 a square Mask records no round shape, so its fragments skip the corner test" {
 	record(clipScene(), 128.0, 64.0, 1.0);
 	for (let i: int32 = 0; i < commandCount(); i++) {
-		for (let f: int32 = 0; f < 12; f++) { assert commandField(i, CMD_CLIP_ROUND_U + f) == 0.0; }
+		assert commandAt(i).clip.round == NO_ROUND_CLIP;
 	}
 	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
 	const m = s.add(s.mask(24.0, 16.0).at(10.0, 4.0));
@@ -2136,7 +2116,7 @@ test "T1 a square Mask records no round shape, so its fragments skip the corner 
 	m.addChild(s.rect(40.0, 40.0, rgba(0.0, 1.0, 0.0, 1.0)));
 	record(s.refOf(s.root), 128.0, 64.0, 1.0);
 	assert uiInstanceCount() == 1;
-	for (let i: int32 = 0; i < commandCount(); i++) { assert !roundedAt(i); }
+	for (let i: int32 = 0; i < commandCount(); i++) { assert !rounded(commandAt(i).clip.round); }
 }
 
 function nestedRoundScene(
@@ -2154,18 +2134,18 @@ function nestedRoundScene(
 
 function drawnRadius(): float32 {
 	const i: int32 = firstDraw();
-	return i < 0 ? -1.0 : commandField(i, CMD_CLIP_RADII);
+	return i < 0 ? -1.0 : commandAt(i).clip.round.topLeft;
 }
 
 test "T1 nested rounded Masks clip to the one inside the other, or draw nothing and say so" {
 	record(nestedRoundScene(40.0, 30.0, 6.0, 10.0, 5.0, 20.0, 20.0, 4.0), 128.0, 96.0, 1.0);
 	assert drawnRadius() == 4.0;
-	assert commandField(firstDraw(), CMD_CLIP_ROUND_U + 3) == 10.0;
+	assert commandAt(firstDraw()).clip.round.uHalf == 10.0;
 	record(nestedRoundScene(40.0, 30.0, 6.0, 0.0, 0.0, 40.0, 30.0, 6.0), 128.0, 96.0, 1.0);
 	assert drawnRadius() == 6.0;
 	record(nestedRoundScene(20.0, 20.0, 4.0, -20.0, -20.0, 60.0, 60.0, 8.0), 128.0, 96.0, 1.0);
 	assert drawnRadius() == 4.0;
-	assert commandField(firstDraw(), CMD_CLIP_ROUND_U + 3) == 10.0;
+	assert commandAt(firstDraw()).clip.round.uHalf == 10.0;
 	record(nestedRoundScene(40.0, 30.0, 10.0, 20.0, 0.0, 40.0, 30.0, 10.0), 128.0, 96.0, 1.0);
 	assert uiInstanceCount() == 0;
 }

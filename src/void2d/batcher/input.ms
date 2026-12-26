@@ -1,4 +1,5 @@
 import { ScissorRect, scissorRectOf, scopeAt } from "../coverage";
+import { DrawCommand } from "../displayList";
 import { frame } from "./frame";
 import { BufferId, ImageViewId, NO_BUFFER } from "../../gpu/handles";
 
@@ -65,12 +66,12 @@ export struct ReplayPass {
 	deep: boolean;
 }
 
-export function runScope(cmd: Readonly<Span<float32>>, data: RecordedFrame): int32 {
+export function runScope(cmd: DrawCommand, data: RecordedFrame): int32 {
 	return scopeAt(cmd, data.scopeCount, data.scopes.length > 0);
 }
 
 export function runScissor(
-	cmd: Readonly<Span<float32>>, pass: ReplayPass, data: RecordedFrame,
+	cmd: DrawCommand, pass: ReplayPass, data: RecordedFrame,
 ): ScissorRect {
 	return scissorRectOf(
 		cmd, data.scopes, runScope(cmd, data), frame.dpiScale, pass.width, pass.height,

@@ -1,13 +1,12 @@
 import { doorDraw } from "../../gpu/doorGpu.ms";
-import { CMD_INSTANCE_COUNT, CMD_INSTANCE_OFFSET, COMMAND_FLOATS } from "../commandFields";
-import { Program2D, commandProgram } from "../displayList";
+import { DrawCommand, Program2D, commandProgram } from "../displayList";
 import { deviceScaleOf } from "../coverage";
 import { zeroFloats } from "../zeros";
 import { vec4f } from "../../shader/std";
 import { uniformSize, writeUniform } from "../../shader/uniform";
 import { SpriteParams } from "../shader2d";
 import { frame } from "./frame";
-import { fail, field, premultipliedSource } from "./command";
+import { fail, premultipliedSource } from "./command";
 import { commandPipeline, device } from "./deviceResources";
 import { RecordedFrame, ReplayPass, ReplaySources, replay } from "./input";
 import {
@@ -28,11 +27,11 @@ const spriteParams: float32[] = zeroFloats(SPRITE_PARAMS_FLOATS);
 const lastSpriteParams: float32[] = zeroFloats(SPRITE_PARAMS_FLOATS);
 
 export function drawSpriteRun(
-	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
+	cmd: DrawCommand, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
 ): void {
-	const count: int32 = field(cmd, CMD_INSTANCE_COUNT);
+	const count: int32 = cmd.count;
 	if (count <= 0) { return; }
-	const program: int32 = commandProgram(PROGRAM_SPRITE, cmd, 0);
+	const program: int32 = commandProgram(PROGRAM_SPRITE, cmd);
 	pipelineChanged(commandPipeline(cmd, program, pass));
 	const from: ReplaySources = replay.sources;
 	startBindings(device.unitQuad, 0, from.sprite, from.spriteBase, device.unitQuadIndices);
@@ -43,21 +42,20 @@ export function drawSpriteRun(
 
 // Commands first..last of `commands` as one spriteMulti draw over `views`, the group's table.
 export function drawSpriteGroup(
-	commands: Readonly<Span<float32>>, first: int32, last: int32,
+	commands: Readonly<Span<DrawCommand>>, first: int32, last: int32,
 	views: Readonly<Span<ImageViewId>>, pass: ReplayPass, data: RecordedFrame,
 ): void {
-	const cmd: Readonly<Span<float32>> =
-		commands[first * COMMAND_FLOATS..(first + 1) * COMMAND_FLOATS];
+	const cmd: DrawCommand = commands[first];
 	let count: int32 = 0;
 	for (let c: int32 = first; c <= last; c++) {
-		count += field(commands[c * COMMAND_FLOATS..(c + 1) * COMMAND_FLOATS], CMD_INSTANCE_COUNT);
+		count += commands[c].count;
 	}
 	if (count <= 0) { return; }
 	const from: ReplaySources = replay.sources;
 	if (from.slot == NO_BUFFER) {
 		fail("void2d: a joined sprite run reached the replay with no slot stream");
 	}
-	const program: int32 = commandProgram(PROGRAM_SPRITE_MULTI, cmd, 0);
+	const program: int32 = commandProgram(PROGRAM_SPRITE_MULTI, cmd);
 	pipelineChanged(commandPipeline(cmd, program, pass));
 	startBindings(from.slot, from.slotBase, from.sprite, from.spriteBase, NO_BUFFER);
 	bindTable(views);
@@ -65,15 +63,13 @@ export function drawSpriteGroup(
 	drawSprites(cmd, program, pass, views[0], count, data);
 	when (voidProfiler) {
 		for (let c: int32 = first; c <= last; c++) {
-			const member: Readonly<Span<float32>> =
-				commands[c * COMMAND_FLOATS..(c + 1) * COMMAND_FLOATS];
-			coverSpriteRun(member, field(member, CMD_INSTANCE_COUNT), pass, data);
+			coverSpriteRun(commands[c], commands[c].count, pass, data);
 		}
 	}
 }
 
 function drawSprites(
-	cmd: Readonly<Span<float32>>, program: int32, pass: ReplayPass, view: ImageViewId, count: int32,
+	cmd: DrawCommand, program: int32, pass: ReplayPass, view: ImageViewId, count: int32,
 	data: RecordedFrame,
 ): void {
 	ensureScissor(cmd, pass, data);
@@ -82,12 +78,12 @@ function drawSprites(
 		keepDrawn(cmd, view);
 	}
 	applyShaderBlock(cmd, program, data.blocks);
-	doorDraw(0, 6, count, field(cmd, CMD_INSTANCE_OFFSET));
+	doorDraw(0, 6, count, cmd.first);
 	frame.draws++;
 }
 
 function applySpriteParams(
-	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
+	cmd: DrawCommand, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
 ): void {
 	const params: SpriteParams = {
 		viewport: vec4f(pass.width, pass.height, 0.0, flag(premultipliedSource(cmd))),

@@ -1,16 +1,12 @@
-import {
-	CMD_KIND, commandViewOf, CMD_PIPELINE, CMD_INSTANCE_OFFSET, CMD_INSTANCE_COUNT, COMMAND_FLOATS,
-} from "../commandFields";
-import { CommandKind, Pipeline, spriteRunsJoin } from "../displayList";
+import { CommandKind, DrawCommand, Pipeline, spriteRunsJoin } from "../displayList";
 import { SPRITE_MULTI_SLOTS } from "../shader2d";
-import { fail, field } from "./command";
+import { fail } from "./command";
 import { device } from "./deviceResources";
 import { JoinPlan, replay } from "./input";
 import { ImageViewId, NO_BUFFER, NO_VIEW } from "../../gpu/handles";
 
-export function replayView(cmd: Readonly<Span<float32>>): ImageViewId {
-	const view: ImageViewId = commandViewOf(cmd);
-	return view == NO_VIEW ? device.whiteView : view;
+export function replayView(cmd: DrawCommand): ImageViewId {
+	return cmd.view == NO_VIEW ? device.whiteView : cmd.view;
 }
 
 function slotIn(views: Readonly<Span<ImageViewId>>, from: int32, view: ImageViewId): int32 {
@@ -20,16 +16,15 @@ function slotIn(views: Readonly<Span<ImageViewId>>, from: int32, view: ImageView
 	return -1;
 }
 
-function isSpriteDraw(cmd: Readonly<Span<float32>>): boolean {
-	return field(cmd, CMD_KIND) == (CommandKind.Draw as int32) &&
-		field(cmd, CMD_PIPELINE) == (Pipeline.Sprite as int32);
+function isSpriteDraw(cmd: DrawCommand): boolean {
+	return cmd.kind == CommandKind.Draw && cmd.pipeline == Pipeline.Sprite;
 }
 
 // Fills `plan` for `count` commands and writes each joined instance's slot into replay.slots,
 // which holds one float per instance of the sprite stream; an instance drawn alone keeps whatever
 // its float held, because only spriteMulti reads the stream.
 function planJoins(
-	cmds: Readonly<Span<float32>>, count: int32, plan: JoinPlan, sprites: int32,
+	cmds: Readonly<Span<DrawCommand>>, count: int32, plan: JoinPlan, sprites: int32,
 ): void {
 	plan.end.length = 0;
 	plan.tableAt.length = 0;
@@ -40,17 +35,10 @@ function planJoins(
 	while (i < count) {
 		let j: int32 = i;
 		const at: int32 = plan.views.length as int32;
-		if (isSpriteDraw(cmds[i * COMMAND_FLOATS..(i + 1) * COMMAND_FLOATS])) {
-			const first: ImageViewId = replayView(
-				cmds[i * COMMAND_FLOATS..(i + 1) * COMMAND_FLOATS],
-			);
-			plan.views.push(first);
-			while (
-				j + 1 < count && spriteRunsJoin(cmds, j * COMMAND_FLOATS, (j + 1) * COMMAND_FLOATS)
-			) {
-				const next: ImageViewId = replayView(
-					cmds[(j + 1) * COMMAND_FLOATS..(j + 2) * COMMAND_FLOATS],
-				);
+		if (isSpriteDraw(cmds[i])) {
+			plan.views.push(replayView(cmds[i]));
+			while (j + 1 < count && spriteRunsJoin(cmds[j], cmds[j + 1])) {
+				const next: ImageViewId = replayView(cmds[j + 1]);
 				if (slotIn(plan.views, at, next) < 0) {
 					if ((plan.views.length as int32) - at == SPRITE_MULTI_SLOTS) { break; }
 					plan.views.push(next);
@@ -65,9 +53,9 @@ function planJoins(
 			plan.tableAt.push(at);
 			plan.tableCount.push(n);
 			if (n == 0) { continue; }
-			const cmd: Readonly<Span<float32>> = cmds[c * COMMAND_FLOATS..(c + 1) * COMMAND_FLOATS];
-			const offset: int32 = field(cmd, CMD_INSTANCE_OFFSET);
-			const instances: int32 = field(cmd, CMD_INSTANCE_COUNT);
+			const cmd: DrawCommand = cmds[c];
+			const offset: int32 = cmd.first;
+			const instances: int32 = cmd.count;
 			if (offset < 0 || offset + instances > sprites) {
 				fail(
 					`void2d: sprite run ${c} reads instances ${offset}..${offset + instances} ` +
@@ -84,8 +72,8 @@ function planJoins(
 }
 
 export function planFrame(
-	screen: Readonly<Span<float32>>, screenCount: int32,
-	targets: Readonly<Span<float32>>, targetCount: int32, sprites: int32,
+	screen: Readonly<Span<DrawCommand>>, screenCount: int32,
+	targets: Readonly<Span<DrawCommand>>, targetCount: int32, sprites: int32,
 ): int64 {
 	planJoins(screen, screenCount, replay.pendingPlan, sprites);
 	planJoins(targets, targetCount, replay.targetPlan, sprites);

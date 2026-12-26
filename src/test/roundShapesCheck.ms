@@ -4,7 +4,7 @@ import { frameEnd } from "../void2d/draw";
 import {
 	fillCircle, fillRing, fillRoundedRect, setAntialias, strokeLine,
 } from "../void2d/graphics";
-import { DrawContext2D, Pipeline, VERTEX_FLOATS, pipelineAt } from "../void2d/displayList";
+import { DrawContext2D, Pipeline, VERTEX_FLOATS } from "../void2d/displayList";
 import { InstanceMode } from "../void2d/instance";
 import {
 	WORD_UI_BORDERS, WORD_UI_ORIGIN_SIZE, WORD_UI_PARAMS0, WORD_UI_UV_RADII,
@@ -80,7 +80,7 @@ test "a part of a ring and a shape with hard edges keep the mesh" {
 }
 
 function oneMeshDraw(c: DrawContext2D): boolean {
-	return byMesh(c) && c.commandTotal == 1 && pipelineAt(c.commands, 0) != Pipeline.Ui;
+	return byMesh(c) && c.commandTotal == 1 && c.commands[0].pipeline != Pipeline.Ui;
 }
 
 test "circles between lines, or beside one too small, are one mesh draw with them" {

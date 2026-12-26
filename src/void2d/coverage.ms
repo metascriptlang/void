@@ -2,9 +2,8 @@
 // covers inside it, and the vertex buffer's growth target. Ported from batcher.c with its
 // widths: the scissor in float32, the coverage in float64.
 
-import {
-	CMD_CLIP_X, CMD_CLIP_Y, CMD_CLIP_W, CMD_CLIP_H, CMD_RT_MODE, CMD_SCOPE, SCOPE_FLOATS,
-} from "./commandFields";
+import { SCOPE_FLOATS } from "./commandFields";
+import { DrawCommand } from "./displayList/records";
 
 export const INITIAL_BUFFER_BYTES: int32 = 1 << 20;
 // A vertex is drawn by 4 bytes of index and stored in 32.
@@ -61,21 +60,20 @@ export function listTarget(need: int32): int32 {
 }
 
 // A command's device scale: its render target's, else the frame's.
-export function deviceScaleOf(cmd: Readonly<Span<float32>>, dpiScale: float32): float32 {
-	return cmd[CMD_RT_MODE] != 0.0 ? cmd[CMD_RT_MODE] : dpiScale;
+export function deviceScaleOf(cmd: DrawCommand, dpiScale: float32): float32 {
+	return cmd.targetScale != 0.0 ? cmd.targetScale : dpiScale;
 }
 
 // Where the command's scope row starts in `scopes`, or -1 when it has none.
-export function scopeAt(cmd: Readonly<Span<float32>>, scopeCount: int32, hasScopes: boolean): int32 {
-	const scope: int32 = truncated(cmd[CMD_SCOPE] as float64);
-	if (scope < 0 || scope >= scopeCount || !hasScopes) { return -1; }
-	return scope * SCOPE_FLOATS;
+export function scopeAt(cmd: DrawCommand, scopeCount: int32, hasScopes: boolean): int32 {
+	if (cmd.scope < 0 || cmd.scope >= scopeCount || !hasScopes) { return -1; }
+	return cmd.scope * SCOPE_FLOATS;
 }
 
 // Floor the near edge and ceil the far edge in device pixels, so no pixel the exact clip planes
 // accept is discarded.
 export function scissorRectOf(
-	cmd: Readonly<Span<float32>>,
+	cmd: DrawCommand,
 	scopes: Readonly<Span<float32>>,
 	scope: int32,
 	dpiScale: float32,
@@ -85,10 +83,10 @@ export function scissorRectOf(
 	const scale: float32 = deviceScaleOf(cmd, dpiScale);
 	const limitW: int32 = scissorMax(fbW, scale);
 	const limitH: int32 = scissorMax(fbH, scale);
-	let x: float32 = cmd[CMD_CLIP_X];
-	let y: float32 = cmd[CMD_CLIP_Y];
-	let w: float32 = cmd[CMD_CLIP_W];
-	let h: float32 = cmd[CMD_CLIP_H];
+	let x: float32 = cmd.clip.x;
+	let y: float32 = cmd.clip.y;
+	let w: float32 = cmd.clip.w;
+	let h: float32 = cmd.clip.h;
 	if (w < 0.0 || h < 0.0) { return { x0: 0, y0: 0, x1: 0, y1: 0 }; }
 	if (scope >= 0) {
 		const shiftX: float32 = scopes[scope];

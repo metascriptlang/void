@@ -3,7 +3,7 @@ import { Scene2D, NodeRef } from "../void2d/node";
 import { sync, draw, getBounds } from "../void2d/render";
 import { begin2d, finishRecording, frameEnd } from "../void2d/draw";
 import {
-	commandCount, commandField, uiInstanceCount, uiInstanceField, vertexCount, CMD_PIPELINE,
+	commandCount, commandAt, uiInstanceCount, uiInstanceField, vertexCount,
 	uiInstanceWord, uiInstanceChannel,
 	Pipeline,
 } from "../void2d/displayList";
@@ -122,7 +122,7 @@ test "a colour effect records the outline on the vertex program beside the fill"
 	record(n);
 	assert uiInstanceCount() == 0;
 	assert commandCount() == 1;
-	assert commandField(0, CMD_PIPELINE) == ((Pipeline.Vertex as int32) as float32);
+	assert commandAt(0).pipeline == Pipeline.Vertex;
 	assert vertexCount() == 48;
 	frameEnd();
 }

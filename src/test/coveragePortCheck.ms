@@ -2,7 +2,7 @@ import {
 	clippedArea, growthTarget, quadCoverage, scissorMax, scissorMin, scissorRectOf, scopeAt,
 	ScissorRect,
 } from "../void2d/coverage";
-import { COMMAND_FLOATS } from "../void2d/commandFields";
+import { DrawCommand, NO_COMMAND } from "../void2d/displayList";
 import { hex32 } from "./hexText";
 import { Digest, mix, mixInt } from "./fnvDigest";
 
@@ -12,7 +12,7 @@ const AREA_STEPS: float64 = 1048576.0;
 export type MinMaxOf = (edge: float32, scale: float32) => int32;
 export type GrowthOf = (have: int32, need: int32) => int32;
 export type RectOf = (
-	cmd: Readonly<Span<float32>>,
+	cmd: DrawCommand,
 	scopes: Readonly<Span<float32>>,
 	scopeCount: int32,
 	useScopes: boolean,
@@ -139,24 +139,22 @@ export function digestRect(rectOf: RectOf): uint32 {
 	const scopeRows: int32 = 6;
 	let scopes: Vec<float32> = [];
 	for (let r: int32 = 0; r < scopeRows * 8; r++) { scopes.push(pickFinite(s)); }
-	let cmd: Vec<float32> = [];
-	for (let i: int32 = 0; i < COMMAND_FLOATS; i++) { cmd.push(0.0); }
+	let cmd: DrawCommand = NO_COMMAND;
 	for (let i: int32 = 0; i < 30000; i++) {
 		const dpi: float32 = pickScale(s);
 		const useScopes: boolean = (next(s) % 8) != 0;
 		if ((next(s) & 15) == 0) {
 			for (let r: int32 = 0; r < scopeRows * 8; r++) { scopes[r] = pickFinite(s); }
 		}
-		for (let k: int32 = 0; k < COMMAND_FLOATS; k++) { cmd[k] = 0.0; }
 		const clipKind: uint32 = next(s) % 4;
-		cmd[8] = clipKind == 0 ? 0.0 : pickFinite(s);
-		cmd[9] = clipKind == 0 ? 0.0 : pickFinite(s);
-		cmd[10] = clipKind == 0 ? 0.0
+		cmd.clip.x = clipKind == 0 ? 0.0 : pickFinite(s);
+		cmd.clip.y = clipKind == 0 ? 0.0 : pickFinite(s);
+		cmd.clip.w = clipKind == 0 ? 0.0
 			: (clipKind == 1 ? pickFinite(s) : (pickFinite(s) < 0.0 ? 0.0 : 200.0));
-		cmd[11] = clipKind == 0 ? 0.0
+		cmd.clip.h = clipKind == 0 ? 0.0
 			: (clipKind == 1 ? pickFinite(s) : (pickFinite(s) < 0.0 ? 0.0 : 100.0));
-		cmd[14] = (next(s) & 3) == 0 ? pickScale(s) : 0.0;
-		cmd[31] = (((next(s) % 9) as int32) - 2) as float32;
+		cmd.targetScale = (next(s) & 3) == 0 ? pickScale(s) : 0.0;
+		cmd.scope = ((next(s) % 9) as int32) - 2;
 		const fbW: float32 = (next(s) & 7) == 0 ? pickFinite(s) : 400.0;
 		const fbH: float32 = (next(s) & 7) == 0 ? pickFinite(s) : 300.0;
 		const rect: ScissorRect = rectOf(
@@ -250,7 +248,7 @@ export function coverageDigests(
 }
 
 function portRect(
-	cmd: Readonly<Span<float32>>,
+	cmd: DrawCommand,
 	scopes: Readonly<Span<float32>>,
 	scopeCount: int32,
 	useScopes: boolean,

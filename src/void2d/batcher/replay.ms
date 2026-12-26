@@ -1,4 +1,4 @@
-import { VERTEX_FLOATS } from "../displayList";
+import { DrawCommand, VERTEX_FLOATS } from "../displayList";
 import { MAX_BUFFER_BYTES } from "../coverage";
 import { UI_STRIDE, SPRITE_STRIDE, REC_SPRITE_FLOATS, UI_WORDS } from "../instanceLayout";
 import { runningVulkan } from "../../webgpu/running.ms";
@@ -27,8 +27,8 @@ function dropList(l: DisplayList): boolean {
 }
 
 export function void2dReplayTargets(
-	screenCommands: Readonly<Span<float32>>, screenCommandCount: int32,
-	targetCommands: Readonly<Span<float32>>, targetCommandCount: int32,
+	screenCommands: Readonly<Span<DrawCommand>>, screenCommandCount: int32,
+	targetCommands: Readonly<Span<DrawCommand>>, targetCommandCount: int32,
 	effects: Readonly<Span<float32>>, effectCount: int32, blocks: Readonly<Span<float32>>,
 	scopes: Readonly<Span<float32>>, scopeCount: int32,
 	points: Readonly<Span<float32>>, pointCount: int32, indices: Readonly<Span<uint32>>,
@@ -95,8 +95,8 @@ export function void2dReplayTargets(
 
 export function void2dReplayList(
 	list: int32,
-	screenCommands: Readonly<Span<float32>>, screenCommandCount: int32,
-	targetCommands: Readonly<Span<float32>>, targetCommandCount: int32,
+	screenCommands: Readonly<Span<DrawCommand>>, screenCommandCount: int32,
+	targetCommands: Readonly<Span<DrawCommand>>, targetCommandCount: int32,
 	effects: Readonly<Span<float32>>, effectCount: int32, blocks: Readonly<Span<float32>>,
 	scopes: Readonly<Span<float32>>, scopeCount: int32,
 	points: Readonly<Span<float32>>, pointCount: int32, indices: Readonly<Span<uint32>>,
@@ -168,7 +168,7 @@ export function void2dReplayList(
 }
 
 export function void2dReplay(
-	commands: Readonly<Span<float32>>, commandCount: int32, first: int32,
+	commands: Readonly<Span<DrawCommand>>, commandCount: int32, first: int32,
 	effects: Readonly<Span<float32>>, effectCount: int32, blocks: Readonly<Span<float32>>,
 	scopes: Readonly<Span<float32>>, scopeCount: int32,
 	points: Readonly<Span<float32>>, indices: Readonly<Span<uint32>>,

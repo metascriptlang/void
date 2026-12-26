@@ -3,12 +3,14 @@ import { Homography2D, identityHomography } from "../homography";
 import { Mat4 } from "../../math/math3d";
 import { NO_COLOR_MATRIX } from "../effect";
 import { BlendMode } from "../../gpu/state";
-import { COMMAND_FLOATS, NO_SHADER, SCOPE_FLOATS, NO_SCOPE } from "../commandFields";
+import { NO_SHADER, SCOPE_FLOATS, NO_SCOPE } from "../commandFields";
 import { UI_WORDS, REC_SPRITE_FLOATS } from "../instanceLayout";
 import "../face";
 import { BreakReason, Pipeline } from "./kinds";
 import { EFFECT_FLOATS, SHADER_BLOCK_FLOATS, VERTEX_FLOATS, NO_EFFECT } from "./rowFields";
-import { Clip, NO_CLIP, MaskClip, PaintState, PaintIndex, ScopeRecord, NO_PAINT } from "./records";
+import {
+	Clip, NO_CLIP, DrawCommand, MaskClip, PaintState, PaintIndex, ScopeRecord, NO_PAINT,
+} from "./records";
 import { ImageViewId, NO_VIEW } from "../../gpu/handles";
 
 export const NO_WATCHED_ROW: int32 = -1;
@@ -18,14 +20,14 @@ export const SAVED_RUN_FLOATS: int32 = 5;
 
 export interface DrawContext2D {
 	id: int32;
-	commands: Vec<float32>;
+	commands: Vec<DrawCommand>;
 	effects: Vec<float32>;
 	blocks: Vec<float32>;
 	points: Vec<float32>;
 	indices: Vec<uint32>;
 	uiInstances: Vec<uint32>;
 	spriteInstances: Vec<float32>;
-	targetCommands: Vec<float32>;
+	targetCommands: Vec<DrawCommand>;
 	commandTotal: int32;
 	targetCommandTotal: int32;
 	effectTotal: int32;
@@ -127,7 +129,7 @@ export interface DrawContext2D {
 	laneSourceCounts: Vec<int32>;
 	laneOutputs: Vec<int32>;
 	laneOffsets: Vec<int32>;
-	laneOut: Vec<float32>;
+	laneOut: Vec<DrawCommand>;
 	laneScratch: Vec<float32>;
 	laneScratchUi: Vec<uint32>;
 	laneBySprite: Vec<int32>;
@@ -161,14 +163,14 @@ export function create(this typeof DrawContext2D): DrawContext2D {
 export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 	return {
 		id: id,
-		commands: new Array(COMMAND_FLOATS),
+		commands: [],
 		effects: new Array(EFFECT_FLOATS),
 		blocks: new Array(SHADER_BLOCK_FLOATS),
 		points: new Array(VERTEX_FLOATS),
 		indices: [],
 		uiInstances: new Array(UI_WORDS),
 		spriteInstances: new Array(REC_SPRITE_FLOATS),
-		targetCommands: new Array(COMMAND_FLOATS),
+		targetCommands: [],
 		commandTotal: 0,
 		targetCommandTotal: 0,
 		effectTotal: 0,

@@ -7,10 +7,8 @@ import "../void2d/scene";
 import { getBounds } from "../void2d/render";
 import { begin2d, finishRecording, drawRect, setHomography, clearHomography } from "../void2d/draw";
 import {
-	commandField, commandHomography, commandProgram, currentContext,
-	CMD_KIND, CMD_PIPELINE, CommandKind, Program2D,
+	commandAt, commandProgram, currentContext, CommandKind, Program2D,
 } from "../void2d/displayList";
-import { COMMAND_FLOATS } from "../void2d/commandFields";
 import {
 	Homography2D, INFINITE_COORDINATE, clippedBounds, homographyOfMatrix3d, inverseHomography,
 } from "../void2d/homography";
@@ -190,9 +188,9 @@ test "a vertex run under setHomography records the projective program and its ro
 	const ctx = currentContext();
 	const programs: int32[] = [];
 	for (let i: int32 = 0; i < ctx.commandTotal; i++) {
-		if ((commandField(i, CMD_KIND) as int32) != (CommandKind.Draw as int32)) { continue; }
-		programs.push(commandProgram(commandField(i, CMD_PIPELINE) as int32, ctx.commands, i * COMMAND_FLOATS));
-		if (programs.length == 1) { assert commandHomography(ctx.commands, i * COMMAND_FLOATS) == m; }
+		if (commandAt(i).kind != CommandKind.Draw) { continue; }
+		programs.push(commandProgram(commandAt(i).pipeline as int32, commandAt(i)));
+		if (programs.length == 1) { assert commandAt(i).homography == m; }
 	}
 	assert programs.length == 2;
 	assert programs[0] == (Program2D.VertexProjective as int32);

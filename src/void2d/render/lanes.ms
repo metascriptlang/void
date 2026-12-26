@@ -2,13 +2,10 @@ import { Scene2D, Enclosure, LaneFrame } from "../node";
 import {
 	PaintIndex, PaintState, recordPaint, markPaintState, paintStateOf, paintStartOf, paintEndOf,
 	layLanes, lanesReorderable, laneSourceHolding, laneOutputOf, laneOffsetOf, laneSourceOffsetOf,
-	commandField, commandView, commandCount, targetCommandCount, Pipeline, BreakReason, CMD_SHADER,
-	CMD_SHADER_BLOCK, CMD_EFFECT, CMD_VERTEX_OFFSET, CMD_INSTANCE_OFFSET, CMD_BREAK, CMD_BLEND,
-	CMD_SAMPLER,
+	DrawCommand, commandAt, commandCount, targetCommandCount, Pipeline,
 } from "../displayList";
 import { paintIndex, splitRun, closeLaneRun, restoreLaneRun, reopenLast } from "../draw";
 import { Bounds2D, vec2, emptyBounds } from "../types";
-import { BlendMode } from "../../gpu/state";
 import { shiftedBounds } from "./bounds";
 import { stop } from "../stop";
 
@@ -131,23 +128,22 @@ function remapLaneRows(s: Scene2D, parent: int32, c0: int32, c1: int32): void {
 		}
 		const out: int32 = laneOutputOf(src, c0);
 		const moved: int32 = laneOffsetOf(src, c0) + (at - laneSourceOffsetOf(src, c0));
-		const effect: int32 = commandField(out, CMD_EFFECT) as int32;
+		const cmd: DrawCommand = commandAt(out);
 		const lane: PaintIndex = {
 			...start,
 			commands: out,
 			effects: start.effects,
 			blocks: start.blocks,
-			shader: commandField(out, CMD_SHADER) as int32,
-			block: commandField(out, CMD_SHADER_BLOCK) as int32,
+			shader: cmd.shader,
+			block: cmd.block,
 			runOpen: true,
-			runStart: commandField(out,
-				pipeline == Pipeline.Vertex ? CMD_VERTEX_OFFSET : CMD_INSTANCE_OFFSET) as int32,
+			runStart: cmd.first,
 			pipeline: pipeline,
-			reason: (commandField(out, CMD_BREAK) as int32) as BreakReason,
-			view: commandView(out),
-			blend: (commandField(out, CMD_BLEND) as int32) as BlendMode,
-			sampler: commandField(out, CMD_SAMPLER) as int32,
-			effect: effect,
+			reason: cmd.reason,
+			view: cmd.view,
+			blend: cmd.blend,
+			sampler: cmd.sampler,
+			effect: cmd.effect,
 		};
 		const placed: PaintIndex = match (pipeline) {
 			Pipeline.Sprite => ({ ...lane, spriteInstances: moved }),

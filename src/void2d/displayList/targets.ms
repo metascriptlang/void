@@ -1,20 +1,15 @@
 import { BlendMode } from "../../gpu/state";
-import {
-	COMMAND_FLOATS, commandViewOf, CMD_KIND, CMD_EFFECT, CMD_ARG0, CMD_ARG1, CMD_RT_MODE,
-	CMD_CLEAR_R, CMD_CLEAR_G, CMD_CLEAR_B, CMD_CLEAR_A, NO_SCOPE,
-} from "../commandFields";
+import { NO_SCOPE } from "../commandFields";
+import { rgba, vec2 } from "../types";
 import { CommandKind, BreakReason } from "./kinds";
 import { NO_EFFECT } from "./rowFields";
 import { NO_CLIP } from "./records";
 import { resetContext, activeContext } from "./context";
-import { growTo } from "./grow";
+import { growCommands } from "./grow";
 import {
-	commandCount, targetCommandCount, targetDepth, targetCommandField, commandField, commandView,
-	targetCommandView,
+	commandAt, commandCount, targetCommandAt, targetCommandCount, targetDepth,
 } from "./streamReads";
-import {
-	writeView, startCommand, samplerIndex, recordDraw, recordClip, recordBlur,
-} from "./commands";
+import { startCommand, samplerIndex, recordDraw, recordClip, recordBlur } from "./commands";
 import { ImageViewId } from "../../gpu/handles";
 
 // Which pipeline set and device scale every command recorded from here will ask the replay
@@ -51,14 +46,10 @@ export function beginTargetList(
 	activeContext.targetClipRecordedSaves[activeContext.targetDepthNow] =
 		activeContext.clipRecorded;
 	activeContext.targetDepthNow = activeContext.targetDepthNow + 1;
-	const base: int32 = startCommand(CommandKind.TargetBegin, BreakReason.Barrier);
-	writeView(base, rt);
-	activeContext.commands[base + CMD_ARG0] = w;
-	activeContext.commands[base + CMD_ARG1] = h;
-	activeContext.commands[base + CMD_CLEAR_R] = clearR;
-	activeContext.commands[base + CMD_CLEAR_G] = clearG;
-	activeContext.commands[base + CMD_CLEAR_B] = clearB;
-	activeContext.commands[base + CMD_CLEAR_A] = clearA;
+	const at: int32 = startCommand(CommandKind.TargetBegin, BreakReason.Barrier);
+	activeContext.commands[at].view = rt;
+	activeContext.commands[at].extent = vec2(w, h);
+	activeContext.commands[at].clear = rgba(clearR, clearG, clearB, clearA);
 	// Inside a target the clip starts empty and the offscreen pipeline set applies.
 	activeContext.clipRecorded = false;
 	activeContext.clip = NO_CLIP;
@@ -74,16 +65,13 @@ export function endTargetList(): boolean {
 	startCommand(CommandKind.TargetEnd, BreakReason.Barrier);
 	activeContext.targetDepthNow = activeContext.targetDepthNow - 1;
 	const mark: int32 = activeContext.targetMarks[activeContext.targetDepthNow];
-	const from: int32 = mark * COMMAND_FLOATS;
-	const upto: int32 = activeContext.commandTotal * COMMAND_FLOATS;
-	let write: int32 = activeContext.targetCommandTotal * COMMAND_FLOATS;
-	growTo(activeContext.targetCommands, write + (upto - from));
-	for (let i: int32 = from; i < upto; i++) {
-		activeContext.targetCommands[write] = activeContext.commands[i];
-		write = write + 1;
+	const count: int32 = activeContext.commandTotal - mark;
+	const write: int32 = activeContext.targetCommandTotal;
+	growCommands(activeContext.targetCommands, write + count);
+	for (let i: int32 = 0; i < count; i++) {
+		activeContext.targetCommands[write + i] = activeContext.commands[mark + i];
 	}
-	activeContext.targetCommandTotal = activeContext.targetCommandTotal +
-		(activeContext.commandTotal - mark);
+	activeContext.targetCommandTotal = write + count;
 	activeContext.commandTotal = mark;
 	activeContext.clip = activeContext.targetClipSaves[activeContext.targetDepthNow];
 	activeContext.clipRecorded =
@@ -102,18 +90,16 @@ test "a view id past 2^24 reaches the replay whole, in the stream and in a targe
 	resetContext();
 	recordDraw(BreakReason.View, 0, 6, view, BlendMode.Alpha, samplerIndex(true, false), NO_EFFECT);
 	recordBlur(view, 1.0, 0.0);
-	assert commandView(0) == view;
-	assert commandView(1) == view;
-	assert commandViewOf(activeContext.commands[0..COMMAND_FLOATS]) == view;
-	assert commandViewOf(activeContext.commands[COMMAND_FLOATS..COMMAND_FLOATS * 2]) == view;
+	assert commandAt(0).view == view;
+	assert commandAt(1).view == view;
 	resetContext();
 	beginTargetList(view, 64.0, 32.0, 1.0, 0.0, 0.0, 0.0, 0.0);
 	recordDraw(
 		BreakReason.First, 0, 6, view, BlendMode.Alpha, samplerIndex(true, false), NO_EFFECT,
 	);
 	endTargetList();
-	assert targetCommandView(0) == view;
-	assert targetCommandView(1) == view;
+	assert targetCommandAt(0).view == view;
+	assert targetCommandAt(1).view == view;
 }
 
 test "a closed target block leaves the swapchain activeContext for the target activeContext" {
@@ -133,15 +119,15 @@ test "a closed target block leaves the swapchain activeContext for the target ac
 		NO_EFFECT,
 	);
 	assert commandCount() == 2;
-	assert commandView(0) == (1 as ImageViewId);
-	assert commandView(1) == (3 as ImageViewId);
+	assert commandAt(0).view == (1 as ImageViewId);
+	assert commandAt(1).view == (3 as ImageViewId);
 	assert targetCommandCount() == 3;
-	assert (targetCommandField(0, CMD_KIND) as int32) == (CommandKind.TargetBegin as int32);
-	assert targetCommandView(0) == (7 as ImageViewId);
-	assert targetCommandField(0, CMD_ARG0) == 64.0;
-	assert targetCommandField(0, CMD_ARG1) == 32.0;
-	assert targetCommandView(1) == (2 as ImageViewId);
-	assert (targetCommandField(2, CMD_KIND) as int32) == (CommandKind.TargetEnd as int32);
+	assert targetCommandAt(0).kind == CommandKind.TargetBegin;
+	assert targetCommandAt(0).view == (7 as ImageViewId);
+	assert targetCommandAt(0).extent.x == 64.0;
+	assert targetCommandAt(0).extent.y == 32.0;
+	assert targetCommandAt(1).view == (2 as ImageViewId);
+	assert targetCommandAt(2).kind == CommandKind.TargetEnd;
 	assert targetDepth() == 0;
 }
 
@@ -165,15 +151,15 @@ test "a nested target is replayed before the target that consumes it" {
 	endTargetList();
 	assert commandCount() == 0;
 	// inner: begin(11), draw 200, end — then outer: begin(10), draw 100, draw 300, end.
-	assert (targetCommandField(0, CMD_KIND) as int32) == (CommandKind.TargetBegin as int32);
-	assert targetCommandView(0) == (11 as ImageViewId);
-	assert targetCommandView(1) == (200 as ImageViewId);
-	assert (targetCommandField(2, CMD_KIND) as int32) == (CommandKind.TargetEnd as int32);
-	assert (targetCommandField(3, CMD_KIND) as int32) == (CommandKind.TargetBegin as int32);
-	assert targetCommandView(3) == (10 as ImageViewId);
-	assert targetCommandView(4) == (100 as ImageViewId);
-	assert targetCommandView(5) == (300 as ImageViewId);
-	assert (targetCommandField(6, CMD_KIND) as int32) == (CommandKind.TargetEnd as int32);
+	assert targetCommandAt(0).kind == CommandKind.TargetBegin;
+	assert targetCommandAt(0).view == (11 as ImageViewId);
+	assert targetCommandAt(1).view == (200 as ImageViewId);
+	assert targetCommandAt(2).kind == CommandKind.TargetEnd;
+	assert targetCommandAt(3).kind == CommandKind.TargetBegin;
+	assert targetCommandAt(3).view == (10 as ImageViewId);
+	assert targetCommandAt(4).view == (100 as ImageViewId);
+	assert targetCommandAt(5).view == (300 as ImageViewId);
+	assert targetCommandAt(6).kind == CommandKind.TargetEnd;
 	assert targetCommandCount() == 7;
 }
 
@@ -188,8 +174,8 @@ test "a target starts with no clip and gives the outer clip back when it closes"
 	recordClip({ ...NO_CLIP, x: 5.0, y: 6.0, w: 7.0, h: 8.0 });
 	assert commandCount() == 1;
 	assert targetCommandCount() == 3;
-	assert (targetCommandField(1, CMD_KIND) as int32) == (CommandKind.Scissor as int32);
-	assert (targetCommandField(1, CMD_EFFECT) as int32) == NO_EFFECT;
+	assert targetCommandAt(1).kind == CommandKind.Scissor;
+	assert targetCommandAt(1).effect == NO_EFFECT;
 }
 
 test "the target stack grows past the depth it reserved" {
@@ -209,12 +195,12 @@ test "a command carries the pipeline set the replay must bind" {
 		BreakReason.First, 0, 6, 1 as ImageViewId, BlendMode.Alpha, samplerIndex(true, false),
 		NO_EFFECT,
 	);
-	assert commandField(0, CMD_RT_MODE) == 0.0;
+	assert commandAt(0).targetScale == 0.0;
 	setRenderTargetMode(true);
 	recordDraw(
 		BreakReason.Barrier, 6, 6, 1 as ImageViewId, BlendMode.Alpha, samplerIndex(true, false),
 		NO_EFFECT,
 	);
-	assert commandField(1, CMD_RT_MODE) == 1.0;
+	assert commandAt(1).targetScale == 1.0;
 	setRenderTargetMode(false);
 }

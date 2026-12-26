@@ -14,24 +14,16 @@ import {
 	uiInstanceCount,
 	spriteInstanceCount,
 	targetCommandCount,
-	commandField,
+	commandAt,
 	effectField,
 	vertexField,
 	pointCount,
 	uiInstanceField,
 	uiInstanceWord,
 	spriteInstanceField,
-	COMMAND_FLOATS,
-	CMD_KIND,
-	CMD_PIPELINE,
-	CMD_VIEW,
-	CMD_VIEW_HIGH,
-	CMD_BLEND,
-	CMD_SAMPLER,
-	CMD_VERTEX_OFFSET,
-	CMD_VERTEX_COUNT,
-	CMD_INSTANCE_OFFSET,
-	CMD_INSTANCE_COUNT,
+	CommandKind,
+	DrawCommand,
+	Pipeline,
 	EFFECT_FLOATS,
 	VERTEX_FLOATS,
 	SCOPE_FLOATS,
@@ -57,6 +49,7 @@ export const H: float32 = 120.0;
 
 export struct Recording {
 	counts: Vec<int32>;
+	commands: Vec<DrawCommand>;
 	floats: Vec<float64>;
 }
 
@@ -65,10 +58,9 @@ export function capture(): Recording {
 		commandCount(), effectCount(), vertexCount(), uiInstanceCount(), spriteInstanceCount(),
 		targetCommandCount(), pointCount(),
 	];
+	let commands: Vec<DrawCommand> = [];
+	for (let i: int32 = 0; i < commandCount(); i++) { commands.push(commandAt(i)); }
 	let floats: Vec<float64> = [];
-	for (let i: int32 = 0; i < commandCount(); i++) {
-		for (let f: int32 = 0; f < COMMAND_FLOATS; f++) { floats.push(commandField(i, f)); }
-	}
 	for (let i: int32 = 0; i < effectCount(); i++) {
 		for (let f: int32 = 0; f < EFFECT_FLOATS; f++) { floats.push(effectField(i, f)); }
 	}
@@ -86,7 +78,7 @@ export function capture(): Recording {
 			floats.push(spriteInstanceField(i, f));
 		}
 	}
-	return { counts: counts, floats: floats };
+	return { counts: counts, commands: commands, floats: floats };
 }
 
 export function difference(a: Recording, b: Recording): string {
@@ -94,6 +86,9 @@ export function difference(a: Recording, b: Recording): string {
 		if (a.counts[k] != b.counts[k]) {
 			return `recordings differ in count ${k}: ${a.counts[k]} against ${b.counts[k]}`;
 		}
+	}
+	for (let k: int32 = 0; k < (a.commands.length as int32); k++) {
+		if (a.commands[k] != b.commands[k]) { return `recordings differ at command ${k}`; }
 	}
 	for (let k: int32 = 0; k < (a.floats.length as int32); k++) {
 		if (a.floats[k] != b.floats[k]) {
@@ -404,7 +399,8 @@ test "a card's colour rewrites its one UI record and nothing else" {
 	assert end.vertices == start.vertices;
 	assert end.effects == start.effects;
 	assert end.commands == start.commands;
-	const uiBase: int32 = before.counts[0] * COMMAND_FLOATS + before.counts[1] * EFFECT_FLOATS +
+	assert before.commands == after.commands;
+	const uiBase: int32 = before.counts[1] * EFFECT_FLOATS +
 		before.counts[2] * VERTEX_FLOATS;
 	const from: int32 = uiBase + start.uiInstances * UI_WORDS;
 	const to: int32 = from + UI_WORDS;
@@ -419,7 +415,7 @@ test "a card's colour rewrites its one UI record and nothing else" {
 		}
 	}
 	assert changed > 0;
-	assert same({ counts: before.counts, floats: before.floats }, fullFrame(s)) == false;
+	assert !same(before, fullFrame(s));
 }
 
 test "independent dirty leaves keep setter order without propagation stamps" {
@@ -1011,7 +1007,8 @@ test "a tile's colour rewrites its one sprite record and nothing else" {
 	const after: Recording = frame(s);
 	assert s.retiled == 1 && s.repainted == 0;
 	const start: PaintIndex = paintStartOf(t.map.id.index);
-	const spriteBase: int32 = before.counts[0] * COMMAND_FLOATS + before.counts[1] * EFFECT_FLOATS +
+	assert before.commands == after.commands;
+	const spriteBase: int32 = before.counts[1] * EFFECT_FLOATS +
 		before.counts[2] * VERTEX_FLOATS + before.counts[3] * UI_WORDS;
 	const from: int32 = spriteBase + (start.spriteInstances + 1) * REC_SPRITE_FLOATS;
 	const to: int32 = from + REC_SPRITE_FLOATS;
@@ -1157,7 +1154,7 @@ function iconList(promise: boolean, icons: boolean): Scene2D {
 function draws(r: Recording): int32 {
 	let count: int32 = 0;
 	for (let c: int32 = 0; c < r.counts[0]; c++) {
-		if (r.floats[c * COMMAND_FLOATS] == 0.0) { count = count + 1; }
+		if (r.commands[c].kind == CommandKind.Draw) { count = count + 1; }
 	}
 	return count;
 }
@@ -1243,27 +1240,25 @@ test "a row of a promised list that is itself a promised list lays out both" {
 
 function drawnInstances(r: Recording): Map<string, int32> {
 	const out = new Map<string, int32>();
-	const vertexBase: int32 = r.counts[0] * COMMAND_FLOATS + r.counts[1] * EFFECT_FLOATS;
+	const vertexBase: int32 = r.counts[1] * EFFECT_FLOATS;
 	const uiBase: int32 = vertexBase + r.counts[2] * VERTEX_FLOATS;
 	const spriteBase: int32 = uiBase + r.counts[3] * UI_WORDS;
 	for (let c: int32 = 0; c < r.counts[0]; c++) {
-		const base: int32 = c * COMMAND_FLOATS;
-		if (r.floats[base] != 0.0) { continue; }
-		const pipeline: int32 = r.floats[base + CMD_PIPELINE] as int32;
+		const cmd: DrawCommand = r.commands[c];
+		if (cmd.kind != CommandKind.Draw) { continue; }
 		const state: string =
-			`${pipeline} ${r.floats[base + CMD_VIEW]} ${r.floats[base + CMD_VIEW_HIGH]}` +
-			` ${r.floats[base + CMD_BLEND]} ${r.floats[base + CMD_SAMPLER]}`;
-		let first: int32 = r.floats[base + CMD_INSTANCE_OFFSET] as int32;
-		let count: int32 = r.floats[base + CMD_INSTANCE_COUNT] as int32;
-		let width: int32 = pipeline == 1 ? REC_SPRITE_FLOATS : UI_WORDS;
-		let at: int32 = pipeline == 1 ? spriteBase : uiBase;
-		if (pipeline == 0) {
-			first = r.floats[base + CMD_VERTEX_OFFSET] as int32;
-			count = r.floats[base + CMD_VERTEX_COUNT] as int32;
-			width = VERTEX_FLOATS;
-			at = vertexBase;
-		}
-		for (let k: int32 = first; k < first + count; k++) {
+			`${cmd.pipeline as int32} ${cmd.view} ${cmd.blend as int32} ${cmd.sampler}`;
+		const width: int32 = match (cmd.pipeline) {
+			Pipeline.Sprite => REC_SPRITE_FLOATS,
+			Pipeline.Ui => UI_WORDS,
+			Pipeline.Vertex => VERTEX_FLOATS,
+		};
+		const at: int32 = match (cmd.pipeline) {
+			Pipeline.Sprite => spriteBase,
+			Pipeline.Ui => uiBase,
+			Pipeline.Vertex => vertexBase,
+		};
+		for (let k: int32 = cmd.first; k < cmd.first + cmd.count; k++) {
 			let key: string = state;
 			for (let f: int32 = 0; f < width; f++) { key = key + ` ${r.floats[at + k * width + f]}`; }
 			out.set(key, (out.get(key) ?? 0) + 1);
@@ -1285,20 +1280,18 @@ test "lanes draw every instance of painter's order under the same draw state, on
 }
 
 function rowSequence(r: Recording, row: int32): string {
-	const vertexBase: int32 = r.counts[0] * COMMAND_FLOATS + r.counts[1] * EFFECT_FLOATS;
+	const vertexBase: int32 = r.counts[1] * EFFECT_FLOATS;
 	const uiBase: int32 = vertexBase + r.counts[2] * VERTEX_FLOATS;
 	const spriteBase: int32 = uiBase + r.counts[3] * UI_WORDS;
 	let out: string = "";
 	for (let c: int32 = 0; c < r.counts[0]; c++) {
-		const base: int32 = c * COMMAND_FLOATS;
-		if (r.floats[base] != 0.0) { continue; }
-		const sprite: boolean = (r.floats[base + CMD_PIPELINE] as int32) == 1;
+		const cmd: DrawCommand = r.commands[c];
+		if (cmd.kind != CommandKind.Draw) { continue; }
+		const sprite: boolean = cmd.pipeline == Pipeline.Sprite;
 		const width: int32 = sprite ? REC_SPRITE_FLOATS : UI_WORDS;
 		const at: int32 = sprite ? spriteBase : uiBase;
 		const origin: int32 = sprite ? REC_SPRITE_ORIGIN_SIZE : WORD_UI_ORIGIN_SIZE;
-		const first: int32 = r.floats[base + CMD_INSTANCE_OFFSET] as int32;
-		const count: int32 = r.floats[base + CMD_INSTANCE_COUNT] as int32;
-		for (let k: int32 = first; k < first + count; k++) {
+		for (let k: int32 = cmd.first; k < cmd.first + cmd.count; k++) {
 			const x: float32 = r.floats[at + k * width + origin] as float32;
 			const y: float32 = r.floats[at + k * width + origin + 1] as float32;
 			if (x > 150.0 || ((y - 4.0) / 18.0) as int32 != row) { continue; }
@@ -1341,7 +1334,8 @@ test "an Anim that changes frame rewrites one sprite record and a paused one rec
 	const after: Recording = frame(s);
 	assert s.repainted == 1;
 	assert before.counts[4] == 1 && after.counts[4] == 1;
-	const base: int32 = before.counts[0] * COMMAND_FLOATS + before.counts[1] * EFFECT_FLOATS +
+	assert before.commands == after.commands;
+	const base: int32 = before.counts[1] * EFFECT_FLOATS +
 		before.counts[2] * VERTEX_FLOATS + before.counts[3] * UI_WORDS;
 	let changed: int32 = 0;
 	for (let k: int32 = 0; k < (before.floats.length as int32); k++) {
@@ -1374,7 +1368,7 @@ function stack(): Stack {
 function uiDraws(): int32 {
 	let count: int32 = 0;
 	for (let k: int32 = 0; k < commandCount(); k++) {
-		if (commandField(k, CMD_KIND) == 0.0 && commandField(k, CMD_INSTANCE_COUNT) > 0.0) {
+		if (commandAt(k).kind == CommandKind.Draw && commandAt(k).count > 0) {
 			count = count + 1;
 		}
 	}
@@ -1384,9 +1378,9 @@ function uiDraws(): int32 {
 function splitsAt(slot: NodeRef): boolean {
 	const start: PaintIndex = paintStartOf(slot.id.index);
 	for (let k: int32 = 0; k < commandCount(); k++) {
-		if (commandField(k, CMD_KIND) != 0.0) { continue; }
-		const from: int32 = commandField(k, CMD_INSTANCE_OFFSET) as int32;
-		const to: int32 = from + (commandField(k, CMD_INSTANCE_COUNT) as int32);
+		if (commandAt(k).kind != CommandKind.Draw) { continue; }
+		const from: int32 = commandAt(k).first;
+		const to: int32 = from + commandAt(k).count;
 		if (k < start.commands ? to > start.uiInstances : from < start.uiInstances) { return false; }
 	}
 	return true;

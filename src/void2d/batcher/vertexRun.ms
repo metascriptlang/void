@@ -1,7 +1,6 @@
 import { doorDraw } from "../../gpu/doorGpu.ms";
-import { CMD_VERTEX_COUNT, CMD_VERTEX_OFFSET } from "../commandFields";
 import {
-	EFFECT_GRADIENT_RAMP, EFFECT_GRADIENT_STOPS, Program2D, commandHomography, commandProgram,
+	DrawCommand, EFFECT_GRADIENT_RAMP, EFFECT_GRADIENT_STOPS, Program2D, commandProgram,
 } from "../displayList";
 import { Homography2D } from "../homography";
 import { deviceScaleOf } from "../coverage";
@@ -11,7 +10,7 @@ import { Vec4f, mat4x4f, vec4f } from "../../shader/std";
 import { uniformSize, writeUniform } from "../../shader/uniform";
 import { BatchEffect, BatchParams } from "../shader2d";
 import { frame } from "./frame";
-import { field, premultipliedSource } from "./command";
+import { premultipliedSource } from "./command";
 import { commandPipeline } from "./deviceResources";
 import { glyphPageViewMode } from "./glyphPages";
 import { RecordedFrame, ReplayPass, ReplaySources, replay } from "./input";
@@ -52,11 +51,11 @@ function plainEffect(effects: Readonly<Span<float32>>, at: int32): boolean {
 }
 
 export function drawVertexRun(
-	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
+	cmd: DrawCommand, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
 ): void {
-	const count: int32 = field(cmd, CMD_VERTEX_COUNT);
+	const count: int32 = cmd.count;
 	if (count <= 0) { return; }
-	const program: int32 = commandProgram(PROGRAM_VERTEX, cmd, 0);
+	const program: int32 = commandProgram(PROGRAM_VERTEX, cmd);
 	pipelineChanged(commandPipeline(cmd, program, pass));
 	const from: ReplaySources = replay.sources;
 	startBindings(from.vertex, from.vertexBase, NO_BUFFER, 0, from.index);
@@ -71,17 +70,17 @@ export function drawVertexRun(
 		keepDrawn(cmd, view);
 	}
 	applyShaderBlock(cmd, program, data.blocks);
-	doorDraw(from.indexBase / 4 + field(cmd, CMD_VERTEX_OFFSET), count, 1);
+	doorDraw(from.indexBase / 4 + cmd.first, count, 1);
 	frame.draws++;
 	when (voidProfiler) { coverVertexRun(cmd, count, view, pass, data); }
 }
 
 function applyVertexParams(
-	cmd: Readonly<Span<float32>>, pass: ReplayPass, view: ImageViewId, premultiplied: boolean,
+	cmd: DrawCommand, pass: ReplayPass, view: ImageViewId, premultiplied: boolean,
 	data: RecordedFrame,
 ): void {
 	const scale: float32 = deviceScaleOf(cmd, frame.dpiScale);
-	const m: Homography2D = commandHomography(cmd, 0);
+	const m: Homography2D = cmd.homography;
 	const params: BatchParams = {
 		viewport: vec4f(pass.width, pass.height, 0.0, flag(premultiplied)),
 		model0: vec4f(m.a, m.b, m.c, m.d),

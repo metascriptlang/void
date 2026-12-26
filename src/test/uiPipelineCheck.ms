@@ -15,8 +15,7 @@ import {
 	premultipliedBlend,
 } from "../void2d/draw";
 import {
-	drawCommandCount, commandField, commandView, vertexCount,
-	CMD_PIPELINE, CMD_INSTANCE_OFFSET, CMD_INSTANCE_COUNT, CMD_VERTEX_COUNT, CMD_BREAK,
+	drawCommandCount, commandAt, vertexCount,
 	Pipeline, breakReasonName,
 } from "../void2d/displayList";
 import { InstanceMode, uiInstance } from "../void2d/instance";
@@ -56,7 +55,7 @@ function sprite(
 }
 
 function pipelineOf(command: int32): int32 {
-	return commandField(command, CMD_PIPELINE) as int32;
+	return commandAt(command).pipeline as int32;
 }
 
 test "a UI instance records as one run on the UI pipeline" {
@@ -67,11 +66,8 @@ test "a UI instance records as one run on the UI pipeline" {
 	assert recordedUiInstanceCount() == 2;
 	assert drawCommandCount() == 1;
 	assert pipelineOf(0) == (Pipeline.Ui as int32);
-	assert (commandField(0, CMD_INSTANCE_OFFSET) as int32) == 0;
-	assert (commandField(0, CMD_INSTANCE_COUNT) as int32) == 2;
-	// A UI run reads the instance stream, so a vertex count on it would be a range into a
-	// stream it never wrote - the defect the replay's pipeline-before-count branch exists for.
-	assert (commandField(0, CMD_VERTEX_COUNT) as int32) == 0;
+	assert commandAt(0).first == 0;
+	assert commandAt(0).count == 2;
 	assert vertexCount() == 0;
 }
 
@@ -83,7 +79,7 @@ test "modes share one run, because a mode is a lane and not a pipeline" {
 	finishRecording();
 	assert recordedUiInstanceCount() == 3;
 	assert drawCommandCount() == 1;
-	assert (commandField(0, CMD_INSTANCE_COUNT) as int32) == 3;
+	assert commandAt(0).count == 3;
 }
 
 test "switching pipeline ends the run and names the reason" {
@@ -96,8 +92,8 @@ test "switching pipeline ends the run and names the reason" {
 	assert pipelineOf(0) == (Pipeline.Ui as int32);
 	assert pipelineOf(1) == (Pipeline.Sprite as int32);
 	assert pipelineOf(2) == (Pipeline.Ui as int32);
-	assert breakReasonName(commandField(1, CMD_BREAK) as int32).equals("pipeline");
-	assert breakReasonName(commandField(2, CMD_BREAK) as int32).equals("pipeline");
+	assert breakReasonName(commandAt(1).reason as int32).equals("pipeline");
+	assert breakReasonName(commandAt(2).reason as int32).equals("pipeline");
 }
 
 // Each pipeline indexes its own stream, so the second UI run starts at 1 and not at 2 - the
@@ -111,9 +107,9 @@ test "each pipeline's offsets index its own stream" {
 	finishRecording();
 	assert recordedUiInstanceCount() == 2;
 	assert recordedSpriteInstanceCount() == 1;
-	assert (commandField(0, CMD_INSTANCE_OFFSET) as int32) == 0;
-	assert (commandField(1, CMD_INSTANCE_OFFSET) as int32) == 0;
-	assert (commandField(2, CMD_INSTANCE_OFFSET) as int32) == 1;
+	assert commandAt(0).first == 0;
+	assert commandAt(1).first == 0;
+	assert commandAt(2).first == 1;
 }
 
 test "the vertex path still breaks against the UI pipeline in both directions" {
@@ -126,8 +122,8 @@ test "the vertex path still breaks against the UI pipeline in both directions" {
 	assert pipelineOf(0) == (Pipeline.Vertex as int32);
 	assert pipelineOf(1) == (Pipeline.Ui as int32);
 	assert pipelineOf(2) == (Pipeline.Vertex as int32);
-	assert breakReasonName(commandField(1, CMD_BREAK) as int32).equals("pipeline");
-	assert breakReasonName(commandField(2, CMD_BREAK) as int32).equals("pipeline");
+	assert breakReasonName(commandAt(1).reason as int32).equals("pipeline");
+	assert breakReasonName(commandAt(2).reason as int32).equals("pipeline");
 }
 
 // B5 as a negative one layer up: a frame that draws only sprites must not open a UI run at
@@ -158,17 +154,16 @@ test "immediate single-view A/B/A sprites record in submission order" {
 		assert recordedSpriteInstanceCount() == 3;
 		assert recordedUiInstanceCount() == 0;
 		assert vertexCount() == 0;
-		assert commandView(0) == viewA;
-		assert commandView(1) == viewB;
-		assert commandView(2) == viewA;
+		assert commandAt(0).view == viewA;
+		assert commandAt(1).view == viewB;
+		assert commandAt(2).view == viewA;
 		for (let command: int32 = 0; command < 3; command++) {
 			assert pipelineOf(command) == (Pipeline.Sprite as int32);
-			assert (commandField(command, CMD_INSTANCE_OFFSET) as int32) == command;
-			assert (commandField(command, CMD_INSTANCE_COUNT) as int32) == 1;
-			assert (commandField(command, CMD_VERTEX_COUNT) as int32) == 0;
+			assert commandAt(command).first == command;
+			assert commandAt(command).count == 1;
 		}
-		assert breakReasonName(commandField(1, CMD_BREAK) as int32).equals("view");
-		assert breakReasonName(commandField(2, CMD_BREAK) as int32).equals("view");
+		assert breakReasonName(commandAt(1).reason as int32).equals("view");
+		assert breakReasonName(commandAt(2).reason as int32).equals("view");
 	}
 }
 
@@ -186,21 +181,20 @@ test "immediate single-view A/A/B/A sprites merge only adjacent A" {
 	assert recordedSpriteInstanceCount() == 4;
 	assert recordedUiInstanceCount() == 0;
 	assert vertexCount() == 0;
-	assert commandView(0) == viewA;
-	assert commandView(1) == viewB;
-	assert commandView(2) == viewA;
-	assert (commandField(0, CMD_INSTANCE_OFFSET) as int32) == 0;
-	assert (commandField(1, CMD_INSTANCE_OFFSET) as int32) == 2;
-	assert (commandField(2, CMD_INSTANCE_OFFSET) as int32) == 3;
-	assert (commandField(0, CMD_INSTANCE_COUNT) as int32) == 2;
-	assert (commandField(1, CMD_INSTANCE_COUNT) as int32) == 1;
-	assert (commandField(2, CMD_INSTANCE_COUNT) as int32) == 1;
+	assert commandAt(0).view == viewA;
+	assert commandAt(1).view == viewB;
+	assert commandAt(2).view == viewA;
+	assert commandAt(0).first == 0;
+	assert commandAt(1).first == 2;
+	assert commandAt(2).first == 3;
+	assert commandAt(0).count == 2;
+	assert commandAt(1).count == 1;
+	assert commandAt(2).count == 1;
 	for (let command: int32 = 0; command < 3; command++) {
 		assert pipelineOf(command) == (Pipeline.Sprite as int32);
-		assert (commandField(command, CMD_VERTEX_COUNT) as int32) == 0;
 	}
-	assert breakReasonName(commandField(1, CMD_BREAK) as int32).equals("view");
-	assert breakReasonName(commandField(2, CMD_BREAK) as int32).equals("view");
+	assert breakReasonName(commandAt(1).reason as int32).equals("view");
+	assert breakReasonName(commandAt(2).reason as int32).equals("view");
 }
 
 test "a colour pipeline is what disqualifies the instanced path, and it says so" {

@@ -1,9 +1,5 @@
-import {
-	CMD_BLEND, CMD_CLIP_RADII, CMD_CLIP_U_X, CMD_CLIP_U_Y, CMD_CLIP_V_X, CMD_CLIP_V_Y, CMD_EFFECT,
-	CMD_INSTANCE_COUNT, CMD_INSTANCE_OFFSET, CMD_KIND, CMD_PIPELINE, CMD_RT_MODE, CMD_SHADER,
-	NO_SHADER, SCOPE_DEEP,
-} from "./commandFields";
-import { CommandKind, NO_EFFECT, Pipeline } from "./displayList";
+import { NO_SHADER, SCOPE_DEEP } from "./commandFields";
+import { Clip, CommandKind, DrawCommand, NO_EFFECT, Pipeline, RoundClip } from "./displayList";
 import { ScissorRect, scissorRectOf, scopeAt } from "./coverage";
 import { BlendMode } from "../gpu/state";
 import { floatOfBits } from "./floatBits";
@@ -37,16 +33,13 @@ function zeroLanes(ui: Readonly<Span<uint32>>, from: int32, count: int32): boole
 	return true;
 }
 
-function plainRun(cmd: Readonly<Span<float32>>): boolean {
-	for (let k: int32 = 0; k < 4; k++) {
-		if (cmd[CMD_CLIP_RADII + k] != 0.0) { return false; }
-	}
-	return (cmd[CMD_KIND] as int32) == (CommandKind.Draw as int32) &&
-		(cmd[CMD_PIPELINE] as int32) == (Pipeline.Ui as int32) &&
-		(cmd[CMD_BLEND] as int32) == (BlendMode.Alpha as int32) &&
-		(cmd[CMD_EFFECT] as int32) == NO_EFFECT && (cmd[CMD_SHADER] as int32) == NO_SHADER &&
-		cmd[CMD_RT_MODE] == 0.0 && cmd[CMD_CLIP_U_X] == 0.0 && cmd[CMD_CLIP_U_Y] == 0.0 &&
-		cmd[CMD_CLIP_V_X] == 0.0 && cmd[CMD_CLIP_V_Y] == 0.0;
+function plainRun(cmd: DrawCommand): boolean {
+	const c: Clip = cmd.clip;
+	const r: RoundClip = c.round;
+	return cmd.kind == CommandKind.Draw && cmd.pipeline == Pipeline.Ui &&
+		cmd.blend == BlendMode.Alpha && cmd.effect == NO_EFFECT && cmd.shader == NO_SHADER &&
+		cmd.targetScale == 0.0 && c.ux == 0.0 && c.uy == 0.0 && c.vx == 0.0 && c.vy == 0.0 &&
+		r.topLeft == 0.0 && r.topRight == 0.0 && r.bottomRight == 0.0 && r.bottomLeft == 0.0;
 }
 
 function covers(origin: float32, extent: float32, dpi: float32, pixels: int32): boolean {
@@ -87,24 +80,24 @@ function channel(word: uint32, k: int32): float32 {
 // one's colour: a pass cleared to it needs none of them drawn. Impeller's AsBackgroundColor
 // (canvas.cc:2459-2482 @6c7c938f), for opaque colours alone, so no blend is worked out here.
 export function openingFill(
-	commands: Readonly<Span<float32>>, commandCount: int32, scopes: Readonly<Span<float32>>,
+	commands: Readonly<Span<DrawCommand>>, commandCount: int32, scopes: Readonly<Span<float32>>,
 	scopeCount: int32, ui: Readonly<Span<uint32>>, size: FrameSize, clear: Color,
 ): OpeningFill {
 	let fill: OpeningFill = { instances: 0, color: clear };
-	if (commandCount == 0 || !plainRun(commands)) { return fill; }
-	const scope: int32 = scopeAt(commands, scopeCount, scopes.length > 0);
+	if (commandCount == 0) { return fill; }
+	const cmd: DrawCommand = commands[0];
+	if (!plainRun(cmd)) { return fill; }
+	const scope: int32 = scopeAt(cmd, scopeCount, scopes.length > 0);
 	if (scope >= 0 && scopes[scope + SCOPE_DEEP] != 0.0) { return fill; }
 	const seen: ScissorRect = scissorRectOf(
-		commands, scopes, scope, size.dpi, (size.width as float32) / size.dpi,
+		cmd, scopes, scope, size.dpi, (size.width as float32) / size.dpi,
 		(size.height as float32) / size.dpi,
 	);
 	if (seen.x0 > 0 || seen.y0 > 0 || seen.x1 < size.width || seen.y1 < size.height) { return fill; }
 	const shiftX: float32 = scope >= 0 ? scopes[scope] : 0.0;
 	const shiftY: float32 = scope >= 0 ? scopes[scope + 1] : 0.0;
-	const count: int32 = commands[CMD_INSTANCE_COUNT] as int32;
-	const first: int32 = commands[CMD_INSTANCE_OFFSET] as int32;
-	for (let i: int32 = 0; i < count; i++) {
-		const at: int32 = (first + i) * UI_WORDS;
+	for (let i: int32 = 0; i < cmd.count; i++) {
+		const at: int32 = (cmd.first + i) * UI_WORDS;
 		if (!hidesFrame(ui, at, shiftX, shiftY, size)) { break; }
 		const word: uint32 = ui[at + WORD_UI_COLOR_FILL];
 		fill = {

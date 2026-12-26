@@ -1,9 +1,6 @@
-import { Homography2D, identityHomography } from "../homography";
 import { BlendMode } from "../../gpu/state";
 import { zeroFlags } from "../zeros";
-import {
-	CMD_BLEND, CMD_SHADER, CMD_CLIP_RADII, CMD_HOMOGRAPHY, CMD_RT_MODE, CMD_SCOPE,
-} from "../commandFields";
+import { DrawCommand, RoundClip } from "./records";
 import { activeContext } from "./context";
 import { scopeDeep } from "./scopes";
 
@@ -40,10 +37,11 @@ export function shaderPipelineSlot(
 }
 
 export function commandPipelineSlot(
-	program: int32, cmds: Readonly<Span<float32>>, base: int32, target: int32,
+	program: int32, cmd: DrawCommand, target: int32,
 ): int32 {
-	return shaderPipelineSlot(cmds[base + CMD_SHADER] as int32,
-		commandProgram(program, cmds, base), target, cmds[base + CMD_BLEND] as int32);
+	return shaderPipelineSlot(
+		cmd.shader, commandProgram(program, cmd), target, cmd.blend as int32,
+	);
 }
 
 export function wantedPipelineSlots(): int32 { return wantedPipelines.length as int32; }
@@ -55,25 +53,25 @@ export function wantPipelineSlot(slot: int32): void {
 	wantedPipelines[slot] = true;
 }
 
-export function commandTarget(cmds: Readonly<Span<float32>>, base: int32): int32 {
-	if (cmds[base + CMD_RT_MODE] != 0.0) { return 1; }
-	return scopeDeep(cmds[base + CMD_SCOPE] as int32) ? DEEP_SCREEN : 0;
+export function commandTarget(cmd: DrawCommand): int32 {
+	if (cmd.targetScale != 0.0) { return 1; }
+	return scopeDeep(cmd.scope) ? DEEP_SCREEN : 0;
 }
 
-export function wantPipeline(program: Program2D, base: int32): void {
-	const target: int32 = commandTarget(activeContext.commands, base);
-	wantPipelineSlot(commandPipelineSlot(program as int32, activeContext.commands, base, target));
+export function wantPipeline(program: Program2D, command: int32): void {
+	const cmd: DrawCommand = activeContext.commands[command];
+	wantPipelineSlot(commandPipelineSlot(program as int32, cmd, commandTarget(cmd)));
 }
 
 // A draw whose clip radii are all zero has no rounded mask, so it takes the program without the
 // rounded clip. The radii are the command's own, so a switch between the two programs happens
 // only where the clip already differs and breaks the run.
-export function commandProgram(program: int32, cmds: Readonly<Span<float32>>, base: int32): int32 {
-	if (program == (Program2D.Vertex as int32) && commandProjective(cmds, base)) {
+export function commandProgram(program: int32, cmd: DrawCommand): int32 {
+	if (program == (Program2D.Vertex as int32) && commandProjective(cmd)) {
 		return Program2D.VertexProjective as int32;
 	}
-	const r: int32 = base + CMD_CLIP_RADII;
-	if (cmds[r] > 0.0 || cmds[r + 1] > 0.0 || cmds[r + 2] > 0.0 || cmds[r + 3] > 0.0) {
+	const r: RoundClip = cmd.clip.round;
+	if (r.topLeft > 0.0 || r.topRight > 0.0 || r.bottomRight > 0.0 || r.bottomLeft > 0.0) {
 		return program;
 	}
 	return match (program as Program2D) {
@@ -90,15 +88,6 @@ export function commandProgram(program: int32, cmds: Readonly<Span<float32>>, ba
 	};
 }
 
-export function commandProjective(cmds: Readonly<Span<float32>>, base: int32): boolean {
-	return cmds[base + CMD_HOMOGRAPHY + 6] != 0.0 || cmds[base + CMD_HOMOGRAPHY + 7] != 0.0;
-}
-
-export function commandHomography(cmds: Readonly<Span<float32>>, base: int32): Homography2D {
-	if (!commandProjective(cmds, base)) { return identityHomography(); }
-	const at: int32 = base + CMD_HOMOGRAPHY;
-	return {
-		a: cmds[at], b: cmds[at + 1], c: cmds[at + 2], d: cmds[at + 3], tx: cmds[at + 4],
-		ty: cmds[at + 5], g: cmds[at + 6], h: cmds[at + 7], i: cmds[at + 8],
-	};
+export function commandProjective(cmd: DrawCommand): boolean {
+	return cmd.homography.g != 0.0 || cmd.homography.h != 0.0;
 }

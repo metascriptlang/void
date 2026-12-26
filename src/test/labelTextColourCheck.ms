@@ -21,8 +21,8 @@ import { add } from "../void2d/scene";
 import { sync, draw } from "../void2d/render";
 import { begin2d, finishRecording, frameEnd, setSceneSmooth } from "../void2d/draw";
 import {
-	commandCount, commandField, uiInstanceCount, uiInstanceField, vertexCount,
-	uiInstanceChannel, CMD_SAMPLER, CMD_PIPELINE, Pipeline, SOURCE_PREMULTIPLIED,
+	commandCount, commandAt, uiInstanceCount, uiInstanceField, vertexCount,
+	uiInstanceChannel, Pipeline, SOURCE_PREMULTIPLIED,
 } from "../void2d/displayList";
 import {
 	WORD_UI_AFFINE, WORD_UI_PARAMS0, WORD_UI_PARAMS1, WORD_UI_COLOR_FILL,
@@ -202,8 +202,8 @@ test "under a colour add an emoji records on the vertex program as a premultipli
 	finishRecording();
 	assert uiInstanceCount() == 0;
 	assert commandCount() == 1;
-	assert commandField(0, CMD_PIPELINE) == ((Pipeline.Vertex as int32) as float32);
-	assert commandField(0, CMD_SAMPLER) >= (SOURCE_PREMULTIPLIED as float32);
+	assert commandAt(0).pipeline == Pipeline.Vertex;
+	assert commandAt(0).sampler >= SOURCE_PREMULTIPLIED;
 	assert vertexCount() == 6;
 	frameEnd();
 }
@@ -302,7 +302,7 @@ test "a zoomed label draws the bucket tile scaled down to the requested size" {
 }
 
 function samplerOf(command: int32): int32 {
-	return (commandField(command, CMD_SAMPLER) as int32) % SOURCE_PREMULTIPLIED;
+	return commandAt(command).sampler % SOURCE_PREMULTIPLIED;
 }
 
 test "a zoomed emoji samples linearly and the next node resets it" {

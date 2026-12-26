@@ -1,29 +1,12 @@
-import {
-	COMMAND_FLOATS, CMD_BREAK, CMD_EFFECT, CMD_CLIP_X, CMD_CLIP_Y, CMD_CLIP_W, CMD_CLIP_H,
-	CMD_RT_MODE, CMD_CLIP_U_X, CMD_CLIP_U_Y, CMD_CLIP_U_MIN, CMD_CLIP_U_MAX, CMD_CLIP_V_X,
-	CMD_CLIP_V_Y, CMD_CLIP_V_MIN, CMD_CLIP_V_MAX, CMD_SCOPE, CMD_CLIP_ROUND_U, CMD_CLIP_ROUND_V,
-	CMD_CLIP_RADII,
-} from "../commandFields";
 import { copyFloats, copyWords } from "../wordCopy";
 import { UI_WORDS, REC_SPRITE_FLOATS } from "../instanceLayout";
-import { Pipeline } from "./kinds";
+import { CommandKind, Pipeline } from "./kinds";
 import { NO_EFFECT } from "./rowFields";
-import { PaintIndex } from "./records";
+import { DrawCommand, PaintIndex } from "./records";
 import { activeContext } from "./context";
-import { growTo, growWords } from "./grow";
-import {
-	isDraw, pipelineAt, offsetField, countField, runOffset, runCount, sameRun, breakBetween,
-} from "./runs";
+import { growCommands, growTo, growWords } from "./grow";
+import { sameRun, breakBetween } from "./runs";
 import { stop } from "../stop";
-
-const PLACE_FIELDS: int32[] = [
-	CMD_CLIP_X, CMD_CLIP_Y, CMD_CLIP_W, CMD_CLIP_H, CMD_RT_MODE, CMD_CLIP_U_X, CMD_CLIP_U_Y,
-	CMD_CLIP_U_MIN, CMD_CLIP_U_MAX, CMD_CLIP_V_X, CMD_CLIP_V_Y, CMD_CLIP_V_MIN, CMD_CLIP_V_MAX,
-	CMD_SCOPE,
-	CMD_CLIP_ROUND_U, CMD_CLIP_ROUND_U + 1, CMD_CLIP_ROUND_U + 2, CMD_CLIP_ROUND_U + 3,
-	CMD_CLIP_ROUND_V, CMD_CLIP_ROUND_V + 1, CMD_CLIP_ROUND_V + 2, CMD_CLIP_ROUND_V + 3,
-	CMD_CLIP_RADII, CMD_CLIP_RADII + 1, CMD_CLIP_RADII + 2, CMD_CLIP_RADII + 3,
-];
 
 function recordWidth(pipeline: Pipeline): int32 {
 	return match (pipeline) {
@@ -47,15 +30,12 @@ function sized(ref v: Vec<int32>, n: int32): void {
 
 export function lanesReorderable(c0: int32, c1: int32): boolean {
 	if (c1 <= c0) { return false; }
+	const opening: DrawCommand = activeContext.commands[c0];
 	for (let c: int32 = c0; c < c1; c++) {
-		const base: int32 = c * COMMAND_FLOATS;
-		if (!isDraw(activeContext.commands, base)) { return false; }
-		if ((activeContext.commands[base + CMD_EFFECT] as int32) != NO_EFFECT) { return false; }
-		for (const f of PLACE_FIELDS) {
-			if (activeContext.commands[base + f] !=
-					activeContext.commands[c0 * COMMAND_FLOATS + f]) {
-				return false;
-			}
+		const cmd: DrawCommand = activeContext.commands[c];
+		if (cmd.kind != CommandKind.Draw || cmd.effect != NO_EFFECT || cmd.scope != opening.scope ||
+				cmd.targetScale != opening.targetScale || cmd.clip != opening.clip) {
+			return false;
 		}
 	}
 	return true;
@@ -95,7 +75,7 @@ function permuteStream(pipeline: Pipeline, lo: int32, c0: int32): void {
 	}
 	let covered: int32 = 0;
 	for (const src of activeContext.laneOrder) {
-		if (pipelineAt(activeContext.commands, src * COMMAND_FLOATS) == pipeline) {
+		if (activeContext.commands[src].pipeline == pipeline) {
 			covered = covered + activeContext.laneSourceCounts[src - c0];
 		}
 	}
@@ -117,7 +97,7 @@ function permuteStream(pipeline: Pipeline, lo: int32, c0: int32): void {
 		},
 	}
 	for (const src of activeContext.laneOrder) {
-		if (pipelineAt(activeContext.commands, src * COMMAND_FLOATS) != pipeline) { continue; }
+		if (activeContext.commands[src].pipeline != pipeline) { continue; }
 		const n: int32 = activeContext.laneSourceCounts[src - c0] * width;
 		if (n == 0) { continue; }
 		const from: int32 = (activeContext.laneSourceOffsets[src - c0] - lo) * width;
@@ -136,6 +116,11 @@ function permuteStream(pipeline: Pipeline, lo: int32, c0: int32): void {
 	}
 }
 
+// Whether `next`, its range moved to start at `at`, draws on from where `run` ends.
+function follows(run: DrawCommand, next: DrawCommand, at: int32): boolean {
+	return run.first + run.count == at && sameRun(run, next);
+}
+
 export function layLanes(
 	c0: int32,
 	c1: int32,
@@ -149,20 +134,16 @@ export function layLanes(
 	sized(activeContext.laneSourceCounts, sources);
 	sized(activeContext.laneOutputs, sources);
 	sized(activeContext.laneOffsets, sources);
-	while ((activeContext.laneOut.length as int32) < sources * COMMAND_FLOATS) {
-		activeContext.laneOut.push(0.0 as float32);
-	}
+	growCommands(activeContext.laneOut, sources);
 	while ((activeContext.laneBySprite.length as int32) > 0) { activeContext.laneBySprite.pop(); }
 	while ((activeContext.laneByUi.length as int32) > 0) { activeContext.laneByUi.pop(); }
 	while ((activeContext.laneByVertex.length as int32) > 0) { activeContext.laneByVertex.pop(); }
 	for (let c: int32 = c0; c < c1; c++) {
-		const base: int32 = c * COMMAND_FLOATS;
-		const drawn: boolean = isDraw(activeContext.commands, base);
-		activeContext.laneSourceOffsets[c - c0] =
-			drawn ? runOffset(activeContext.commands, base) : 0;
-		activeContext.laneSourceCounts[c - c0] = drawn ? runCount(activeContext.commands, base) : 0;
-		if (drawn) {
-			match (pipelineAt(activeContext.commands, base)) {
+		const cmd: DrawCommand = activeContext.commands[c];
+		activeContext.laneSourceOffsets[c - c0] = cmd.first;
+		activeContext.laneSourceCounts[c - c0] = cmd.count;
+		if (cmd.kind == CommandKind.Draw) {
+			match (cmd.pipeline) {
 				Pipeline.Sprite => { activeContext.laneBySprite.push(c); },
 				Pipeline.Ui => { activeContext.laneByUi.push(c); },
 				Pipeline.Vertex => { activeContext.laneByVertex.push(c); },
@@ -176,9 +157,8 @@ export function layLanes(
 	let outputs: int32 = 0;
 	let previous: int32 = -1;
 	for (const src of activeContext.laneOrder) {
-		const sb: int32 = src * COMMAND_FLOATS;
 		const count: int32 = activeContext.laneSourceCounts[src - c0];
-		const pipeline: Pipeline = pipelineAt(activeContext.commands, sb);
+		const pipeline: Pipeline = activeContext.commands[src].pipeline;
 		let at: int32 = activeContext.laneSourceOffsets[src - c0];
 		if (reorder) {
 			at = match (pipeline) {
@@ -193,25 +173,18 @@ export function layLanes(
 			}
 		}
 		activeContext.laneOffsets[src - c0] = at;
-		const last: int32 = (outputs - 1) * COMMAND_FLOATS;
-		if (outputs > 0 && sameRun(activeContext.laneOut, last, activeContext.commands, sb)
-			&& runOffset(activeContext.laneOut, last) +
-				runCount(activeContext.laneOut, last) == at) {
-			activeContext.laneOut[last + countField(activeContext.laneOut, last)] =
-				(runCount(activeContext.laneOut, last) + count) as float32;
-			activeContext.laneOutputs[src - c0] = c0 + outputs - 1;
+		const last: int32 = outputs - 1;
+		if (outputs > 0 && follows(activeContext.laneOut[last], activeContext.commands[src], at)) {
+			activeContext.laneOut[last].count = activeContext.laneOut[last].count + count;
+			activeContext.laneOutputs[src - c0] = c0 + last;
 		} else {
-			const ob: int32 = outputs * COMMAND_FLOATS;
-			for (let f: int32 = 0; f < COMMAND_FLOATS; f++) {
-				activeContext.laneOut[ob + f] = activeContext.commands[sb + f];
-			}
-			if (isDraw(activeContext.commands, sb)) {
-				activeContext.laneOut[ob + offsetField(activeContext.laneOut, ob)] = at as float32;
-			}
-			if (outputs > 0 && previous != src - 1 && isDraw(activeContext.laneOut, last) &&
-					isDraw(activeContext.laneOut, ob)) {
-				activeContext.laneOut[ob + CMD_BREAK] =
-					breakBetween(activeContext.laneOut, last, activeContext.laneOut, ob);
+			activeContext.laneOut[outputs] = activeContext.commands[src];
+			activeContext.laneOut[outputs].first = at;
+			if (outputs > 0 && previous != src - 1 &&
+					activeContext.laneOut[last].kind == CommandKind.Draw &&
+					activeContext.laneOut[outputs].kind == CommandKind.Draw) {
+				activeContext.laneOut[outputs].reason =
+					breakBetween(activeContext.laneOut[last], activeContext.laneOut[outputs]);
 			}
 			activeContext.laneOutputs[src - c0] = c0 + outputs;
 			outputs = outputs + 1;
@@ -225,13 +198,9 @@ export function layLanes(
 	}
 	let skip: int32 = 0;
 	if (pred >= 0 && outputs > 0) {
-		const pb: int32 = pred * COMMAND_FLOATS;
-		if (sameRun(activeContext.commands, pb, activeContext.laneOut, 0)
-			&& runOffset(activeContext.commands, pb) +
-				runCount(activeContext.commands, pb) == runOffset(activeContext.laneOut, 0)) {
-			activeContext.commands[pb + countField(activeContext.commands, pb)] =
-				(runCount(activeContext.commands, pb) +
-					runCount(activeContext.laneOut, 0)) as float32;
+		const opening: DrawCommand = activeContext.laneOut[0];
+		if (follows(activeContext.commands[pred], opening, opening.first)) {
+			activeContext.commands[pred].count = activeContext.commands[pred].count + opening.count;
 			skip = 1;
 			for (let k: int32 = 0; k < sources; k++) {
 				activeContext.laneOutputs[k] =
@@ -240,10 +209,7 @@ export function layLanes(
 		}
 	}
 	for (let o: int32 = skip; o < outputs; o++) {
-		for (let f: int32 = 0; f < COMMAND_FLOATS; f++) {
-			activeContext.commands[(c0 + o - skip) * COMMAND_FLOATS + f] =
-				activeContext.laneOut[o * COMMAND_FLOATS + f];
-		}
+		activeContext.commands[c0 + o - skip] = activeContext.laneOut[o];
 	}
 	activeContext.commandTotal = c0 + outputs - skip;
 }

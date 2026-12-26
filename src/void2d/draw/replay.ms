@@ -3,7 +3,7 @@ import {
 	void2dFailPendingTargets, void2dRememberContext, void2dActivateContext,
 } from "../batcher";
 import {
-	CommandKind, COMMAND_FLOATS, CMD_KIND, CMD_PIPELINE, DrawContext2D, currentContext, useContext,
+	CommandKind, DrawCommand, DrawContext2D, currentContext, useContext,
 	isDefaultContext, uploaded, spriteInstanceCount, uiInstanceCount, commandCount,
 	targetCommandCount, effectCount, vertexCount, pointCount, resolveScopes, wantPipelineSlot,
 	wantJoinedSprites, commandPipelineSlot,
@@ -170,10 +170,9 @@ function requireTargetDraw(ctx: DrawContext2D, target: RenderTarget): void {
 
 function wantTargetPipelines(ctx: DrawContext2D): void {
 	for (let i: int32 = 0; i < ctx.commandTotal; i++) {
-		const base: int32 = i * COMMAND_FLOATS;
-		if ((ctx.commands[base + CMD_KIND] as int32) != (CommandKind.Draw as int32)) { continue; }
-		const program: int32 = ctx.commands[base + CMD_PIPELINE] as int32;
-		wantPipelineSlot(commandPipelineSlot(program, ctx.commands, base, 1));
+		const cmd: DrawCommand = ctx.commands[i];
+		if (cmd.kind != CommandKind.Draw) { continue; }
+		wantPipelineSlot(commandPipelineSlot(cmd.pipeline as int32, cmd, 1));
 	}
 	wantJoinedSprites(ctx.commands, ctx.commandTotal, 1);
 }
@@ -207,7 +206,7 @@ function replayScreen(l: DrawContext2D, from: int32, to: int32): void {
 	const covered: boolean = from == 0 && l.openingPass != 0 &&
 		l.openingPass == doorBlankScreenPass();
 	void2dReplay(
-		l.commands[from * COMMAND_FLOATS..to * COMMAND_FLOATS], to - from, from,
+		l.commands[from..to], to - from, from,
 		l.effects, effectCount(), l.blocks,
 		l.scopeValues, l.scopeTotal,
 		l.points, l.indices, l.spriteInstances, l.uiInstances,

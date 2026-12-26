@@ -6,10 +6,9 @@ import {
 	shaderTextureCount, shaderViewSlot, shaderSamplerSlot, texturesRefusal, blockRefusal,
 } from "../void2d/programs.ms";
 import {
-	Program2D, PROGRAMS_2D, PIPELINE_SLOTS, commandField, commandCount, drawCommandCount,
+	Program2D, PROGRAMS_2D, PIPELINE_SLOTS, commandAt, commandCount, DrawCommand, drawCommandCount,
 	breakReasonName, shaderBlockCount, shaderBlockField, shaderPipelineSlot, pipelineWanted,
-	CMD_SHADER, CMD_SHADER_BLOCK, CMD_BREAK, CMD_VERTEX_COUNT, COMMAND_FLOATS, NO_SHADER,
-	CMD_INSTANCE_COUNT, CMD_KIND, CMD_EFFECT, CommandKind, EFFECT_FLOATS, NO_EFFECT, effectField,
+	NO_SHADER, NO_COMMAND, CommandKind, EFFECT_FLOATS, NO_EFFECT, effectField,
 	useDefaultContext, AppTexture, shaderRowView, shaderRowSampler,
 	SHADER_BLOCK_FLOATS, spriteInstanceCount, spriteInstanceField,
 } from "../void2d/displayList";
@@ -129,19 +128,15 @@ function box(x: float32): void {
 	drawRect(vec2(x, 0.0), vec2(8.0, 8.0), WHITE, BlendMode.Alpha);
 }
 
-function shaderOf(command: int32): int32 { return commandField(command, CMD_SHADER) as int32; }
-function blockOf(command: int32): int32 {
-	return commandField(command, CMD_SHADER_BLOCK) as int32;
-}
+function shaderOf(command: int32): int32 { return commandAt(command).shader; }
+function blockOf(command: int32): int32 { return commandAt(command).block; }
 function reasonOf(command: int32): string {
-	return breakReasonName(commandField(command, CMD_BREAK) as int32);
+	return breakReasonName(commandAt(command).reason as int32);
 }
 
-function recordedFloats(): float32[] {
-	const out: float32[] = [];
-	for (let i: int32 = 0; i < commandCount(); i++) {
-		for (let f: int32 = 0; f < COMMAND_FLOATS; f++) { out.push(commandField(i, f)); }
-	}
+function recordedCommands(): Vec<DrawCommand> {
+	let out: Vec<DrawCommand> = [];
+	for (let i: int32 = 0; i < commandCount(); i++) { out.push(commandAt(i)); }
 	return out;
 }
 
@@ -163,7 +158,7 @@ test "a draw carries its app shader and block row, and a change of either breaks
 	assert drawCommandCount() == 5;
 	assert shaderOf(0) == NO_SHADER && blockOf(0) == 0;
 	assert shaderOf(1) == appTint.index && blockOf(1) == 0 && reasonOf(1) == "shader";
-	assert (commandField(1, CMD_VERTEX_COUNT) as int32) == 18;
+	assert commandAt(1).count == 18;
 	assert shaderOf(2) == appTint.index && blockOf(2) == 1 && reasonOf(2) == "shader";
 	assert shaderOf(3) == appInvert.index && blockOf(3) == 0 && reasonOf(3) == "shader";
 	assert shaderOf(4) == NO_SHADER && blockOf(4) == 0 && reasonOf(4) == "shader";
@@ -187,14 +182,14 @@ test "a scene with no app shader records the stream it recorded before shaders e
 	box(0.0);
 	box(10.0);
 	finishRecording();
-	const plain: float32[] = recordedFloats();
+	const plain: Vec<DrawCommand> = recordedCommands();
 	begin2d(200.0, 100.0, 1.0);
 	clearShader();
 	box(0.0);
 	setShader(NO_SHADER, []);
 	box(10.0);
 	finishRecording();
-	const cleared: float32[] = recordedFloats();
+	const cleared: Vec<DrawCommand> = recordedCommands();
 	assert plain.length == cleared.length && shaderBlockCount() == 0;
 	for (let k: int32 = 0; k < (plain.length as int32); k++) { assert plain[k] == cleared[k]; }
 	assert shaderOf(0) == NO_SHADER && blockOf(0) == 0;
@@ -223,7 +218,7 @@ function shadedRows(reds: Readonly<Span<float32>>): string {
 	s.paint(200.0, 100.0, 1.0);
 	let out: string = "";
 	for (let c: int32 = 0; c < commandCount(); c++) {
-		const count: int32 = commandField(c, CMD_INSTANCE_COUNT) as int32;
+		const count: int32 = commandAt(c).count;
 		out += shaderOf(c) == NO_SHADER ? `${count} plain, `
 			: `${count} red ${shaderBlockField(blockOf(c), 0)} ${reasonOf(c)}, `;
 	}
@@ -279,6 +274,7 @@ test "a Shader filter step names its shader and keeps a copy of its block" {
 }
 
 struct Frame {
+	commands: Vec<DrawCommand>;
 	floats: float32[];
 	draws: int32;
 }
@@ -288,12 +284,11 @@ struct Frame {
 // reads. The default context is current again after it, as begin2d leaves it.
 function readFrame(s: Scene2D): Frame {
 	s.paint(100.0, 20.0, 1.0);
+	let commands: Vec<DrawCommand> = [];
 	const out: float32[] = [];
 	for (let i: int32 = 0; i < commandCount(); i++) {
-		for (let f: int32 = 0; f < COMMAND_FLOATS; f++) {
-			if (f != CMD_SHADER_BLOCK && f != CMD_EFFECT) { out.push(commandField(i, f)); }
-		}
-		if ((commandField(i, CMD_KIND) as int32) != (CommandKind.Draw as int32)) { continue; }
+		commands.push({ ...commandAt(i), block: 0, effect: NO_EFFECT });
+		if (commandAt(i).kind != CommandKind.Draw) { continue; }
 		for (let k: int32 = 0; k < shaderBlockFloats(shaderOf(i)); k++) {
 			out.push(shaderBlockField(blockOf(i), k));
 		}
@@ -302,7 +297,7 @@ function readFrame(s: Scene2D): Frame {
 			out.push(shaderRowView(blockOf(i), count, t) as float32);
 			out.push(shaderRowSampler(blockOf(i), count, t) as float32);
 		}
-		const effect: int32 = commandField(i, CMD_EFFECT) as int32;
+		const effect: int32 = commandAt(i).effect;
 		if (effect == NO_EFFECT) { continue; }
 		for (let k: int32 = 0; k < EFFECT_FLOATS; k++) { out.push(effectField(effect, k)); }
 	}
@@ -315,7 +310,7 @@ function readFrame(s: Scene2D): Frame {
 	frameEnd();
 	s.clearChanges();
 	useDefaultContext();
-	return { floats: out, draws: draws };
+	return { commands: commands, floats: out, draws: draws };
 }
 
 function recordedWhole(s: Scene2D): Frame {
@@ -324,7 +319,7 @@ function recordedWhole(s: Scene2D): Frame {
 }
 
 function sameFloats(a: Frame, b: Frame): boolean {
-	if (a.floats.length != b.floats.length) { return false; }
+	if (a.commands != b.commands || a.floats.length != b.floats.length) { return false; }
 	for (let k: int32 = 0; k < (a.floats.length as int32); k++) {
 		if (a.floats[k] != b.floats[k]) { return false; }
 	}
@@ -456,14 +451,11 @@ test "a texture change is a new row that breaks the run, and equal textures shar
 	assert shaderBlockCount() == 3;
 }
 
-function drawCommandOf(shader: int32): float32[] {
-	const cmd: float32[] = [];
+function drawCommandOf(shader: int32): DrawCommand {
 	for (let i: int32 = 0; i < commandCount(); i++) {
-		if (shaderOf(i) != shader) { continue; }
-		for (let f: int32 = 0; f < COMMAND_FLOATS; f++) { cmd.push(commandField(i, f)); }
-		break;
+		if (shaderOf(i) == shader) { return commandAt(i); }
 	}
-	return cmd;
+	return NO_COMMAND;
 }
 
 function wholeBlocks(): float32[] {
@@ -480,7 +472,8 @@ when (voidDummy) {
 		setShader(appMask.index, tintBlock(0.25, 0.5), maskTextures(0, 0, 1));
 		box(0.0);
 		finishRecording();
-		const cmd: float32[] = drawCommandOf(appMask.index);
+		const cmd: DrawCommand = drawCommandOf(appMask.index);
+		assert cmd.shader == appMask.index;
 		const blocks: float32[] = wholeBlocks();
 		frameEnd();
 		useDefaultContext();

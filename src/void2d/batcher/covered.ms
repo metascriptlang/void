@@ -1,7 +1,5 @@
-import {
-	CMD_BLEND, CMD_EFFECT, CMD_INSTANCE_OFFSET, CMD_VERTEX_OFFSET,
-} from "../commandFields";
-import { NO_INSTANCE_CLIP, VERTEX_FLOATS, commandHomography } from "../displayList";
+import { BlendMode } from "../../gpu/state";
+import { DrawCommand, NO_INSTANCE_CLIP, VERTEX_FLOATS } from "../displayList";
 import { Homography2D } from "../homography";
 import {
 	ScissorRect, clippedArea, deviceScaleOf, quadClippedArea, scissorMax, truncated,
@@ -11,14 +9,10 @@ import {
 	REC_SPRITE_FLOATS, UI_WORDS, WORD_UI_AFFINE, WORD_UI_CLIP_RECT, WORD_UI_COLOR_FILL,
 	WORD_UI_ORIGIN_SIZE, WORD_UI_PARAMS0,
 } from "../instanceLayout";
-import { field } from "./command";
 import { device } from "./deviceResources";
 import { frame } from "./frame";
 import { RecordedFrame, ReplayPass, runScissor, runScope } from "./input";
 import { ImageViewId } from "../../gpu/handles";
-
-const BLEND_NONE: int32 = 0;
-const BLEND_ALPHA: int32 = 1;
 
 class CoveredPixels {
 	uiInstances: int32 = 0;
@@ -58,16 +52,15 @@ struct CoveredRun {
 }
 
 function coveredRun(
-	cmd: Readonly<Span<float32>>, pass: ReplayPass, data: RecordedFrame,
+	cmd: DrawCommand, pass: ReplayPass, data: RecordedFrame,
 ): CoveredRun {
 	const scope: int32 = runScope(cmd, data);
-	const blend: int32 = field(cmd, CMD_BLEND);
 	return {
 		rect: runScissor(cmd, pass, data),
 		scale: deviceScaleOf(cmd, frame.dpiScale) as float64,
 		shiftX: scope >= 0 ? data.scopes[scope] as float64 : 0.0,
 		shiftY: scope >= 0 ? data.scopes[scope + 1] as float64 : 0.0,
-		opaqueBlend: blend == BLEND_NONE || blend == BLEND_ALPHA,
+		opaqueBlend: cmd.blend == BlendMode.None || cmd.blend == BlendMode.Alpha,
 	};
 }
 
@@ -104,15 +97,15 @@ function instanceRect(run: CoveredRun, ui: Readonly<Span<uint32>>, at: int32): S
 }
 
 export function coverUiRun(
-	cmd: Readonly<Span<float32>>, left: int32, count: int32, pass: ReplayPass, data: RecordedFrame,
+	cmd: DrawCommand, left: int32, count: int32, pass: ReplayPass, data: RecordedFrame,
 ): void {
 	covered.uiInstances += count;
 	const ui: Readonly<Span<uint32>> = data.ui;
 	if (ui.length == 0) { return; }
 	const run: CoveredRun = coveredRun(cmd, pass, data);
-	const effected: boolean = field(cmd, CMD_EFFECT) >= 0;
+	const effected: boolean = cmd.effect >= 0;
 	for (let i: int32 = 0; i < count; i++) {
-		const at: int32 = (field(cmd, CMD_INSTANCE_OFFSET) + left + i) * UI_WORDS;
+		const at: int32 = (cmd.first + left + i) * UI_WORDS;
 		const a: int32 = at + WORD_UI_AFFINE;
 		const affine: float32[4] = [
 			floatOfBits(ui[a]), floatOfBits(ui[a + 1]),
@@ -136,14 +129,14 @@ export function coverUiRun(
 }
 
 export function coverSpriteRun(
-	cmd: Readonly<Span<float32>>, count: int32, pass: ReplayPass, data: RecordedFrame,
+	cmd: DrawCommand, count: int32, pass: ReplayPass, data: RecordedFrame,
 ): void {
 	covered.spriteInstances += count;
 	const sprites: Readonly<Span<float32>> = data.sprites;
 	if (sprites.length == 0) { return; }
 	const run: CoveredRun = coveredRun(cmd, pass, data);
 	for (let i: int32 = 0; i < count; i++) {
-		const at: int32 = (field(cmd, CMD_INSTANCE_OFFSET) + i) * REC_SPRITE_FLOATS;
+		const at: int32 = (cmd.first + i) * REC_SPRITE_FLOATS;
 		coverAffineQuad(
 			sprites, at, sprites[at + 4] as float64, sprites[at + 5] as float64, 0.0, 0.0,
 			sprites[at + 6] as float64, sprites[at + 7] as float64, run, run.rect, false,
@@ -152,16 +145,16 @@ export function coverSpriteRun(
 }
 
 export function coverVertexRun(
-	cmd: Readonly<Span<float32>>, count: int32, view: ImageViewId, pass: ReplayPass,
+	cmd: DrawCommand, count: int32, view: ImageViewId, pass: ReplayPass,
 	data: RecordedFrame,
 ): void {
 	const points: Readonly<Span<float32>> = data.points;
 	if (points.length == 0) { return; }
 	const run: CoveredRun = coveredRun(cmd, pass, data);
-	const first: int32 = field(cmd, CMD_VERTEX_OFFSET);
-	const plain: boolean = view == device.whiteView && field(cmd, CMD_EFFECT) < 0 &&
+	const first: int32 = cmd.first;
+	const plain: boolean = view == device.whiteView && cmd.effect < 0 &&
 		run.opaqueBlend;
-	const m: Homography2D = commandHomography(cmd, 0);
+	const m: Homography2D = cmd.homography;
 	let triangle: float64[6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
 	for (let i: int32 = 0; i + 2 < count; i += 3) {
 		let opaque: boolean = plain;

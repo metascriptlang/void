@@ -1,6 +1,5 @@
 import { Mat4 } from "../../math/math3d";
 import { readColorMatrix } from "../effect";
-import { COMMAND_FLOATS, CMD_KIND, CMD_VIEW, CMD_VIEW_HIGH } from "../commandFields";
 import { UI_PARAM_MODE } from "../instance";
 import { floatOfBits } from "../floatBits";
 import {
@@ -8,16 +7,16 @@ import {
 } from "../instanceLayout";
 import { CommandKind } from "./kinds";
 import { EFFECT_FLOATS, SHADER_BLOCK_FLOATS, VERTEX_FLOATS } from "./rowFields";
+import { DrawCommand } from "./records";
 import { resetContext, activeContext } from "./context";
 import { stop } from "../stop";
-import { ImageViewId } from "../../gpu/handles";
 
 export function commandCount(): int32 { return activeContext.commandTotal; }
 export function targetCommandCount(): int32 { return activeContext.targetCommandTotal; }
 export function targetDepth(): int32 { return activeContext.targetDepthNow; }
 
-export function targetCommandField(index: int32, field: int32): float32 {
-	return activeContext.targetCommands[index * COMMAND_FLOATS + field];
+export function targetCommandAt(index: int32): DrawCommand {
+	return activeContext.targetCommands[index];
 }
 export function effectCount(): int32 { return activeContext.effectTotal; }
 export function shaderBlockCount(): int32 { return activeContext.blockTotal; }
@@ -29,21 +28,7 @@ export function shaderBlockField(row: int32, field: int32): float32 {
 export function vertexCount(): int32 { return activeContext.vertexTotal; }
 export function pointCount(): int32 { return activeContext.pointTotal; }
 
-export function commandField(index: int32, field: int32): float32 {
-	return activeContext.commands[index * COMMAND_FLOATS + field];
-}
-
-export function commandView(index: int32): ImageViewId {
-	return joinView(commandField(index, CMD_VIEW), commandField(index, CMD_VIEW_HIGH));
-}
-
-export function targetCommandView(index: int32): ImageViewId {
-	return joinView(targetCommandField(index, CMD_VIEW), targetCommandField(index, CMD_VIEW_HIGH));
-}
-
-function joinView(low: float32, high: float32): ImageViewId {
-	return (((high as uint32) << 16) | (low as uint32)) as ImageViewId;
-}
+export function commandAt(index: int32): DrawCommand { return activeContext.commands[index]; }
 
 export function effectField(index: int32, field: int32): float32 {
 	return activeContext.effects[index * EFFECT_FLOATS + field];
@@ -100,9 +85,7 @@ export function uiModeCount(mode: int32): int32 {
 export function drawCommandCount(): int32 {
 	let count: int32 = 0;
 	for (let i: int32 = 0; i < activeContext.commandTotal; i++) {
-		if ((commandField(i, CMD_KIND) as int32) == (CommandKind.Draw as int32)) {
-			count = count + 1;
-		}
+		if (activeContext.commands[i].kind == CommandKind.Draw) { count = count + 1; }
 	}
 	return count;
 }

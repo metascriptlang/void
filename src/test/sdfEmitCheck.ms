@@ -3,8 +3,8 @@ import { Scene2D, NodeRef } from "../void2d/node";
 import { sync, draw } from "../void2d/render";
 import { begin2d, finishRecording, frameEnd, setSceneSmooth } from "../void2d/draw";
 import {
-	commandCount, commandField, uiInstanceCount, uiInstanceField, vertexCount,
-	CMD_PIPELINE, CMD_SAMPLER, Pipeline,
+	commandCount, commandAt, uiInstanceCount, uiInstanceField, vertexCount,
+	Pipeline,
 } from "../void2d/displayList";
 import { WORD_UI_AFFINE, WORD_UI_PARAMS0 } from "../void2d/instanceLayout";
 import { InstanceMode, SDF_GLYPH_FLAG } from "../void2d/instance";
@@ -112,7 +112,7 @@ test "an SDF label samples linearly whatever the scene's smoothing" {
 	defer setSdfRegime(false);
 	record(turned, false);
 	assert commandCount() == 1;
-	assert commandField(0, CMD_SAMPLER) == 2.0;
+	assert commandAt(0).sampler == 2.0;
 	assert flaggedGlyphs() == 6;
 	frameEnd();
 	setSceneSmooth(true);
@@ -143,7 +143,7 @@ test "a rotated label under a colour add records on the vertex program, one run"
 	record(tinted, true);
 	assert uiInstanceCount() == 0;
 	assert commandCount() == 1;
-	assert commandField(0, CMD_PIPELINE) == ((Pipeline.Vertex as int32) as float32);
+	assert commandAt(0).pipeline == Pipeline.Vertex;
 	assert vertexCount() == 36;
 	frameEnd();
 }

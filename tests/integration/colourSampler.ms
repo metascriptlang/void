@@ -11,7 +11,7 @@ import {
 } from "../../src/void2d/labelText";
 import { PageKind } from "../../src/void2d/glyphAtlas";
 import {
-	COMMAND_FLOATS, CMD_KIND, CMD_SAMPLER, CommandKind, SOURCE_PREMULTIPLIED,
+	CommandKind, SOURCE_PREMULTIPLIED,
 } from "../../src/void2d/displayList";
 import { rgba, tile } from "../../src/void2d/types";
 import { void2dGlyphPageTexelRgba } from "../../src/void2d/glyph";
@@ -208,11 +208,9 @@ function frame(): void {
 	const ctx = panel.scene.view.context;
 	if (MUTANT != 0) {
 		for (let i: int32 = 0; i < ctx.commandTotal; i++) {
-			const at: int32 = i * COMMAND_FLOATS;
-			if ((ctx.commands[at + CMD_KIND] as int32) != CommandKind.Draw as int32) { continue; }
-			const old: int32 = ctx.commands[at + CMD_SAMPLER] as int32;
-			ctx.commands[at + CMD_SAMPLER] =
-				(old - old % SOURCE_PREMULTIPLIED + (MUTANT == 1 ? 0 : 2)) as float32;
+			if (ctx.commands[i].kind != CommandKind.Draw) { continue; }
+			const old: int32 = ctx.commands[i].sampler;
+			ctx.commands[i].sampler = old - old % SOURCE_PREMULTIPLIED + (MUTANT == 1 ? 0 : 2);
 		}
 	}
 	ctx.prepare();

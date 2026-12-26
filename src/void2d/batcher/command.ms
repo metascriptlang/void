@@ -1,27 +1,23 @@
-import { CMD_SAMPLER, SAMPLER_COUNT } from "../commandFields";
-import { truncated } from "../coverage";
+import { SAMPLER_COUNT } from "../commandFields";
+import { DrawCommand } from "../displayList";
 
 export function fail(message: string): never {
 	console.error(message);
 	unreachable;
 }
 
-export function field(cmd: Readonly<Span<float32>>, index: int32): int32 {
-	return truncated(cmd[index] as float64);
-}
-
-function sourceOf(cmd: Readonly<Span<float32>>): int32 {
-	const source: int32 = field(cmd, CMD_SAMPLER);
+function sourceOf(cmd: DrawCommand): int32 {
+	const source: int32 = cmd.sampler;
 	if (source < 0 || source >= 2 * SAMPLER_COUNT) {
 		fail(`void2d: a command's sampler field is ${source}, outside 0..${2 * SAMPLER_COUNT - 1}`);
 	}
 	return source;
 }
 
-export function samplerOf(cmd: Readonly<Span<float32>>): int32 {
+export function samplerOf(cmd: DrawCommand): int32 {
 	return sourceOf(cmd) % SAMPLER_COUNT;
 }
 
-export function premultipliedSource(cmd: Readonly<Span<float32>>): boolean {
+export function premultipliedSource(cmd: DrawCommand): boolean {
 	return sourceOf(cmd) >= SAMPLER_COUNT;
 }

@@ -2,16 +2,13 @@ import {
 	PassState, doorApplyDepthRange, doorApplyPipeline, doorApplyUniformsOf, doorBeginColorPass, doorDraw, doorEndPass,
 	doorPassState,
 } from "../../gpu/doorGpu.ms";
-import {
-	CMD_ARG0, CMD_ARG1, CMD_BLEND, CMD_CLEAR_R, CMD_KIND, CMD_PIPELINE, CMD_SCOPE, COMMAND_FLOATS,
-	NO_SCOPE, NO_SHADER, SCOPE_DEEP, SCOPE_DEPTH, commandViewOf,
-} from "../commandFields";
-import { CommandKind, Pipeline, Program2D, samplerIndex } from "../displayList";
+import { NO_SCOPE, NO_SHADER, SCOPE_DEEP, SCOPE_DEPTH } from "../commandFields";
+import { CommandKind, DrawCommand, Pipeline, Program2D, samplerIndex } from "../displayList";
 import { zeroFloats } from "../zeros";
 import { vec4f } from "../../shader/std";
 import { uniformSize, writeUniform } from "../../shader/uniform";
 import { BlurParams } from "../shader2d";
-import { fail, field } from "./command";
+import { fail } from "./command";
 import { device, pipelineAt } from "./deviceResources";
 import { JoinPlan, RecordedFrame, ReplayPass, runScope } from "./input";
 import { replayView } from "./joins";
@@ -43,20 +40,19 @@ function void2dBlur(srcView: ImageViewId, dirX: float32, dirY: float32, blend: i
 	doorDraw(0, 6, 1);
 }
 
-function beginTarget(cmd: Readonly<Span<float32>>): void {
+function beginTarget(cmd: DrawCommand): void {
 	doorBeginColorPass(
-		commandViewOf(cmd), cmd[CMD_CLEAR_R], cmd[CMD_CLEAR_R + 1], cmd[CMD_CLEAR_R + 2],
-		cmd[CMD_CLEAR_R + 3],
+		cmd.view, cmd.clear.r, cmd.clear.g, cmd.clear.b, cmd.clear.a,
 	);
 	resetBound();
 }
 
 function drawCommand(
-	commands: Readonly<Span<float32>>, i: int32, commandCount: int32, plan: JoinPlan, first: int32,
+	commands: Readonly<Span<DrawCommand>>, i: int32, commandCount: int32, plan: JoinPlan, first: int32,
 	pass: ReplayPass, data: RecordedFrame, opening: int32,
 ): int32 {
-	const cmd: Readonly<Span<float32>> = commands[i * COMMAND_FLOATS..(i + 1) * COMMAND_FLOATS];
-	match (field(cmd, CMD_PIPELINE) as Pipeline) {
+	const cmd: DrawCommand = commands[i];
+	match (cmd.pipeline) {
 		Pipeline.Ui => { drawUiRun(cmd, pass, replayView(cmd), data, first + i == 0 ? opening : 0); },
 		Pipeline.Vertex => { drawVertexRun(cmd, pass, replayView(cmd), data); },
 		Pipeline.Sprite => {
@@ -80,7 +76,7 @@ function drawCommand(
 }
 
 function standAtDepth(
-	cmd: Readonly<Span<float32>>, data: RecordedFrame, wasDeep: boolean,
+	cmd: DrawCommand, data: RecordedFrame, wasDeep: boolean,
 ): boolean {
 	const at: int32 = runScope(cmd, data);
 	if (at >= 0 && data.scopes[at + SCOPE_DEEP] != 0.0) {
@@ -92,7 +88,7 @@ function standAtDepth(
 }
 
 export function runCommands(
-	commands: Readonly<Span<float32>>, commandCount: int32, plan: JoinPlan, first: int32,
+	commands: Readonly<Span<DrawCommand>>, commandCount: int32, plan: JoinPlan, first: int32,
 	data: RecordedFrame, width: float32, height: float32, opening: int32,
 ): void {
 	const target: boolean = doorPassState() == (PassState.Target as int32);
@@ -106,13 +102,13 @@ export function runCommands(
 	let lastScope: int32 = NO_SCOPE;
 	let drawnScope: int32 = NO_SCOPE;
 	for (let i: int32 = 0; i < commandCount; i++) {
-		const cmd: Readonly<Span<float32>> = commands[i * COMMAND_FLOATS..(i + 1) * COMMAND_FLOATS];
-		const scope: int32 = field(cmd, CMD_SCOPE);
+		const cmd: DrawCommand = commands[i];
+		const scope: int32 = cmd.scope;
 		if (scope != lastScope) {
 			lastScope = scope;
 			forgetScissor();
 		}
-		match (field(cmd, CMD_KIND) as CommandKind) {
+		match (cmd.kind) {
 			CommandKind.Draw => {
 				if (scope != drawnScope) {
 					drawnScope = scope;
@@ -122,7 +118,7 @@ export function runCommands(
 			},
 			CommandKind.Scissor => { applyScissor(cmd, pass, data); },
 			CommandKind.Blur => {
-				void2dBlur(commandViewOf(cmd), cmd[CMD_ARG0], cmd[CMD_ARG1], field(cmd, CMD_BLEND));
+				void2dBlur(cmd.view, cmd.extent.x, cmd.extent.y, cmd.blend as int32);
 				resetBound();
 			},
 			CommandKind.TargetBegin => {
@@ -135,8 +131,8 @@ export function runCommands(
 				sizeStack[sizeDepth * 2] = pass.width;
 				sizeStack[sizeDepth * 2 + 1] = pass.height;
 				sizeDepth++;
-				pass.width = cmd[CMD_ARG0];
-				pass.height = cmd[CMD_ARG1];
+				pass.width = cmd.extent.x;
+				pass.height = cmd.extent.y;
 				when (voidProfiler) { covered.swapchainPass = false; }
 				beginTarget(cmd);
 			},

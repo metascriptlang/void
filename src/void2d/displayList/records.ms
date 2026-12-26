@@ -1,6 +1,8 @@
 import { BlendMode } from "../../gpu/state";
 import { NO_SHADER, NO_SCOPE } from "../commandFields";
-import { BreakReason, Pipeline } from "./kinds";
+import { Homography2D, identityHomography } from "../homography";
+import { Color, Vec2, rgba, vec2 } from "../types";
+import { BreakReason, CommandKind, Pipeline } from "./kinds";
 import { NO_EFFECT } from "./rowFields";
 import { ImageViewId, NO_VIEW } from "../../gpu/handles";
 
@@ -52,6 +54,39 @@ export const NO_CLIP: Clip = {
 };
 
 export const EMPTY_CLIP: Clip = { ...NO_CLIP, w: -1.0, h: -1.0 };
+
+export struct DrawCommand {
+	kind: CommandKind;
+	reason: BreakReason;
+	pipeline: Pipeline;
+	view: ImageViewId;
+	blend: BlendMode;
+	sampler: int32;
+	effect: int32;
+	shader: int32;
+	block: int32;
+	// The range a Draw takes from the stream its pipeline reads: indices, sprites or UI instances.
+	first: int32;
+	count: int32;
+	scope: int32;
+	// Zero for the swapchain; otherwise the render target's physical-pixels-per-logical-pixel
+	// scale. The replay uses nonzero to choose the offscreen pipeline and the value to scale
+	// logical scissors.
+	targetScale: float32;
+	clip: Clip;
+	// The plane a vertex run is drawn through; identity when the run is on the pass already.
+	homography: Homography2D;
+	// A blur's direction, or the size of the target a TargetBegin opens.
+	extent: Vec2;
+	clear: Color;
+}
+
+export const NO_COMMAND: DrawCommand = {
+	kind: CommandKind.Draw, reason: BreakReason.First, pipeline: Pipeline.Vertex, view: NO_VIEW,
+	blend: BlendMode.None, sampler: 0, effect: NO_EFFECT, shader: NO_SHADER, block: 0, first: 0,
+	count: 0, scope: NO_SCOPE, targetScale: 0.0, clip: NO_CLIP, homography: identityHomography(),
+	extent: vec2(0.0, 0.0), clear: rgba(0.0, 0.0, 0.0, 0.0),
+};
 
 export struct MaskClip {
 	x0: float32;

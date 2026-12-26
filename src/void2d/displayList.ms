@@ -15,9 +15,8 @@
 //     affine carried per instance — which is what lets the SDF be re-derived in local space
 //     and survive rotation. Separate rather than one wide record, because guardrail 8 says a
 //     sprite must not pay for the UI pipeline, and 31 words to record 16 is paying.
-//   - `commands`, COMMAND_FLOATS floats per command, fixed width. A fixed width costs a few
-//     zero fields on a scissor and buys an index that is arithmetic rather than a scan —
-//     and a snapshot whose lines are all the same shape.
+//   - `commands`, a `DrawCommand` each, one shape for every kind: a scissor carries a few unused
+//     fields, and a snapshot's lines are all the same shape.
 //
 // The colour pipeline (a 4x4 matrix, an add and a chroma key: 24 floats) is the bulk of a
 // command and is the identity almost everywhere, so it lives in its own table and a command
@@ -36,16 +35,16 @@ export {
 } from "./displayList/rowFields";
 export {
 	RoundClip, NO_ROUND_CLIP, Clip, NO_CLIP, EMPTY_CLIP, MaskClip, NO_MASK_CLIP, NO_MASK,
-	PaintState, PaintIndex, ScopeRecord, NO_DEPTH, NO_PAINT,
+	PaintState, PaintIndex, ScopeRecord, NO_DEPTH, NO_PAINT, DrawCommand, NO_COMMAND,
 } from "./displayList/records";
 export {
 	SAVED_RUN_FLOATS, DrawContext2D, setContextIssuedHook, contextCount, create, twin, useContext,
 	isDefaultContext, useDefaultContext, currentContext, retireContext, resetContext, contextSerial,
 } from "./displayList/context";
 export {
-	commandCount, targetCommandCount, targetDepth, targetCommandField, effectCount,
-	shaderBlockCount, shaderBlockField, vertexCount, pointCount, commandField, commandView,
-	targetCommandView, effectField, effectMatrix, vertexField, uiInstanceCount, spriteInstanceCount,
+	commandCount, targetCommandCount, targetDepth, targetCommandAt, effectCount,
+	shaderBlockCount, shaderBlockField, vertexCount, pointCount, commandAt, effectField,
+	effectMatrix, vertexField, uiInstanceCount, spriteInstanceCount,
 	uiInstanceWord, uiInstanceField, uiInstanceChannel, spriteInstanceField, instanceUploadBytes,
 	uiModeCount, drawCommandCount,
 } from "./displayList/streamReads";
@@ -73,10 +72,10 @@ export {
 export {
 	Program2D, PROGRAMS_2D, BLEND_MODES, PIPELINE_TARGETS, DEEP_SCREEN, commandTarget, PIPELINE_SLOTS, pipelineSlot, shaderPipelineSlot,
 	commandPipelineSlot, wantedPipelineSlots, pipelineWanted, wantPipelineSlot, commandProgram,
-	commandProjective, commandHomography,
+	commandProjective,
 } from "./displayList/pipelineSlots";
 export {
-	refuseSpriteJoin, pipelineAt, runOffset, runCount, spriteRunsJoin, wantJoinedSprites,
+	refuseSpriteJoin, spriteRunsJoin, wantJoinedSprites,
 } from "./displayList/runs";
 export {
 	lanesReorderable, layLanes, laneSourceHolding, laneOutputOf, laneOffsetOf, laneSourceOffsetOf,

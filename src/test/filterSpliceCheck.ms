@@ -6,8 +6,7 @@ import { add, paint, close } from "../void2d/scene";
 import { frameEnd, setup2d } from "../void2d/draw";
 import { void2dGlyphPageView } from "../void2d/batcher";
 import { viewAlive } from "../gpu/door";
-import { targetCommandCount, COMMAND_FLOATS } from "../void2d/displayList";
-import { CMD_VERTEX_COUNT, CMD_INSTANCE_COUNT } from "../void2d/commandFields";
+import { DrawCommand, targetCommandCount } from "../void2d/displayList";
 import { NO_COLOR_MATRIX } from "../void2d/effect";
 import { rgba, blurFilter, colorMatrixFilter } from "../void2d/types";
 
@@ -55,33 +54,25 @@ when (voidDummy) {
 		s.view.context.frameLive = true;
 	}
 
-	function targetBytes(s: Scene2D): Vec<float32> {
-		let out: Vec<float32> = [];
-		for (let i: int32 = 0; i < targetCommandCount() * COMMAND_FLOATS; i++) {
+	function targetPasses(s: Scene2D): Vec<DrawCommand> {
+		let out: Vec<DrawCommand> = [];
+		for (let i: int32 = 0; i < targetCommandCount(); i++) {
 			out.push(s.view.context.targetCommands[i]);
 		}
 		return out;
 	}
 
-	function sameBytes(a: Vec<float32>, b: Vec<float32>): boolean {
-		if (a.length != b.length) { return false; }
-		for (let i: int32 = 0; i < (a.length as int32); i++) {
-			if (a[i] != b[i]) { return false; }
-		}
-		return true;
-	}
-
 	test "a sibling added after a filtered subtree splices around it and replays no target pass" {
 		const h = held();
 		settle(h.scene);
-		const before: Vec<float32> = targetBytes(h.scene);
+		const before: Vec<DrawCommand> = targetPasses(h.scene);
 		assert targetCommandCount() > 0;
 		const splices: int32 = h.scene.splices;
 		h.scene.add(h.scene.rect(10.0, 10.0, rgba(1.0, 1.0, 1.0, 1.0)).at(150.0, 80.0));
 		h.scene.paint(W, H, 1.0);
 		assert h.scene.splices == splices + 1;
 		assert !h.scene.view.context.targetsPending;
-		assert sameBytes(before, targetBytes(h.scene));
+		assert before == targetPasses(h.scene);
 		retire(h);
 	}
 
@@ -204,9 +195,7 @@ when (voidDummy) {
 	function drawnIntoTargets(s: Scene2D): int32 {
 		let total: int32 = 0;
 		for (let c: int32 = 0; c < targetCommandCount(); c++) {
-			const base: int32 = c * COMMAND_FLOATS;
-			total += (s.view.context.targetCommands[base + CMD_VERTEX_COUNT] as int32)
-				+ (s.view.context.targetCommands[base + CMD_INSTANCE_COUNT] as int32);
+			total += s.view.context.targetCommands[c].count;
 		}
 		return total;
 	}

@@ -5,9 +5,9 @@ import { add, paint } from "../void2d/scene";
 import { refreshScopes } from "../void2d/render";
 import { frameEnd } from "../void2d/draw";
 import {
-	CommandKind, DEEP_SCREEN, DrawContext2D, commandTarget, resolveScopes,
+	CommandKind, DEEP_SCREEN, DrawCommand, DrawContext2D, commandTarget, resolveScopes,
 } from "../void2d/displayList";
-import { CMD_KIND, CMD_SCOPE, COMMAND_FLOATS, SCOPE_DEEP, SCOPE_DEPTH, SCOPE_FLOATS } from "../void2d/commandFields";
+import { SCOPE_DEEP, SCOPE_DEPTH, SCOPE_FLOATS } from "../void2d/commandFields";
 import { FrameSize, openingFill } from "../void2d/openingFill";
 import { Color, blurFilter, rgba } from "../void2d/types";
 
@@ -28,11 +28,11 @@ function frame(s: Scene2D): DrawContext2D {
 function depths(c: DrawContext2D): float32[] {
 	const out: float32[] = [];
 	for (let k: int32 = 0; k < c.commandTotal; k++) {
-		const base: int32 = k * COMMAND_FLOATS;
-		if ((c.commands[base + CMD_KIND] as int32) != (CommandKind.Draw as int32)) { continue; }
-		const scope: int32 = (c.commands[base + CMD_SCOPE] as int32) * SCOPE_FLOATS;
+		const cmd: DrawCommand = c.commands[k];
+		if (cmd.kind != CommandKind.Draw) { continue; }
+		const scope: int32 = cmd.scope * SCOPE_FLOATS;
 		const deep: boolean = c.scopeValues[scope + SCOPE_DEEP] != 0.0;
-		const agrees: boolean = deep == (commandTarget(c.commands, base) == DEEP_SCREEN);
+		const agrees: boolean = deep == (commandTarget(cmd) == DEEP_SCREEN);
 		out.push(!agrees ? WRONG : deep ? c.scopeValues[scope + SCOPE_DEPTH] : FLAT);
 	}
 	return out;
@@ -82,13 +82,13 @@ test "a depth outside the buffer shows nothing of the node, and NaN neither" {
 	for (const depth of outside) {
 		name.setDepth(depth);
 		const c = frame(s);
-		const scope: int32 = (c.commands[CMD_SCOPE] as int32) * SCOPE_FLOATS;
+		const scope: int32 = c.commands[0].scope * SCOPE_FLOATS;
 		assert c.scopeValues[scope + SCOPE_DEEP] == 1.0 && c.scopeValues[scope + SCOPE_DEPTH] == 0.0;
 		assert c.scopeValues[scope + 4] == 0.0 && c.scopeValues[scope + 5] == 0.0;
 	}
 	name.setDepth(1.0);
 	const shown = frame(s);
-	const at: int32 = (shown.commands[CMD_SCOPE] as int32) * SCOPE_FLOATS;
+	const at: int32 = shown.commands[0].scope * SCOPE_FLOATS;
 	assert shown.scopeValues[at + 4] == 200.0 && shown.scopeValues[at + 5] == 200.0;
 }
 
@@ -101,7 +101,7 @@ test "a scroll inside a depth keeps the depth and its own clip" {
 	list.scrollTo(0.0, 5.0);
 	const c = frame(s);
 	assert same(depths(c), [0.5]);
-	const scope: int32 = (c.commands[CMD_SCOPE] as int32) * SCOPE_FLOATS;
+	const scope: int32 = c.commands[0].scope * SCOPE_FLOATS;
 	assert c.scopeValues[scope + 1] == -5.0;
 	assert c.scopeValues[scope + 2] == 10.0 && c.scopeValues[scope + 4] == 40.0;
 }
@@ -146,9 +146,8 @@ when (voidDummy) {
 		assert same(depths(c), [0.5]);
 		assert c.targetCommandTotal > 0;
 		for (let k: int32 = 0; k < c.targetCommandTotal; k++) {
-			const base: int32 = k * COMMAND_FLOATS;
-			if ((c.targetCommands[base + CMD_KIND] as int32) != (CommandKind.Draw as int32)) { continue; }
-			assert commandTarget(c.targetCommands, base) == 1;
+			const cmd: DrawCommand = c.targetCommands[k];
+			if (cmd.kind == CommandKind.Draw) { assert commandTarget(cmd) == 1; }
 		}
 		s.close();
 		doorShutdown();
