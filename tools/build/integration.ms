@@ -208,6 +208,16 @@ function checks(hostOs: string): Check[] {
 			],
 		},
 		{
+			name: "coveringBoxes",
+			release: true,
+			runs: [
+				...passes("covering boxes:"),
+				...(hostOs == "macos" ? [
+					refused(["with a depth buffer, which setScreenDepth"], ["VOID_COVERS_UNASKED=1"]),
+				] : []),
+			],
+		},
+		{
 			name: "paintedSlots",
 			release: true,
 			runs: [
