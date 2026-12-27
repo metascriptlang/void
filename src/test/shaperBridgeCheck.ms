@@ -1,4 +1,5 @@
 import { loadFace } from "../void2d/face";
+import { FaceBytes, GlyphFace, addFace, blankInfo } from "../void2d/glyph";
 import {
 	ShapeDirection,
 	ShapedGlyph,
@@ -9,6 +10,7 @@ import {
 	shaperEnd,
 	shaperFeature,
 	shaperGlyph,
+	shaperTryBegin,
 } from "../void2d/shaper";
 
 const INTER: string = "assets/font.ttf";
@@ -78,4 +80,11 @@ test "a pass leaves nothing behind for the next one" {
 	const second = shape(interFace(), "->", -1, "");
 	assert second.length == 1;
 	assert second[0].glyph == 1805 && second[0].run == 0;
+}
+
+test "a face the browser draws has no tables, so the shaper leaves its text to the plain layout" {
+	const bytes = new FaceBytes([]);
+	const face = new GlyphFace(bytes, blankInfo(bytes.data));
+	face.browser = true;
+	assert !shaperTryBegin(addFace(face), ShapeDirection.Ltr);
 }

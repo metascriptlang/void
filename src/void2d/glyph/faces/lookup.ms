@@ -46,7 +46,7 @@ export function void2dGlyphColourOnly(face: int32): int32 {
 }
 
 export function glyphFaceBytes(face: int32): FaceBytes | null {
-	if (!validFace(face) || state.faces[face].sprite) {
+	if (!validFace(face) || state.faces[face].sprite || state.faces[face].browser) {
 		return null;
 	}
 	return state.faces[face].bytes;
