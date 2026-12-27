@@ -10,10 +10,11 @@ import { destroyBuffer } from "../gpu/draw";
 import { stop } from "./stop";
 import { MESH_INSTANCE_STRIDE } from "./draw";
 import { ItemCulls } from "./itemCull";
-import { SPARSE_UPLOAD_SHARE } from "./gpuWork";
 import { BufferId, NO_BUFFER } from "../gpu/handles";
 
 const ROW_BYTES: int64 = (MESH_INSTANCE_STRIDE as int64) * 4;
+// Past this share of changed slots a frame uploads the whole table instead of the changed ranges.
+const SPARSE_UPLOAD_SHARE: float64 = 0.15;
 const MIN_ROWS: int32 = 1024;
 
 // `ranges` is scratch: a first slot and a slot count per upload.

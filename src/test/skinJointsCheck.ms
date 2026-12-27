@@ -4,11 +4,9 @@ import {
 	Scene3D, Transform3D, NodeId3D, addGroup, addSkinMeshNode, closeScene, refreshChecked, remove,
 } from "../void3d/scene";
 import { SkinPose, bind as bindPose, syncSkinPose } from "../void3d/skinPose";
-import { meshInputOfItem, viewWorkOf } from "../void3d/gpuWork";
-import { CullWork, CullRun } from "../void3d/gpuCull";
 import { SkinGeometry, bind as bindGeometry } from "../void3d/skinGeometry";
 import { SkinPalette, SKIN_JOINT_FLOATS, create, paletteBlock, writePalette } from "../void3d/skinPalette";
-import { MeshData, addVertex, addTriangle, addSkinAttributes } from "../void3d/meshData";
+import { MeshData, addVertex, addSkinAttributes } from "../void3d/meshData";
 import { DrawContext, DrawItem, alone, sameBatch, writeItemRow, jointBase, MESH_INSTANCE_STRIDE } from "../void3d/draw";
 import {
 	Program, ProgramKey, Preset, VertexLayout, declares, drawnIn, castIn, withSkin, bits, jointsStoredOf, residentOf,
@@ -246,26 +244,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		assert rows[0] == 0.0 && rows[MESH_INSTANCE_STRIDE] == 2.0;
 	}
 
-	test "the GPU work list runs the stored skins as one batch, culled by each skin's own bounds" {
-		openTestDevice();
-		defer closeTestDevice();
-		const fixture = skinFixture();
-		const scene = Scene3D.create(fixture.context);
-		defer closeScene(scene);
-		let items: Vec<DrawItem> = [];
-		for (const x of [3.0, 8.0]) {
-			const node = nodeOf(fixture, scene, geometryAt(fixture, scene, x as float32));
-		}
-		assert refreshChecked(scene, items).ok && items.length == 2;
-		let work: Vec<CullWork> = [];
-		let runs: Vec<CullRun> = [];
-		viewWorkOf([0, 1], items, work, runs);
-		assert work.length == 2 && runs.length == (hasFeature(Feature.VertexStorage) ? 1 : 2);
-		let indexed: MeshData = { ...fixture.data };
-		assert addTriangle(indexed, 0, 1, 2).ok;
-		const meshes: Vec<MeshData> = [indexed];
-		const input = meshInputOfItem(items[1], meshes);
-		assert input.axisX.x == 1.0 && input.axisX.w == 0.0;
+	test "a stored skin is not drawn from the kept rows" {
 		const stored = ProgramKey.of(Program.Lit).withSkin().jointsStoredOf();
 		assert stored === null || stored.residentOf() === null;
 	}
