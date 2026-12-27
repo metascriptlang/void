@@ -18,6 +18,7 @@ async function run(name: string): Promise<void> {
 		"billboardBlend" => await import("./billboardBlend"),
 		"blockFrame" => await import("./blockFrame"),
 		"blockImage" => await import("./blockImage"),
+		"browserEmoji" => await import("./browserEmoji"),
 		"browserFace" => await import("./browserFace"),
 		"cardTable" => await import("./cardTable"),
 		"copyAlpha" => await import("./copyAlpha"),
