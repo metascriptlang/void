@@ -7,8 +7,7 @@
 
 @include("../../src/host/bridge.h");
 @include("../../src/host/appWindow.h");
-import { env } from "std/process";
-import { voidCaptureExit } from "../capture/capture.h";
+import { env, exit } from "std/process";
 import { gfxSetup } from "../../src/host/gpu";
 import { onAppEvent } from "../../src/host/window";
 import { endPass, commit } from "../../src/gpu/door";
@@ -29,10 +28,12 @@ function throwIn(place: string): void {
 
 function framesWentOn(passes: boolean): void {
 	console.log(`${passes ? "PASS" : "FAIL"} thrown in app: frames go on after ${where}`);
-	voidCaptureExit(passes ? 0 : 3);
+	// The capture library draws through D3D12 on Windows, which a dummy window does not link.
+	when (emcc) { voidCaptureExit(passes ? 0 : 3); } else { exit(passes ? 0 : 3); }
 }
 
 when (emcc) {
+	import { voidCaptureExit } from "../capture/capture.h";
 	@include("emscripten.h");
 	extern function emscripten_run_script(script: cstring): void;
 	if (endsPage) {
