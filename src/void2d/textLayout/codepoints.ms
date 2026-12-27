@@ -1,5 +1,5 @@
 import { TextStyle } from "../textStyle";
-import { FontId } from "../font";
+import { FontId, Presentation } from "../font";
 import { OBJECT_REPLACEMENT, NO_RUN, NO_TEXT_BOX, TextRun } from "./runs";
 import { stop } from "../stop";
 
@@ -8,7 +8,7 @@ export const NEWLINE: int32 = 10;
 export const TAB: int32 = 9;
 const DELETE: int32 = 127;
 export const TEXT_PRESENTATION: int32 = 0xFE0E;
-export const EMOJI_PRESENTATION: int32 = 0xFE0F;
+const EMOJI_PRESENTATION: int32 = 0xFE0F;
 const ZERO_WIDTH_JOINER: int32 = 0x200D;
 const ZERO_WIDTH_NON_JOINER: int32 = 0x200C;
 
@@ -71,6 +71,17 @@ export function isControl(codepoint: int32): boolean {
 export function isJoiner(codepoint: int32): boolean {
 	return codepoint == ZERO_WIDTH_JOINER || codepoint == ZERO_WIDTH_NON_JOINER ||
 		codepoint == TEXT_PRESENTATION || codepoint == EMOJI_PRESENTATION;
+}
+
+export function clusterPresentation(
+	cps: Readonly<Span<Codepoint>>, first: int32, end: int32,
+): Presentation {
+	let mode: Presentation = Presentation.Default;
+	for (let k = first + 1; k < end; k++) {
+		if (cps[k].value == TEXT_PRESENTATION) { mode = Presentation.Text; }
+		if (cps[k].value == EMOJI_PRESENTATION) { mode = Presentation.Emoji; }
+	}
+	return mode;
 }
 
 export function unitsOfCodepoint(codepoint: int32): int32 {

@@ -1,13 +1,11 @@
 import { glyphIndex } from "../face";
 import { CodepointFace, FontId, Presentation, codepointFaceFor, fontFace } from "../font";
 import { GraphemeCursor, startGraphemes, breaksBefore } from "../grapheme";
-import {
-	TEXT_PRESENTATION,
-	EMOJI_PRESENTATION,
-	Codepoint,
-	isControl,
-	isJoiner,
-} from "./codepoints";
+import { Codepoint, clusterPresentation, isControl, isJoiner } from "./codepoints";
+
+when (emcc || js) {
+	import { askBrowserForEmoji } from "./browserEmoji";
+}
 
 enum GraphemeCoverage {
 	NoFaceCoversAll,
@@ -16,17 +14,6 @@ enum GraphemeCoverage {
 function faceOf(font: FontId, codepoint: int32, mode: Presentation): CodepointFace {
 	if (isControl(codepoint)) { return { face: fontFace(font), scale: 1.0 }; }
 	return codepointFaceFor(font, codepoint, mode);
-}
-
-function clusterPresentation(
-	cps: Readonly<Span<Codepoint>>, first: int32, end: int32,
-): Presentation {
-	let mode: Presentation = Presentation.Default;
-	for (let k = first + 1; k < end; k++) {
-		if (cps[k].value == TEXT_PRESENTATION) { mode = Presentation.Text; }
-		if (cps[k].value == EMOJI_PRESENTATION) { mode = Presentation.Emoji; }
-	}
-	return mode;
 }
 
 function coversGrapheme(
@@ -93,6 +80,11 @@ function assignGrapheme(cps: Span<Codepoint>, first: int32, end: int32): void {
 	}
 }
 
+function settleGrapheme(cps: Span<Codepoint>, first: int32, end: int32): void {
+	assignGrapheme(cps, first, end);
+	when (emcc || js) { askBrowserForEmoji(cps, first, end); }
+}
+
 @inline export function assignFaces(cps: Span<Codepoint>): void {
 	let cursor: GraphemeCursor = startGraphemes();
 	let first: int32 = 0;
@@ -101,9 +93,9 @@ function assignGrapheme(cps: Span<Codepoint>, first: int32, end: int32): void {
 		const boundary: boolean = breaksBefore(cursor, cps[i].value);
 		cps[i].clusterStart = boundary;
 		if (boundary && i > first) {
-			assignGrapheme(cps, first, i);
+			settleGrapheme(cps, first, i);
 			first = i;
 		}
 	}
-	if (count > first) { assignGrapheme(cps, first, count); }
+	if (count > first) { settleGrapheme(cps, first, count); }
 }

@@ -12,7 +12,7 @@ typedef struct {
 
 EM_JS_DEPS(voidBrowserFace, "$UTF8ToString");
 
-EM_JS(int, voidJsBrowserFaceOpen, (const char *style, const char *family), {
+EM_JS(int, voidJsBrowserFaceOpen, (const char *style, const char *family, int inColour), {
 	const canvas = typeof OffscreenCanvas !== 'undefined'
 		? new OffscreenCanvas(1, 1) : document.createElement('canvas');
 	const context = canvas.getContext('2d', { willReadFrequently: true });
@@ -20,34 +20,35 @@ EM_JS(int, voidJsBrowserFaceOpen, (const char *style, const char *family), {
 	const faces = Module.voidBrowserFaces || (Module.voidBrowserFaces = []);
 	faces.push({
 		style: UTF8ToString(Number(style)), family: UTF8ToString(Number(family)),
-		canvas: canvas, context: context, glyphs: new Map(),
+		canvas: canvas, context: context, inColour: inColour !== 0, texts: [], glyphs: new Map(),
 	});
 	return faces.length - 1;
 });
 
-EM_JS(int, voidJsBrowserFaceGlyph, (int id, int codepoint, int probePx), {
+EM_JS(int, voidJsBrowserFaceGlyph, (int id, const int *codepoints, int count, int probePx), {
 	const face = Module.voidBrowserFaces[id];
-	const known = face.glyphs.get(codepoint);
+	const at = Number(codepoints) >> 2;
+	const values = Array.from(HEAP32.subarray(at, at + count));
+	const characters = values.every((value) =>
+		value > 0 && value <= 0x10FFFF && !(value >= 0xD800 && value <= 0xDFFF));
+	if (!characters) return 0;
+	const text = String.fromCodePoint(...values);
+	const known = face.glyphs.get(text);
 	if (known !== undefined) return known;
-	const noCharacter = codepoint <= 0 || codepoint > 0x10FFFF ||
-		(codepoint >= 0xD800 && codepoint <= 0xDFFF);
-	let glyph = 0;
-	if (!noCharacter) {
-		const side = 2 * probePx;
-		face.canvas.width = side;
-		face.canvas.height = side;
-		const c = face.context;
-		c.font = face.style + ' ' + probePx + 'px ' + face.family;
-		c.fillStyle = 'black';
-		c.fillText(String.fromCodePoint(codepoint), probePx / 2, probePx * 1.5);
-		const data = c.getImageData(0, 0, side, side).data;
-		let drawsInColour = false;
-		for (let i = 0; i < data.length && !drawsInColour; i += 4) {
-			drawsInColour = (data[i] | data[i + 1] | data[i + 2]) !== 0;
-		}
-		glyph = drawsInColour ? 0 : codepoint;
+	const side = 2 * probePx;
+	face.canvas.width = side;
+	face.canvas.height = side;
+	const c = face.context;
+	c.font = face.style + ' ' + probePx + 'px ' + face.family;
+	c.fillStyle = 'black';
+	c.fillText(text, probePx / 2, probePx * 1.5);
+	const data = c.getImageData(0, 0, side, side).data;
+	let drawsInColour = false;
+	for (let i = 0; i < data.length && !drawsInColour; i += 4) {
+		drawsInColour = (data[i] | data[i + 1] | data[i + 2]) !== 0;
 	}
-	face.glyphs.set(codepoint, glyph);
+	const glyph = drawsInColour === face.inColour ? face.texts.push(text) : 0;
+	face.glyphs.set(text, glyph);
 	return glyph;
 });
 
@@ -55,7 +56,7 @@ EM_JS(void, voidJsBrowserFaceMeasure, (int id, int glyph, double px, float *out)
 	const face = Module.voidBrowserFaces[id];
 	const c = face.context;
 	c.font = face.style + ' ' + px + 'px ' + face.family;
-	const m = c.measureText(glyph > 0 ? String.fromCodePoint(glyph) : 'Mgjy|');
+	const m = c.measureText(glyph > 0 ? face.texts[glyph - 1] : 'Mgjy|');
 	let left = m.actualBoundingBoxLeft, right = m.actualBoundingBoxRight;
 	let ascent = m.actualBoundingBoxAscent, descent = m.actualBoundingBoxDescent;
 	const lineAscent = m.fontBoundingBoxAscent > 0 ? m.fontBoundingBoxAscent : ascent;
@@ -88,7 +89,7 @@ EM_JS(void, voidJsBrowserFaceFill, (int id, int glyph, double px, double penX, d
 	c.fillStyle = 'white';
 	c.strokeStyle = 'white';
 	c.setTransform(1, 0, -skew, 1, penX, penY);
-	const text = String.fromCodePoint(glyph);
+	const text = face.texts[glyph - 1];
 	c.fillText(text, 0, 0);
 	if (emboldenPx > 0) {
 		c.lineWidth = emboldenPx;
@@ -99,6 +100,26 @@ EM_JS(void, voidJsBrowserFaceFill, (int id, int glyph, double px, double penX, d
 	for (let y = 0; y < h; y++) {
 		const row = base + y * stride;
 		for (let x = 0; x < w; x++) { HEAPU8[row + x] = data[(y * w + x) * 4 + 3]; }
+	}
+});
+
+EM_JS(void, voidJsBrowserFaceFillColour, (int id, int glyph, double px, double penX, double penY,
+                                          unsigned char *at, int w, int h, int stride), {
+	const face = Module.voidBrowserFaces[id];
+	face.canvas.width = w;
+	face.canvas.height = h;
+	const c = face.context;
+	c.font = face.style + ' ' + px + 'px ' + face.family;
+	c.fillStyle = 'white';
+	c.fillText(face.texts[glyph - 1], penX, penY);
+	const data = c.getImageData(0, 0, w, h).data;
+	for (let y = 0; y < h; y++) {
+		let to = Number(at) + y * stride;
+		for (let from = y * w * 4; from < (y + 1) * w * 4; from += 4) {
+			const alpha = data[from + 3];
+			for (let k = 0; k < 3; k++) { HEAPU8[to++] = (data[from + k] * alpha + 127) / 255; }
+			HEAPU8[to++] = alpha;
+		}
 	}
 });
 
@@ -119,8 +140,8 @@ void *void2dPlatformFaceOpen(const char *path, const unsigned char *bytes, int l
 	return NULL;
 }
 
-void *void2dPlatformFaceOpenBrowser(const char *style, const char *family) {
-	int id = voidJsBrowserFaceOpen(style, family);
+void *void2dPlatformFaceOpenBrowser(const char *style, const char *family, int inColour) {
+	int id = voidJsBrowserFaceOpen(style, family, inColour);
 	if (id < 0) { return NULL; }
 	BrowserFace *face = (BrowserFace *)malloc(sizeof(BrowserFace));
 	if (!face) { return NULL; }
@@ -128,8 +149,8 @@ void *void2dPlatformFaceOpenBrowser(const char *style, const char *family) {
 	return face;
 }
 
-int void2dPlatformFaceGlyph(void *handle, int codepoint) {
-	return voidJsBrowserFaceGlyph(((BrowserFace *)handle)->id, codepoint, BROWSER_PROBE_PX);
+int void2dPlatformFaceGlyph(void *handle, const int *codepoints, int count) {
+	return voidJsBrowserFaceGlyph(((BrowserFace *)handle)->id, codepoints, count, BROWSER_PROBE_PX);
 }
 
 void void2dPlatformFaceVMetrics(void *handle, int *ascent, int *descent, int *lineGap) {
@@ -139,8 +160,14 @@ void void2dPlatformFaceVMetrics(void *handle, int *ascent, int *descent, int *li
 	*lineGap = 0;
 }
 
-int void2dPlatformFaceAdvance(void *handle, int glyph) {
-	return (int)lroundf(measure(handle, glyph, (float)VOID2D_BROWSER_UNITS_PER_EM).advance);
+float void2dPlatformFaceAdvance(void *handle, int glyph, float px) {
+	return measure(handle, glyph, px).advance;
+}
+
+void void2dPlatformFaceFillColour(void *handle, int glyph, float sizePx, int left, int top,
+                                  unsigned char *at, int w, int h, int stride) {
+	voidJsBrowserFaceFillColour(((BrowserFace *)handle)->id, glyph, (double)sizePx,
+		(double)-left, (double)-top, at, w, h, stride);
 }
 
 void void2dPlatformFaceUnitsBox(void *handle, int glyph, float *box) {

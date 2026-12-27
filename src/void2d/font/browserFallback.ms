@@ -1,8 +1,10 @@
 when (emcc || js) {
-	import { browserFace, glyphIndex } from "../face";
+	import { browserFace, glyphIndex, openBrowserEmojiFace } from "../face";
 	import { FontId } from "../textStyle";
 	import { adjustedScale } from "./fallbacks";
-	import { LOAD_FAILED, askedStyle, askedWeight, fontFace, fontSizeAdjust } from "./registry";
+	import {
+		LOAD_FAILED, NOT_LOADED, askedStyle, askedWeight, fontFace, fontSizeAdjust,
+	} from "./registry";
 	import { CodepointFace, FontStyle } from "./types";
 
 	export const BROWSER_SLOT: int32 = -2;
@@ -15,6 +17,7 @@ when (emcc || js) {
 	}
 
 	let browserFallbacks: Vec<BrowserFallback> = [];
+	let emojiFace: int32 = NOT_LOADED;
 
 	function browserFallback(font: FontId): int32 {
 		for (let i: int32 = 0; i < (browserFallbacks.length as int32); i++) {
@@ -46,5 +49,10 @@ when (emcc || js) {
 	export function browserFaceOf(font: FontId): CodepointFace {
 		const browser: BrowserFallback = browserFallbacks[browserFallback(font)];
 		return { face: browser.face, scale: browser.scale };
+	}
+
+	export function browserEmojiFace(): int32 {
+		if (emojiFace == NOT_LOADED) { emojiFace = try openBrowserEmojiFace() catch LOAD_FAILED; }
+		return emojiFace;
 	}
 }

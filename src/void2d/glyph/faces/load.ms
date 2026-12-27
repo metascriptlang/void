@@ -172,8 +172,12 @@ export function void2dGlyphFaceLoad(path: string, index: int32): int32 {
 }
 
 when (emcc || js) {
-	export function void2dGlyphFaceBrowser(style: string, family: string): int32 {
-		const platform = browserOpen(style, family);
+	export function void2dGlyphFaceBrowser(
+		style: string,
+		family: string,
+		inColour: boolean = false,
+	): int32 {
+		const platform = browserOpen(style, family, inColour);
 		if (platform == null) {
 			console.error(
 				`void2d: the browser gives no 2D canvas for ${style} ${family}`,
@@ -184,6 +188,7 @@ when (emcc || js) {
 		const face = new GlyphFace(holder, blankInfo(holder.data));
 		face.platform = platform;
 		face.browser = true;
+		face.browserEmoji = inColour;
 		face.glyphCount = 0x110000;
 		return addFace(face);
 	}

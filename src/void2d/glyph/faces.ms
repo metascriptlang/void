@@ -35,4 +35,5 @@ when (c && (macos || ios || emcc)) {
 
 when (emcc || js) {
 	export { void2dGlyphFaceBrowser } from "./faces/load";
+	export { void2dGlyphBrowserEmoji, void2dGlyphFaceIsBrowserEmoji } from "./faces/lookup";
 }

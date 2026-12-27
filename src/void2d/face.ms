@@ -37,6 +37,7 @@ export {
 	ColourTileBox,
 	colourBuilt,
 	hasColourTables,
+	drawsInColour,
 	isColourOnly,
 	colourTileBox,
 	colourRasterize,
@@ -55,5 +56,7 @@ when (c && (macos || ios)) {
 }
 
 when (emcc || js) {
-	export { browserFace } from "./face/load";
+	export { browserFace, openBrowserEmojiFace } from "./face/load";
+	export { void2dGlyphBrowserEmoji as browserEmojiGlyph } from "./glyph";
+	export { void2dGlyphFaceIsBrowserEmoji as isBrowserEmojiFace } from "./glyph";
 }

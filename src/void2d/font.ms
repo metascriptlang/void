@@ -41,3 +41,7 @@ export {
 when (voidSprites) {
 	export { spriteCellFor } from "./font/spriteFaces";
 }
+
+when (emcc || js) {
+	export { browserEmojiFace } from "./font/browserFallback";
+}

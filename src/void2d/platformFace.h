@@ -25,10 +25,12 @@ int void2dPlatformShape(void *face, const int *codepoints, int count, int capaci
 #endif
 
 #ifdef VOID2D_BROWSER_FACES
-void *void2dPlatformFaceOpenBrowser(const char *style, const char *family);
-int void2dPlatformFaceGlyph(void *face, int codepoint);
+void *void2dPlatformFaceOpenBrowser(const char *style, const char *family, int inColour);
+int void2dPlatformFaceGlyph(void *face, const int *codepoints, int count);
 void void2dPlatformFaceVMetrics(void *face, int *ascent, int *descent, int *lineGap);
-int void2dPlatformFaceAdvance(void *face, int glyph);
+float void2dPlatformFaceAdvance(void *face, int glyph, float px);
+void void2dPlatformFaceFillColour(void *face, int glyph, float sizePx, int left, int top,
+                                  unsigned char *at, int w, int h, int stride);
 #endif
 
 #endif

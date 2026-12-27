@@ -27,6 +27,7 @@ when (macos || ios) {
 	@compile("../platformFaceWeb.c");
 	import {
 		void2dPlatformFaceAdvance,
+		void2dPlatformFaceFillColour,
 		void2dPlatformFaceGlyph,
 		void2dPlatformFaceOpenBrowser,
 		void2dPlatformFaceVMetrics,
@@ -219,12 +220,14 @@ when (emcc) {
 		lineGap: int32;
 	}
 
-	export function browserOpen(style: string, family: string): PlatformHandle | null {
-		return void2dPlatformFaceOpenBrowser(style, family);
+	export function browserOpen(
+		style: string, family: string, inColour: boolean,
+	): PlatformHandle | null {
+		return void2dPlatformFaceOpenBrowser(style, family, inColour ? 1 : 0);
 	}
 
-	export function browserGlyph(platform: PlatformHandle, codepoint: int32): int32 {
-		return void2dPlatformFaceGlyph(platform, codepoint);
+	export function browserGlyph(platform: PlatformHandle, codepoints: int32[]): int32 {
+		return void2dPlatformFaceGlyph(platform, codepoints[0], codepoints.length as int32);
 	}
 
 	export function browserVMetrics(platform: PlatformHandle): BrowserVMetrics {
@@ -240,7 +243,25 @@ when (emcc) {
 		return { ascent: ascent[0], descent: descent[0], lineGap: lineGap[0] };
 	}
 
-	export function browserAdvance(platform: PlatformHandle, glyph: int32): int32 {
-		return void2dPlatformFaceAdvance(platform, glyph);
+	export function browserAdvance(
+		platform: PlatformHandle, glyph: int32, px: float32,
+	): float32 {
+		return void2dPlatformFaceAdvance(platform, glyph, px);
+	}
+
+	export function platformFillColour(
+		platform: PlatformHandle,
+		glyph: int32,
+		sizePx: float32,
+		left: int32,
+		top: int32,
+		at: Span<uint8>,
+		w: int32,
+		h: int32,
+		stride: int32,
+	): void {
+		void2dPlatformFaceFillColour(
+			platform, glyph, sizePx, left, top, at as Ptr<uint8>, w, h, stride,
+		);
 	}
 }

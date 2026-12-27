@@ -7,22 +7,26 @@ when (voidColourEmoji) {
 		colourRegister,
 	} from "./colour/faces";
 	export {
-		void2dGlyphColourBox,
 		void2dGlyphColourBuilt,
 		void2dGlyphColourFace,
 		void2dGlyphColourLayerCount,
 		void2dGlyphColourLayerGlyph,
 		void2dGlyphColourLayerRgba,
-		void2dGlyphColourRasterize,
 	} from "./colour/tiles";
 } else {
 	export {
-		void2dGlyphColourBox,
 		void2dGlyphColourBuilt,
 		void2dGlyphColourFace,
 		void2dGlyphColourLayerCount,
 		void2dGlyphColourLayerGlyph,
 		void2dGlyphColourLayerRgba,
-		void2dGlyphColourRasterize,
 	} from "./colour/absent";
+}
+
+when (emcc || js) {
+	export { void2dGlyphColourBox, void2dGlyphColourRasterize } from "./colour/browser";
+} else when (voidColourEmoji) {
+	export { void2dGlyphColourBox, void2dGlyphColourRasterize } from "./colour/tiles";
+} else {
+	export { void2dGlyphColourBox, void2dGlyphColourRasterize } from "./colour/absent";
 }

@@ -19,8 +19,8 @@ when (voidSdfText) {
 	import { SDF_EM } from "../textSdf";
 }
 
-when (voidColourEmoji) {
-	import { ColourGlyph, ColourTileBox, colourTileBox, hasColourTables } from "../face";
+when (voidColourEmoji || emcc || js) {
+	import { ColourGlyph, ColourTileBox, colourTileBox, drawsInColour } from "../face";
 	import { acquireColour, colourBucket, colourKey } from "../glyphAtlas";
 }
 
@@ -75,8 +75,8 @@ export function placeGlyphs(
 		const g: LaidGlyph = entry.layout.glyphs[gi];
 		if (g.glyph == NO_GLYPH) { continue; }
 		const baseline: float32 = entry.layout.lines[g.line].baseline;
-		when (voidColourEmoji) {
-			if (placing.devicePerLocal > 0.0 && hasColourTables(g.face) &&
+		when (voidColourEmoji || emcc || js) {
+			if (placing.devicePerLocal > 0.0 && drawsInColour(g.face) &&
 				entry.placeColour(atlas, g, baseline, placing)) {
 				continue;
 			}
@@ -186,7 +186,7 @@ function scaledQuad(
 	};
 }
 
-when (voidSdfText || voidColourEmoji) {
+when (voidSdfText || voidColourEmoji || emcc || js) {
 	function stretchedQuad(
 		run: int32,
 		tileIndex: int32,
@@ -319,7 +319,7 @@ when (voidSdfText && voidTextOutline) {
 	}
 }
 
-when (voidColourEmoji) {
+when (voidColourEmoji || emcc || js) {
 	function placeColour(
 		this entry: LabelText,
 		atlas: GlyphAtlas,

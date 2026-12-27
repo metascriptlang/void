@@ -13,6 +13,9 @@ import { GlyphPageHandle } from "../glyphAtlas";
 when (voidColourEmoji) {
 	import "../colourEmoji/colourEmoji";
 }
+when (emcc || js) {
+	import { void2dGlyphFaceIsBrowserEmoji } from "../glyph";
+}
 
 let boxSlots: Vec<int32> = [0, 0, 0, 0, 0, 0];
 
@@ -37,6 +40,13 @@ export function colourBuilt(): boolean {
 
 export function hasColourTables(face: int32): boolean {
 	return void2dGlyphColourFace(face) != 0;
+}
+
+export function drawsInColour(face: int32): boolean {
+	when (emcc || js) {
+		if (void2dGlyphFaceIsBrowserEmoji(face)) { return true; }
+	}
+	return hasColourTables(face);
 }
 
 export function isColourOnly(face: int32): boolean {

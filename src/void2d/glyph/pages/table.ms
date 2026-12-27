@@ -77,7 +77,7 @@ function pageKindBuilt(kind: int32): boolean {
 			return true;
 		}
 	}
-	when (voidColourEmoji) {
+	when (voidColourEmoji || emcc || js) {
 		if (kind == PAGE_RGBA) {
 			return true;
 		}

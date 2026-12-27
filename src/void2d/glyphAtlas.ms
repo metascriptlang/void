@@ -68,7 +68,7 @@ when (voidSdfText && voidTextOutline) {
 	export { acquireSdfOutline } from "./glyphAtlas/sdfOutline";
 }
 
-when (voidColourEmoji) {
+when (voidColourEmoji || emcc || js) {
 	export {
 		colourKey,
 		COLOUR_BUCKET_LIMIT,

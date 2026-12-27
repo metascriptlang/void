@@ -18,6 +18,7 @@ function copyFace(base: GlyphFace): GlyphFace {
 	face.sprite = base.sprite;
 	face.platform = base.platform;
 	face.browser = base.browser;
+	face.browserEmoji = base.browserEmoji;
 	face.asciiUnits = base.asciiUnits;
 	face.glyphCount = base.glyphCount;
 	face.heights = base.heights;

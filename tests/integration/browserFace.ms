@@ -8,6 +8,8 @@ import { voidCaptureExit } from "../capture/capture.h";
 import { voidRunConfigured } from "../harness/window";
 
 const HANZI_BUNDLED_INTER_LACKS: int32 = 0x4F60;
+const HANZI_PAST_THE_BMP: int32 = 0x20BB7;
+const ATLAS_KEY_GLYPHS: int32 = 0x10000;
 const LATIN_H: int32 = 0x48;
 const SIZE_PX: float32 = 32.0;
 
@@ -42,9 +44,12 @@ function judge(): void {
 	check(latin.face == bundled, `H left the bundled face for face ${latin.face}`);
 	const hanzi = codepointFaceFor(DEFAULT_FONT, HANZI_BUNDLED_INTER_LACKS, Presentation.Default);
 	check(hanzi.face != bundled && isPlatformFace(hanzi.face), `你 resolved to face ${hanzi.face}`);
-	const advance: float32 = glyphAdvance(hanzi.face, HANZI_BUNDLED_INTER_LACKS, SIZE_PX);
+	const glyph: int32 = glyphIndex(hanzi.face, HANZI_BUNDLED_INTER_LACKS);
+	const advance: float32 = glyphAdvance(hanzi.face, glyph, SIZE_PX);
 	check(advance > SIZE_PX * 0.5, `你 advances ${advance} px at ${SIZE_PX} px`);
-	const ink: float64 = inkSum(hanzi.face, HANZI_BUNDLED_INTER_LACKS);
+	const far: int32 = glyphIndex(hanzi.face, HANZI_PAST_THE_BMP);
+	check(far > 0 && far < ATLAS_KEY_GLYPHS, `𠮷 is glyph ${far}, past the 16 bits of an atlas key`);
+	const ink: float64 = inkSum(hanzi.face, glyph);
 	check(ink > 0.0, `你 rasterized with ink ${ink}`);
 	console.log(`PASS browser face: 你 drawn by face ${hanzi.face}, advance ${advance} px, ink ${ink}`);
 	voidCaptureExit(0);

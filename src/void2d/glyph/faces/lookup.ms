@@ -41,6 +41,20 @@ export function void2dGlyphFaceIsPlatform(face: int32): int32 {
 	return validFace(face) && state.faces[face].platform != null ? 1 : 0;
 }
 
+when (emcc || js) {
+	export function void2dGlyphFaceIsBrowserEmoji(face: int32): boolean {
+		return validFace(face) && state.faces[face].browserEmoji;
+	}
+
+	export function void2dGlyphBrowserEmoji(
+		face: int32,
+		codepoints: int32[],
+	): int32 {
+		const platform = faceAt(face).platform;
+		return platform == null ? 0 : browserGlyph(platform, codepoints);
+	}
+}
+
 export function void2dGlyphColourOnly(face: int32): int32 {
 	return validFace(face) && state.faces[face].colourOnly ? 1 : 0;
 }
@@ -83,15 +97,17 @@ export function findGlyph(face: GlyphFace, codepoint: int32): int32 {
 			);
 		}
 	}
-	when (emcc || js) {
-		const platform = face.platform;
-		if (face.browser && platform != null) {
-			return browserGlyph(platform, codepoint);
-		}
-	}
 	const hit = face.glyphIndices.get(codepoint);
 	if (hit != null) {
 		return hit;
+	}
+	when (emcc || js) {
+		const platform = face.platform;
+		if (face.browser && platform != null) {
+			const drawn = browserGlyph(platform, [codepoint]);
+			face.glyphIndices.set(codepoint, drawn);
+			return drawn;
+		}
 	}
 	const glyph = findGlyphIndex(face.info, codepoint);
 	face.glyphIndices.set(codepoint, glyph);
@@ -114,7 +130,8 @@ export function advanceUnits(face: GlyphFace, glyph: int32): int32 {
 	when (emcc || js) {
 		const platform = face.platform;
 		if (face.browser && platform != null) {
-			return browserAdvance(platform, glyph);
+			const advance = browserAdvance(platform, glyph, BROWSER_UNITS_PER_EM);
+			return Math.floor(advance + 0.5) as int32;
 		}
 	}
 	const hit = face.advanceUnits.get(glyph);
@@ -168,6 +185,12 @@ export function void2dGlyphAdvance(
 		(f.colourOnly || f.platform != null) && (glyph < 0 || glyph >= f.glyphCount)
 	) {
 		return 0.0;
+	}
+	when (emcc || js) {
+		const platform = f.platform;
+		if (f.browserEmoji && platform != null) {
+			return browserAdvance(platform, glyph, sizePx);
+		}
 	}
 	return (
 		((advanceUnits(f, glyph) as float32) + f.emboldenUnits) *

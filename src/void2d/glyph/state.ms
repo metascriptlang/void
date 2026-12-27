@@ -79,6 +79,7 @@ export class GlyphFace {
 	sprite: boolean = false;
 	platform: PlatformHandle | null = null;
 	browser: boolean = false;
+	browserEmoji: boolean = false;
 	asciiUnits: float32 = 0.0;
 	glyphCount: int32 = 0;
 	heights: FaceHeights = {

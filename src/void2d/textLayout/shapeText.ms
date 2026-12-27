@@ -22,6 +22,10 @@ import { TextError, refusedText } from "./refusal";
 import { NO_RUN, TextRun, boxesOf } from "./runs";
 import { Cell, Extra, UNSHAPED, shapeGroups } from "./shaperCells";
 
+when (emcc || js) {
+	import { cellBrowserEmoji } from "./browserEmoji";
+}
+
 export const TAB_STOP_SPACES: int32 = 8;
 
 struct Step {
@@ -224,6 +228,7 @@ export function shapeText(
 	let cells: Vec<Cell> = new Array(0);
 	let extras: Vec<Extra> = new Array(0);
 	shapeGroups(cps, style, bidi, cells, extras);
+	when (emcc || js) { cellBrowserEmoji(cps, cells); }
 	let glyphs: Vec<LaidGlyph> = new Array(0);
 	let values: Vec<int32> = new Array(0);
 	layGlyphs(cps, cells, extras, runs, style, stop, glyphs, values);

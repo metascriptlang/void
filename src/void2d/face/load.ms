@@ -107,4 +107,8 @@ when (emcc || js) {
 	export function browserFace(style: string, family: string): Result<int32, FaceError> {
 		return faceResult(void2dGlyphFaceBrowser(style, family));
 	}
+
+	export function openBrowserEmojiFace(): Result<int32, FaceError> {
+		return faceResult(void2dGlyphFaceBrowser("normal", "emoji", true));
+	}
 }

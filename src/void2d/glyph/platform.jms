@@ -1,8 +1,8 @@
 // The browser's own faces on the JS target, as src/void2d/platformFaceWeb.c draws them under emcc:
-// one 2D canvas per face, the glyph id is the code point (0 when the browser draws it in colour or
-// not at all), and measures and coverage come from measureText and fillText. The canvas calls are
-// the C file's EM_JS bodies; the box and rounding arithmetic is its C, so a face measures alike on
-// wasm and JS.
+// one 2D canvas per face, the glyph id numbers the texts the face draws (0 for one the browser draws
+// in colour on a text face, or without colour on the emoji face), and measures and coverage come from
+// measureText and fillText. The canvas calls are the C file's EM_JS bodies; the box and rounding
+// arithmetic is its C, so a face measures alike on wasm and JS.
 
 import { GlyphBox } from "../trueType/fontInfo";
 import { PlatformHandle } from "./platformHandle";
@@ -26,11 +26,11 @@ struct BrowserMeasure {
 	lineDescent: float32;
 }
 
-extern function openFace(style: string, family: string): PlatformHandle | null from "((style,family)=>{const canvas=typeof OffscreenCanvas!=='undefined'?new OffscreenCanvas(1,1):document.createElement('canvas');const context=canvas.getContext('2d',{willReadFrequently:true});return context?{style,family,canvas,context,glyphs:new Map()}:null;})(#,#)";
+extern function openFace(style: string, family: string, inColour: boolean): PlatformHandle | null from "((style,family,inColour)=>{const canvas=typeof OffscreenCanvas!=='undefined'?new OffscreenCanvas(1,1):document.createElement('canvas');const context=canvas.getContext('2d',{willReadFrequently:true});return context?{style,family,canvas,context,inColour,texts:[],glyphs:new Map()}:null;})(#,#,#)";
 
-extern function probeGlyph(face: PlatformHandle, codepoint: int32, probePx: int32): int32 from "((face,codepoint,probePx)=>{const known=face.glyphs.get(codepoint);if(known!==undefined)return known;const noCharacter=codepoint<=0||codepoint>0x10FFFF||(codepoint>=0xD800&&codepoint<=0xDFFF);let glyph=0;if(!noCharacter){const side=2*probePx;face.canvas.width=side;face.canvas.height=side;const c=face.context;c.font=face.style+' '+probePx+'px '+face.family;c.fillStyle='black';c.fillText(String.fromCodePoint(codepoint),probePx/2,probePx*1.5);const data=c.getImageData(0,0,side,side).data;let drawsInColour=false;for(let i=0;i<data.length&&!drawsInColour;i+=4){drawsInColour=(data[i]|data[i+1]|data[i+2])!==0;}glyph=drawsInColour?0:codepoint;}face.glyphs.set(codepoint,glyph);return glyph;})(#,#,#)";
+extern function probeGlyph(face: PlatformHandle, codepoints: int32[], probePx: int32): int32 from "((face,codepoints,probePx)=>{const values=Array.from(codepoints);if(!values.every((value)=>value>0&&value<=0x10FFFF&&!(value>=0xD800&&value<=0xDFFF)))return 0;const text=String.fromCodePoint(...values);const known=face.glyphs.get(text);if(known!==undefined)return known;const side=2*probePx;face.canvas.width=side;face.canvas.height=side;const c=face.context;c.font=face.style+' '+probePx+'px '+face.family;c.fillStyle='black';c.fillText(text,probePx/2,probePx*1.5);const data=c.getImageData(0,0,side,side).data;let drawsInColour=false;for(let i=0;i<data.length&&!drawsInColour;i+=4){drawsInColour=(data[i]|data[i+1]|data[i+2])!==0;}const glyph=drawsInColour===face.inColour?face.texts.push(text):0;face.glyphs.set(text,glyph);return glyph;})(#,#,#)";
 
-extern function measureFace(face: PlatformHandle, glyph: int32, px: float64): float32[] from "((face,glyph,px)=>{const c=face.context;c.font=face.style+' '+px+'px '+face.family;const m=c.measureText(glyph>0?String.fromCodePoint(glyph):'Mgjy|');let left=m.actualBoundingBoxLeft,right=m.actualBoundingBoxRight;let ascent=m.actualBoundingBoxAscent,descent=m.actualBoundingBoxDescent;const lineAscent=m.fontBoundingBoxAscent>0?m.fontBoundingBoxAscent:ascent;const lineDescent=m.fontBoundingBoxDescent>0?m.fontBoundingBoxDescent:descent;if(glyph>0&&ascent+descent<0.001&&m.width>0){left=0;right=m.width;ascent=lineAscent;descent=lineDescent;}return [left,right,ascent,descent,m.width,lineAscent,lineDescent].map(Math.fround);})(#,#,#)";
+extern function measureFace(face: PlatformHandle, glyph: int32, px: float64): float32[] from "((face,glyph,px)=>{const c=face.context;c.font=face.style+' '+px+'px '+face.family;const m=c.measureText(glyph>0?face.texts[glyph-1]:'Mgjy|');let left=m.actualBoundingBoxLeft,right=m.actualBoundingBoxRight;let ascent=m.actualBoundingBoxAscent,descent=m.actualBoundingBoxDescent;const lineAscent=m.fontBoundingBoxAscent>0?m.fontBoundingBoxAscent:ascent;const lineDescent=m.fontBoundingBoxDescent>0?m.fontBoundingBoxDescent:descent;if(glyph>0&&ascent+descent<0.001&&m.width>0){left=0;right=m.width;ascent=lineAscent;descent=lineDescent;}return [left,right,ascent,descent,m.width,lineAscent,lineDescent].map(Math.fround);})(#,#,#)";
 
 extern function fillCoverage(
 	face: PlatformHandle,
@@ -42,7 +42,17 @@ extern function fillCoverage(
 	emboldenPx: float64,
 	w: int32,
 	h: int32,
-): uint8[] from "((face,glyph,px,penX,penY,skew,emboldenPx,w,h)=>{face.canvas.width=w;face.canvas.height=h;const c=face.context;c.font=face.style+' '+px+'px '+face.family;c.fillStyle='white';c.strokeStyle='white';c.setTransform(1,0,-skew,1,penX,penY);const text=String.fromCodePoint(glyph);c.fillText(text,0,0);if(emboldenPx>0){c.lineWidth=emboldenPx;c.strokeText(text,0,0);}const data=c.getImageData(0,0,w,h).data;const alpha=new Array(w*h);for(let i=0;i<w*h;i++)alpha[i]=data[i*4+3];return alpha;})(#,#,#,#,#,#,#,#,#)";
+): uint8[] from "((face,glyph,px,penX,penY,skew,emboldenPx,w,h)=>{face.canvas.width=w;face.canvas.height=h;const c=face.context;c.font=face.style+' '+px+'px '+face.family;c.fillStyle='white';c.strokeStyle='white';c.setTransform(1,0,-skew,1,penX,penY);const text=face.texts[glyph-1];c.fillText(text,0,0);if(emboldenPx>0){c.lineWidth=emboldenPx;c.strokeText(text,0,0);}const data=c.getImageData(0,0,w,h).data;const alpha=new Array(w*h);for(let i=0;i<w*h;i++)alpha[i]=data[i*4+3];return alpha;})(#,#,#,#,#,#,#,#,#)";
+
+extern function fillColour(
+	face: PlatformHandle,
+	glyph: int32,
+	px: float64,
+	penX: int32,
+	penY: int32,
+	w: int32,
+	h: int32,
+): uint8[] from "((face,glyph,px,penX,penY,w,h)=>{face.canvas.width=w;face.canvas.height=h;const c=face.context;c.font=face.style+' '+px+'px '+face.family;c.fillStyle='white';c.fillText(face.texts[glyph-1],penX,penY);const data=c.getImageData(0,0,w,h).data;const out=new Uint8Array(w*h*4);for(let i=0;i<out.length;i+=4){const alpha=data[i+3];for(let k=0;k<3;k++)out[i+k]=(data[i+k]*alpha+127)/255;out[i+3]=alpha;}return out;})(#,#,#,#,#,#,#)";
 
 function measure(face: PlatformHandle, glyph: int32, px: float32): BrowserMeasure {
 	const out = measureFace(face, glyph, px as float64);
@@ -63,12 +73,14 @@ function roundAway(value: float32): int32 {
 	return (v >= 0.0 ? Math.floor(v + 0.5) : -Math.floor(-v + 0.5)) as int32;
 }
 
-export function browserOpen(style: string, family: string): PlatformHandle | null {
-	return openFace(style, family);
+export function browserOpen(
+	style: string, family: string, inColour: boolean,
+): PlatformHandle | null {
+	return openFace(style, family, inColour);
 }
 
-export function browserGlyph(platform: PlatformHandle, codepoint: int32): int32 {
-	return probeGlyph(platform, codepoint, BROWSER_PROBE_PX);
+export function browserGlyph(platform: PlatformHandle, codepoints: int32[]): int32 {
+	return probeGlyph(platform, codepoints, BROWSER_PROBE_PX);
 }
 
 export function browserVMetrics(platform: PlatformHandle): BrowserVMetrics {
@@ -76,8 +88,8 @@ export function browserVMetrics(platform: PlatformHandle): BrowserVMetrics {
 	return { ascent: roundAway(m.lineAscent), descent: -roundAway(m.lineDescent), lineGap: 0 };
 }
 
-export function browserAdvance(platform: PlatformHandle, glyph: int32): int32 {
-	return roundAway(measure(platform, glyph, BROWSER_UNITS_PER_EM).advance);
+export function browserAdvance(platform: PlatformHandle, glyph: int32, px: float32): float32 {
+	return measure(platform, glyph, px).advance;
 }
 
 export function platformUnitsBox(platform: PlatformHandle, glyph: int32): float32[] {
@@ -146,4 +158,23 @@ export function platformFill(
 		}
 	}
 	return true;
+}
+
+export function platformFillColour(
+	platform: PlatformHandle,
+	glyph: int32,
+	sizePx: float32,
+	left: int32,
+	top: int32,
+	at: Span<uint8>,
+	w: int32,
+	h: int32,
+	stride: int32,
+): void {
+	const texels = fillColour(platform, glyph, sizePx as float64, -left, -top, w, h);
+	for (let y: int32 = 0; y < h; y++) {
+		for (let x: int32 = 0; x < w * 4; x++) {
+			at[y * stride + x] = texels[y * w * 4 + x];
+		}
+	}
 }
