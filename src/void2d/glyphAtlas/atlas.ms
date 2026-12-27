@@ -28,6 +28,10 @@ export struct GlyphTile {
 	height: int32;
 	left: int32;
 	top: int32;
+	u0: float32;
+	v0: float32;
+	u1: float32;
+	v1: float32;
 	refs: int32;
 	released: int32;
 	key: uint64;
@@ -42,11 +46,13 @@ export struct AtlasPage {
 	allocations: Map<int32, ShelfAllocation>;
 	drawnFrame: int32;
 	placedArea: int32;
+	alone: boolean;
 }
 
 export interface GlyphAtlas {
 	pageSize: int32;
 	maxPages: int32;
+	longestSide: int32;
 	pages: Vec<AtlasPage>;
 	tiles: Vec<GlyphTile>;
 	freeTiles: Vec<int32>;
@@ -62,10 +68,13 @@ export interface GlyphAtlas {
 	emptyTile: int32;
 }
 
-export function create(this typeof GlyphAtlas, pageSize: int32, maxPages: int32): GlyphAtlas {
+export function create(
+	this typeof GlyphAtlas, pageSize: int32, maxPages: int32, longestSide: int32 = pageSize,
+): GlyphAtlas {
 	return {
 		pageSize: pageSize,
 		maxPages: maxPages,
+		longestSide: longestSide,
 		pages: new Array(0),
 		tiles: new Array(0),
 		freeTiles: new Array(0),
@@ -84,6 +93,7 @@ export function create(this typeof GlyphAtlas, pageSize: int32, maxPages: int32)
 
 export function dispose(this atlas: GlyphAtlas): void {
 	for (const page of atlas.pages) {
+		if (page.handle == NO_GLYPH_PAGE_HANDLE) { continue; }
 		if (void2dGlyphPageRelease(page.handle as int32) != 0) {
 			stop(`the atlas could not release glyph page ${page.handle as int32}`);
 		}
@@ -94,10 +104,6 @@ export function dispose(this atlas: GlyphAtlas): void {
 	atlas.index = new Map<uint64, int32>();
 	atlas.refused = new Map<uint64, AtlasError>();
 	atlas.emptyTile = -1;
-}
-
-export function beginFrame(this atlas: GlyphAtlas, frame: int32): void {
-	atlas.frame = frame;
 }
 
 export function tile(this atlas: GlyphAtlas, index: int32): GlyphTile {

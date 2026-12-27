@@ -1,7 +1,6 @@
 import { isSpriteFace } from "../face";
 import {
 	AtlasError,
-	GLYPH_PAGE_SIZE,
 	GlyphAtlas,
 	GlyphTile,
 	PageKind,
@@ -55,13 +54,7 @@ struct DevicePen {
 }
 
 export function uvRect(this t: GlyphTile): [float32, float32, float32, float32] {
-	const size: float32 = GLYPH_PAGE_SIZE as float32;
-	return [
-		(t.x as float32) / size,
-		(t.y as float32) / size,
-		((t.x + t.width) as float32) / size,
-		((t.y + t.height) as float32) / size,
-	];
+	return [t.u0, t.v0, t.u1, t.v1];
 }
 
 export function placeGlyphs(

@@ -5,6 +5,7 @@ import {
 } from "../glyph";
 import { ShelfAllocation, ShelfAtlas } from "../shelfAtlas";
 import {
+	AtlasPage,
 	GlyphAtlas,
 	GlyphPage,
 	GlyphPageHandle,
@@ -12,24 +13,40 @@ import {
 	PageKind,
 } from "./atlas";
 
-export function addPage(this atlas: GlyphAtlas, kind: PageKind): GlyphPage | null {
-	if ((atlas.pages.length as int32) >= atlas.maxPages) { return null; }
-	const handle: int32 = void2dGlyphPageCreate(atlas.pageSize, kind as int32);
+export function pushPage(
+	this atlas: GlyphAtlas, kind: PageKind, width: int32, height: int32, alone: boolean,
+): GlyphPage | null {
+	const handle: int32 = void2dGlyphPageCreate(width, kind as int32, height);
 	if (handle < 0) { return null; }
-	atlas.pages.push({
+	const page: AtlasPage = {
 		kind: kind,
 		handle: handle as GlyphPageHandle,
-		slots: ShelfAtlas.create(atlas.pageSize, atlas.pageSize),
+		slots: ShelfAtlas.create(width, height),
 		allocations: new Map<int32, ShelfAllocation>(),
 		drawnFrame: -1,
 		placedArea: 0,
-	});
+		alone: alone,
+	};
+	for (let p: int32 = 0; p < (atlas.pages.length as int32); p++) {
+		if (atlas.pages[p].handle == NO_GLYPH_PAGE_HANDLE) {
+			atlas.pages[p] = page;
+			return p as GlyphPage;
+		}
+	}
+	atlas.pages.push(page);
 	return ((atlas.pages.length as int32) - 1) as GlyphPage;
+}
+
+export function addPage(this atlas: GlyphAtlas, kind: PageKind): GlyphPage | null {
+	let shared: int32 = 0;
+	for (const page of atlas.pages) { if (!page.alone) { shared = shared + 1; } }
+	if (shared >= atlas.maxPages) { return null; }
+	return atlas.pushPage(kind, atlas.pageSize, atlas.pageSize, false);
 }
 
 export function ensurePage(this atlas: GlyphAtlas): GlyphPageHandle {
 	for (let p = 0; p < (atlas.pages.length as int32); p++) {
-		if (atlas.pages[p].kind == PageKind.Coverage) { return atlas.pages[p].handle; }
+		if (atlas.pages[p].kind == PageKind.Coverage && !atlas.pages[p].alone) { return atlas.pages[p].handle; }
 	}
 	const added: GlyphPage | null = atlas.addPage(PageKind.Coverage);
 	return added === null ? NO_GLYPH_PAGE_HANDLE : atlas.pageHandle(added);
@@ -58,7 +75,7 @@ export function takePageUpload(this atlas: GlyphAtlas, page: GlyphPage): boolean
 export function pagesOfKind(this atlas: GlyphAtlas, kind: PageKind): int32 {
 	let pages: int32 = 0;
 	for (const page of atlas.pages) {
-		if (page.kind == kind) { pages = pages + 1; }
+		if (page.kind == kind && page.handle != NO_GLYPH_PAGE_HANDLE) { pages = pages + 1; }
 	}
 	return pages;
 }

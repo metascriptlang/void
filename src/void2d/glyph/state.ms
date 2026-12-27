@@ -109,6 +109,7 @@ export class GlyphFace {
 export class GlyphPage {
 	texels: uint8[] = [];
 	size: int32 = 0;
+	height: int32 = 0;
 	kind: int32 = 0;
 	dirty: boolean = false;
 	dirtyBox: int32[] = [0, 0, 0, 0];

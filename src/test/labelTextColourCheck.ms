@@ -12,7 +12,7 @@ import {
 	releaseLabelText,
 } from "../void2d/labelText";
 import {
-	AtlasError, GlyphAtlas, GlyphPage, PageKind, colourBucket, colourKey,
+	AtlasError, GlyphAtlas, PageKind, colourBucket, colourKey,
 } from "../void2d/glyphAtlas";
 import { Transform2D, trs2d, rgba, identity2d } from "../void2d/types";
 import { approx } from "./helpers";
@@ -337,7 +337,10 @@ test "an unscaled emoji leaves the sampler alone" {
 	frameEnd();
 }
 
-test "a zoom whose bucket tile does not fit a page still draws the glyph at its exact size" {
+test "a zoom whose bucket tile the device cannot hold still draws the glyph at its exact size" {
+	const longestSide: int32 = glyphAtlas.longestSide;
+	glyphAtlas.longestSide = glyphAtlas.pageSize;
+	defer restoreLongestSide(longestSide);
 	const index = shapedAt(GRIN, 16.0);
 	const text = placeLabel(index, trs2d(0.0, 0.0, 0.0, 46.0, 46.0), 1.0);
 	assert text.placedValid;
@@ -347,6 +350,24 @@ test "a zoom whose bucket tile does not fit a page still draws the glyph at its 
 	assert text.placed[0].w > 0.0;
 	assert approx(text.placed[0].w, (box.right - box.left) as float32);
 	releaseLabelText(index);
+}
+
+test "a zoom past a page draws its bucket tile from a page of its own" {
+	const longestSide: int32 = glyphAtlas.longestSide;
+	glyphAtlas.longestSide = 4096;
+	defer restoreLongestSide(longestSide);
+	const before: int32 = colourPages();
+	const index = shapedAt(GRIN, 16.0);
+	const text = placeLabel(index, trs2d(0.0, 0.0, 0.0, 80.0, 80.0), 1.0);
+	assert text.placedValid && text.colourGlyphs == 1;
+	const p = text.placed[0];
+	const tile = glyphAtlas.tile(p.tile);
+	assert tile.width > glyphAtlas.pageSize && tile.x == 0 && tile.y == 0;
+	assert approx(p.u1, (tile.width as float32) / ((tile.width + 1) as float32));
+	assert colourPages() == before + 1;
+	releaseLabelText(index);
+	glyphAtlas.beginFrame(glyphAtlas.frame + 1);
+	assert colourPages() == before;
 }
 
 test "a rotated label places the bucket tile in local units at its own scale" {
@@ -362,13 +383,9 @@ test "a rotated label places the bucket tile in local units at its own scale" {
 	releaseLabelText(index);
 }
 
-function colourPages(): int32 {
-	let pages: int32 = 0;
-	for (let i: int32 = 0; i < glyphAtlas.pageCount(); i++) {
-		if (glyphAtlas.pageKind(i as GlyphPage) == PageKind.Rgba) { pages = pages + 1; }
-	}
-	return pages;
-}
+function restoreLongestSide(side: int32): void { glyphAtlas.longestSide = side; }
+
+function colourPages(): int32 { return glyphAtlas.pagesOfKind(PageKind.Rgba); }
 
 function sweepOnce(index: int32): int32 {
 	let drawn: int32 = 0;

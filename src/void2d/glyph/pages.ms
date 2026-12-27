@@ -9,6 +9,7 @@ export {
 	void2dGlyphPageCount,
 	void2dGlyphPageCreate,
 	void2dGlyphPageGeneration,
+	void2dGlyphPageHeight,
 	void2dGlyphPageImage,
 	void2dGlyphPageKind,
 	void2dGlyphPageKindBuilt,

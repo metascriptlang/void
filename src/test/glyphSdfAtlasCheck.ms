@@ -37,7 +37,7 @@ test "the SDF key carries no size and no variant" {
 		kind: PageKind.Coverage, face: 1, glyph: 36, sizePx: 0.0, variant: 0, outline: 0,
 	};
 	assert key.packed() != coverage.packed();
-	assert key.packed() == 0x0001002400000010;
+	assert key.packed() == 0x0001002400000004;
 }
 
 test "one glyph acquired at sixty-four zooms is one tile and one generation" {

@@ -41,7 +41,7 @@ export function snapBaseline(deviceY: float32): int32 {
 	return Math.floor(deviceY + 0.5) as int32;
 }
 
-export const SIZE_QUANTA_MAX: int32 = 65535;
+export const SIZE_QUANTA_MAX: int32 = 0xFFFFF;
 export const OUTLINE_LANE_MAX: int32 = 255;
 export const COVERAGE_OUTLINE_PER_PX: float32 = 4.0;
 export const SDF_OUTLINE_PER_TEXEL: float32 = 8.0;
@@ -89,8 +89,8 @@ function packWith(this key: GlyphKey, quanta: int32): uint64 {
 	return ((key.face as uint64) << 48) |
 		((key.glyph as uint64) << 32) |
 		((key.outline as uint64) << 24) |
-		((quanta as uint64) << 8) |
-		(((key.kind as int32) as uint64) << 4) |
+		((quanta as uint64) << 4) |
+		(((key.kind as int32) as uint64) << 2) |
 		(key.variant as uint64);
 }
 

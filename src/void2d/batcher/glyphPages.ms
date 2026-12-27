@@ -8,6 +8,7 @@ import {
 } from "../glyph/state";
 import {
 	void2dGlyphPageCount, void2dGlyphPageGeneration, void2dGlyphPageKind, void2dGlyphPageSize,
+	void2dGlyphPageHeight,
 	void2dGlyphPageBytes, void2dGlyphPageTakeUpload, void2dGlyphPageUploadBox, void2dGlyphPageUsedRows,
 	void2dGlyphPagesMarkDirty,
 } from "../glyph";
@@ -51,7 +52,9 @@ export function void2dGlyphPageView(page: int32): ImageViewId {
 			console.error(`void2d: no image format for glyph page ${page} of kind ${kind}`);
 			return NO_VIEW;
 		}
-		pageImg[page] = doorMakeTexture(size, size, kind == PAGE_RGBA ? RGBA8 : R8, []);
+		pageImg[page] = doorMakeTexture(
+			size, void2dGlyphPageHeight(page), kind == PAGE_RGBA ? RGBA8 : R8, [],
+		);
 		pageView[page] = doorMakeTextureView(pageImg[page]);
 		pageGen[page] = pageGeneration;
 		pageRows[page] = 0;
@@ -89,11 +92,11 @@ export function startPageUploads(): void {
 
 // The part of a page its image lacks: what changed, and every row not written before down to the
 // one under the last glyph, whole, so a glyph's edge never samples a texel nobody wrote.
-function uploadBox(page: int32, size: int32): Vec<int32> {
+function uploadBox(page: int32, size: int32, height: int32): Vec<int32> {
 	const box: Vec<int32> = void2dGlyphPageUploadBox(page);
 	const written: int32 = pageRows[page] as int32;
 	if (box[3] <= written) { return box; }
-	const rows: int32 = Math.min(size, Math.max(written, void2dGlyphPageUsedRows(page) + 1));
+	const rows: int32 = Math.min(height, Math.max(written, void2dGlyphPageUsedRows(page) + 1));
 	pageRows[page] = rows as uint32;
 	return [0, Math.min(box[1], written), size, rows];
 }
@@ -105,14 +108,15 @@ export function uploadGlyphPages(): void {
 		if (pageImg[page] == NO_IMAGE || void2dGlyphPageTakeUpload(page) == 0) { continue; }
 		let bytes: int32 = void2dGlyphPageBytes(page);
 		const size: int32 = void2dGlyphPageSize(page);
-		const box: Vec<int32> = uploadBox(page, size);
+		const height: int32 = void2dGlyphPageHeight(page);
+		const box: Vec<int32> = uploadBox(page, size, height);
 		const w: int32 = box[2] - box[0];
 		const h: int32 = box[3] - box[1];
 		const texels: uint8[] = state.pages[page].texels;
-		if (w >= size && h >= size) {
+		if (w >= size && h >= height) {
 			doorUpdateTexture(pageImg[page], texels[0..bytes]);
 		} else {
-			const bytesPerPixel: int32 = bytes / (size * size);
+			const bytesPerPixel: int32 = bytes / (size * height);
 			const stride: int32 = size * bytesPerPixel;
 			const first: int32 = box[1] * stride + box[0] * bytesPerPixel;
 			bytes = (h - 1) * stride + w * bytesPerPixel;

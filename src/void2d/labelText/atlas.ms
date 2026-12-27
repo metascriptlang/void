@@ -6,6 +6,7 @@ import {
 	PageKind,
 } from "../glyphAtlas";
 import { advanceShapeFrame } from "../textLayout";
+import { hasDevice, longestTextureSide } from "../../gpu/feature";
 
 const MAX_GLYPH_PAGES: int32 = 16;
 
@@ -27,6 +28,7 @@ export function glyphPageKind(page: GlyphPage): PageKind {
 }
 
 export function beginGlyphFrame(frame: int32): void {
+	if (hasDevice()) { glyphAtlas.longestSide = longestTextureSide(); }
 	glyphAtlas.beginFrame(frame);
 	advanceShapeFrame(frame);
 }

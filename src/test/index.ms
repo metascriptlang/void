@@ -21,6 +21,7 @@ import "./filterPlanCheck";
 import "./scaleGridCheck";
 import "./faceCheck";
 import "./glyphAtlasCheck";
+import "./glyphAloneCheck";
 import "./glyphPageReleaseCheck";
 import "./glyphPortCheck";
 import "./outlineKeyCheck";

@@ -82,7 +82,7 @@ test "the key separates face, glyph, size and variant" {
 	assert base.packed() == nearby.packed();
 }
 
-test "a coverage key packs to the bits it had before the kind lane" {
+test "a coverage key packs to known bits" {
 	const key: GlyphKey = {
 		kind: PageKind.Coverage,
 		face: 1,
@@ -91,7 +91,7 @@ test "a coverage key packs to the bits it had before the kind lane" {
 		variant: 3,
 		outline: 0,
 	};
-	assert key.packed() == 0x0001002400041003;
+	assert key.packed() == 0x0001002400004103;
 }
 
 test "the key separates the page kind and every kind other than coverage is refused by name" {

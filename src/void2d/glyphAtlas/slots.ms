@@ -19,6 +19,7 @@ import {
 	PageKind,
 } from "./atlas";
 import { AtlasError } from "./errors";
+import { overflowsPage, placeAlone } from "./alone";
 import { addPage } from "./pages";
 import { TileBox, TileSpot, forget, inked, release } from "./tiles";
 import { stopIn } from "../stop";
@@ -62,7 +63,8 @@ function holdsLive(this atlas: GlyphAtlas, page: GlyphPage): boolean {
 
 // A page a replay read this frame takes no queue write until the frame's submit
 // (webgpu/validate.ms writeTextureRefusal), so a new tile goes elsewhere.
-function writable(this atlas: GlyphAtlas, page: int32): boolean {
+function takesTiles(this atlas: GlyphAtlas, page: int32, kind: PageKind): boolean {
+	if (atlas.pages[page].kind != kind || atlas.pages[page].alone) { return false; }
 	const image: ImageId = void2dGlyphPageImage(atlas.pages[page].handle as int32);
 	return image == NO_IMAGE || doorImageReadThisFrame(image) == 0;
 }
@@ -84,7 +86,7 @@ function placeOnPage(
 function reclaimPage(this atlas: GlyphAtlas, kind: PageKind): GlyphPage | null {
 	for (let p = 0; p < (atlas.pages.length as int32); p++) {
 		const page: GlyphPage = p as GlyphPage;
-		if (atlas.pages[p].kind != kind || !atlas.writable(p)) { continue; }
+		if (!atlas.takesTiles(p, kind)) { continue; }
 		if (atlas.pages[p].drawnFrame == atlas.frame || atlas.holdsLive(page)) { continue; }
 		for (let i = 0; i < (atlas.tiles.length as int32); i++) {
 			if (atlas.tiles[i].page == page) { atlas.forget(i); }
@@ -115,7 +117,7 @@ function evictForRoom(
 		if (t.page == NO_GLYPH_PAGE || t.refs != 0) { continue; }
 		if (t.released < 0 || t.released >= atlas.frame) { continue; }
 		const page: int32 = t.page as int32;
-		if (atlas.pages[page].kind == kind && atlas.writable(page)) { dead.push(i); }
+		if (atlas.takesTiles(page, kind)) { dead.push(i); }
 	}
 	dead.sort((a, b) => atlas.tiles[a].released - atlas.tiles[b].released);
 	for (const i of dead) {
@@ -139,7 +141,7 @@ export function allocate(
 	const h: int32 = height + GLYPH_GUTTER;
 	if (w > atlas.pageSize || h > atlas.pageSize) { return Result.err(AtlasError.TooLarge); }
 	for (let p = 0; p < (atlas.pages.length as int32); p++) {
-		if (atlas.pages[p].kind != kind || !atlas.writable(p)) { continue; }
+		if (!atlas.takesTiles(p, kind)) { continue; }
 		const spot: TileSpot | null = atlas.placeOnPage(p as GlyphPage, w, h);
 		if (spot !== null) { return Result.ok(spot); }
 	}
@@ -158,5 +160,6 @@ export function placeTile(
 	box: TileBox,
 ): Result<TileSpot, AtlasError> {
 	if (!box.inked()) { return Result.ok({ page: NO_GLYPH_PAGE, x: 0, y: 0 }); }
+	if (box.overflowsPage(atlas)) { return atlas.placeAlone(kind, box); }
 	return atlas.allocate(kind, box.width, box.height);
 }

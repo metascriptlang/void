@@ -11,7 +11,6 @@ export {
 	GlyphAtlas,
 	create,
 	dispose,
-	beginFrame,
 	tile,
 	tileSlots,
 } from "./glyphAtlas/atlas";
@@ -27,6 +26,7 @@ export {
 	bytesOfKind,
 	residentBytes,
 } from "./glyphAtlas/pages";
+export { beginFrame } from "./glyphAtlas/alone";
 export { release } from "./glyphAtlas/tiles";
 export { discard } from "./glyphAtlas/slots";
 export {

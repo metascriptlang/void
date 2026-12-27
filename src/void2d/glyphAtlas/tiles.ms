@@ -1,3 +1,4 @@
+import { void2dGlyphPageHeight, void2dGlyphPageSize } from "../glyph";
 import { GlyphAtlas, GlyphPage, GlyphTile, NO_GLYPH_PAGE } from "./atlas";
 import { AtlasError, transientRefusal } from "./errors";
 
@@ -63,7 +64,15 @@ export function record(
 	spot: TileSpot,
 	box: TileBox,
 ): int32 {
-	if (spot.page == NO_GLYPH_PAGE) { atlas.dropUnusedEmpties(); }
+	let perX: float32 = 0.0;
+	let perY: float32 = 0.0;
+	if (spot.page == NO_GLYPH_PAGE) {
+		atlas.dropUnusedEmpties();
+	} else {
+		const handle: int32 = atlas.pages[spot.page as int32].handle as int32;
+		perX = 1.0 / (void2dGlyphPageSize(handle) as float32);
+		perY = 1.0 / (void2dGlyphPageHeight(handle) as float32);
+	}
 	const tile: GlyphTile = {
 		page: spot.page,
 		x: spot.x,
@@ -72,6 +81,10 @@ export function record(
 		height: box.height,
 		left: box.left,
 		top: box.top,
+		u0: (spot.x as float32) * perX,
+		v0: (spot.y as float32) * perY,
+		u1: ((spot.x + box.width) as float32) * perX,
+		v1: ((spot.y + box.height) as float32) * perY,
 		refs: 1,
 		released: -1,
 		key: packedKey,
@@ -101,6 +114,10 @@ export function retainEmpty(this atlas: GlyphAtlas): int32 {
 		height: 0,
 		left: 0,
 		top: 0,
+		u0: 0.0,
+		v0: 0.0,
+		u1: 0.0,
+		v1: 0.0,
 		refs: 1,
 		released: -1,
 		key: 0xFFFFFFFFFFFFFFFF,

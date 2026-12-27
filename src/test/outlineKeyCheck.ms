@@ -47,21 +47,21 @@ test "the outline lane sits above the size and does not move a key without an ou
 	const plain: GlyphKey = {
 		kind: PageKind.Coverage, face: 1, glyph: 36, sizePx: 16.25, variant: 3, outline: 0,
 	};
-	assert plain.packed() == 0x0001002400041003;
+	assert plain.packed() == 0x0001002400004103;
 	const nine: GlyphKey = { ...plain, outline: 9 };
 	const top: GlyphKey = { ...plain, outline: 255 };
-	assert nine.packed() == 0x0001002409041003;
-	assert top.packed() == 0x00010024FF041003;
+	assert nine.packed() == 0x0001002409004103;
+	assert top.packed() == 0x00010024FF004103;
 }
 
-test "a size over sixteen bits of quanta is refused before packing" {
-	assert keyOf(PageKind.Coverage, 1023.984375, 0, 0).fitsKey();
-	assert !keyOf(PageKind.Coverage, 1024.0, 0, 0).fitsKey();
-	assert !keyOf(PageKind.Coverage, 1100.0, 0, 0).fitsKey();
+test "a size over twenty bits of quanta is refused before packing" {
+	assert keyOf(PageKind.Coverage, 16383.984375, 0, 0).fitsKey();
+	assert !keyOf(PageKind.Coverage, 16384.0, 0, 0).fitsKey();
+	assert !keyOf(PageKind.Coverage, 20000.0, 0, 0).fitsKey();
 	assert !keyOf(PageKind.Coverage, -1.0, 0, 0).fitsKey();
 	assert !keyOf(PageKind.Coverage, 16.0, 0, OUTLINE_LANE_MAX + 1).fitsKey();
 	assert !keyOf(PageKind.Coverage, 16.0, 0, -1).fitsKey();
-	assert keyOf(PageKind.Coverage, 1023.984375, 0, 0).sizeQuanta() == SIZE_QUANTA_MAX;
+	assert keyOf(PageKind.Coverage, 16383.984375, 0, 0).sizeQuanta() == SIZE_QUANTA_MAX;
 }
 
 test "an oversize glyph with ink is refused by name and one with none shares an empty tile" {
@@ -69,7 +69,7 @@ test "an oversize glyph with ink is refused by name and one with none shares an 
 	assert face >= 0;
 	const atlas = GlyphAtlas.create(1024, 2);
 	defer atlas.dispose();
-	const ink = keyOf(PageKind.Coverage, 1100.0, 0, 0);
+	const ink = keyOf(PageKind.Coverage, 20000.0, 0, 0);
 	const huge = atlas.acquire({ ...ink, face: face, glyph: glyphIndex(face, "W".code) });
 	assert !huge.ok;
 	if (!huge.ok) { assert huge.error == AtlasError.TooLarge; }
@@ -94,7 +94,7 @@ test "releasing the shared empty tile leaves it to be retained again" {
 	defer atlas.dispose();
 	const space: GlyphKey = {
 		kind: PageKind.Coverage, face: face, glyph: glyphIndex(face, " ".code),
-		sizePx: 1100.0, variant: 0, outline: 0,
+		sizePx: 20000.0, variant: 0, outline: 0,
 	};
 	const first = atlas.acquire(space);
 	const second = atlas.acquire(space);
@@ -119,7 +119,7 @@ test "a mask key counts its width in whole units, not in sixty-fourths" {
 	assert maskKey(4, 1023, 8).fitsKey();
 	assert maskKey(4, 8192, 8192).fitsKey();
 	assert maskKey(4, 8192, 8192).packed() != maskKey(4, 8192, 8191).packed();
-	assert !maskKey(4, 65536, 8).fitsKey();
+	assert !maskKey(4, 1048576, 8).fitsKey();
 }
 
 test "a lane unit is a quarter device pixel for coverage and an eighth texel for a field" {

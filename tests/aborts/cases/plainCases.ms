@@ -10,7 +10,7 @@
 // expect breakSplitsSurrogate: shaping break 2 falls inside the surrogate pair at 1
 // expect clearOnRect: clear asked of a Rect node; only a Graphics or a TileGroup can be cleared
 // expect endTargetWithoutBegin: void2d: endTarget with no target open; every endTarget closes one beginTarget
-// expect glyphKeyOverflow: void2d glyph atlas: a key of size 1100 px and outline lane 0 does not fit the packed key
+// expect glyphKeyOverflow: void2d glyph atlas: a key of size 20000 px and outline lane 0 does not fit the packed key
 // expect layerSlotInLanes: layer slot on node 3 inside a noOverlap subtree
 // expect maskFilterNoNode: void2d filter: step 0 (Mask) names no mask node; build it with NodeRef.asMaskFilter
 // expect metricsOnRect: textWidth asked of a Rect node
@@ -127,7 +127,7 @@ function run(name: string): void {
 		console.log("an endTarget with no target open returned");
 	} else if (name == "glyphKeyOverflow") {
 		const key: GlyphKey = {
-			kind: PageKind.Coverage, face: 0, glyph: 36, sizePx: 1100.0, variant: 0, outline: 0,
+			kind: PageKind.Coverage, face: 0, glyph: 36, sizePx: 20000.0, variant: 0, outline: 0,
 		};
 		console.log(`the key packed to ${key.packed()}`);
 	} else if (name == "layerSlotInLanes") {

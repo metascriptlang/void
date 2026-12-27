@@ -212,6 +212,6 @@ test "a picture's key differs by content and scale and never meets an icon's" {
 	assert pictureMaskKey(a, 1.0) != pictureMaskKey(a, 2.0);
 	assert pictureMaskKey(a, 1.0) != pictureMaskKey(square(6.0).hash, 1.0);
 	assert (pictureMaskKey(a, 1.0) & 15) == 15;
-	assert (maskKey(3, 48, 48).packed() & 15) == 0;
+	assert (maskKey(3, 48, 48).packed() & 15) != 15;
 	assert maskKey(3, 48, 48).kind == PageKind.Mask;
 }

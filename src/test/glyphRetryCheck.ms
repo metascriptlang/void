@@ -6,6 +6,8 @@ import { xForIndex } from "../void2d/render";
 import { dispose, pageCount } from "../void2d/glyphAtlas";
 import { rgba } from "../void2d/types";
 
+const PAST_EVERY_DEVICE: float32 = 65536.0;
+
 function frame(s: Scene2D): void {
 	s.paint(8000.0, 4000.0, 1.0);
 	frameEnd();
@@ -24,7 +26,7 @@ function restoreAtlas(pageSize: int32, maxPages: int32): void {
 test "permanent TooLarge refuses rendering without a self-scheduled dirty loop" {
 	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
 	defer s.close();
-	const label = s.label("H", 1024.0, rgba(1.0, 1.0, 1.0, 1.0));
+	const label = s.label("H", PAST_EVERY_DEVICE, rgba(1.0, 1.0, 1.0, 1.0));
 	s.add(label);
 	let dirtyFrames: int32 = 0;
 	for (let i: int32 = 0; i < 4; i++) {
@@ -41,7 +43,7 @@ test "permanent TooLarge refuses rendering without a self-scheduled dirty loop" 
 test "a refused middle glyph preserves partial placements and exact caret layout" {
 	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
 	defer s.close();
-	const label = s.label(" H ", 1024.0, rgba(1.0, 1.0, 1.0, 1.0));
+	const label = s.label(" H ", PAST_EVERY_DEVICE, rgba(1.0, 1.0, 1.0, 1.0));
 	label.setCursorIndex(2, rgba(1.0, 0.0, 0.0, 1.0));
 	s.add(label);
 	frame(s);
@@ -100,7 +102,7 @@ test "real Full remains dirty until the held page is freed, then the same label 
 test "a permanent refusal is re-evaluated after a real text style change" {
 	const s = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
 	defer s.close();
-	const label = s.label("H", 1024.0, rgba(1.0, 1.0, 1.0, 1.0));
+	const label = s.label("H", PAST_EVERY_DEVICE, rgba(1.0, 1.0, 1.0, 1.0));
 	s.add(label);
 	frame(s);
 	assert !labelTexts[payload(label)].placedValid && !s.isDirty();

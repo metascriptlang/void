@@ -50,7 +50,7 @@ function growDirtyBox(p: GlyphPage, x: int32, y: int32, w: int32, h: int32): voi
 
 function markDirtyWhole(p: GlyphPage): void {
 	p.dirty = false;
-	growDirtyBox(p, 0, 0, p.size, p.size);
+	growDirtyBox(p, 0, 0, p.size, p.height);
 }
 
 function hasSlot(page: int32): boolean {
@@ -100,10 +100,10 @@ const FIRST_ROWS: int32 = 256;
 function holdRows(p: GlyphPage, bottom: int32): void {
 	const stride: int32 = p.size * texelBytes(p.kind);
 	let rows: int32 = (p.texels.length as int32) / stride;
-	const want: int32 = Math.min(bottom + 1, p.size);
+	const want: int32 = Math.min(bottom + 1, p.height);
 	if (want <= rows) { return; }
 	while (rows < want) { rows = Math.max(rows * 2, FIRST_ROWS); }
-	p.texels.length = Math.min(rows, p.size) * stride;
+	p.texels.length = Math.min(rows, p.height) * stride;
 }
 
 function texelBytes(kind: int32): int32 {
@@ -111,11 +111,15 @@ function texelBytes(kind: int32): int32 {
 }
 
 function pageByteCount(p: GlyphPage): int32 {
-	return p.size * p.size * texelBytes(p.kind);
+	return p.size * p.height * texelBytes(p.kind);
 }
 
-export function void2dGlyphPageCreate(size: int32, kind: int32): int32 {
-	if (size <= 0) {
+export function void2dGlyphPageCreate(
+	size: int32,
+	kind: int32,
+	height: int32 = size,
+): int32 {
+	if (size <= 0 || height <= 0) {
 		return -1;
 	}
 	if (!pageKindBuilt(kind)) {
@@ -139,6 +143,7 @@ export function void2dGlyphPageCreate(size: int32, kind: int32): int32 {
 	}
 	const p = state.pages[slot];
 	p.size = size;
+	p.height = height;
 	p.kind = kind;
 	p.texels = [];
 	holdRows(p, 0);
@@ -194,6 +199,10 @@ export function void2dGlyphPageSize(page: int32): int32 {
 	return validPage(page) ? state.pages[page].size : 0;
 }
 
+export function void2dGlyphPageHeight(page: int32): int32 {
+	return validPage(page) ? state.pages[page].height : 0;
+}
+
 export function void2dGlyphPageUsedRows(page: int32): int32 {
 	return validPage(page) ? state.pages[page].usedRows : 0;
 }
@@ -243,7 +252,7 @@ export function tileOutside(
 	w: int32,
 	h: int32,
 ): boolean {
-	return x < 0 || y < 0 || x + w > p.size || y + h > p.size;
+	return x < 0 || y < 0 || x + w > p.size || y + h > p.height;
 }
 
 export function holdsKind(
@@ -274,7 +283,7 @@ export function holdsBox(
 		return true;
 	}
 	console.error(
-		`void2d: ${tile} tile ${w}x${h} at (${x},${y}) falls outside its ${p.size} page`,
+		`void2d: ${tile} tile ${w}x${h} at (${x},${y}) falls outside its ${p.size}x${p.height} page`,
 	);
 	return false;
 }

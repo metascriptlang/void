@@ -16,7 +16,7 @@ export function void2dGlyphPageTexel(page: int32, x: int32, y: int32): int32 {
 		return -1;
 	}
 	const p = state.pages[page];
-	if (x < 0 || y < 0 || x >= p.size || y >= p.size) {
+	if (x < 0 || y < 0 || x >= p.size || y >= p.height) {
 		return -1;
 	}
 	if (p.kind == PAGE_RGBA) {
@@ -77,7 +77,7 @@ when (voidColourEmoji) {
 			);
 			return 0;
 		}
-		if (x < 0 || y < 0 || x >= p.size || y >= p.size) {
+		if (x < 0 || y < 0 || x >= p.size || y >= p.height) {
 			return 0;
 		}
 		if ((y + 1) * p.size * 4 > (p.texels.length as int32)) {

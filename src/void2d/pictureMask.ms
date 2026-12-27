@@ -34,11 +34,11 @@ export function maskBox(bounds: Bounds2D, scale: float32): MaskBox {
 	};
 }
 
-const LANE_BITS: uint64 = 0xFF;
-const PICTURE_LANE: uint64 = 0x3F;
+const LANE_BITS: uint64 = 0xF;
+const PICTURE_LANE: uint64 = 0xF;
 
-// The low byte is a packed glyph key's kind and variant lanes; no GlyphKey has variant 15, so a
-// picture's key is never a glyph's or an icon's.
+// The low four bits are a packed glyph key's kind and variant lanes; no mask key has a variant, so
+// a picture's key is never a glyph's or an icon's.
 export function pictureMaskKey(hash: uint64, scale: float32): uint64 {
 	let h: uint64 = hash ^ ((floatBits(scale) as uint64) << 16);
 	h = (h ^ (h >> 33)) * 0xFF51AFD7ED558CCD;
