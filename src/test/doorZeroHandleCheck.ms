@@ -11,7 +11,7 @@ import {
 	doorTextureHeight,
 	doorTextureWidth,
 } from "../gpu/doorGpu.ms";
-import { NO_BUFFER, NO_IMAGE, NO_SAMPLER, NO_VIEW } from "../gpu/handles";
+import { NO_BUFFER, NO_IMAGE, NO_PIPELINE, NO_SAMPLER, NO_VIEW } from "../gpu/handles";
 when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
 	import { doorSetupWith } from "../gpu/doorGpu.ms";
 	import { debugLayerMessages } from "./d3d12DebugLayer";
@@ -30,7 +30,7 @@ test "destroying or querying handle 0, which an exhausted make returns, does not
 	doorDestroyView(NO_VIEW);
 	doorDestroySampler(NO_SAMPLER);
 	doorDestroyBuffer(NO_BUFFER);
-	doorDestroyPipeline(0);
+	doorDestroyPipeline(NO_PIPELINE);
 	assert doorBufferSize(NO_BUFFER) == 0 && doorTextureWidth(NO_IMAGE) == 0 &&
 		doorTextureHeight(NO_IMAGE) == 0;
 	when (windows && !voidDummy && !voidVulkan && !voidGlCore) { assert debugLayerMessages() == 0; }

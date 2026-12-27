@@ -238,9 +238,9 @@ test "endPass returns a copied-from texture to its rest after the transfer" {
 }
 
 test "formats, rows and members map onto their Vulkan values" {
-	assert formatInfo("rgb10a2unorm", 0, "format").native == 64;
-	assert formatInfo("rgba8unorm", 0, "format").texelBytes == 4;
-	assert formatInfo("depth24plus-stencil8", 129, "format").native == 129;
+	assert formatInfo("rgb10a2unorm", 0).native == 64;
+	assert formatInfo("rgba8unorm", 0).texelBytes == 4;
+	assert formatInfo("depth24plus-stencil8", 129).native == 129;
 	assert depthStencilNative(0x200) == 129;
 	assert depthStencilNative(0) == 130;
 	assert rowLength(256, 4) == 64;
