@@ -6372,7 +6372,9 @@ hidden and the GPU is what the frame waits for.
 every mesh on a device without compute or vertex storage.
 
 `occlusionKernelsCheck.ms` holds the kernels against brute force; `tests/integration/occlusion.ms` holds the
-picture to the one drawn without, a wall and a camera that jumps past it included.
+picture to the one drawn without, a wall and a camera that jumps past it included, and on Metal and desktop GL
+reads from the GPU how many instances each pass drew. In a browser it holds the picture alone: on WebGPU by the
+GPU's choice, on WebGL2 drawn as before.
 
 ### Screen-space reflections, as built (2026-12-24)
 
