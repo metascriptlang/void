@@ -80,7 +80,8 @@ const char *vulkanAndroidDeviceMake(uint64_t surface, int32_t *doorFormat) {
 }
 
 void vulkanAndroidDoorSetup(int32_t doorFormat) {
-	doorSetup(NULL, NULL, doorFormat, DOOR_PIXEL_FORMAT_DEPTH, voidViewsSampleCount());
+	doorSetup(NULL, NULL, doorFormat,
+		voidScreenDepth() ? DOOR_PIXEL_FORMAT_DEPTH : DOOR_PIXEL_FORMAT_NONE, voidViewsSampleCount());
 	if (!doorValid()) voidFail("doorSetup on the Vulkan device failed");
 }
 

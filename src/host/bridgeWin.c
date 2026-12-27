@@ -347,7 +347,7 @@ static void closeWindowSurface(void) {
 
 void voidWindowDoorSetup(void) {
 	if (s_window.surface != 0) voidFail("voidWindowDoorSetup while the D3D12 window swapchain is open; the door is set up once per device");
-	setupDoor(DOOR_PIXEL_FORMAT_DEPTH, s_window.samples);
+	setupDoor(voidScreenDepth() ? DOOR_PIXEL_FORMAT_DEPTH : DOOR_PIXEL_FORMAT_NONE, s_window.samples);
 	openSurfaceOn(&s_window, s_hwnd, 0, voidWindowWidth(), voidWindowHeight(), voidPresentMode());
 }
 

@@ -106,6 +106,7 @@ async function run(name: string): Promise<void> {
 		"viewPaint" => await import("./viewPaint"),
 		"viewSamples" => await import("./viewSamples"),
 		"viewTeardown" => await import("./viewTeardown"),
+		"windowDepth" => await import("./windowDepth"),
 		"worldLabel" => await import("./worldLabel"),
 		_ => {
 			console.log(`FAIL programs: none is named '${name}'`);

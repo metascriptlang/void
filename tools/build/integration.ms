@@ -377,6 +377,7 @@ function checks(hostOs: string): Check[] {
 	}
 	if (hostOs != "linux") {
 		list.push({ name: "alternatingSprites", release: true, runs: passes("alternating sprites:") });
+		list.push({ name: "windowDepth", runs: passes("window depth:", [[], ["VOID_SCREEN_DEPTH=1"]]) });
 		list.push({ name: "imagePending2d", release: true, runs: passes("image pending 2d:") });
 	}
 	if (hostOs == "windows") {

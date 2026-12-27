@@ -1,5 +1,6 @@
 #include "backend.h"
 #include "bridge.h"
+#include "viewsExports.h"
 #include "windowSurface.h"
 #include "../gpu/door.h"
 #include "../platform/win32/window.h"
@@ -31,7 +32,7 @@ void voidWindowSurfaceCreate(HWND hwnd, int samples) {
 }
 
 void voidWindowDoorSetup(void) {
-	doorSetup(NULL, NULL, DOOR_PIXEL_FORMAT_BGRA8, DOOR_PIXEL_FORMAT_DEPTH, s_samples);
+	doorSetup(NULL, NULL, DOOR_PIXEL_FORMAT_BGRA8, voidScreenDepth() ? DOOR_PIXEL_FORMAT_DEPTH : DOOR_PIXEL_FORMAT_NONE, s_samples);
 	if (!doorValid()) voidFail("doorSetup on the Vulkan device failed");
 }
 
