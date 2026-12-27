@@ -20,7 +20,7 @@ extern function macHostDrawableHeight(): int32;
 extern function macHostLayerDrawableWidth(layer: int64): int32;
 
 import {
-	embedRegister, viewCreate, viewResize, viewFrame, viewDestroy, viewSwapChain, currentView,
+	embedRegister, viewCreate, viewResize, viewReady, viewFrame, viewDestroy, viewSwapChain, currentView,
 	fbWidth, fbHeight, dpiScale, gfxSetup, ViewId, ViewInvalid,
 } from "../../src/host/gpu";
 import { setup2d } from "../../src/void2d/draw";
@@ -30,6 +30,7 @@ import { BoardState, boardState, boardScene, layoutBoard } from "../../src/examp
 import { exit } from "std/process";
 
 const FRAMES: int32 = 5 as int32;
+const READY_WITHIN: int32 = 60;
 
 let _board: BoardState = boardState(6 as int32, 4 as int32);
 let _scene: Scene2D | null = null;
@@ -61,10 +62,19 @@ function frameView(): void {
 	_scene.present();
 }
 
+// As an app does (docs/EMBED.md "Frame admission"): a refresh whose drawable has not arrived draws nothing.
+function awaitReady(view: ViewId, what: string): void {
+	for (let refresh: int32 = 0; refresh < READY_WITHIN; refresh++) {
+		macHostAwaitVsync();
+		if (viewReady(view)) { return; }
+	}
+	check(false, `${what}: hidden, or no drawable, for ${READY_WITHIN} refreshes`);
+}
+
 function drive(view: ViewId, w: int32, h: int32, scale: float32, what: string): void {
 	for (let i: int32 = 0 as int32; i < FRAMES; i++) {
-		macHostAwaitVsync();
-		check(viewFrame(view), `${what}: viewFrame ${i} returned false`);
+		awaitReady(view, what);
+		check(viewFrame(view), `${what}: viewFrame ${i} gave no drawable though the view was ready`);
 		check(_seenView === view, `${what}: the frame closure saw view ${_seenView}`);
 		check(currentView() === ViewInvalid, `${what}: a view is still current after the frame`);
 	}
