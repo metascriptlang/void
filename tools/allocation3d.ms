@@ -99,7 +99,7 @@ const FRAME_FUNCTIONS: [string, string][] = [
 		"forwardRenderer/frame",
 		"renderFrame prepareFrame drawFrame resizeTargets placeColours effectsReadDepth",
 	],
-	["forwardRenderer/tail", "drawTail hasBloomEffect drawEffects"],
+	["forwardRenderer/tail", "drawTail lists drawEffects"],
 	["forwardRenderer/state", "effectsAt shownPasses litColours"],
 	["forwardRenderer/toScreen", "drawToScreen drawDepthToScreen"],
 	["forwardRenderer/outlined", "drawOutlined"],

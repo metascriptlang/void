@@ -12,7 +12,8 @@ import { Renderer, drawPhase, drawDecals, sceneDepthFormat } from "../renderer";
 import { ForwardOutlinePass } from "../forwardOutline";
 import { FrameReflections } from "../reflectionHook";
 import {
-	EffectStep, FrameColours, drawEffect, handOn, isBloom, isOutline, keptColors, nextColors,
+	BLOOM_EFFECT, EffectStep, FrameColours, OUTLINE_EFFECT, ScreenEffect, drawEffect, handOn, isBloom,
+	isOutline, keptColors, nextColors,
 } from "../screenEffect";
 import {
 	ForwardRenderer, FORWARD_LAYOUT, FORWARD_HDR_LAYOUT, SCREEN_CLEAR, litColours, screenTriangle,
@@ -110,7 +111,7 @@ export function drawTail(
 				drawEffects(renderer, EffectStep.BeforeToneMap, lit, depthView, null),
 			TailStage.ToneMap => {
 				if (toneMap === null) { unreachable; }
-				if (!renderer.hasBloomEffect()) { toneMap.drawBloom(renderer.core, lit.at); }
+				if (!renderer.lists(BLOOM_EFFECT)) { toneMap.drawBloom(renderer.core, lit.at); }
 				shown.colors[0] = shown.at.asColor(LoadAction.DontCare, SCREEN_CLEAR);
 				toneMap.draw(renderer.core, lit.at, shown.colors);
 			},
@@ -123,7 +124,7 @@ export function drawTail(
 			TailStage.Overlay => drawToneMapPhase(renderer, Phase.Overlay, items, shown, depth),
 		};
 	}
-	if (outline !== null && !renderer.effects.some((effect) => effect.isOutline())) {
+	if (outline !== null && !renderer.lists(OUTLINE_EFFECT)) {
 		mixOutline(renderer, outline);
 	}
 }
@@ -149,9 +150,9 @@ function effectName(place: int32): string {
 	};
 }
 
-function hasBloomEffect(this renderer: ForwardRenderer): boolean {
+function lists(this renderer: ForwardRenderer, own: Readonly<ScreenEffect>): boolean {
 	for (let i = 0; i < renderer.effects.length; i++) {
-		if (renderer.effects[i].isBloom()) { return true; }
+		if (renderer.effects[i].program == own.program) { return true; }
 	}
 	return false;
 }
