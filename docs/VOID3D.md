@@ -7394,7 +7394,7 @@ the tone map, the dither, the nine-tap shadow filter). Bevy's own picture, one r
 | the same of 10 000 meshes | 22.69, 22.66, 22.97 ms | 4.13, 4.02, 4.02 ms | `451aa55b1` |
 | `many_lights`, 100 000 | 10.55, 10.55, 10.56 ms | 17.82, 17.84, 17.73 ms | `451aa55b1` |
 | `many_materials --grid-size 60` | 5.46, 5.45, 5.46 ms | 77.79, 79.25, 78.10 ms | `2bddbdfd7` |
-| `many_foxes`, 1000 | 4.59, 4.56, 4.57 ms | 4.08, 4.02, 4.03 ms | `2bddbdfd7` |
+| `many_foxes`, 1000, on 28 December | 3.60, 3.69, 3.57 ms | 4.05, 4.38, 4.39 ms | `2bddbdfd7` |
 | `many_morph_targets`, 1024 | 3.70, 3.67, 3.69 ms | 3.59, 3.61, 3.61 ms | `451aa55b1` |
 
 **The cubes are not the renderer's time.** The emitted C of `prepareFrame` copies the whole item list before each call
@@ -7408,19 +7408,22 @@ and 3.62 at 1000, 5.84, 5.88 and 5.92 at 10 000, and at 1.6 million cubes 4.74, 
 where Bevy sends one multi-draw over shared slabs (`bevy_render/src/slab_allocator.rs`). Not built: no app has asked
 for thousands of different meshes in one view, and D3D12 and WebGPU, whose draws cost more, are not measured.
 
-**many_foxes trails by 13% here and one busy thread holds it**, as on D3D12. Sampled over 4 s, the main thread works for
-83% of its 4.5 ms frame and waits for a drawable for 13%: the scene's refresh 36% (skins 18, the tree's worlds 16),
-`prepareFrame` 27, `samplePose` 16. Under `tests/bench/bevyBase/probe.m` void takes 3.8 ms of CPU a frame over all its
-threads and Bevy 12.3, which it spreads, in frames of 4.45 and 3.9 ms; the GPU is busy 2.9 and 2.5 ms, so it holds neither. Tried and
-no help: frames that overlap (no `mtlTakeTurn`), 4.60, 4.53 and 4.53 ms; the drawable taken at the screen pass and not
-at the tick, 4.59, 4.54 and 4.51 against 4.63, 4.59 and 4.49. The GPU time of an almost empty frame says nothing: the
-clock falls, and one shadow pass reads 1.1 ms with one cube and 0.2 with 1000 foxes.
+**many_foxes leads since its uploads keep their staging memory.** On 27 December it took 4.59, 4.56 and 4.57 ms against
+Bevy's 4.08, 4.02 and 4.03, and one busy thread held it: void took 3.8 ms of CPU a frame over all its threads and
+Bevy 12.3, which it spreads. Two changes took it under Bevy:
 
-Since then the shadow and depth passes draw the batches `stageListRows` cut (`drawDepths`), where each list was compared
-three times over: 4.47, 4.58, 4.62, 4.59 and 4.54 ms a frame before, 4.33, 4.38, 4.35, 4.31 and 4.36 after, turned about
-on m1m at load 10 to 14; shadowCasters 0.30 to 0.17 ms. What is left above Bevy is the work Bevy shares out, which waits
-for tasks that write disjoint rows in place ("Propagating on the pool" above), and the joint rows' trip through a new
-staging buffer each frame, 4% of the main thread, since the Metal backend writes a storage buffer by a blit.
+- The shadow and depth passes draw the batches `stageListRows` cut (`drawDepths`), where each list was compared three
+  times over: 4.47 to 4.62 ms before, 4.31 to 4.38 after.
+- The joint rows, 1.5 MB a frame, go through a staging page kept from frame to frame (GPU.md "Metal"), where each write
+  made a buffer: 4.48 to 4.62 ms before, 3.56 to 3.92 after, turned about on m1m at load 19 to 26. Our own steps account
+  for 0.28 ms of it; where the rest stood was not measured. The device asked once a batch, in the same measurement, is 0.04.
+
+The row above is void `d5f1a9332` on `35669642c`, msc `61a12c89de8`, in a window of its own at load 11 to 20 against 5 to 9 on the 27th, which is
+why Bevy reads higher: void at that load is still under Bevy's quieter rounds. In the same window lights, materials and
+morphs kept their places. The floor of the display is 3.4 ms, so how far void leads is not shown. The foxes' share still on one
+thread waits for tasks that write disjoint rows in place ("Propagating on the pool" above). Tried and no help: frames
+that overlap (no `mtlTakeTurn`), and the drawable taken at the screen pass and not at the tick. The GPU time of an almost empty
+frame says nothing: the clock falls, and one shadow pass reads 1.1 ms with one cube and 0.2 with 1000 foxes.
 
 ### M8 delta
 
