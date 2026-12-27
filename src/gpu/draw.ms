@@ -143,4 +143,6 @@ export function drawIndirect(buffer: BufferId, offset: int64, drawCount: int32):
 }
 
 // The record of makeDrawRecord, whose offsets stay 0.
-export function drawCounted(record: BufferId): void { doorDrawCounted(record); }
+export function drawCounted(records: BufferId, offset: int64 = 0): void {
+	doorDrawCounted(records, offset);
+}

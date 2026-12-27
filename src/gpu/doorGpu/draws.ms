@@ -97,12 +97,12 @@ export function doorDrawIndirect(buffer: BufferId, offset: int64, drawCount: int
 	pass.multiDrawIndexedIndirect({ id: buffer }, offset, drawCount);
 }
 
-// One record at the start of `buffer` whose last three words stay 0: a compute pass writes its two
-// counts alone, and the vertex stage may read vertex_index and instance_index.
-export function doorDrawCounted(buffer: BufferId): void {
+// One record from byte `offset` of `buffer` whose last three words stay 0: a compute pass writes its
+// two counts alone, and the vertex stage may read vertex_index and instance_index.
+export function doorDrawCounted(buffer: BufferId, offset: int64 = 0): void {
 	if (screenDropped) { return; }
 	beforeIndirect("drawCounted");
-	pass.drawIndexedCounted({ id: buffer }, 0);
+	pass.drawIndexedCounted({ id: buffer }, offset);
 }
 
 function beforeIndirect(call: string): void {
