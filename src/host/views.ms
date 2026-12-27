@@ -109,7 +109,7 @@ export class Views {
 	sampleCount(): int32 { return this.samples; }
 
 	// Asks every screen this process opens for a depth buffer, which costs a screen its memory and is what
-	// drawDepthToScreen fills. Linux, Windows and Vulkan windows have one unasked.
+	// drawDepthToScreen fills. A GL window on Linux or Windows has one unasked.
 	setDepth(asked: boolean): void {
 		if (this.deviceMade) {
 			this.platform.fail(

@@ -19,6 +19,7 @@ async function main(): Promise<void> {
 	acquireContext(
 		"#void",
 		1,
+		false,
 		() => {},
 		() => {},
 	);

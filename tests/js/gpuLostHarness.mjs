@@ -17,7 +17,8 @@ for (const name of doorStubs) {
 	const found = source.match(new RegExp(`function (${name}(?:__\\w+)?)\\(`));
 	if (!found) throw new Error(`stub target ${name} is not in the bundle`);
 	const present = name === "doorCommit" ? `${source.match(/function (viewsPresent__\w+)\(/)[1]}();` : "";
-	source = source.replace(`function ${found[1]}(`, `function ${found[1]}() { globalThis.__door.push("${name}"); ${present} } function ${found[1]}Unused(`);
+	const keepsDepth = name === "doorSetup" ? "globalThis.__doorDepth = arguments[3];" : "";
+	source = source.replace(`function ${found[1]}(`, `function ${found[1]}() { globalThis.__door.push("${name}"); ${present} ${keepsDepth} } function ${found[1]}Unused(`);
 }
 if (minifyAfterPatch) {
 	const dir = mkdtempSync(join(tmpdir(), "voidMin-"));
@@ -96,6 +97,7 @@ const attrs = new Map();
 const selectors = [];
 let pageHasCanvas = true;
 let contextCount = 0;
+let contextDepth;
 const canvas = Object.assign(target(), {
 	clientWidth: 300, clientHeight: 150, width: 0, height: 0, style: {},
 	setAttribute: (k, v) => attrs.set(k, v),
@@ -104,8 +106,9 @@ const canvas = Object.assign(target(), {
 	getRootNode: () => document,
 	insertAdjacentElement() {},
 	requestPointerLock() {},
-	getContext(kind) {
+	getContext(kind, attributes) {
 		contextCount++;
+		contextDepth = attributes?.depth;
 		if (kind === "webgpu") return { configure() {}, unconfigure() {} };
 		return new Proxy({}, { get: (_, n) => (n === "getExtension" ? (name) => (name === "WEBGL_lose_context" ? { loseContext() {} } : {}) : () => 0) });
 	},
@@ -159,6 +162,9 @@ let stop = windowMode ? quit : globalThis.voidStart(canvas, onError);
 await settle();
 step();
 check("the first frame runs", frames(), 1);
+const NO_DEPTH = 0;
+const screenDepth = () => `${globalThis.__doorDepth !== NO_DEPTH} ${backend === "gl" ? contextDepth : "webgpu"}`;
+check("the screen has no depth buffer unasked", screenDepth(), `false ${backend === "gl" ? "false" : "webgpu"}`);
 if (windowMode) {
 	check("the window picks #canvas", selectors[0], "#canvas");
 	check("the window's init ran once", logs.filter((l) => l === "void js window init").length, 1);
@@ -227,9 +233,11 @@ if (backend === "gl") { fire(canvas, "webglcontextlost"); fire(canvas, "webglcon
 else { devices[devices.length - 1].loseWith("unknown", "after stop"); await settle(); }
 check("a loss after stop reaches nobody", appEvents.length, eventsAtStop);
 
+globalThis.voidAsksDepth = true;
 stop = startRun();
 await settle();
 step();
+if (windowMode) check("a window has a depth buffer once init asks for one", screenDepth(), `true ${backend === "gl" ? "true" : "webgpu"}`);
 check("a start after a stop sets the door up again", door().split(",").filter((n) => n === "doorSetup").length, setups + 1);
 check("the restarted view draws", frames() > before + 2, true);
 if (backend === "gl") {

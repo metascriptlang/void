@@ -6,8 +6,9 @@ extern function canvasOf(selector: string): Js from "document.querySelector(#)";
 
 extern function contextOf(
 	canvas: Js,
+	depth: boolean,
 	antialias: boolean,
-): Js from "#.getContext('webgl2',{alpha:true,depth:true,stencil:false,antialias:#,premultipliedAlpha:true,preserveDrawingBuffer:false})";
+): Js from "#.getContext('webgl2',{alpha:true,depth:#,stencil:false,antialias:#,premultipliedAlpha:true,preserveDrawingBuffer:false})";
 
 extern function watchContext(
 	canvas: Js,
@@ -30,6 +31,7 @@ let unwatch: () => void = (): void => {};
 export function acquireContext(
 	canvasSelector: string,
 	sampleCount: int32,
+	depth: boolean,
 	onLost: () => void,
 	onRestored: () => void,
 ): void {
@@ -37,7 +39,7 @@ export function acquireContext(
 	if (isNone(canvas)) {
 		stop(`the selector '${canvasSelector}' matches no canvas`);
 	}
-	const opened = contextOf(canvas, sampleCount > 1);
+	const opened = contextOf(canvas, depth, sampleCount > 1);
 	if (isNone(opened)) {
 		stop(
 			"canvas.getContext('webgl2') gave no context: this browser has no WebGL2",

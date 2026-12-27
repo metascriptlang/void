@@ -13,6 +13,7 @@ import {
 	doorMakeTextureView,
 	doorSetup,
 	doorShutdown,
+	doorValid,
 } from "../gpu/doorGpu";
 import { ImageId, ImageViewId } from "../gpu/handles";
 
@@ -116,9 +117,6 @@ export class HostDriver {
 	sampleCount(): int32 {
 		return this.absent("sampleCount");
 	}
-	screenDepth(): boolean {
-		return this.absent("screenDepth");
-	}
 	fbWidth(): int32 {
 		return this.absent("fbWidth");
 	}
@@ -184,8 +182,20 @@ function sampleCount(): int32 {
 		: viewsDriver.sampleCount();
 }
 
+let screenDepth: boolean = false;
+
+export function setScreenDepth(asked: boolean): void {
+	if (doorValid() != 0) {
+		fail(
+			`setScreenDepth(${asked}) after the first gfxSetup or voidViewCreate: ` +
+				`the device's pipelines are already made ${screenDepth ? "with" : "without"} a screen depth`,
+		);
+	}
+	screenDepth = asked;
+}
+
 function doorOpen(): void {
-	const depth = driver == Driver.Window || viewsDriver.screenDepth() ? PixelFormat.Depth : PixelFormat.None;
+	const depth = screenDepth ? PixelFormat.Depth : PixelFormat.None;
 	doorSetup(null, null, canvasColor() as int32, depth as int32, sampleCount());
 }
 
@@ -279,13 +289,20 @@ when (webgl2) {
 	const BACKEND_NAME = "WebGPU device";
 }
 
+when (webgl2) {
+	function openContext(canvas: CanvasView): void {
+		acquireContext(canvas.selector, sampleCount(), screenDepth, onLost, onRestored);
+	}
+}
+
+// A window's WebGL2 context waits for gfxSetup: it keeps the depth buffer it is made with, and init may still ask.
 export async function acquire(
 	canvas: CanvasView,
 	start: Start,
 ): Promise<boolean> {
 	try {
 		when (webgl2) {
-			acquireContext(canvas.selector, sampleCount(), onLost, onRestored);
+			if (driver == Driver.Views) { openContext(canvas); }
 		} else {
 			await acquireDevice(onLost);
 		}
@@ -336,6 +353,7 @@ export function viewsPresent(): void {
 export function gfxSetup(): void {
 	driverFor("gfxSetup");
 	if (driver == Driver.Window) {
+		when (webgl2) { openContext(starts[0].canvas); }
 		doorOpen();
 	}
 }

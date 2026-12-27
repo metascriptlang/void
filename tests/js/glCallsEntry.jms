@@ -20,6 +20,7 @@ function main(): void {
 	acquireContext(
 		"canvas",
 		1,
+		false,
 		(): void => {},
 		(): void => {},
 	);

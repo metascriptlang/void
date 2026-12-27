@@ -1,7 +1,7 @@
 import { doorBeginScreenPass, doorCommit } from "../gpu/doorGpu";
 import { AppWindow } from "../host/appWindow";
 import { appWindow } from "../host/appWindowBrowser";
-import { fbHeight, fbWidth, gfxSetup } from "../host/gpu";
+import { fbHeight, fbWidth, gfxSetup, setScreenDepth } from "../host/gpu";
 import "../host/gpuWindow";
 
 extern function voidRun(
@@ -16,9 +16,11 @@ extern function publishAppWindow(
 extern function publishRestart(
 	restart: () => void,
 ): void from "(globalThis.voidWindowRestart=#)";
+extern function asksDepth(): boolean from "(globalThis.voidAsksDepth===true)";
 
 function init(): void {
 	console.log("void js window init");
+	setScreenDepth(asksDepth());
 	gfxSetup();
 }
 
