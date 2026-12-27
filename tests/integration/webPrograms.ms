@@ -48,6 +48,7 @@ async function run(name: string): Promise<void> {
 		"movingMaterial" => await import("./movingMaterial"),
 		"mrtBlend" => await import("./mrtBlend"),
 		"nodeDepth" => await import("./nodeDepth"),
+		"pageMemory" => await import("./pageMemory"),
 		"particleGpuTarget" => await import("./particleGpuTarget"),
 		"particleMesh" => await import("./particleMesh"),
 		"particleVisual" => await import("./particleVisual"),
