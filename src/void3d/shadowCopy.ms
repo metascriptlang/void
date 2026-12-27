@@ -19,7 +19,7 @@ import {
 import { stop } from "./stop";
 import { PostInput, fullscreenVs } from "./post3d";
 import { makeScreenTriangle } from "./screenFx";
-import { BufferId, ImageViewId, NO_BUFFER } from "../gpu/handles";
+import { BufferId, ImageViewId, NO_BUFFER, PipelineId } from "../gpu/handles";
 
 export struct DepthCopyParams {
 	copiedLayer: Vec4f;
@@ -115,7 +115,7 @@ function bindCopy(
 		copy.triangle = makeScreenTriangle();
 		copy.generation = contextGeneration();
 	}
-	const pipeline: uint32 = pipelineFor(copy.pipelines, program, programLayout(program), false,
+	const pipeline: PipelineId = pipelineFor(copy.pipelines, program, programLayout(program), false,
 		copyState(), targets);
 	applyPipeline(pipeline);
 	for (let i = 0; i < BINDING_LENGTH; i++) { copy.bindings[i] = 0; }

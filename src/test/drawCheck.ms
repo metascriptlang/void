@@ -49,7 +49,7 @@ import {
 	takeListRows,
 } from "../void3d/draw";
 import { QUAD_INDICES } from "../void3d/draw/gpuMesh";
-import { BufferId, ImageViewId, NO_BUFFER, NO_VIEW } from "../gpu/handles";
+import { BufferId, ImageViewId, NO_BUFFER, NO_PIPELINE, NO_VIEW, PipelineId } from "../gpu/handles";
 
 const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 const UP: Vec3 = { x: 0.0, y: 1.0, z: 0.0 };
@@ -344,13 +344,13 @@ function memoOf(): PipelineMemo {
 	return {
 		serial: 3, generation: 1, program: 7, layout: VertexLayout.Lit, indexed: true,
 		format: IndexType.Uint16, state: RenderState.defaults(), targets: SWAPCHAIN_LAYOUT,
-		pipeline: 42,
+		pipeline: 42 as PipelineId,
 	};
 }
 
 test "a draw takes the last pipeline only when every input of its key is the same" {
 	const memo: PipelineMemo = memoOf();
-	assert memo.holds({ ...memo, pipeline: 0 }, true);
+	assert memo.holds({ ...memo, pipeline: NO_PIPELINE }, true);
 	assert !memo.holds(memo, false);
 	assert !memo.holds({ ...memo, serial: 4 }, true);
 	assert !memo.holds({ ...memo, generation: 2 }, true);

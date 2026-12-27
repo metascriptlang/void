@@ -31,6 +31,7 @@ import {
 import { layoutAt } from "./layouts";
 import { PixelFormat } from "./pixelFormat";
 import { DOOR_MAX_COLOR_ATTACHMENTS } from "./slots";
+import { ShaderId } from "../handles";
 
 export enum IndexType {
 	None,
@@ -51,7 +52,7 @@ export struct TargetLayout {
 }
 
 export struct PipelineDescriptor {
-	shader: uint32;
+	shader: ShaderId;
 	layout: int32;
 	state: RenderState;
 	targets: TargetLayout;

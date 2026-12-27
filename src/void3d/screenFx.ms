@@ -44,7 +44,7 @@ import {
 	reserveUniforms,
 } from "./draw";
 import { UniformError } from "./uniformPool";
-import { BufferId, ImageViewId, SamplerId } from "../gpu/handles";
+import { BufferId, ImageViewId, PipelineId, SamplerId } from "../gpu/handles";
 
 // One triangle covering clip space; the rasterizer clips it to the target.
 const FULLSCREEN_TRIANGLE: Vec<float32> = [
@@ -184,7 +184,7 @@ export function drawScaledCopy(
 	}
 	const state: RenderState = over ?
 		screenState().withBlendMode(BlendMode.AlphaAdd) : screenState();
-	const pipeline: uint32 = pipelineFor(copy.pipelines, scaledCopyProgram,
+	const pipeline: PipelineId = pipelineFor(copy.pipelines, scaledCopyProgram,
 		programLayout(scaledCopyProgram), false, state, targets);
 	applyPipeline(pipeline);
 	for (let i = 0; i < BINDING_LENGTH; i++) { copy.bindings[i] = 0; }

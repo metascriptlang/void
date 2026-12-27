@@ -36,6 +36,7 @@ import { UniformBlock, NO_UNIFORMS } from "../void3d/material";
 import { DrawContext, reserveUniforms, writeUniforms } from "../void3d/draw";
 import { UniformError } from "../void3d/uniformPool";
 import { Vec4 } from "../math/math3d";
+import { NO_PIPELINE, NO_SHADER, PipelineId, ShaderId } from "../gpu/handles";
 
 // The campfire scene pass: unculled, depth-tested with LessEqual.
 function sceneState(): RenderState {
@@ -341,17 +342,17 @@ test "a layout that names its formats is left as it is" {
 
 test "releasing a cache of another GPU context drops its handles without destroying them" {
 	const cache: PipelineCache = PipelineCache.empty();
-	record(cache, litKey(false, sceneState()), 7);
-	cache.shaders.push(9);
+	record(cache, litKey(false, sceneState()), 7 as PipelineId);
+	cache.shaders.push(9 as ShaderId);
 	cache.generation = contextGeneration() + 1;
 	releasePipelines(cache);
-	assert cache.entries[0].pipeline == 0 && cache.shaders[0] == 0;
+	assert cache.entries[0].pipeline == NO_PIPELINE && cache.shaders[0] == NO_SHADER;
 }
 
 test "closing a cache of another GPU context empties it and answers false after" {
 	const cache: PipelineCache = PipelineCache.empty();
-	record(cache, litKey(false, sceneState()), 7);
-	cache.shaders.push(9);
+	record(cache, litKey(false, sceneState()), 7 as PipelineId);
+	cache.shaders.push(9 as ShaderId);
 	cache.blockSlots.push(1);
 	cache.generation = contextGeneration() + 1;
 	assert !cache.isClosed();

@@ -8,7 +8,7 @@ import { AtomicI32, Vec3u, access, atomicStore, binding, builtin } from "../shad
 import { GPUComputePipeline, GPUShaderModuleDescriptor } from "../webgpu/types.ms";
 import { PassState, computeCallRefusal, openPassRefusal, renderCallRefusal } from "../gpu/doorGpu.ms";
 import { computeDescriptor } from "./computeDescriptor";
-import { BufferId, NO_IMAGE, SamplerId } from "../gpu/handles";
+import { BufferId, NO_COMPUTE_PIPELINE, NO_IMAGE, SamplerId } from "../gpu/handles";
 
 when (voidDummy || (windows && !voidVulkan)) {
 	import {
@@ -196,7 +196,7 @@ when (voidDummy || (windows && !voidVulkan)) {
 		openDoor();
 		const base = registerComputePrograms(doubleDescriptor, 1);
 		assert computePipelineFor(base) == computePipelineFor(base);
-		assert computePipelineFor(base) != 0;
+		assert computePipelineFor(base) != NO_COMPUTE_PIPELINE;
 		assert closeDoor() == 0;
 	}
 

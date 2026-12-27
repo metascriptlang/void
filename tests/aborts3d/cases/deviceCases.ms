@@ -98,7 +98,7 @@ import {
 	releaseTexture,
 	drawItem,
 } from "../../../src/void3d/draw";
-import { ImageId, ImageViewId, NO_BUFFER, NO_VIEW } from "../../../src/gpu/handles";
+import { ImageId, ImageViewId, NO_BUFFER, NO_VIEW, PipelineId } from "../../../src/gpu/handles";
 @include("../../../src/host/bridge.h");
 extern function voidRun(w: int32, h: int32, init: () => void, frame: () => void): void;
 
@@ -108,7 +108,7 @@ const LIT: ProgramKey = ProgramKey.of(Program.Lit);
 const NO_GLOBALS: Vec<UniformBlock> = [];
 let chosen: string = (argv.length as int32) > 1 ? argv[1] : "";
 
-function copyPipeline(cache: PipelineCache): uint32 {
+function copyPipeline(cache: PipelineCache): PipelineId {
 	return pipelineFor(
 		cache,
 		ProgramKey.of(Program.Copy),
@@ -119,7 +119,7 @@ function copyPipeline(cache: PipelineCache): uint32 {
 	);
 }
 
-function litPipeline(cache: PipelineCache, state: RenderState): uint32 {
+function litPipeline(cache: PipelineCache, state: RenderState): PipelineId {
 	return doorPipelineFor(
 		cache, doorProgram(LIT), vertexLayoutOf(LIT), true, state, SWAPCHAIN_LAYOUT,
 	);
@@ -332,12 +332,12 @@ function pipelineCase(name: string): boolean {
 		closePipelines(cache);
 	} else if (name == "pipelines.closedThroughAlias") {
 		const context: DrawContext = DrawContext.withUniformCapacity(MATERIAL_UNIFORM_LENGTH);
-		const _first: uint32 = copyPipeline(context.pipelines);
+		const _first = copyPipeline(context.pipelines);
 		const held: DrawContext = context;
 		closePipelines(context.pipelines);
-		const _again: uint32 = copyPipeline(held.pipelines);
+		const _again = copyPipeline(held.pipelines);
 	} else if (name == "pipelines.releasedInside") {
-		const _made: uint32 = copyPipeline(cache);
+		const _made = copyPipeline(cache);
 		beginScreenPass(BLACK);
 		releasePipelines(cache);
 	} else if (name == "block.neverApplied" || name == "block.afterPipelineChange") {

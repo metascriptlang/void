@@ -8,6 +8,7 @@ import { PixelFormat } from "../gpu/doorGpu.ms";
 import { TargetLayout } from "../gpu/target";
 import { DOOR_BINDING_LENGTH, DOOR_BINDING_SAMPLER, DOOR_BINDING_VIEW } from "../gpu/doorWords";
 import { endPass, programLayout } from "../gpu/door";
+import { PipelineId } from "../gpu/handles";
 
 struct QuadInput {
 	position: Vec2f;
@@ -61,7 +62,7 @@ when (voidDummy || (windows && !voidVulkan)) {
 		vertices: uint32;
 		view: uint32;
 		sampler: uint32;
-		pipeline: uint32;
+		pipeline: PipelineId;
 		cache: PipelineCache;
 	}
 

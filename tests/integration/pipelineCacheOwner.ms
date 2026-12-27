@@ -59,6 +59,7 @@ import { accepted } from "../harness/accepted";
 import { litMaterial } from "../harness/materials";
 import { addLitBox, boxView } from "../harness/litBox";
 import { voidRunConfigured } from "../harness/window";
+import { PipelineId } from "../../src/gpu/handles";
 
 struct Counts {
 	shaders: int32;
@@ -135,7 +136,7 @@ function specs(): Vec<PipelineSpec> {
 	];
 }
 
-function pipelineOf(cache: PipelineCache, spec: PipelineSpec): uint32 {
+function pipelineOf(cache: PipelineCache, spec: PipelineSpec): PipelineId {
 	const layout: VertexLayout = vertexLayoutOf(spec.program);
 	const state: RenderState = RenderState.defaults().withBlendMode(spec.mode);
 	return pipelineFor(cache, spec.program, layout, spec.indexed, state, SWAPCHAIN_LAYOUT);
@@ -213,7 +214,7 @@ function checkFirstPicture(): void {
 
 function populateA(): void {
 	const before: Counts = counts();
-	for (const spec of specs()) { const _made: uint32 = pipelineOf(contextA.pipelines, spec); }
+	for (const spec of specs()) { const _made = pipelineOf(contextA.pipelines, spec); }
 	const after: Counts = counts();
 	shadersOfA = shadersHeld(contextA.pipelines);
 	pipelinesOfA = pipelinesHeld(contextA.pipelines);

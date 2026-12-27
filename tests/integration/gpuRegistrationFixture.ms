@@ -19,6 +19,7 @@ import {
 import { GPUShaderModuleDescriptor } from "../../src/webgpu/types.ms";
 import { gpuCopyShaderModule } from "./gpuCopyModules.ms";
 import { env } from "std/process";
+import { PipelineId } from "../../src/gpu/handles";
 
 const TRIANGLE: float32[6] = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
 
@@ -52,7 +53,7 @@ export function foreignLayout(): int32 {
 	return layout;
 }
 
-export function drawForeign(pipeline: uint32, texture: uint32, sampler: uint32): void {
+export function drawForeign(pipeline: PipelineId, texture: uint32, sampler: uint32): void {
 	if (vertices == 0) { vertices = doorMakeBufferOf(DOOR_BUFFER_VERTEX, TRIANGLE); }
 	doorApplyPipeline(pipeline);
 	let bindings: Vec<uint32> = [];

@@ -11,6 +11,7 @@ import { IndexType, PipelineDescriptor, pipelineDescriptorOf } from "./pipelineD
 import { keepPipeline } from "./pipelines";
 import { programPlace, programs, shaderProgram } from "./programs";
 import { doorUniformGroup, uniformRing } from "./uniforms";
+import { NO_PIPELINE, PipelineId } from "../handles";
 
 // device.askRenderPipeline's ticket for the pipeline doorMakePipeline(description) will make.
 @noinline export function doorAskPipeline(description: PipelineDescriptor): int32 {
@@ -23,11 +24,11 @@ export function doorPipelineWaits(ticket: int32): boolean {
 	return device.renderPipelineWaits(ticket);
 }
 
-@noinline export function doorMakePipeline(description: PipelineDescriptor): uint32 {
+@noinline export function doorMakePipeline(description: PipelineDescriptor): PipelineId {
 	const reflected = programs[programPlace(shaderProgram(description.shader))];
 	const indexType = description.indexType;
 	const pipeline = device.createRenderPipeline(pipelineDescriptorOf(description));
-	if (pipeline.id == 0) { return 0; }
+	if (pipeline.id == 0) { return NO_PIPELINE; }
 	let uniformGroup: GPUBindGroup = { id: 0 };
 	if (reflected.uniformMask != 0) {
 		uniformGroup = doorUniformGroup(
@@ -49,5 +50,5 @@ export function doorPipelineWaits(ticket: int32): boolean {
 		uniformGroup,
 		stenciled: description.state.stencil != null,
 	});
-	return pipeline.id;
+	return pipeline.id as PipelineId;
 }

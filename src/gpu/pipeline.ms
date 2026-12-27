@@ -25,6 +25,7 @@ import {
 	passState,
 	PassState,
 } from "./door";
+import { NO_PIPELINE, NO_SHADER, PipelineId, ShaderId } from "./handles";
 
 export { IndexType } from "./doorGpu/pipelineDescriptor";
 export { PipelineKey, targetLayout, renderState, toString } from "./pipeline/key";
@@ -39,7 +40,7 @@ export {
 
 export struct PipelineEntry {
 	key: PipelineKey;
-	pipeline: uint32;
+	pipeline: PipelineId;
 	// The door's askPipeline answer, 0 when it was never asked for ahead of its draw.
 	ticket: int32;
 }
@@ -49,7 +50,7 @@ export interface PipelineCache {
 	// Open addressing over `entries`, an entry's index plus one in the slot its key hashes to,
 	// 0 when empty: at least twice as many slots as entries, so a lookup probes a few.
 	slots: Vec<int32>;
-	shaders: Vec<uint32>;
+	shaders: Vec<ShaderId>;
 	blockSlots: Vec<uint32>;
 	// The GPU context its handles belong to: renderers sharing a DrawContext forget them once.
 	generation: int32;
@@ -139,7 +140,7 @@ function place(cache: PipelineCache, index: int32): void {
 }
 
 // Adds an entry for a key the cache holds none for, or sets the handle of the one it holds.
-export function record(cache: PipelineCache, key: PipelineKey, pipeline: uint32): void {
+export function record(cache: PipelineCache, key: PipelineKey, pipeline: PipelineId): void {
 	const found: int32 = cache.indexOf(key);
 	if (found >= 0) {
 		cache.entries[found].pipeline = pipeline;
@@ -198,17 +199,17 @@ function adoptContext(cache: PipelineCache): void {
 	cache.generation = generation;
 }
 
-export function shaderFor(cache: PipelineCache, program: int32): uint32 {
+export function shaderFor(cache: PipelineCache, program: int32): ShaderId {
 	if (cache.closed) { stopOnClosed("shaderFor"); }
 	if (!registered(program)) { stopOnUnregisteredProgram(program); }
 	adoptContext(cache);
 	for (let i = cache.shaders.length as int32; i <= program; i++) {
-		cache.shaders.push(0);
+		cache.shaders.push(NO_SHADER);
 		cache.blockSlots.push(0);
 	}
-	if (cache.shaders[program] == 0) {
-		const shader: uint32 = makeShader(program);
-		if (shader == 0) { stopOnRefusedShader(program); }
+	if (cache.shaders[program] == NO_SHADER) {
+		const shader: ShaderId = makeShader(program);
+		if (shader == NO_SHADER) { stopOnRefusedShader(program); }
 		cache.shaders[program] = shader;
 		cache.blockSlots[program] = uniformSlotMask(program);
 	}
@@ -264,14 +265,14 @@ export function pipelineAhead(
 	const drawn: RenderState = targets.reversedDepth ? state.withReversedDepth() : state;
 	const key: PipelineKey = pipelineKey(program, layout, indexed, drawn, concrete, format);
 	const found: int32 = cache.indexOf(key);
-	if (found >= 0 && cache.entries[found].pipeline != 0) { return PipelineStanding.Made; }
+	if (found >= 0 && cache.entries[found].pipeline != NO_PIPELINE) { return PipelineStanding.Made; }
 	if (found >= 0 && cache.entries[found].ticket != 0) {
 		const waits = pipelineWaits(cache.entries[found].ticket);
 		return waits ? PipelineStanding.Waits : PipelineStanding.Missing;
 	}
 	const ticket: int32 = askPipeline(describe(cache, program, layout, drawn, concrete, key));
 	if (ticket == 0) { return PipelineStanding.Missing; }
-	record(cache, key, 0);
+	record(cache, key, NO_PIPELINE);
 	cache.entries[cache.indexOf(key)].ticket = ticket;
 	return PipelineStanding.Waits;
 }
@@ -285,7 +286,7 @@ export function pipelineFor(
 	state: RenderState,
 	targets: TargetLayout,
 	format: IndexType = IndexType.Uint16,
-): uint32 {
+): PipelineId {
 	if (cache.closed) { stopOnClosed("pipelineFor"); }
 	if (!registered(program)) { stopOnUnregisteredProgram(program); }
 	adoptContext(cache);
@@ -293,7 +294,7 @@ export function pipelineFor(
 	const drawn: RenderState = targets.reversedDepth ? state.withReversedDepth() : state;
 	const key: PipelineKey = pipelineKey(program, layout, indexed, drawn, concrete, format);
 	const found: int32 = cache.indexOf(key);
-	if (found >= 0 && cache.entries[found].pipeline != 0) { return cache.entries[found].pipeline; }
+	if (found >= 0 && cache.entries[found].pipeline != NO_PIPELINE) { return cache.entries[found].pipeline; }
 	return buildPipeline(cache, program, layout, drawn, concrete, key);
 }
 
@@ -325,12 +326,12 @@ function describe(
 	state: RenderState,
 	concrete: TargetLayout,
 	key: PipelineKey,
-): uint32 {
+): PipelineId {
 	let description = describe(cache, program, layout, state, concrete, key);
 	const at: int32 = cache.indexOf(key);
 	if (at >= 0) { description.asked = cache.entries[at].ticket; }
-	const pipeline: uint32 = makePipeline(description);
-	if (pipeline == 0) { stopOnRefusedPipeline(key); }
+	const pipeline: PipelineId = makePipeline(description);
+	if (pipeline == NO_PIPELINE) { stopOnRefusedPipeline(key); }
 	record(cache, key, pipeline);
 	return pipeline;
 }
@@ -385,7 +386,7 @@ export function prewarm(cache: PipelineCache, keys: Readonly<Span<PipelineKey>>)
 	let made: int32 = 0;
 	for (const key of keys) {
 		const found: int32 = cache.indexOf(key);
-		if (found >= 0 && cache.entries[found].pipeline != 0) { continue; }
+		if (found >= 0 && cache.entries[found].pipeline != NO_PIPELINE) { continue; }
 		pipelineFor(
 			cache,
 			key.program,
@@ -404,11 +405,11 @@ export function prewarm(cache: PipelineCache, keys: Readonly<Span<PipelineKey>>)
 // and each pipeline is rebuilt on its next pipelineFor.
 function forgetPipelines(cache: PipelineCache): void {
 	for (let i = 0; i < (cache.entries.length as int32); i++) {
-		cache.entries[i].pipeline = 0;
+		cache.entries[i].pipeline = NO_PIPELINE;
 		cache.entries[i].ticket = 0;
 	}
 	for (let i = 0; i < (cache.shaders.length as int32); i++) {
-		cache.shaders[i] = 0;
+		cache.shaders[i] = NO_SHADER;
 	}
 }
 
@@ -418,10 +419,10 @@ export function releasePipelines(cache: PipelineCache): void {
 	if (passState() != PassState.None) { stopInsidePass("releasePipelines"); }
 	if (cache.generation == contextGeneration()) {
 		for (const entry of cache.entries) {
-			if (entry.pipeline != 0) { destroyPipeline(entry.pipeline); }
+			if (entry.pipeline != NO_PIPELINE) { destroyPipeline(entry.pipeline); }
 		}
 		for (const shader of cache.shaders) {
-			if (shader != 0) { destroyShader(shader); }
+			if (shader != NO_SHADER) { destroyShader(shader); }
 		}
 	}
 	forgetPipelines(cache);

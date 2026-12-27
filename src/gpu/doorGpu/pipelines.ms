@@ -4,6 +4,7 @@ import { GPUBindGroup, GPUIndexFormat, GPURenderPipeline } from "../../webgpu/ty
 import { stop } from "../stop";
 import { currentPipeline, forgetPipeline } from "./openPass";
 import { DOOR_UNIFORM_SLOTS } from "./slots";
+import { PipelineId } from "../handles";
 
 export struct PipelineRecord {
 	pipeline: GPURenderPipeline;
@@ -39,7 +40,7 @@ function setPipelineSlot(pipeline: uint32, index: int32): void {
 	pipelineSlots[slot] = index + 1;
 }
 
-export function pipelineIndex(pipeline: uint32): int32 {
+export function pipelineIndex(pipeline: PipelineId): int32 {
 	if (currentPipeline >= 0 && pipelines[currentPipeline].pipeline.id == pipeline) {
 		return currentPipeline;
 	}
@@ -51,7 +52,7 @@ export function pipelineIndex(pipeline: uint32): int32 {
 	stop(`apply of pipeline ${pipeline}, which the door did not make`);
 }
 
-export function doorDestroyPipeline(pipeline: uint32): void {
+export function doorDestroyPipeline(pipeline: PipelineId): void {
 	for (let i = 0; i < pipelines.length; i++) {
 		if (pipelines[i].pipeline.id != pipeline) { continue; }
 		if (pipelines[i].uniformGroup.id != 0) { pipelines[i].uniformGroup.destroy(); }

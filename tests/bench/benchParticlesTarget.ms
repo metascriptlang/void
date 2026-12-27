@@ -54,7 +54,7 @@ import { beginComputePass, endComputePass } from "../../src/gpu/doorCompute.ms";
 import { getAdapterInfo } from "../../src/webgpu/device.ms";
 import { openTargetDoor } from "../../src/test/targetDoor";
 import { median } from "./median";
-import { BufferId } from "../../src/gpu/handles";
+import { BufferId, NO_PIPELINE, PipelineId } from "../../src/gpu/handles";
 
 const STEP: float32 = 1.0 / 60.0;
 const ROW_FLOATS: int32 = 36;
@@ -215,10 +215,10 @@ const CLEAR: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
 const tiles: Vec<AtlasTile> = sheetTiles({ u: 0.0, v: 0.0, u2: 1.0, v2: 1.0 }, MODULES ? 4 : 1, MODULES ? 4 : 1);
 
 let targets: Vec<RenderTarget> = [];
-let streamPipeline: uint32 = 0;
+let streamPipeline: PipelineId = NO_PIPELINE;
 let streamProgram: int32 = 0;
 let streamBindings: Vec<uint32> = [];
-let rowPipeline: uint32 = 0;
+let rowPipeline: PipelineId = NO_PIPELINE;
 const QUAD_CORNERS: float32[8] = [-0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, 0.5];
 const CORNER_INDICES: uint16[6] = [0, 1, 2, 0, 2, 3];
 let corners: uint32 = 0;

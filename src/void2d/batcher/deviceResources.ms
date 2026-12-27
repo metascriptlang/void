@@ -8,14 +8,13 @@ import {
 	PROGRAMS_2D, BLEND_MODES, COVERED_SCREEN, DEEP_SCREEN, PIPELINE_SLOTS, PIPELINE_TARGETS,
 	shaderPipelineSlot,
 } from "../displayList";
-import { zeroWords } from "../zeros";
 import { Vec2f } from "../../shader/std";
 import { SPRITE_CORNERS } from "../shader2d";
 import { fail } from "./command";
 import { makeStaticBuffer } from "./buffers";
 import { ReplayPass } from "./input";
 import {
-	BufferId, ImageViewId, NO_BUFFER, NO_SAMPLER, NO_VIEW, SamplerId,
+	BufferId, ImageViewId, NO_BUFFER, NO_PIPELINE, NO_SAMPLER, NO_VIEW, PipelineId, SamplerId,
 } from "../../gpu/handles";
 
 export const RGBA8: int32 = PixelFormat.Rgba8 as int32;
@@ -51,26 +50,26 @@ class DeviceResources {
 	fsQuad: BufferId = NO_BUFFER;
 	whiteView: ImageViewId = NO_VIEW;
 	samplers: SamplerId[] = new Array<SamplerId>(SAMPLER_COUNT);
-	pipelines: uint32[] = zeroWords(PIPELINE_SLOTS);
+	pipelines: PipelineId[] = new Array<PipelineId>(PIPELINE_SLOTS);
 }
 
 export const device: DeviceResources = new DeviceResources();
 
 export function void2dWhiteView(): ImageViewId { return device.whiteView; }
 
-export function void2dSetPipeline(slot: int32, pipeline: uint32): void {
+export function void2dSetPipeline(slot: int32, pipeline: PipelineId): void {
 	if (slot < 0) { fail(`void2d: no pipeline slot ${slot}`); }
-	while ((device.pipelines.length as int32) <= slot) { device.pipelines.push(0); }
+	while ((device.pipelines.length as int32) <= slot) { device.pipelines.push(NO_PIPELINE); }
 	device.pipelines[slot] = pipeline;
 }
 
-export function pipelineAt(shader: int32, program: int32, target: int32, blend: int32): uint32 {
+export function pipelineAt(shader: int32, program: int32, target: int32, blend: int32): PipelineId {
 	const inRange: boolean = shader >= 0 && program >= 0 && program < PROGRAMS_2D &&
 		target >= 0 && target < PIPELINE_TARGETS && blend >= 0 && blend < BLEND_MODES;
 	const slot: int32 = inRange ? shaderPipelineSlot(shader, program, target, blend) : -1;
 	const made: boolean = inRange && slot < (device.pipelines.length as int32);
-	const id: uint32 = made ? device.pipelines[slot] : 0;
-	if (id == 0) {
+	const id: PipelineId = made ? device.pipelines[slot] : NO_PIPELINE;
+	if (id == NO_PIPELINE) {
 		fail(
 			`void2d: replay reached shader ${shader} program ${program}, ` +
 			`${["screen", "offscreen", "deep screen", "covered screen"][target]} target, ` +
@@ -88,7 +87,7 @@ function passTarget(cmd: DrawCommand, pass: ReplayPass): int32 {
 
 export function commandPipeline(
 	cmd: DrawCommand, program: int32, pass: ReplayPass,
-): uint32 {
+): PipelineId {
 	return pipelineAt(cmd.shader, program, passTarget(cmd, pass), cmd.blend as int32);
 }
 
@@ -109,7 +108,7 @@ export function makeDeviceResources(): void {
 }
 
 export function forgetPipelines(): void {
-	for (let i: int32 = 0; i < (device.pipelines.length as int32); i++) { device.pipelines[i] = 0; }
+	for (let i: int32 = 0; i < (device.pipelines.length as int32); i++) { device.pipelines[i] = NO_PIPELINE; }
 }
 
 export function forgetDeviceResources(): void {

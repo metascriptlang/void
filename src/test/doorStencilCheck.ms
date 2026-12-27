@@ -11,7 +11,7 @@ import { DOOR_BINDING_LENGTH } from "../gpu/doorWords";
 import { endPass, programLayout } from "../gpu/door";
 import { PipelineKey, keyText, pipelineKey, prewarmRefusal } from "../gpu/pipeline";
 import { closeDoor, openTestDevice, plain } from "./testDoor";
-import { BufferId, ImageId } from "../gpu/handles";
+import { BufferId, ImageId, PipelineId } from "../gpu/handles";
 
 struct QuadInput {
 	position: Vec2f;
@@ -194,7 +194,7 @@ when (voidDummy || (windows && !voidVulkan)) {
 		beginPass(colors, depth);
 	}
 
-	function pipelineOf(scene: Scene, program: int32, state: RenderState): uint32 {
+	function pipelineOf(scene: Scene, program: int32, state: RenderState): PipelineId {
 		return pipelineFor(scene.cache, program, programLayout(program), false, state, scene.layout);
 	}
 
@@ -220,8 +220,8 @@ when (voidDummy || (windows && !voidVulkan)) {
 	test "applyBindings sets what changed, and every pass and pipeline starts from nothing bound" {
 		const scene: Scene = openScene();
 		const other: uint32 = doorMakeBufferOf(DOOR_BUFFER_VERTEX, quads());
-		const first: uint32 = pipelineOf(scene, red, plain());
-		const second: uint32 = pipelineOf(scene, green, plain());
+		const first = pipelineOf(scene, red, plain());
+		const second = pipelineOf(scene, green, plain());
 		beginStencilPass(scene, 0);
 		doorApplyPipeline(first);
 		doorApplyBindings(wordsOf(scene.vertices), [0]);
@@ -269,9 +269,9 @@ when (voidDummy || (windows && !voidVulkan)) {
 
 	test "pipelines apply by id after another one is destroyed" {
 		const scene: Scene = openScene();
-		const first: uint32 = pipelineOf(scene, red, plain());
-		const second: uint32 = pipelineOf(scene, green, plain());
-		const third: uint32 = pipelineOf(scene, red, plain().withColorMask(false, true, true, true));
+		const first = pipelineOf(scene, red, plain());
+		const second = pipelineOf(scene, green, plain());
+		const third = pipelineOf(scene, red, plain().withColorMask(false, true, true, true));
 		doorDestroyPipeline(first);
 		beginStencilPass(scene, 0);
 		doorApplyPipeline(third);
@@ -309,7 +309,7 @@ when (voidDummy || (windows && !voidVulkan)) {
 	test "a reference change between two draws makes no pipeline and a stencil state makes one" {
 		const scene: Scene = openScene();
 		const before: int32 = livePipelines();
-		const first: uint32 = pipelineOf(scene, red, plain().withStencil(maskWriter(1, 0xFF)));
+		const first = pipelineOf(scene, red, plain().withStencil(maskWriter(1, 0xFF)));
 		assert livePipelines() == before + 1;
 		assert pipelineOf(scene, red, plain().withStencil(maskWriter(2, 0xFF))) == first;
 		assert pipelineOf(scene, red, plain().withStencil(maskWriter(255, 0xFF))) == first;
@@ -323,8 +323,8 @@ when (voidDummy || (windows && !voidVulkan)) {
 	test "a depth bias makes its own pipeline and the same bias reuses it" {
 		const scene: Scene = openScene();
 		const before: int32 = livePipelines();
-		const flat: uint32 = pipelineOf(scene, red, plain());
-		const biased: uint32 = pipelineOf(scene, red, plain().withDepthBias(2, 1.5));
+		const flat = pipelineOf(scene, red, plain());
+		const biased = pipelineOf(scene, red, plain().withDepthBias(2, 1.5));
 		assert biased != flat;
 		assert pipelineOf(scene, red, plain().withDepthBias(2, 1.5)) == biased;
 		assert pipelineOf(scene, red, plain().withDepthBias(2, 2.0)) != biased;

@@ -36,7 +36,7 @@ import { FullscreenAttributes } from "./post3d";
 import { linearToSrgb, toneCurved } from "./shader3d";
 import { Environment, specLevels } from "./environment";
 import "../gpu/cubeTarget";
-import { BufferId, ImageViewId } from "../gpu/handles";
+import { BufferId, ImageViewId, PipelineId } from "../gpu/handles";
 
 // Env draws the source cube, Irrad the diffuse one; a flat colour behind the scene is the
 // preset's background.
@@ -198,7 +198,7 @@ export function drawSky(
 	targets: TargetLayout,
 ): void {
 	if (sky.closed) { stopOnClosedSky("drawSky"); }
-	const pipeline: uint32 = pipelineFor(sky.pipelines, skyProgram, programLayout(skyProgram),
+	const pipeline: PipelineId = pipelineFor(sky.pipelines, skyProgram, programLayout(skyProgram),
 		false, skyState(), targets);
 	applyPipeline(pipeline);
 	for (let i = 0; i < BINDING_LENGTH; i++) { sky.bindings[i] = 0; }

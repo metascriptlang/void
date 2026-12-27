@@ -40,7 +40,9 @@ import {
 	doorUniformRingId,
 	doorUniformRingsMixed,
 } from "./doorGpu/uniforms";
-import { BufferId, NO_SAMPLER, SamplerId } from "./handles";
+import {
+	BufferId, ComputePipelineId, NO_COMPUTE_PIPELINE, NO_SAMPLER, SamplerId,
+} from "./handles";
 
 struct ComputeProgram {
 	source: (index: int32) => GPUShaderModuleDescriptor;
@@ -187,10 +189,10 @@ function adoptContext(): void {
 	builtFor = generation;
 }
 
-export function computePipelineFor(program: int32): uint32 {
+export function computePipelineFor(program: int32): ComputePipelineId {
 	adoptContext();
 	const at = registered(program);
-	if (programs[at].pipeline.id != 0) { return programs[at].pipeline.id; }
+	if (programs[at].pipeline.id != 0) { return programs[at].pipeline.id as ComputePipelineId; }
 	const device = doorDevice();
 	const descriptor = programs[at].source(programs[at].index);
 	const module = device.createShaderModule(descriptor);
@@ -209,7 +211,7 @@ export function computePipelineFor(program: int32): uint32 {
 		);
 		programs[at].groupRing = doorUniformRingId();
 	}
-	return pipeline.id;
+	return pipeline.id as ComputePipelineId;
 }
 
 export function makeStorageBuffer<T>(data: Readonly<Span<T>>): BufferId {
@@ -231,13 +233,13 @@ function resourceMask(record: ComputeProgram): uint32 {
 	return record.slots | record.views | record.samplers;
 }
 
-export function applyComputePipeline(pipeline: uint32): void {
+export function applyComputePipeline(pipeline: ComputePipelineId): void {
 	doorRequireComputePass("applyComputePipeline");
 	let found = -1;
 	for (let i = 0; i < programs.length; i++) {
 		if (programs[i].pipeline.id == pipeline) { found = i as int32; }
 	}
-	if (pipeline == 0 || found < 0) {
+	if (pipeline == NO_COMPUTE_PIPELINE || found < 0) {
 		stop(`applyComputePipeline of pipeline ${pipeline}, which computePipelineFor did not make`);
 	}
 	computePass.setPipeline({ id: pipeline });

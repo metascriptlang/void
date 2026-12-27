@@ -24,6 +24,7 @@ import {
 	doorRegisterReflectedPrograms,
 } from "../../gpu/doorGpu.ms";
 import { ProgramKey, bits, describe, VertexLayout } from "../gpu3d";
+import { PipelineId } from "../../gpu/handles";
 
 when (webgpu || webgl2) {
 	import { gpu3dShaderModuleReflection } from "../programModules.ms";
@@ -232,7 +233,7 @@ export function pipelineFor(
 	state: RenderState,
 	targets: TargetLayout,
 	format: IndexType = IndexType.Uint16,
-): uint32 {
+): PipelineId {
 	return pipelineForIds(
 		cache,
 		doorProgram(program),

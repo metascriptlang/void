@@ -337,7 +337,7 @@ function widthProfile(view: CameraView, width: int32, height: int32, variant: in
 	}
 	const widened: (x:float32,y:float32)=>float32 = (x,y)=>rawSample(widthBytes,x,y);
 	referenceTarget.resize(WIDTH,HEIGHT);
-	const referencePipeline: uint32 = pipelineFor(referencePipelines,outlineReferenceProgram(),
+	const referencePipeline = pipelineFor(referencePipelines,outlineReferenceProgram(),
 		outlineReferenceLayout(),false,screenState(),OUTLINE_SCREEN_LAYOUT);
 	const radius: float32 = (Math.abs(requested-2.0)*0.5) as float32;
 	beginPass([referenceTarget.asColor(LoadAction.DontCare,CLEAR)],NO_DEPTH);

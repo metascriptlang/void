@@ -168,11 +168,11 @@ function drawMixed(withQuad: boolean): void {
 	if (!swapped) {
 		if (voidCaptureEnvInt("VOID_GPU_REGISTRATION", 0) != 0 && stage == 1) {
 			openScreen(forward.core);
-			const pipeline: uint32 = pipelineFor(
+			const pipeline = pipelineFor(
 				foreignCache, foreignProgram(), foreignLayout(), false,
 				screenState(), SWAPCHAIN_LAYOUT,
 			);
-			const reused: uint32 = pipelineFor(
+			const reused = pipelineFor(
 				foreignCache, foreignProgram(), foreignLayout(), false,
 				screenState(), SWAPCHAIN_LAYOUT,
 			);

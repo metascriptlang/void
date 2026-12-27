@@ -292,7 +292,7 @@ function run(name: string): void {
 		console.log("a range starting before tile 0 was taken");
 	} else if (name == "unregisteredProgram") {
 		let cache: PipelineCache = PipelineCache.empty();
-		const pipeline: uint32 = pipelineFor(
+		const pipeline = pipelineFor(
 			cache, 2000000000, 0, false, RenderState.defaults(), SWAPCHAIN_LAYOUT,
 		);
 		console.log(`an unregistered program made pipeline ${pipeline}`);

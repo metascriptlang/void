@@ -28,10 +28,10 @@ function init(): void {
 	let alpha: uint32 = 0;
 	for (const mode of modes()) {
 		const state: RenderState = RenderState.defaults().withBlendMode(mode);
-		const first: uint32 = pipelineFor(
+		const first = pipelineFor(
 			cache, COPY, VertexLayout.Fullscreen, false, state, SWAPCHAIN_LAYOUT,
 		);
-		const again: uint32 = pipelineFor(
+		const again = pipelineFor(
 			cache, COPY, VertexLayout.Fullscreen, false, state, SWAPCHAIN_LAYOUT,
 		);
 		if (first != again) { fail(`${mode.toString()} made a second pipeline for one key`); }
@@ -43,7 +43,7 @@ function init(): void {
 	}
 	console.log(`PASS door blend modes: ${made.length} shared modes make distinct pipelines`);
 	const environment: TargetLayout = TargetLayout.environment();
-	const spelled: uint32 = pipelineFor(
+	const spelled = pipelineFor(
 		cache,
 		COPY,
 		VertexLayout.Fullscreen,

@@ -1,6 +1,7 @@
 import { RenderState, Compare, Stencil, StencilOp } from "../gpu/state";
 import { SWAPCHAIN_LAYOUT } from "../gpu/target";
 import { PipelineCache, PipelineKey, IndexType, pipelineKey, keyHash, record } from "../gpu/pipeline";
+import { PipelineId } from "../gpu/handles";
 
 function keyFor(state: RenderState): PipelineKey {
 	return pipelineKey(3, 2, true, state, SWAPCHAIN_LAYOUT);
@@ -64,7 +65,7 @@ test "keys differing only in stencil ops or masks hash and compare different" {
 			assert keyHash(key) != keyHash(stenciled(variants[j]));
 		}
 		assert key == stenciled(variants[i]);
-		record(cache, key, (i + 1) as uint32);
+		record(cache, key, (i + 1) as PipelineId);
 	}
 	assert cache.entries.length == variants.length;
 	for (let i = 0; i < (variants.length as int32); i++) {

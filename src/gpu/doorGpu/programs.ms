@@ -8,6 +8,7 @@ import {
 import { stop } from "../stop";
 import { device } from "./device";
 import { DOOR_SAMPLER_BINDING_BASE, DOOR_UNIFORM_SLOTS, DOOR_VIEW_SLOTS, slotBit } from "./slots";
+import { NO_SHADER, ShaderId } from "../handles";
 
 export struct DoorProgram {
 	source: (index: int32) => GPUShaderModuleDescriptor;
@@ -130,22 +131,22 @@ export function doorUniformBlockBytes(program: int32, slot: int32): int32 {
 }
 
 // `program` is what a PipelineKey holds and materials name through their layer's own enum.
-@noinline export function doorMakeShader(program: int32): uint32 {
+@noinline export function doorMakeShader(program: int32): ShaderId {
 	const record = programs[programPlace(program)];
 	const module = device.createShaderModule(record.source(record.index));
-	if (module.id == 0) { return 0; }
+	if (module.id == 0) { return NO_SHADER; }
 	shaders.push({ module, program });
-	return module.id;
+	return module.id as ShaderId;
 }
 
-export function shaderProgram(shader: uint32): int32 {
+export function shaderProgram(shader: ShaderId): int32 {
 	for (const record of shaders) {
 		if (record.module.id == shader) { return record.program; }
 	}
 	stop(`pipeline names shader ${shader}, which the door did not make`);
 }
 
-export function doorDestroyShader(shader: uint32): void {
+export function doorDestroyShader(shader: ShaderId): void {
 	for (let i = 0; i < shaders.length; i++) {
 		if (shaders[i].module.id == shader) {
 			shaders[i].module.destroy();

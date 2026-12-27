@@ -15,6 +15,7 @@ import { IndexType, PipelineStanding, pipelineAhead, pipelineFor } from "../../g
 import { TargetLayout } from "../../gpu/target";
 import { GpuMesh, isIndexed, indexType } from "./gpuMesh";
 import { DrawContext } from "./context";
+import { NO_PIPELINE, NO_SHADER, PipelineId } from "../../gpu/handles";
 
 // The pipeline the last draw got, and every input its key was made of, with the context and its
 // generation: a draw that repeats them takes the id again without making the key. A pipeline
@@ -28,7 +29,7 @@ export struct PipelineMemo {
 	format: IndexType;
 	state: RenderState;
 	targets: TargetLayout;
-	pipeline: uint32;
+	pipeline: PipelineId;
 }
 
 export function holds(
@@ -112,7 +113,7 @@ export function precompiled(
 		return false;
 	}
 	if (standing == PipelineStanding.Missing && !unlinked && p.spent()) { return false; }
-	const _pipeline: uint32 = context.pipelineOf(linked, mesh, layout, state, targets);
+	const _pipeline: PipelineId = context.pipelineOf(linked, mesh, layout, state, targets);
 	return true;
 }
 
@@ -123,18 +124,18 @@ export function pipelineOf(
 	layout: VertexLayout,
 	state: RenderState,
 	targets: TargetLayout,
-): uint32 {
+): PipelineId {
 	const asked: PipelineMemo = {
 		serial: context.serial, generation: contextGeneration(), program: doorId,
 		layout: layout, indexed: mesh.isIndexed(), format: mesh.indexType(), state: state,
-		targets: targets.resolved(), pipeline: 0,
+		targets: targets.resolved(), pipeline: NO_PIPELINE,
 	};
 	const memo = pipelineMemo;
 	const shaderLive: boolean = !context.pipelines.closed &&
 		doorId < (context.pipelines.shaders.length as int32) &&
-		context.pipelines.shaders[doorId] != 0;
+		context.pipelines.shaders[doorId] != NO_SHADER;
 	if (memo !== null && memo.holds(asked, shaderLive)) { return memo.pipeline; }
-	const pipeline: uint32 = pipelineFor(
+	const pipeline: PipelineId = pipelineFor(
 		context.pipelines, doorId, doorLayout(asked.layout), asked.indexed, state, asked.targets,
 		asked.format,
 	);

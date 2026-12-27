@@ -20,6 +20,7 @@ import {
 	keysFromText,
 	prewarmRefusal,
 } from "../gpu/pipeline";
+import { NO_PIPELINE, PipelineId } from "../gpu/handles";
 
 when (voidDummy || (windows && !voidVulkan)) {
 	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
@@ -181,10 +182,10 @@ test "a set of keys that is not one is refused naming the line" {
 test "keysOf answers the keys the cache holds, in the order they were recorded" {
 	const cache: PipelineCache = PipelineCache.empty();
 	assert cache.keysOf().length == 0;
-	record(cache, sampleKey(5), 1);
-	record(cache, sampleKey(2), 2);
-	record(cache, sampleKey(5), 3);
-	record(cache, sampleKey(9), 0);
+	record(cache, sampleKey(5), 1 as PipelineId);
+	record(cache, sampleKey(2), 2 as PipelineId);
+	record(cache, sampleKey(5), 3 as PipelineId);
+	record(cache, sampleKey(9), NO_PIPELINE);
 	const keys = cache.keysOf();
 	assert keys.length == 3;
 	assert keys[0] == sampleKey(5) && keys[1] == sampleKey(2) && keys[2] == sampleKey(9);

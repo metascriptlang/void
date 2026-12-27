@@ -1,5 +1,6 @@
 import { contextGeneration } from "../gpu/door";
 import { PipelineCache, PipelineKey, IndexType, indexOf, record, closePipelines } from "../gpu/pipeline";
+import { NO_PIPELINE, PipelineId } from "../gpu/handles";
 
 function keyOf(n: int32): PipelineKey {
 	return {
@@ -36,7 +37,7 @@ test "a lookup answers what a scan of the entries answers, through every growth 
 	assert cache.indexOf(keyOf(0)) == -1;
 	let checked: int32 = 0;
 	for (let n = 0; n < 5000; n++) {
-		record(cache, keyOf(n), (n + 1) as uint32);
+		record(cache, keyOf(n), (n + 1) as PipelineId);
 		if (n == 0 || n == 7 || n == 8 || n == 63 || n == 64 || n == 1000 || n == 4999) {
 			assert agrees(cache, 0, n + 200);
 			checked = checked + 1;
@@ -46,18 +47,18 @@ test "a lookup answers what a scan of the entries answers, through every growth 
 	assert cache.entries.length == 5000;
 	for (let n = 0; n < 5000; n++) {
 		assert cache.indexOf(keyOf(n)) == n;
-		assert cache.entries[n].pipeline == (n + 1) as uint32;
+		assert cache.entries[n].pipeline == (n + 1) as PipelineId;
 	}
 	assert cache.indexOf(keyOf(5000)) == -1;
 }
 
 test "recording a key the cache holds sets its handle and adds no entry" {
 	const cache: PipelineCache = PipelineCache.empty();
-	for (let n = 0; n < 40; n++) { record(cache, keyOf(n), (n + 1) as uint32); }
-	record(cache, keyOf(17), 0);
-	assert cache.entries.length == 40 && cache.entries[17].pipeline == 0;
-	record(cache, keyOf(17), 99);
-	assert cache.entries.length == 40 && cache.entries[17].pipeline == 99;
+	for (let n = 0; n < 40; n++) { record(cache, keyOf(n), (n + 1) as PipelineId); }
+	record(cache, keyOf(17), NO_PIPELINE);
+	assert cache.entries.length == 40 && cache.entries[17].pipeline == NO_PIPELINE;
+	record(cache, keyOf(17), 99 as PipelineId);
+	assert cache.entries.length == 40 && cache.entries[17].pipeline == (99 as PipelineId);
 	assert cache.indexOf(keyOf(17)) == 17;
 }
 
@@ -74,14 +75,14 @@ test "keys that differ in one field are different entries" {
 		{ ...base, stencilOps: base.stencilOps + 1 },
 		{ ...base, stencilMasks: base.stencilMasks + 1 },
 	];
-	for (let i = 0; i < (variants.length as int32); i++) { record(cache, variants[i], (i + 1) as uint32); }
+	for (let i = 0; i < (variants.length as int32); i++) { record(cache, variants[i], (i + 1) as PipelineId); }
 	assert cache.entries.length == 8;
 	for (let i = 0; i < (variants.length as int32); i++) { assert cache.indexOf(variants[i]) == i; }
 }
 
 test "closing a cache drops its table with its entries" {
 	const cache: PipelineCache = PipelineCache.empty();
-	for (let n = 0; n < 20; n++) { record(cache, keyOf(n), (n + 1) as uint32); }
+	for (let n = 0; n < 20; n++) { record(cache, keyOf(n), (n + 1) as PipelineId); }
 	cache.generation = contextGeneration() + 1;
 	closePipelines(cache);
 	assert cache.slots.length == 0 && cache.indexOf(keyOf(3)) == -1;

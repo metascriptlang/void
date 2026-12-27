@@ -29,9 +29,9 @@ import {
 	countStat,
 } from "./stats";
 import { clearUniformSlots, uniformStamps } from "./uniforms";
-import { BufferId } from "../handles";
+import { BufferId, PipelineId } from "../handles";
 
-export function doorApplyPipeline(pipeline: uint32): void {
+export function doorApplyPipeline(pipeline: PipelineId): void {
 	stopInComputePass("applyPipeline");
 	if (screenDropped) { return; }
 	countStat(DOOR_STAT_PIPELINES, 1);

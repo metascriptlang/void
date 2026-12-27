@@ -27,7 +27,7 @@ import {
 	draw,
 	makeVertexBuffer,
 } from "../../src/gpu/draw";
-import { BufferId, NO_BUFFER } from "../../src/gpu/handles";
+import { BufferId, NO_BUFFER, PipelineId } from "../../src/gpu/handles";
 
 struct ReferenceAttributes {
 	position: Vec2f;
@@ -91,7 +91,7 @@ export function outlineReferenceLayout(): int32 {
 }
 
 export function outlineReferenceDraw(
-	pipeline: uint32, view: uint32, sampler: uint32,
+	pipeline: PipelineId, view: uint32, sampler: uint32,
 	sizeX: float32, sizeY: float32, complement: float32,
 ): void {
 	if (referenceVertices == NO_BUFFER) {

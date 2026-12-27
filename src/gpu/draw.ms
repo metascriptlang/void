@@ -31,7 +31,7 @@ import {
 	DOOR_BINDING_VERTEX_BUFFER,
 	DOOR_BINDING_VIEW,
 } from "./doorWords.ms";
-import { BufferId } from "./handles";
+import { BufferId, PipelineId } from "./handles";
 
 export { DoorStorageBinding } from "./doorGpu/openPass";
 
@@ -107,7 +107,7 @@ export function appendBuffer(buffer: BufferId, data: Readonly<Span<float32>>): i
 
 export function destroyBuffer(buffer: BufferId): void { doorDestroyBuffer(buffer); }
 
-export function applyPipeline(pipeline: uint32): void { doorApplyPipeline(pipeline); }
+export function applyPipeline(pipeline: PipelineId): void { doorApplyPipeline(pipeline); }
 
 export function applyStencilReference(reference: uint8): void { doorApplyStencilReference(reference); }
 

@@ -307,10 +307,10 @@ when (voidDummy) {
 		doorSetup(null, null, 2, 5, 1);
 		const cache: PipelineCache = PipelineCache.empty();
 		const layout: int32 = doorLayout(VertexLayout.LitTextured);
-		const first: uint32 = pipelineFor(cache, tintedFamily.programs[0], layout, true,
+		const first = pipelineFor(cache, tintedFamily.programs[0], layout, true,
 			RenderState.defaults(), SWAPCHAIN_LAYOUT);
 		const built: int32 = livePipelines();
-		const again: uint32 = pipelineFor(cache, tintedFamily.programs[0], layout, true,
+		const again = pipelineFor(cache, tintedFamily.programs[0], layout, true,
 			RenderState.defaults(), SWAPCHAIN_LAYOUT);
 		assert first != 0 && again == first && livePipelines() == built;
 		closePipelines(cache);

@@ -65,7 +65,7 @@ function bindPlaced(
 	const block: SimParams[1] = [params];
 	const fields: FieldTable[1] = [placed.fields];
 	const view: DepthRows[1] = [placed.view];
-	applyComputePipeline(computePipelineFor(program) as uint32);
+	applyComputePipeline(computePipelineFor(program));
 	applyComputeResources(bound[0..BOUND_SLOTS], [], [], samplers[0..2]);
 	applyComputeUniformsOf(0, block[0..1]);
 	applyComputeUniformsOf(5, fields[0..1]);

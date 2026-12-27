@@ -20,9 +20,11 @@ import { SPRITE_MULTI_SLOTS } from "../shader2d";
 import { fail, samplerOf } from "./command";
 import { device } from "./deviceResources";
 import { RecordedFrame, ReplayPass, runScissor } from "./input";
-import { BufferId, ImageViewId, NO_VIEW, SamplerId } from "../../gpu/handles";
+import {
+	BufferId, ImageViewId, NO_PIPELINE, NO_VIEW, PipelineId, SamplerId,
+} from "../../gpu/handles";
 
-let lastPipeline: uint32 = 0;
+let lastPipeline: PipelineId = NO_PIPELINE;
 let paramsValid: boolean = false;
 let fxValid: boolean = false;
 let drawnView: ImageViewId = NO_VIEW;
@@ -133,7 +135,7 @@ export function applyRunBindings(
 	applyBindings();
 }
 
-export function pipelineChanged(pip: uint32): void {
+export function pipelineChanged(pip: PipelineId): void {
 	if (pip != lastPipeline) {
 		doorApplyPipeline(pip);
 		lastPipeline = pip;
@@ -197,7 +199,7 @@ export function keepDrawn(cmd: DrawCommand, view: ImageViewId): void {
 export function forgetScissor(): void { scissorApplied = false; }
 
 export function resetBound(): void {
-	lastPipeline = 0;
+	lastPipeline = NO_PIPELINE;
 	paramsValid = false;
 	fxValid = false;
 	shaderBlockValid = false;

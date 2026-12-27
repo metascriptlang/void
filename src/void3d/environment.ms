@@ -35,7 +35,9 @@ import {
 	environmentRadianceFs,
 	environmentResampleFs,
 } from "./environmentShader";
-import { BufferId, ImageViewId, NO_BUFFER, NO_SAMPLER, NO_VIEW, SamplerId } from "../gpu/handles";
+import {
+	BufferId, ImageViewId, NO_BUFFER, NO_SAMPLER, NO_VIEW, PipelineId, SamplerId,
+} from "../gpu/handles";
 
 shaderProgram(environmentPanorama, fullscreenVs, environmentPanoramaFs);
 shaderProgram(environmentResample, fullscreenVs, environmentResampleFs);
@@ -237,7 +239,7 @@ function bakeFace(
 	const colors: ColorAttachment[] = [target.asColor(face, level, LoadAction.DontCare, CLEAR)];
 	beginPass(colors, NO_DEPTH, "environment");
 	const id: int32 = programOf(program);
-	const pipeline: uint32 = pipelineFor(environment.pipelines, id, programLayout(id), false,
+	const pipeline: PipelineId = pipelineFor(environment.pipelines, id, programLayout(id), false,
 		screenState(), layoutOf(colors, NO_DEPTH));
 	applyPipeline(pipeline);
 	for (let i = 0; i < BINDING_LENGTH; i++) { environment.bindings[i] = 0; }
