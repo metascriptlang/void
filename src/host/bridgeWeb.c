@@ -334,7 +334,8 @@ static int32_t doorColorFormat(WGPUTextureFormat format) {
 }
 
 void voidWindowDoorSetup(void) {
-	doorSetup(voidWebDevice(), NULL, doorColorFormat(voidWebColorFormat()), DOOR_PIXEL_FORMAT_DEPTH, voidWebSampleCount());
+	doorSetup(voidWebDevice(), NULL, doorColorFormat(voidWebColorFormat()),
+		voidScreenDepth() ? DOOR_PIXEL_FORMAT_DEPTH : DOOR_PIXEL_FORMAT_NONE, voidWebSampleCount());
 	if (!doorValid()) voidFail("doorSetup on the browser window's WebGPU device failed");
 }
 
@@ -374,8 +375,10 @@ static void configure(WebSurface *s) {
 
 static void dropAttachments(WebSurface *s) {
 	if (s->msaaView) wgpuTextureViewRelease(s->msaaView);
+	if (s->msaa) wgpuTextureDestroy(s->msaa);
 	if (s->msaa) wgpuTextureRelease(s->msaa);
 	if (s->depthView) wgpuTextureViewRelease(s->depthView);
+	if (s->depth) wgpuTextureDestroy(s->depth);
 	if (s->depth) wgpuTextureRelease(s->depth);
 	s->msaaView = s->depthView = NULL;
 	s->msaa = s->depth = NULL;
@@ -465,7 +468,9 @@ static void dropSurface(WebSurface *s) {
 static WebSurface *s_glView = NULL;
 
 void voidWindowDoorSetup(void) {
-	doorSetup(NULL, NULL, DOOR_PIXEL_FORMAT_RGBA8, DOOR_PIXEL_FORMAT_DEPTH, voidWebSampleCount());
+	voidWebMakeContext(voidScreenDepth() != 0);
+	doorSetup(NULL, NULL, DOOR_PIXEL_FORMAT_RGBA8,
+		voidScreenDepth() ? DOOR_PIXEL_FORMAT_DEPTH : DOOR_PIXEL_FORMAT_NONE, voidWebSampleCount());
 	if (!doorValid()) voidFail("doorSetup on the browser window's WebGL2 context failed");
 }
 
@@ -638,7 +643,7 @@ void *voidSwapchainResolveView(void) {
 void *voidSwapchainDepthStencilView(void) {
 #if defined(VOID_WGPU)
 	if (voidDriverFor("beginPass") == VOID_DRIVER_VIEWS) return ((const WebSurface *)voidViewsCurrentSurface())->depthView;
-	return voidWebDepthStencilView();
+	return voidScreenDepth() ? voidWebDepthStencilView() : NULL;
 #else
 	return NULL;
 #endif

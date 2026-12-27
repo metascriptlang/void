@@ -280,6 +280,7 @@ second runtime per mount, which none of R3F, Three.js or Heaps does.
   is off as made because a screen pays for it in memory: at 1800x1080 a 32-bit depth is 7.8 MB.
   A Metal device of the Apple family holds it memoryless, so nothing outside the tile is stored.
   It is fixed before the device is made, since a screen pipeline is built for the pass's depth format.
+  A browser window that runs through `voidRun` follows it too, up to its `gfxSetup`.
 - `embedRegister` does not return on the web. Like `voidRun`, it ends in
   `emscripten_exit_with_live_runtime()`: a `main` that returns destroys the program's module
   globals before the first `voidStart`, and the first `init` that touches one fails.

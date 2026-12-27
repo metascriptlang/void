@@ -23,7 +23,7 @@ typedef struct {
 } VoidWebDesc;
 
 // Returns once the first animation frame is requested; init and every frame run from it, and
-// on WebGPU only after the device and surface exist.
+// on WebGPU only after the device and surface exist. On WebGL2 the door's setup makes the context.
 void voidWebRun(const VoidWebDesc *desc);
 // Answers whether what the first frame of a page waits for has arrived, such as the default font
 // (holdFirstFrame, host/gpu.wms).
@@ -39,7 +39,11 @@ WGPUTextureFormat voidWebColorFormat(void);
 // released after the frame callback; with one sample the resolve view is NULL.
 WGPUTextureView voidWebRenderView(void);
 WGPUTextureView voidWebResolveView(void);
+// Made on the first call after the window or its size, so an app that asks for no depth holds none.
 WGPUTextureView voidWebDepthStencilView(void);
+#else
+// Makes the canvas's context, which keeps the depth buffer it is made with, unless it has one.
+void voidWebMakeContext(bool depth);
 #endif
 
 #endif

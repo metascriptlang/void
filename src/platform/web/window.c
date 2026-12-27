@@ -133,21 +133,24 @@ static void createSwapchain(bool fromResize) {
 	conf.alphaMode = WGPUCompositeAlphaMode_Premultiplied;
 	conf.presentMode = WGPUPresentMode_Fifo;
 	wgpuSurfaceConfigure(s.wgpu.surface, &conf);
-	s.wgpu.depthView = createAttachment(&s.wgpu.depthTexture, WGPUTextureFormat_Depth32Float, (uint32_t)s.desc.sampleCount, "depth buffer");
 	if (s.desc.sampleCount > 1) {
 		s.wgpu.msaaView = createAttachment(&s.wgpu.msaaTexture, s.wgpu.format, (uint32_t)s.desc.sampleCount, "multisample target");
 	}
 }
 
+static void destroyAttachment(WGPUTexture *texture, WGPUTextureView *view) {
+	if (*view) wgpuTextureViewRelease(*view);
+	if (*texture) {
+		wgpuTextureDestroy(*texture);
+		wgpuTextureRelease(*texture);
+	}
+	*view = NULL;
+	*texture = NULL;
+}
+
 static void discardSwapchain(bool fromResize) {
-	if (s.wgpu.msaaView) wgpuTextureViewRelease(s.wgpu.msaaView);
-	if (s.wgpu.msaaTexture) wgpuTextureRelease(s.wgpu.msaaTexture);
-	if (s.wgpu.depthView) wgpuTextureViewRelease(s.wgpu.depthView);
-	if (s.wgpu.depthTexture) wgpuTextureRelease(s.wgpu.depthTexture);
-	s.wgpu.msaaView = NULL;
-	s.wgpu.msaaTexture = NULL;
-	s.wgpu.depthView = NULL;
-	s.wgpu.depthTexture = NULL;
+	destroyAttachment(&s.wgpu.msaaTexture, &s.wgpu.msaaView);
+	destroyAttachment(&s.wgpu.depthTexture, &s.wgpu.depthView);
 	if (!fromResize && s.wgpu.surface) {
 		wgpuSurfaceRelease(s.wgpu.surface);
 		s.wgpu.surface = NULL;
@@ -326,7 +329,12 @@ WGPUTextureView voidWebResolveView(void) {
 	return s.desc.sampleCount > 1 ? s.wgpu.swapchainView : NULL;
 }
 
-WGPUTextureView voidWebDepthStencilView(void) { return s.wgpu.depthView; }
+WGPUTextureView voidWebDepthStencilView(void) {
+	if (s.wgpu.depthView == NULL) {
+		s.wgpu.depthView = createAttachment(&s.wgpu.depthTexture, WGPUTextureFormat_Depth32Float, (uint32_t)s.desc.sampleCount, "depth buffer");
+	}
+	return s.wgpu.depthView;
+}
 
 #else
 
@@ -347,11 +355,12 @@ static bool webglContextChanged(int type, const void *reserved, void *userData) 
 	return true;
 }
 
-static void initGpu(void) {
+void voidWebMakeContext(bool depth) {
+	if (emscripten_webgl_get_current_context()) return;
 	EmscriptenWebGLContextAttributes attrs;
 	emscripten_webgl_init_context_attributes(&attrs);
 	attrs.alpha = true;
-	attrs.depth = true;
+	attrs.depth = depth;
 	attrs.stencil = false;
 	attrs.antialias = s.desc.sampleCount > 1;
 	attrs.premultipliedAlpha = true;
@@ -792,7 +801,8 @@ static void frameUnlessHeld(void) {
 	const bool first = !voidWindow.initCalled;
 	if (first && !voidWebFirstFrameReady()) return;
 #if defined(VOID_GLES3)
-	if (emscripten_is_webgl_context_lost(emscripten_webgl_get_current_context())) return;
+	const EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context = emscripten_webgl_get_current_context();
+	if (context && emscripten_is_webgl_context_lost(context)) return;
 #endif
 	voidWindowFrame();
 	if (first) voidWebFollowFocus();
@@ -846,7 +856,9 @@ void voidWebRun(const VoidWebDesc *desc) {
 	voidWindow.framebufferWidth = roundAtLeastOne((float)w * voidWindow.dpiScale);
 	voidWindow.framebufferHeight = roundAtLeastOne((float)h * voidWindow.dpiScale);
 	emscripten_set_canvas_element_size(CANVAS, voidWindow.framebufferWidth, voidWindow.framebufferHeight);
+#if defined(VOID_WGPU)
 	initGpu();
+#endif
 	voidWindow.valid = true;
 	setEventHandlers(true);
 	emscripten_request_animation_frame_loop(animationFrame, NULL);
