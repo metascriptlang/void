@@ -7,7 +7,7 @@ import { contextGeneration } from "../gpu/door";
 import { doorBackendName, doorDeviceName, doorValid } from "../gpu/doorGpu";
 import { FrameProfiler, OverlayMode } from "./profiler";
 import { frameStats } from "./frameMarks";
-import { AppEventType, NativeAppEvent } from "../platform/appEvent";
+import { AppEventType, NativeAppEvent, blankAppEvent } from "../platform/appEvent";
 import { setEventFilter } from "../host/appWindow";
 import { displayRate } from "../host/gpu";
 import {
@@ -159,6 +159,12 @@ let dragTouch: uint64 = 0;
 let grabX: float32 = 0.0;
 let grabY: float32 = 0.0;
 let listening: boolean = false;
+// Flutter's kTouchSlop, in logical pixels: a press that moves less is a tap, for what lies under the panel.
+const TAP_SLOP: float32 = 18.0;
+let press: NativeAppEvent = blankAppEvent(AppEventType.Invalid);
+let pressX: float32 = 0.0;
+let pressY: float32 = 0.0;
+let moved: boolean = false;
 
 function onPanel(x: float32, y: float32): boolean {
 	return overlayMode != OverlayMode.Hidden && panelWidth > 0
@@ -166,13 +172,19 @@ function onPanel(x: float32, y: float32): boolean {
 		&& y >= (panelTop as float32) && y < ((panelTop + panelHeight) as float32);
 }
 
-function grab(x: float32, y: float32): void {
+function grab(e: NativeAppEvent, x: float32, y: float32): void {
 	dragging = true;
+	press = e;
+	pressX = x;
+	pressY = y;
+	moved = false;
 	grabX = x - (panelLeft as float32);
 	grabY = y - (panelTop as float32);
 }
 
 function dragTo(x: float32, y: float32): void {
+	if (!moved && Math.hypot(x - pressX, y - pressY) <= TAP_SLOP * modelDpi) { return; }
+	moved = true;
 	placed = true;
 	placedLeft = (x - grabX) as int32;
 	placedTop = (y - grabY) as int32;
@@ -185,9 +197,17 @@ export function profilerOverlayResetPlacement(): void {
 	modelVersion = modelVersion + 1;
 }
 
-export function profilerOverlayPointer(e: NativeAppEvent): boolean {
+// The release goes on to the app after the press it was kept from, when they are a tap.
+function release(tell: (kept: NativeAppEvent) => void): boolean {
+	dragging = false;
+	if (moved) { return true; }
+	tell(press);
+	return false;
+}
+
+export function profilerOverlayPointer(e: NativeAppEvent, tell: (kept: NativeAppEvent) => void): boolean {
 	if (e.type == AppEventType.MouseDown && onPanel(e.mouseX, e.mouseY)) {
-		grab(e.mouseX, e.mouseY);
+		grab(e, e.mouseX, e.mouseY);
 		dragTouch = 0;
 		return true;
 	}
@@ -195,7 +215,7 @@ export function profilerOverlayPointer(e: NativeAppEvent): boolean {
 		for (let i: int32 = 0; i < e.touchCount; i++) {
 			const t = e.touches[i];
 			if (t.changed && onPanel(t.x, t.y)) {
-				grab(t.x, t.y);
+				grab(e, t.x, t.y);
 				dragTouch = t.identifier;
 				return true;
 			}
@@ -207,14 +227,12 @@ export function profilerOverlayPointer(e: NativeAppEvent): boolean {
 		dragTo(e.mouseX, e.mouseY);
 		return true;
 	}
-	if (e.type == AppEventType.MouseUp) {
-		dragging = false;
-		return true;
-	}
+	if (e.type == AppEventType.MouseUp) { return release(tell); }
 	if (e.type == AppEventType.TouchesMoved || e.type == AppEventType.TouchesEnded || e.type == AppEventType.TouchesCancelled) {
 		for (let i: int32 = 0; i < e.touchCount; i++) {
 			const t = e.touches[i];
 			if (t.identifier != dragTouch || !t.changed) { continue; }
+			if (e.type == AppEventType.TouchesEnded) { return release(tell); }
 			if (e.type == AppEventType.TouchesMoved) { dragTo(t.x, t.y); } else { dragging = false; }
 			return true;
 		}

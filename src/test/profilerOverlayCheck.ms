@@ -344,24 +344,50 @@ function recordedPanel(): [float32, float32, float32, float32] {
 	return panel;
 }
 
+let told: AppEventType[] = [];
+
+function sent(e: NativeAppEvent): boolean {
+	return profilerOverlayPointer(e, (kept: NativeAppEvent): void => { told.push(kept.type); });
+}
+
 test "a drag that starts on the panel moves it, is kept from the app, and stays inside the window" {
 	profilerOverlayFeed(fixtureProfiler(), FIXTURE_BACKEND);
 	profilerOverlaySetMode(OverlayMode.Full);
 	const [x, y, w, h] = recordedPanel();
-	assert !profilerOverlayPointer(pointer(AppEventType.MouseDown, 2.0, 270.0));
-	assert !profilerOverlayPointer(pointer(AppEventType.MouseMove, 2.0, 270.0));
-	assert profilerOverlayPointer(pointer(AppEventType.MouseDown, x + 2.0, y + 2.0));
-	assert profilerOverlayPointer(pointer(AppEventType.MouseMove, x - 98.0, y + 52.0));
-	assert profilerOverlayPointer(pointer(AppEventType.MouseUp, x - 98.0, y + 52.0));
-	assert !profilerOverlayPointer(pointer(AppEventType.MouseMove, x, y));
+	assert !sent(pointer(AppEventType.MouseDown, 2.0, 270.0));
+	assert !sent(pointer(AppEventType.MouseMove, 2.0, 270.0));
+	assert sent(pointer(AppEventType.MouseDown, x + 2.0, y + 2.0));
+	assert sent(pointer(AppEventType.MouseMove, x - 98.0, y + 52.0));
+	assert sent(pointer(AppEventType.MouseUp, x - 98.0, y + 52.0));
+	assert !sent(pointer(AppEventType.MouseMove, x, y));
 	const [movedX, movedY, _mw, _mh] = recordedPanel();
 	assert movedX == x - 100.0 && movedY == y + 50.0;
-	assert profilerOverlayPointer(touch(AppEventType.TouchesBegan, movedX + 1.0, movedY + 1.0));
-	assert profilerOverlayPointer(touch(AppEventType.TouchesMoved, 2000.0, 2000.0));
-	assert profilerOverlayPointer(touch(AppEventType.TouchesEnded, 2000.0, 2000.0));
+	assert sent(touch(AppEventType.TouchesBegan, movedX + 1.0, movedY + 1.0));
+	assert sent(touch(AppEventType.TouchesMoved, 2000.0, 2000.0));
+	assert sent(touch(AppEventType.TouchesEnded, 2000.0, 2000.0));
 	const [edgeX, edgeY, _ew, _eh] = recordedPanel();
 	assert edgeX + w == 384.0 && edgeY + h == 280.0;
 	profilerOverlayResetPlacement();
 	const [homeX, homeY, _hw, _hh] = recordedPanel();
 	assert homeX == x && homeY == y;
+}
+
+test "a tap on the panel reaches what lies under it, press before release" {
+	profilerOverlayFeed(fixtureProfiler(), FIXTURE_BACKEND);
+	profilerOverlaySetMode(OverlayMode.Full);
+	const [x, y, _w, _h] = recordedPanel();
+	told = [];
+	assert sent(touch(AppEventType.TouchesBegan, x + 9.0, y + 9.0));
+	assert sent(touch(AppEventType.TouchesMoved, x + 20.0, y + 9.0));
+	assert told.length == 0;
+	assert !sent(touch(AppEventType.TouchesEnded, x + 20.0, y + 9.0));
+	assert told.length == 1 && told[0] == AppEventType.TouchesBegan;
+	assert sent(pointer(AppEventType.MouseDown, x + 9.0, y + 9.0));
+	assert !sent(pointer(AppEventType.MouseUp, x + 9.0, y + 9.0));
+	assert told.length == 2 && told[1] == AppEventType.MouseDown;
+	assert sent(touch(AppEventType.TouchesBegan, x + 9.0, y + 9.0));
+	assert sent(touch(AppEventType.TouchesCancelled, x + 9.0, y + 9.0));
+	assert told.length == 2;
+	const [stillX, stillY, _sw, _sh] = recordedPanel();
+	assert stillX == x && stillY == y;
 }

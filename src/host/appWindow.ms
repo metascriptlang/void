@@ -50,9 +50,12 @@ export class AppWindowPlatform {
 	setImeRect(x: int32, y: int32, w: int32, h: int32): void { this.absent("setImeRect"); }
 }
 
-let eventFilter: ((e: NativeAppEvent) => boolean) | null = null;
+// Whether the filter keeps the event from the app; `tell` gives the app one it kept earlier.
+export type EventFilter = (e: NativeAppEvent, tell: (kept: NativeAppEvent) => void) => boolean;
 
-export function setEventFilter(filter: ((e: NativeAppEvent) => boolean) | null): void {
+let eventFilter: EventFilter | null = null;
+
+export function setEventFilter(filter: EventFilter | null): void {
 	eventFilter = filter;
 }
 
@@ -85,7 +88,11 @@ export class AppWindow {
 	deliver(e: NativeAppEvent): boolean {
 		this.consumed = false;
 		const filter = eventFilter;
-		if (filter !== null && filter(e)) { return true; }
+		if (filter !== null && filter(e, (kept: NativeAppEvent): void => { this.tell(kept); })) { return true; }
+		return this.tell(e);
+	}
+
+	tell(e: NativeAppEvent): boolean {
 		const handler = this.handler;
 		if (handler === null) { return false; }
 		this.event = e;
