@@ -161,6 +161,7 @@ import "./frustumCheck";
 import "./itemCullCheck";
 import "./cullingColliderCheck";
 import "./tonePhaseCheck";
+import "./occlusionKernelsCheck";
 import "./cameraHeapsCheck";
 import "./textureGenCheck";
 import "./debugShapesCheck";
