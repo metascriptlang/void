@@ -33,6 +33,7 @@ import {
 	WGPUTextureViewDimension,
 } from "./constants";
 import { FormatInfo, formatInfo, viewDimensionOf } from "./conv";
+import { destroyTextureAfterSubmit } from "./queue";
 import { stop, stopOnMember } from "./stop";
 import {
 	WgTextureImpl,
@@ -40,7 +41,6 @@ import {
 	wgCopyExternalImage,
 	wgCreateTexture,
 	wgCreateView,
-	wgReleaseTexture,
 	wgReleaseView,
 	wgTextureNative,
 	wgWriteTexture,
@@ -107,8 +107,7 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 }
 
 export function destroyTexture(texture: GPUTexture): void {
-	const index = textureRecords.slotIndex(texture.id);
-	wgReleaseTexture(textures[index].native);
+	destroyTextureAfterSubmit(textures[textureRecords.slotIndex(texture.id)].native);
 	vacate(textures, texture.id);
 }
 

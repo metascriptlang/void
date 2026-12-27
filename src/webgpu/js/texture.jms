@@ -32,6 +32,7 @@ import {
 	toJs,
 	typedElements,
 } from "./native";
+import { destroyAfterSubmit } from "./queue";
 import { stop, stopOnMember } from "./stop";
 
 struct TextureSlot {
@@ -91,7 +92,7 @@ export function createTexture(
 }
 
 export function destroyTexture(texture: GPUTexture): void {
-	textures[textureRecords.slotIndex(texture.id)].native.destroy();
+	destroyAfterSubmit(textures[textureRecords.slotIndex(texture.id)].native);
 	vacate(textures, texture.id);
 }
 

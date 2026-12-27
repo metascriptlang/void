@@ -8,8 +8,9 @@ import {
 } from "../types.ms";
 import { bufferRecords, put, querySetRecords, slotIndex, vacate } from "../pool.ms";
 import { buffers } from "./buffer";
+import { destroyQuerySetAfterSubmit } from "./queue";
 import { stop } from "./stop";
-import { WgQuerySetImpl, wgCreateQuerySet, wgReleaseQuerySet, wgResolveQuerySet } from "./wgpu.h";
+import { WgQuerySetImpl, wgCreateQuerySet, wgResolveQuerySet } from "./wgpu.h";
 
 export const NO_QUERY_SET = null as unknown as Ptr<WgQuerySetImpl>;
 
@@ -37,8 +38,7 @@ export function createQuerySet(id: uint32, descriptor: GPUQuerySetDescriptor): v
 }
 
 export function destroyQuerySet(querySet: GPUQuerySet): void {
-	const index = querySetRecords.slotIndex(querySet.id);
-	wgReleaseQuerySet(querySets[index].native);
+	destroyQuerySetAfterSubmit(querySets[querySetRecords.slotIndex(querySet.id)].native);
 	vacate(querySets, querySet.id);
 }
 

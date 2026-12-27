@@ -124,8 +124,10 @@ WgBuffer wgCreateBuffer(int64_t bytes, int32_t usage, const char *label) {
 	return (WgBuffer)wgpuDeviceCreateBuffer(device, &desc);
 }
 
-void wgReleaseBuffer(WgBuffer buffer) {
-	if (buffer) wgpuBufferRelease((WGPUBuffer)buffer);
+void wgDestroyBuffer(WgBuffer buffer) {
+	if (!buffer) return;
+	wgpuBufferDestroy((WGPUBuffer)buffer);
+	wgpuBufferRelease((WGPUBuffer)buffer);
 }
 
 void wgWriteBuffer(WgBuffer buffer, int64_t offset, const void *data, int64_t bytes) {
@@ -189,8 +191,10 @@ WgTexture wgCreateTexture(
 	return (WgTexture)wgpuDeviceCreateTexture(device, &desc);
 }
 
-void wgReleaseTexture(WgTexture texture) {
-	if (texture) wgpuTextureRelease((WGPUTexture)texture);
+void wgDestroyTexture(WgTexture texture) {
+	if (!texture) return;
+	wgpuTextureDestroy((WGPUTexture)texture);
+	wgpuTextureRelease((WGPUTexture)texture);
 }
 
 void wgWriteTexture(
@@ -939,8 +943,10 @@ WgQuerySet wgCreateQuerySet(int32_t timestamp, int32_t count, const char *label)
 	return (WgQuerySet)wgpuDeviceCreateQuerySet(device, &desc);
 }
 
-void wgReleaseQuerySet(WgQuerySet querySet) {
-	if (querySet) wgpuQuerySetRelease((WGPUQuerySet)querySet);
+void wgDestroyQuerySet(WgQuerySet querySet) {
+	if (!querySet) return;
+	wgpuQuerySetDestroy((WGPUQuerySet)querySet);
+	wgpuQuerySetRelease((WGPUQuerySet)querySet);
 }
 
 void wgResolveQuerySet(WgQuerySet querySet, int32_t first, int32_t count, WgBuffer destination, int64_t offset) {

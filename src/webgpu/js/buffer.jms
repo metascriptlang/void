@@ -10,6 +10,7 @@ import { bufferRecords, put, slotIndex, vacate } from "../pool.ms";
 import { device, queue } from "./device";
 import { elementKind } from "./elementKind";
 import { Js, NONE, jsNew, labelled, num, padded, setNumber, typedElements } from "./native";
+import { destroyAfterSubmit } from "./queue";
 import { stop } from "./stop";
 
 struct BufferSlot {
@@ -35,7 +36,7 @@ export function createBuffer(
 }
 
 export function destroyBuffer(buffer: GPUBuffer): void {
-	buffers[bufferRecords.slotIndex(buffer.id)].native.destroy();
+	destroyAfterSubmit(buffers[bufferRecords.slotIndex(buffer.id)].native);
 	vacate(buffers, buffer.id);
 }
 

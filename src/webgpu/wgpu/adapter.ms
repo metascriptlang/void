@@ -20,6 +20,7 @@ import { Limit, WGPUFeatureName, checkMirroredConstants } from "./constants";
 import { formatInfo } from "./conv";
 import { stop, stopOnMember } from "./stop";
 import { dropAskedPipelines } from "./pipeline";
+import { commandsLeft } from "./queue";
 import { wgAdapterIsFallback, wgHasFeature, wgLimit, wgSetup, wgShutdown } from "./wgpu.h";
 
 @passC("--use-port=emdawnwebgpu");
@@ -52,6 +53,7 @@ export function formatRenderable(format: GPUTextureFormat): boolean {
 export function shutdown(): void {
 	dropAskedPipelines();
 	wgShutdown();
+	commandsLeft();
 }
 
 let isFallbackAdapter = false;

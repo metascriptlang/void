@@ -1,0 +1,24 @@
+// A browser refuses a submit that names a destroyed object, so the JavaScript backend destroys one after
+// the submit of the commands recorded meanwhile.
+import { Js } from "../../src/webgpu/js/native";
+import { holdDevice } from "../../src/webgpu/js/device";
+import { createCommandEncoder, destroyAfterSubmit, finish, submit } from "../../src/webgpu/js/queue";
+
+extern function loggingDevice(log: string[]): Js
+	from "({ createCommandEncoder: () => ({ finish: () => 1 }), queue: { submit: () => #.push('submit') } })";
+extern function loggingObject(log: string[], name: string): Js from "({ destroy: () => #.push(#) })";
+
+test "an object destroyed while commands are recorded is destroyed after their submit" {
+	const log: string[] = [];
+	holdDevice(loggingDevice(log));
+	destroyAfterSubmit(loggingObject(log, "before"));
+	const encoder = createCommandEncoder();
+	destroyAfterSubmit(loggingObject(log, "recorded"));
+	const commands = finish(encoder);
+	destroyAfterSubmit(loggingObject(log, "finished"));
+	assert log.join(" ") == "before", log.join(" ");
+	submit(commands);
+	assert log.join(" ") == "before submit recorded finished", log.join(" ");
+	destroyAfterSubmit(loggingObject(log, "after"));
+	assert log.join(" ") == "before submit recorded finished after";
+}

@@ -3,9 +3,10 @@ import {
 } from "../types.ms";
 import { hasFlag } from "../types/flags.ms";
 import { bufferRecords, put, slotIndex, vacate } from "../pool.ms";
+import { destroyBufferAfterSubmit } from "./queue";
 import { stop } from "./stop";
 import {
-	WgBufferImpl, wgBufferMapState, wgCreateBuffer, wgMapBuffer, wgReadMapped, wgReleaseBuffer,
+	WgBufferImpl, wgBufferMapState, wgCreateBuffer, wgMapBuffer, wgReadMapped,
 	wgUnmapBuffer, wgWriteBuffer,
 } from "./wgpu.h";
 
@@ -29,8 +30,7 @@ export function createBuffer(id: uint32, descriptor: GPUBufferDescriptor): void 
 }
 
 export function destroyBuffer(buffer: GPUBuffer): void {
-	const index = bufferRecords.slotIndex(buffer.id);
-	wgReleaseBuffer(buffers[index].native);
+	destroyBufferAfterSubmit(buffers[bufferRecords.slotIndex(buffer.id)].native);
 	vacate(buffers, buffer.id);
 }
 

@@ -3,7 +3,7 @@ import { bufferRecords, put, querySetRecords, slotIndex, vacate } from "../pool.
 import { buffers } from "./buffer";
 import { device } from "./device";
 import { Js, NONE, jsNew, labelled, num, setNumber, setObject, setText } from "./native";
-import { encoder } from "./queue";
+import { destroyAfterSubmit, encoder } from "./queue";
 
 struct QuerySetSlot {
 	native: Js;
@@ -45,7 +45,7 @@ export function createQuerySet(
 }
 
 export function destroyQuerySet(querySet: GPUQuerySet): void {
-	querySets[querySetRecords.slotIndex(querySet.id)].native.destroy();
+	destroyAfterSubmit(querySets[querySetRecords.slotIndex(querySet.id)].native);
 	vacate(querySets, querySet.id);
 }
 

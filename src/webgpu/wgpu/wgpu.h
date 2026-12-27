@@ -20,7 +20,7 @@ WgView wgViewFrom(void *native);
 void *wgTextureNative(WgTexture texture);
 
 WgBuffer wgCreateBuffer(int64_t bytes, int32_t usage, const char *label);
-void wgReleaseBuffer(WgBuffer buffer);
+void wgDestroyBuffer(WgBuffer buffer);
 void wgWriteBuffer(WgBuffer buffer, int64_t offset, const void *data, int64_t bytes);
 void wgMapBuffer(WgBuffer buffer, int64_t offset, int64_t bytes);
 int32_t wgBufferMapState(WgBuffer buffer);
@@ -37,7 +37,7 @@ WgTexture wgCreateTexture(
 	int32_t usage,
 	int32_t sampleCount,
 	const char *label);
-void wgReleaseTexture(WgTexture texture);
+void wgDestroyTexture(WgTexture texture);
 void wgCopyExternalImage(int32_t image, WgTexture texture, int32_t mipLevel, int32_t x, int32_t y, int32_t z, int32_t width, int32_t height);
 void wgWriteTexture(
 	WgTexture texture,
@@ -208,7 +208,7 @@ void wgDispatch(int32_t x, int32_t y, int32_t z);
 void wgDispatchIndirect(WgBuffer buffer, int64_t offset);
 
 WgQuerySet wgCreateQuerySet(int32_t timestamp, int32_t count, const char *label);
-void wgReleaseQuerySet(WgQuerySet querySet);
+void wgDestroyQuerySet(WgQuerySet querySet);
 void wgResolveQuerySet(WgQuerySet querySet, int32_t first, int32_t count, WgBuffer destination, int64_t offset);
 void wgBeginOcclusionQuery(int32_t index);
 void wgEndOcclusionQuery(void);

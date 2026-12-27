@@ -7,10 +7,22 @@ extern function commandList(commands: Js): Js from "[#]";
 
 export let encoder: Js = NONE;
 let commands: Js = NONE;
+let waiting: Js[] = [];
+
+// As wgpu/queue.ms: a submit that names a destroyed object is refused, so `object` waits for it.
+export function destroyAfterSubmit(object: Js): void {
+	if (isNone(encoder) && isNone(commands)) { object.destroy(); } else { waiting.push(object); }
+}
+
+function commandsLeft(): void {
+	for (const object of waiting) { object.destroy(); }
+	waiting.length = 0;
+}
 
 export function dropCommands(): void {
 	encoder = NONE;
 	commands = NONE;
+	commandsLeft();
 }
 
 export function createCommandEncoder(): GPUCommandEncoder {
@@ -30,4 +42,5 @@ export function finish(commandEncoder: GPUCommandEncoder): GPUCommandBuffer {
 export function submit(submitted: GPUCommandBuffer): void {
 	queue.submit(commandList(commands));
 	commands = NONE;
+	commandsLeft();
 }
