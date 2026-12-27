@@ -1,22 +1,24 @@
 import { dx12BarrierFlush, dx12BarrierTransition } from "./d3d12.h";
 import { stop } from "../types.ms";
 
-export const STATE_COMMON: uint32 = 0;
-export const STATE_PRESENT: uint32 = 0;
-export const STATE_VERTEX_AND_CONSTANT_BUFFER: uint32 = 0x1;
-export const STATE_INDEX_BUFFER: uint32 = 0x2;
-export const STATE_RENDER_TARGET: uint32 = 0x4;
-export const STATE_UNORDERED_ACCESS: uint32 = 0x8;
-export const STATE_DEPTH_WRITE: uint32 = 0x10;
-export const STATE_INDIRECT_ARGUMENT: uint32 = 0x200;
-export const STATE_COPY_DEST: uint32 = 0x400;
-export const STATE_COPY_SOURCE: uint32 = 0x800;
-export const STATE_GENERIC_READ: uint32 = 0xac3;
-export const STATE_RESOLVE_DEST: uint32 = 0x1000;
-export const STATE_RESOLVE_SOURCE: uint32 = 0x2000;
-const STATE_ALL_SHADER_RESOURCE: uint32 = 0xc0;
+@include("d3d12.h");
+export extern const STATE_COMMON: uint32 from "D3D12_RESOURCE_STATE_COMMON";
+export extern const STATE_PRESENT: uint32 from "D3D12_RESOURCE_STATE_PRESENT";
+export extern const STATE_VERTEX_AND_CONSTANT_BUFFER: uint32
+	from "D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER";
+export extern const STATE_INDEX_BUFFER: uint32 from "D3D12_RESOURCE_STATE_INDEX_BUFFER";
+export extern const STATE_RENDER_TARGET: uint32 from "D3D12_RESOURCE_STATE_RENDER_TARGET";
+export extern const STATE_UNORDERED_ACCESS: uint32 from "D3D12_RESOURCE_STATE_UNORDERED_ACCESS";
+export extern const STATE_DEPTH_WRITE: uint32 from "D3D12_RESOURCE_STATE_DEPTH_WRITE";
+export extern const STATE_INDIRECT_ARGUMENT: uint32 from "D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT";
+export extern const STATE_COPY_DEST: uint32 from "D3D12_RESOURCE_STATE_COPY_DEST";
+export extern const STATE_COPY_SOURCE: uint32 from "D3D12_RESOURCE_STATE_COPY_SOURCE";
+export extern const STATE_GENERIC_READ: uint32 from "D3D12_RESOURCE_STATE_GENERIC_READ";
+export extern const STATE_RESOLVE_DEST: uint32 from "D3D12_RESOURCE_STATE_RESOLVE_DEST";
+export extern const STATE_RESOLVE_SOURCE: uint32 from "D3D12_RESOURCE_STATE_RESOLVE_SOURCE";
+extern const STATE_ALL_SHADER_RESOURCE: uint32 from "D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE";
 const TEXTURE_PROMOTABLE_READS: uint32 = STATE_COPY_SOURCE | STATE_ALL_SHADER_RESOURCE;
-const ALL_SUBRESOURCES: uint32 = 0xffffffff;
+extern const ALL_SUBRESOURCES: uint32 from "D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES";
 const DX12_OK: int32 = 0;
 
 export enum Tracking {

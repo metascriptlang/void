@@ -12,15 +12,16 @@ import { put, vacate } from "../../pool.ms";
 import { grownCopy, handleAt } from "./heap.ms";
 import { Descriptors, SamplerKey } from "./state.ms";
 
-const MAX_SAMPLER_COUNT: int32 = 2048;
-const FILTER_MIP_LINEAR: int32 = 0x01;
-const FILTER_MAG_LINEAR: int32 = 0x04;
-const FILTER_MIN_LINEAR: int32 = 0x10;
-const FILTER_COMPARISON: int32 = 0x80;
-const FILTER_ANISOTROPIC: int32 = 0x55;
-const ADDRESS_WRAP: int32 = 1;
-const ADDRESS_MIRROR: int32 = 2;
-const ADDRESS_CLAMP: int32 = 3;
+@include("d3d12.h");
+extern const MAX_SAMPLER_COUNT: int32 from "D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE";
+extern const FILTER_MIP_LINEAR: int32 from "D3D12_FILTER_MIN_MAG_POINT_MIP_LINEAR";
+extern const FILTER_MAG_LINEAR: int32 from "D3D12_FILTER_MIN_POINT_MAG_LINEAR_MIP_POINT";
+extern const FILTER_MIN_LINEAR: int32 from "D3D12_FILTER_MIN_LINEAR_MAG_MIP_POINT";
+extern const FILTER_COMPARISON: int32 from "D3D12_FILTER_COMPARISON_MIN_MAG_MIP_POINT";
+extern const FILTER_ANISOTROPIC: int32 from "D3D12_FILTER_ANISOTROPIC";
+extern const ADDRESS_WRAP: int32 from "D3D12_TEXTURE_ADDRESS_MODE_WRAP";
+extern const ADDRESS_MIRROR: int32 from "D3D12_TEXTURE_ADDRESS_MODE_MIRROR";
+extern const ADDRESS_CLAMP: int32 from "D3D12_TEXTURE_ADDRESS_MODE_CLAMP";
 
 function addressMode(mode: GPUAddressMode): int32 {
 	return match (mode) {

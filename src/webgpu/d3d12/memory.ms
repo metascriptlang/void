@@ -3,8 +3,10 @@ import { FrameRing, NativeError, checked, recording, retire, stop } from "./fram
 import { NO_NODE, OffsetAllocator, offsetAllocate, offsetFree, sized } from "../vulkan/memory.ms";
 
 export const HEAP_BYTES: uint64 = 4 * 1024 * 1024;
-const ALLOW_ONLY_BUFFERS: uint32 = 0xc0;
-const ALLOW_ONLY_NON_RT_DS_TEXTURES: uint32 = 0x44;
+@include("d3d12.h");
+extern const ALLOW_ONLY_BUFFERS: uint32 from "D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS";
+extern const ALLOW_ONLY_NON_RT_DS_TEXTURES: uint32
+	from "D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES";
 const PLACEMENT_ALIGNMENT: uint64 = 64 * 1024;
 const HEAP_RANGES: uint32 = 2 * ((HEAP_BYTES / PLACEMENT_ALIGNMENT) as uint32);
 const NOT_PLACED: int32 = -1;

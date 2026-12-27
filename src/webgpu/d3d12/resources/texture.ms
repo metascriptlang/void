@@ -15,10 +15,15 @@ import { TextureRecord, put, slotOf, textureRecords, vacate } from "../../pool.m
 import { NO_TARGET, Resources, TextureNative } from "./state.ms";
 import { upload } from "./upload.ms";
 
-export const TEXTURE_DATA_PLACEMENT_ALIGNMENT: uint64 = 512;
-const RESOURCE_FLAG_ALLOW_RENDER_TARGET: uint32 = 0x1;
-const RESOURCE_FLAG_ALLOW_DEPTH_STENCIL: uint32 = 0x2;
-const RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS: uint32 = 0x4;
+@include("d3d12.h");
+export extern const TEXTURE_DATA_PLACEMENT_ALIGNMENT: uint64
+	from "D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT";
+extern const RESOURCE_FLAG_ALLOW_RENDER_TARGET: uint32
+	from "D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET";
+extern const RESOURCE_FLAG_ALLOW_DEPTH_STENCIL: uint32
+	from "D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL";
+extern const RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS: uint32
+	from "D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS";
 
 struct PlacedTexture {
 	texture: TextureNative;

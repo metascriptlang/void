@@ -17,9 +17,11 @@ import { handleAt } from "./heap.ms";
 import { ShaderLayout, TableSlot } from "./rootSignature.ms";
 import { Descriptors, GroupNative, NO_DESCRIPTOR, allocateView, retireView } from "./state.ms";
 
-const STATE_CONSTANT_BUFFER: uint32 = 0x1;
-const STATE_NON_PIXEL_SHADER_RESOURCE: uint32 = 0x40;
-const STATE_PIXEL_SHADER_RESOURCE: uint32 = 0x80;
+@include("d3d12.h");
+extern const STATE_CONSTANT_BUFFER: uint32 from "D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER";
+extern const STATE_NON_PIXEL_SHADER_RESOURCE: uint32
+	from "D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE";
+extern const STATE_PIXEL_SHADER_RESOURCE: uint32 from "D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE";
 
 export struct TableEntries {
 	entries: Vec<int32>;

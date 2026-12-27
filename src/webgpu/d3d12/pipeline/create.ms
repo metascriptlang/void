@@ -73,19 +73,20 @@ function vertexFormat(format: GPUVertexFormat): int32 {
 	};
 }
 
-const BLEND_ZERO = 1;
-const BLEND_ONE = 2;
-const BLEND_SRC_COLOR = 3;
-const BLEND_INV_SRC_COLOR = 4;
-const BLEND_SRC_ALPHA = 5;
-const BLEND_INV_SRC_ALPHA = 6;
-const BLEND_DEST_ALPHA = 7;
-const BLEND_INV_DEST_ALPHA = 8;
-const BLEND_DEST_COLOR = 9;
-const BLEND_INV_DEST_COLOR = 10;
-const BLEND_SRC_ALPHA_SAT = 11;
-const BLEND_BLEND_FACTOR = 14;
-const BLEND_INV_BLEND_FACTOR = 15;
+@include("d3d12.h");
+extern const BLEND_ZERO: int32 from "D3D12_BLEND_ZERO";
+extern const BLEND_ONE: int32 from "D3D12_BLEND_ONE";
+extern const BLEND_SRC_COLOR: int32 from "D3D12_BLEND_SRC_COLOR";
+extern const BLEND_INV_SRC_COLOR: int32 from "D3D12_BLEND_INV_SRC_COLOR";
+extern const BLEND_SRC_ALPHA: int32 from "D3D12_BLEND_SRC_ALPHA";
+extern const BLEND_INV_SRC_ALPHA: int32 from "D3D12_BLEND_INV_SRC_ALPHA";
+extern const BLEND_DEST_ALPHA: int32 from "D3D12_BLEND_DEST_ALPHA";
+extern const BLEND_INV_DEST_ALPHA: int32 from "D3D12_BLEND_INV_DEST_ALPHA";
+extern const BLEND_DEST_COLOR: int32 from "D3D12_BLEND_DEST_COLOR";
+extern const BLEND_INV_DEST_COLOR: int32 from "D3D12_BLEND_INV_DEST_COLOR";
+extern const BLEND_SRC_ALPHA_SAT: int32 from "D3D12_BLEND_SRC_ALPHA_SAT";
+extern const BLEND_BLEND_FACTOR: int32 from "D3D12_BLEND_BLEND_FACTOR";
+extern const BLEND_INV_BLEND_FACTOR: int32 from "D3D12_BLEND_INV_BLEND_FACTOR";
 
 function colorFactor(factor: GPUBlendFactor): int32 {
 	return match (factor) {
@@ -116,53 +117,75 @@ function alphaFactor(factor: GPUBlendFactor): int32 {
 	};
 }
 
+extern const D3D12_BLEND_OP_ADD: int32;
+extern const D3D12_BLEND_OP_SUBTRACT: int32;
+extern const D3D12_BLEND_OP_REV_SUBTRACT: int32;
+extern const D3D12_BLEND_OP_MIN: int32;
+extern const D3D12_BLEND_OP_MAX: int32;
+extern const D3D12_STENCIL_OP_KEEP: int32;
+extern const D3D12_STENCIL_OP_ZERO: int32;
+extern const D3D12_STENCIL_OP_REPLACE: int32;
+extern const D3D12_STENCIL_OP_INVERT: int32;
+extern const D3D12_STENCIL_OP_INCR_SAT: int32;
+extern const D3D12_STENCIL_OP_DECR_SAT: int32;
+extern const D3D12_STENCIL_OP_INCR: int32;
+extern const D3D12_STENCIL_OP_DECR: int32;
+extern const D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT: int32;
+extern const D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE: int32;
+extern const D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE: int32;
+extern const D3D_PRIMITIVE_TOPOLOGY_POINTLIST: int32;
+extern const D3D_PRIMITIVE_TOPOLOGY_LINELIST: int32;
+extern const D3D_PRIMITIVE_TOPOLOGY_LINESTRIP: int32;
+extern const D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST: int32;
+extern const D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP: int32;
+
 function blendOperation(operation: GPUBlendOperation): int32 {
 	return match (operation) {
-		"add" => 1,
-		"subtract" => 2,
-		"reverse-subtract" => 3,
-		"min" => 4,
-		"max" => 5,
+		"add" => D3D12_BLEND_OP_ADD,
+		"subtract" => D3D12_BLEND_OP_SUBTRACT,
+		"reverse-subtract" => D3D12_BLEND_OP_REV_SUBTRACT,
+		"min" => D3D12_BLEND_OP_MIN,
+		"max" => D3D12_BLEND_OP_MAX,
 	};
 }
 
 function stencilOperation(operation: GPUStencilOperation): int32 {
 	return match (operation) {
-		"keep" => 1,
-		"zero" => 2,
-		"replace" => 3,
-		"invert" => 6,
-		"increment-clamp" => 4,
-		"decrement-clamp" => 5,
-		"increment-wrap" => 7,
-		"decrement-wrap" => 8,
+		"keep" => D3D12_STENCIL_OP_KEEP,
+		"zero" => D3D12_STENCIL_OP_ZERO,
+		"replace" => D3D12_STENCIL_OP_REPLACE,
+		"invert" => D3D12_STENCIL_OP_INVERT,
+		"increment-clamp" => D3D12_STENCIL_OP_INCR_SAT,
+		"decrement-clamp" => D3D12_STENCIL_OP_DECR_SAT,
+		"increment-wrap" => D3D12_STENCIL_OP_INCR,
+		"decrement-wrap" => D3D12_STENCIL_OP_DECR,
 	};
 }
 
 function topologyType(topology: GPUPrimitiveTopology): int32 {
 	return match (topology) {
-		"point-list" => 1,
-		"line-list" | "line-strip" => 2,
-		"triangle-list" | "triangle-strip" => 3,
+		"point-list" => D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT,
+		"line-list" | "line-strip" => D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE,
+		"triangle-list" | "triangle-strip" => D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
 	};
 }
 
 function primitiveTopology(topology: GPUPrimitiveTopology): int32 {
 	return match (topology) {
-		"point-list" => 1,
-		"line-list" => 2,
-		"line-strip" => 3,
-		"triangle-list" => 4,
-		"triangle-strip" => 5,
+		"point-list" => D3D_PRIMITIVE_TOPOLOGY_POINTLIST,
+		"line-list" => D3D_PRIMITIVE_TOPOLOGY_LINELIST,
+		"line-strip" => D3D_PRIMITIVE_TOPOLOGY_LINESTRIP,
+		"triangle-list" => D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+		"triangle-strip" => D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
 	};
 }
 
-const CULL_NONE = 1;
-const CULL_FRONT = 2;
-const CULL_BACK = 3;
-const STRIP_CUT_DISABLED = 0;
-const STRIP_CUT_16 = 1;
-const STRIP_CUT_32 = 2;
+extern const CULL_NONE: int32 from "D3D12_CULL_MODE_NONE";
+extern const CULL_FRONT: int32 from "D3D12_CULL_MODE_FRONT";
+extern const CULL_BACK: int32 from "D3D12_CULL_MODE_BACK";
+extern const STRIP_CUT_DISABLED: int32 from "D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED";
+extern const STRIP_CUT_16: int32 from "D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFF";
+extern const STRIP_CUT_32: int32 from "D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFFFFFF";
 
 const INPUT_ELEMENT_WORDS: int32 = 5;
 const TARGET_WORDS: int32 = 10;

@@ -33,7 +33,9 @@ import { bufferRecords, put, slotOf, vacate } from "../../pool.ms";
 import { NO_TRACKING, Resources, frameBase } from "./state.ms";
 import { UPLOAD_ALIGNMENT, upload } from "./upload.ms";
 
-const CONSTANT_BUFFER_ALIGNMENT: uint64 = 256;
+@include("d3d12.h");
+extern const CONSTANT_BUFFER_ALIGNMENT: uint64
+	from "D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT";
 
 function heapOf(usage: int32): HeapType {
 	if (has(usage, GPUBufferUsage.MAP_READ as int32)) { return HeapType.Readback; }

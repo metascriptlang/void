@@ -28,7 +28,8 @@ import {
 } from "./device.ms";
 import { idleSerial } from "./diagnostics.ms";
 
-const DXGI_ERROR_DEVICE_REMOVED: int32 = 0x887A0005 as int32;
+@include("dxgi.h");
+extern const DXGI_ERROR_DEVICE_REMOVED: int32;
 
 export struct NativeSwapchain {
 	width: int32;

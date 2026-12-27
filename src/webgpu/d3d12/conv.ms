@@ -1,17 +1,24 @@
 import * as dxgi from "./dxgiFormat.ms";
 import { GPUCompareFunction, GPUTextureFormat, textureFormatFacts } from "../types.ms";
 
-export const COMPARISON_NEVER: int32 = 1;
-export const COMPARISON_ALWAYS: int32 = 8;
+@include("d3d12.h");
+export extern const COMPARISON_NEVER: int32 from "D3D12_COMPARISON_FUNC_NEVER";
+export extern const COMPARISON_ALWAYS: int32 from "D3D12_COMPARISON_FUNC_ALWAYS";
+extern const D3D12_COMPARISON_FUNC_LESS: int32;
+extern const D3D12_COMPARISON_FUNC_EQUAL: int32;
+extern const D3D12_COMPARISON_FUNC_LESS_EQUAL: int32;
+extern const D3D12_COMPARISON_FUNC_GREATER: int32;
+extern const D3D12_COMPARISON_FUNC_NOT_EQUAL: int32;
+extern const D3D12_COMPARISON_FUNC_GREATER_EQUAL: int32;
 export function compareFunction(compare: GPUCompareFunction): int32 {
 	return match (compare) {
 		"never" => COMPARISON_NEVER,
-		"less" => 2,
-		"equal" => 3,
-		"less-equal" => 4,
-		"greater" => 5,
-		"not-equal" => 6,
-		"greater-equal" => 7,
+		"less" => D3D12_COMPARISON_FUNC_LESS,
+		"equal" => D3D12_COMPARISON_FUNC_EQUAL,
+		"less-equal" => D3D12_COMPARISON_FUNC_LESS_EQUAL,
+		"greater" => D3D12_COMPARISON_FUNC_GREATER,
+		"not-equal" => D3D12_COMPARISON_FUNC_NOT_EQUAL,
+		"greater-equal" => D3D12_COMPARISON_FUNC_GREATER_EQUAL,
 		"always" => COMPARISON_ALWAYS,
 	};
 }

@@ -35,7 +35,8 @@ import {
 } from "./texture.ms";
 import { upload } from "./upload.ms";
 
-const TEXTURE_DATA_PITCH_ALIGNMENT: uint64 = 256;
+@include("d3d12.h");
+extern const TEXTURE_DATA_PITCH_ALIGNMENT: uint64 from "D3D12_TEXTURE_DATA_PITCH_ALIGNMENT";
 
 function rangeOf(
 	this texture: TextureRecord,

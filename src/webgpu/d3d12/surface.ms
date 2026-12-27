@@ -13,10 +13,12 @@ import { StateTracker, trackTexture, untrack } from "./tracker.ms";
 export const PRESENT_MODE_VSYNC: int32 = 0;
 export const PRESENT_MODE_IMMEDIATE: int32 = 1;
 
-const SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE: uint32 = 0x40;
-const SWAP_CHAIN_FLAG_ALLOW_TEARING: uint32 = 0x800;
-const PRESENT_ALLOW_TEARING: uint32 = 0x200;
-const PRESENT_DO_NOT_WAIT: uint32 = 0x8;
+@include("dxgi1_5.h");
+extern const SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE: uint32
+	from "DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT";
+extern const SWAP_CHAIN_FLAG_ALLOW_TEARING: uint32 from "DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING";
+extern const PRESENT_ALLOW_TEARING: uint32 from "DXGI_PRESENT_ALLOW_TEARING";
+extern const PRESENT_DO_NOT_WAIT: uint32 from "DXGI_PRESENT_DO_NOT_WAIT";
 
 export struct PresentPlan {
 	bufferCount: uint32;

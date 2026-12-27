@@ -22,8 +22,9 @@ import { drawIndexedSignature } from "./indirect.ms";
 import { pass } from "./passState.ms";
 import { pipelines } from "./pipeline.ms";
 
-const DXGI_R16_UINT: int32 = 57;
-const DXGI_R32_UINT: int32 = 42;
+@include("dxgiformat.h");
+extern const DXGI_FORMAT_R16_UINT: int32;
+extern const DXGI_FORMAT_R32_UINT: int32;
 
 export function draw(
 	vertexCount: int32,
@@ -113,7 +114,7 @@ function applyIndexBuffer(): void {
 
 function indexFormat(format: GPUIndexFormat): int32 {
 	return match (format) {
-		"uint16" => DXGI_R16_UINT,
-		"uint32" => DXGI_R32_UINT,
+		"uint16" => DXGI_FORMAT_R16_UINT,
+		"uint32" => DXGI_FORMAT_R32_UINT,
 	};
 }
