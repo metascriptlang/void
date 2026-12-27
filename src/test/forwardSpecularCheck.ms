@@ -118,21 +118,30 @@ test "a directional light adds Heaps' specular to its diffuse before the surface
 	assert !near(coreShaded({ forwardSpecular: true }, b), coreShaded({}, b));
 }
 
+// A plain light fades to its range; a glTF one, kept as a negative range, falls with the square of
+// the distance and ends at it.
+function windowAt(distance: float32, range: float32): float32 {
+	if (range > 0.0) { return (1.0 - distance / range) * (1.0 - distance / range); }
+	const kept = 1.0 - Math.pow(distance / range, 4.0) as float32;
+	return kept * kept / (distance * distance);
+}
+
 test "a point light's specular takes its colour, power and the window its diffuse takes" {
 	const at = vec4f(0.5, 1.5, 0.5, 0.75);
-	const tint = vec4f(0.6, 0.8, 1.0, 4.0);
-	const records: Vec<LightRecord> = [pointRecord(at, tint)];
 	const camera = vec3f(0.5, 2.5, 0.5);
-	const b = bindings(0.0, camera, records);
 	const toLight = at.xyz - POSITION;
 	const distance = Math.sqrt(dot3(toLight, toLight)) as float32;
-	const window = (1.0 - distance / tint.w) * (1.0 - distance / tint.w);
-	const diffuse = srgbToLinear(tint.rgb) * (window * max(dot3(NORMAL, normalize(toLight)), 0.0) * at.w);
-	const shine = srgbToLinear(tint.rgb) * heapsSpecular(normalize(toLight), camera) * (window * at.w);
 	const ambient = srgbToLinear(AMBIENT.rgb);
-	assert near(coreShaded({ forwardSpecular: true }, b), lit(ambient + diffuse + shine));
-	assert near(coreShaded({}, b), lit(ambient + diffuse));
-	assert near(toonShaded({ forwardSpecular: true }, b), lit(ambient + diffuse + shine));
+	for (const range of [4.0, -4.0] as float32[]) {
+		const tint = vec4f(0.6, 0.8, 1.0, range);
+		const b = bindings(0.0, camera, [pointRecord(at, tint)]);
+		const reaching = srgbToLinear(tint.rgb) * (windowAt(distance, range) * at.w);
+		const diffuse = reaching * max(dot3(NORMAL, normalize(toLight)), 0.0);
+		const shine = reaching * heapsSpecular(normalize(toLight), camera);
+		assert near(coreShaded({ forwardSpecular: true }, b), lit(ambient + diffuse + shine)), String(range);
+		assert near(coreShaded({}, b), lit(ambient + diffuse)), String(range);
+		assert near(toonShaded({ forwardSpecular: true }, b), lit(ambient + diffuse + shine)), String(range);
+	}
 }
 
 const LIT_VS = glslIr(litVs);

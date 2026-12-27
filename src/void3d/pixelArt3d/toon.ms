@@ -2,8 +2,6 @@ import {
 	Vec2f,
 	Vec3f,
 	Vec4f,
-	abs,
-	clamp,
 	dot,
 	floor,
 	length,
@@ -20,6 +18,7 @@ import {
 	dirShadowAt,
 	fillLight,
 	forwardSpecularAt,
+	lightWindow,
 	linearToSrgb,
 	litClusterOf,
 	litLightOf,
@@ -43,9 +42,8 @@ export function toonPointLightAt(
 ): Vec3f {
 	const toLight = at.xyz - position;
 	const distance = length(toLight);
-	const falloff = clamp(1.0 - distance / abs(tint.a), 0.0, 1.0);
 	const facing = mix(1.0, max(dot(normal, toLight / max(distance, 0.0001)), 0.0), normalWeight);
-	const energy = falloff * falloff * facing * at.w;
+	const energy = lightWindow(distance, tint.a) * facing * at.w;
 	let level = energy;
 	if (levels > 0.0) {
 		level = floor(energy * levels + 0.35) / levels;
