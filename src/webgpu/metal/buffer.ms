@@ -11,6 +11,7 @@ import { has } from "./conv";
 import { device, sharedStorage } from "./device";
 import { DispatchTurns } from "./dispatchTurns";
 import { FRAMES_IN_FLIGHT, beginFrame, commandBuffer, openUploads, uploads } from "./frame";
+import { stage } from "./staging";
 import { stop } from "./stop";
 import {
 	MtlBufferImpl,
@@ -21,7 +22,6 @@ import {
 	mtlFramesDone,
 	mtlNewBuffer,
 	mtlNewMappableBuffer,
-	mtlNewStagingBuffer,
 	mtlReleaseBuffer,
 	mtlSetLabel,
 	mtlWaitFrame,
@@ -147,14 +147,14 @@ function blitWrite<T>(
 	data: Readonly<Span<T>>,
 	bytes: int64,
 ): void {
-	const staging = mtlNewStagingBuffer(device, data[0], 0, bytes);
-	if (staging == null) {
+	const staged = stage(data, 0, bytes);
+	if (staged === null) {
 		stop(
-			`newBufferWithBytes failed for the write to GPUBuffer ${bufferRecords.slots[index].id}`,
+			`newBufferWithLength failed for the write to GPUBuffer ${bufferRecords.slots[index].id}`,
 		);
 	}
-	mtlBlitBufferToBuffer(commands, staging, 0, liveBuffer(index), offset, bytes);
-	mtlReleaseBuffer(staging);
+	const target = liveBuffer(index);
+	mtlBlitBufferToBuffer(commands, staged.native, staged.offset, target, offset, bytes);
 }
 
 function nextBufferCopy(index: int32): void {

@@ -239,6 +239,13 @@ exit 127 with no message). The pattern: a `.h` with opaque typedefs and plain pr
   A `writeTexture` that is not a whole single-subresource texture, or a second one in a frame,
   takes the same blit path; a whole write of a mipped, array or 3d texture is a sub-rectangle write
   of its subresource. A second `writeBuffer` over bytes the frame already wrote stops, as before.
+- **Staging memory is kept from frame to frame.** A write that blits goes through a page of
+  `metal/staging.ms`: the smallest free one the frame may write, none over twice the write unless it is
+  the least size, 64 KB. A page is free again once the GPU is done with the frame that wrote it, and is
+  released after three frames without a write, so a load's staging leaves with the load. A new buffer for
+  each write, as wgpu makes, costs the zeroed pages of it: 0.5 ms for 1.5 MB against 0.07 (2026-12-27, a
+  loaded M-series Mac). Dawn keeps rings of 4 MB (`DynamicUploader.cpp:43`, `da6952f30`); a ring counts whole
+  toward the app's memory once the GPU has read any of it, so an app that writes little would pay for all.
 - **A readback never waits behind an open command buffer.** `mapAsync` waits for the last
   committed command buffer, and stops by name when the buffer's copy is still in the frame's
   uncommitted one: Metal runs a queue in order, so waiting would deadlock.

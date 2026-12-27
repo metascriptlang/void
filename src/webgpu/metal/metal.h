@@ -44,7 +44,7 @@ void mtlForgetSubmitted(void);
 
 MtlBuffer mtlNewBuffer(MtlDevice device, int64_t bytes, int32_t shared);
 MtlBuffer mtlNewMappableBuffer(MtlDevice device, int64_t bytes, int32_t writable);
-MtlBuffer mtlNewStagingBuffer(MtlDevice device, const void *data, int64_t offset, int64_t bytes);
+void mtlWriteStaging(MtlBuffer staging, int64_t at, const void *data, int64_t from, int64_t bytes);
 void mtlCopyOut(MtlBuffer buffer, int64_t offset, void *bytes, int64_t length);
 void mtlCopyIn(MtlBuffer buffer, int64_t offset, const void *bytes, int64_t length);
 void mtlReleaseBuffer(MtlBuffer buffer);

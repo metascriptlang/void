@@ -252,10 +252,8 @@ MtlBuffer mtlNewMappableBuffer(MtlDevice device, int64_t bytes, int32_t writable
 	return (MtlBuffer)[(id<MTLDevice>)device newBufferWithLength:(NSUInteger)bytes options:options];
 }
 
-MtlBuffer mtlNewStagingBuffer(MtlDevice device, const void *data, int64_t offset, int64_t bytes) {
-	return (MtlBuffer)[(id<MTLDevice>)device newBufferWithBytes:(const uint8_t *)data + offset
-		length:(NSUInteger)bytes
-		options:MTLResourceStorageModeShared | MTLResourceCPUCacheModeWriteCombined];
+void mtlWriteStaging(MtlBuffer staging, int64_t at, const void *data, int64_t from, int64_t bytes) {
+	memcpy((uint8_t *)[(id<MTLBuffer>)staging contents] + at, (const uint8_t *)data + from, (size_t)bytes);
 }
 
 void mtlCopyOut(MtlBuffer buffer, int64_t offset, void *bytes, int64_t length) {

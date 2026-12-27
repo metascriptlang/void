@@ -38,6 +38,7 @@ import { mkdir, readFileBytes, writeFile } from "std/fs";
 import { exec } from "std/process";
 import { getCurrentDepthTexture, getCurrentTexture, requestDevice } from "../webgpu/device.ms";
 import { bindStats, mapWaitedFrame, nativeCommandBuffer, nativeQueue, nativeTexture, pendingReleases } from "../webgpu/metal/backend.ms";
+import { stagingPages } from "../webgpu/metal/staging.ms";
 import { mtlPipelineKept } from "../webgpu/metal/metal.h";
 import { shaderBytecodeFromBase64 } from "../shader/dxbc.ms";
 import { glslComputeIr } from "../shader/emit";
@@ -1427,6 +1428,27 @@ test "a later frame's first writeBuffer of a range keeps the bytes around it" {
 	for (let i = 0; i < 32; i++) { expected[i] = (100 + i) as uint8; }
 	for (let i = 40; i < 44; i++) { expected[i] = 7; }
 	assert same(readBack(device, vertices, read), expected);
+	device.destroy();
+}
+
+test "a write takes the staging page of a frame the GPU is done with, and an idle page is let go" {
+	const device = openDevice();
+	const bytes: int32 = 1024 * 1024;
+	const target = device.createBuffer({
+		label: "target", size: bytes, usage: COPY_BUFFER_USAGE | (GPUBufferUsage.STORAGE as int32),
+	});
+	const read = device.createBuffer({ label: "read", size: bytes, usage: MAP_READ_USAGE });
+	for (let frame = 1; frame <= 3; frame++) {
+		device.queue.writeBuffer(target, 0, fill(bytes, frame as uint8));
+		const encoder = device.createCommandEncoder();
+		encoder.copyBufferToBuffer(target, 0, read, 0, bytes);
+		device.queue.submit(encoder.finish());
+		const got = mappedRead(read, 0, bytes);
+		assert got[0] == frame && got[bytes - 1] == frame;
+		assert stagingPages() == 1, `${stagingPages()} pages after frame ${frame}`;
+	}
+	for (let i = 0; i < 3; i++) { device.queue.submit(device.createCommandEncoder().finish()); }
+	assert stagingPages() == 0;
 	device.destroy();
 }
 

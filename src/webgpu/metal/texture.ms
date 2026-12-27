@@ -28,16 +28,15 @@ import { FormatInfo, formatInfo, has } from "./conv";
 import { device } from "./device";
 import { DispatchTurns } from "./dispatchTurns";
 import { beginFrame, commandBuffer, openUploads, uploads } from "./frame";
+import { stage } from "./staging";
 import { stop, stopOnMember } from "./stop";
 import {
 	MtlBufferImpl,
 	MtlCommandBufferImpl,
 	MtlTextureImpl,
 	mtlBlitBufferToTexture,
-	mtlNewStagingBuffer,
 	mtlNewTexture,
 	mtlNewTextureView,
-	mtlReleaseBuffer,
 	mtlReleaseTexture,
 	mtlSetLabel,
 	mtlSupportsSampleCount,
@@ -153,13 +152,13 @@ export function writeTexture<T>(
 		(bytesPerRow as int64) * ((rows - 1) as int64) +
 		(rowBytes as int64);
 	const commands = writeCommands(index, size);
-	const staging = mtlNewStagingBuffer(device, data[0], layout.offset, span);
-	if (staging == null) {
-		stop(`newBufferWithBytes failed for the write to GPUTexture ${destination.texture.id}`);
+	const staged = stage(data, layout.offset, span);
+	if (staged === null) {
+		stop(`newBufferWithLength failed for the write to GPUTexture ${destination.texture.id}`);
 	}
 	const texels: TexelSource = {
-		buffer: staging,
-		offset: 0,
+		buffer: staged.native,
+		offset: staged.offset,
 		bytesPerRow: bytesPerRow,
 		bytesPerImage: bytesPerImage,
 	};
@@ -170,7 +169,6 @@ export function writeTexture<T>(
 		destination,
 	);
 	blitIntoTexture(commands, texels, index, destination, inside);
-	mtlReleaseBuffer(staging);
 }
 
 function writeCommands(index: int32, size: GPUExtent3D): Ptr<MtlCommandBufferImpl> {

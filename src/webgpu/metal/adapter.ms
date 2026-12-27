@@ -21,6 +21,7 @@ import { device, holdDevice, releaseDevice } from "./device";
 import { FRAMES_IN_FLIGHT, commitFrame, dropCommands } from "./frame";
 import { MAX_STAGE_UNIFORM_BUFFERS } from "./shader";
 import { MAX_STAGE_SAMPLERS, MAX_STAGE_TEXTURES } from "./stageBinds";
+import { releaseStaging } from "./staging";
 import { stop, stopOnMember } from "./stop";
 import {
 	mtlDeviceName,
@@ -90,6 +91,7 @@ export function shutdown(): void {
 	commitFrame();
 	mtlFrameSemaphoreWaitAll();
 	mtlForgetSubmitted();
+	releaseStaging();
 	mtlReleaseAllPending();
 	giveUpPipelines();
 	releaseDevice();
