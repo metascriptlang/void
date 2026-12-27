@@ -110,9 +110,7 @@ export function drawTail(
 				drawEffects(renderer, EffectStep.BeforeToneMap, lit, depthView, null),
 			TailStage.ToneMap => {
 				if (toneMap === null) { unreachable; }
-				if (!renderer.effects.some((effect) => effect.isBloom())) {
-					toneMap.drawBloom(renderer.core, lit.at);
-				}
+				if (!renderer.hasBloomEffect()) { toneMap.drawBloom(renderer.core, lit.at); }
 				shown.colors[0] = shown.at.asColor(LoadAction.DontCare, SCREEN_CLEAR);
 				toneMap.draw(renderer.core, lit.at, shown.colors);
 			},
@@ -149,6 +147,13 @@ function effectName(place: int32): string {
 		4 => "app effect 4", 5 => "app effect 5", 6 => "app effect 6", 7 => "app effect 7",
 		_ => "app effect past 7",
 	};
+}
+
+function hasBloomEffect(this renderer: ForwardRenderer): boolean {
+	for (let i = 0; i < renderer.effects.length; i++) {
+		if (renderer.effects[i].isBloom()) { return true; }
+	}
+	return false;
 }
 
 function drawEffects(
