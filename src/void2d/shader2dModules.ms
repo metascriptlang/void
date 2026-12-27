@@ -122,6 +122,10 @@ when (android && !voidVulkan && !voidGles3) {
 	export function void2dProjectiveShaderModule(): GPUShaderModuleDescriptor {
 		return runningVulkan() ? vulkanArm.void2dProjectiveShaderModule() : glesArm.void2dProjectiveShaderModule();
 	}
+
+	export function boxInsideShaderModule(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.boxInsideShaderModule() : glesArm.boxInsideShaderModule();
+	}
 } else when (voidVulkan) {
 	export {
 		blurShaderModule,
@@ -134,6 +138,7 @@ when (android && !voidVulkan && !voidGles3) {
 		spriteMultiPlainShaderModule,
 		uiPlainShaderModule,
 		void2dProjectiveShaderModule,
+		boxInsideShaderModule,
 	} from "./shader2dModules/spirv.ms";
 } else when (webgpu) {
 	export {
@@ -147,6 +152,7 @@ when (android && !voidVulkan && !voidGles3) {
 		spriteMultiPlainShaderModule,
 		uiPlainShaderModule,
 		void2dProjectiveShaderModule,
+		boxInsideShaderModule,
 	} from "./shader2dModules/wgsl.ms";
 } else when (webgl2 || android || (linux && voidGles3)) {
 	export {
@@ -160,6 +166,7 @@ when (android && !voidVulkan && !voidGles3) {
 		spriteMultiPlainShaderModule,
 		uiPlainShaderModule,
 		void2dProjectiveShaderModule,
+		boxInsideShaderModule,
 	} from "./shader2dModules/glsl300es.ms";
 } else when (ios) {
 	export {
@@ -173,6 +180,7 @@ when (android && !voidVulkan && !voidGles3) {
 		spriteMultiPlainShaderModule,
 		uiPlainShaderModule,
 		void2dProjectiveShaderModule,
+		boxInsideShaderModule,
 	} from "./shader2dModules/metalIos.ms";
 } else when (macos) {
 	export {
@@ -186,6 +194,7 @@ when (android && !voidVulkan && !voidGles3) {
 		spriteMultiPlainShaderModule,
 		uiPlainShaderModule,
 		void2dProjectiveShaderModule,
+		boxInsideShaderModule,
 	} from "./shader2dModules/metalMacos.ms";
 } else when (voidGlCore || linux) {
 	export {
@@ -199,6 +208,7 @@ when (android && !voidVulkan && !voidGles3) {
 		spriteMultiPlainShaderModule,
 		uiPlainShaderModule,
 		void2dProjectiveShaderModule,
+		boxInsideShaderModule,
 	} from "./shader2dModules/glsl430.ms";
 } else when (windows) {
 	export {
@@ -212,5 +222,6 @@ when (android && !voidVulkan && !voidGles3) {
 		spriteMultiPlainShaderModule,
 		uiPlainShaderModule,
 		void2dProjectiveShaderModule,
+		boxInsideShaderModule,
 	} from "./shader2dModules/hlsl5.ms";
 }

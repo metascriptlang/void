@@ -54,6 +54,7 @@ function indexTypeOf(program: Program2D): IndexType {
 		Program2D.Vertex => IndexType.Uint32,
 		Program2D.VertexPlain => IndexType.Uint32,
 		Program2D.VertexProjective => IndexType.Uint32,
+		Program2D.BoxInside => IndexType.Uint16,
 		Program2D.Blur => IndexType.None,
 		Program2D.SpriteMulti => IndexType.None,
 		Program2D.SpriteMultiPlain => IndexType.None,

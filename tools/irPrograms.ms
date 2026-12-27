@@ -55,6 +55,8 @@ import {
 	uiFs,
 	uiPlainFs,
 	uiPlainVs,
+	boxInsideFs,
+	boxInsideVs,
 	uiVs,
 	vs,
 } from "../src/void2d/shader2d";
@@ -79,6 +81,8 @@ const STAGES: string[][] = PROGRAM_STAGES.concat([
 	["VOID2D", "uiPlainFs", glslLinkedIr(uiPlainFs, uiPlainVs)],
 	["VOID2D", "projectiveVs", glslIr(projectiveVs)],
 	["VOID2D", "projectiveFs", glslLinkedIr(projectiveFs, projectiveVs)],
+	["VOID2D", "boxInsideVs", glslIr(boxInsideVs)],
+	["VOID2D", "boxInsideFs", glslLinkedIr(boxInsideFs, boxInsideVs)],
 	["VOID2D", "blurVs", glslIr(blurVs)],
 	["VOID2D", "blurFs", glslLinkedIr(blurFs, blurVs)],
 	["GPU_COPY", "gpuCopyVs", glslIr(fullscreenVs)],
@@ -172,6 +176,7 @@ const VOID2D_PROGRAMS: string[][] = [
 	["spriteMultiPlain", "spriteMultiPlainVs", "spriteMultiPlainFs"],
 	["uiPlain", "uiPlainVs", "uiPlainFs"],
 	["void2dProjective", "projectiveVs", "projectiveFs"],
+	["boxInside", "boxInsideVs", "boxInsideFs"],
 ];
 const GPU_COPY_PROGRAMS: string[][] = [["gpuCopy", "gpuCopyVs", "gpuCopyFs"]];
 

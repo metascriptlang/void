@@ -1,11 +1,11 @@
 // void2d's programs and their vertex layouts registered with the door, in the order
 // Program2D numbers them (displayList.ms): vertex, sprite, ui, blur, spriteMulti, then the
-// clip-free variants of vertex, sprite, ui and spriteMulti, and vertex through a homography, which
-// reuse those layouts. Locations are the
+// clip-free variants of vertex, sprite, ui and spriteMulti, vertex through a homography, and the
+// inside of a covering box, which reuse those layouts. Locations are the
 // attribute locations shader2dModules.ms reflects.
 import { DoorAttribute, doorLayout, doorRegisterLayouts, doorRegisterPrograms } from "../gpu/doorGpu.ms";
 import {
-	blurShaderModule, spriteMultiPlainShaderModule, spriteMultiShaderModule, spritePlainShaderModule,
+	blurShaderModule, boxInsideShaderModule, spriteMultiPlainShaderModule, spriteMultiShaderModule, spritePlainShaderModule,
 	spriteShaderModule, uiPlainShaderModule, uiShaderModule, void2dPlainShaderModule,
 	void2dProjectiveShaderModule, void2dShaderModule,
 } from "./shader2dModules.ms";
@@ -70,10 +70,11 @@ export const layoutBase: int32 = doorRegisterLayouts([
 	doorLayout(uiAttributes(), ["vertex", "instance"]),
 	doorLayout(spriteMultiAttributes(), ["instance", "instance"]),
 	doorLayout(VERTEX, ["vertex"]),
+	doorLayout(uiAttributes(), ["vertex", "instance"]),
 ]);
 
 function void2dModule(index: int32): GPUShaderModuleDescriptor {
-	if (index < 0 || index > 9) {
+	if (index < 0 || index > 10) {
 		console.error(`void2dModule: no program ${index}`);
 		unreachable;
 	}
@@ -87,7 +88,8 @@ function void2dModule(index: int32): GPUShaderModuleDescriptor {
 		6 => spritePlainShaderModule(),
 		7 => uiPlainShaderModule(),
 		8 => spriteMultiPlainShaderModule(),
-		_ => void2dProjectiveShaderModule(), // 9
+		9 => void2dProjectiveShaderModule(),
+		_ => boxInsideShaderModule(), // 10
 	};
 }
 
@@ -95,7 +97,7 @@ export const programBase: int32 = doorRegisterPrograms(
 	void2dModule,
 	[
 		layoutBase, layoutBase + 1, layoutBase + 2, layoutBase + 3, layoutBase + 4, layoutBase + 5,
-		layoutBase + 6, layoutBase + 7, layoutBase + 8, layoutBase + 9,
+		layoutBase + 6, layoutBase + 7, layoutBase + 8, layoutBase + 9, layoutBase + 10,
 	],
 );
 
@@ -104,6 +106,7 @@ export struct Shader2D {
 }
 
 export const NO_BLOCK_SLOT: int32 = -1;
+const OWN_PROGRAMS: int32 = 2;
 
 let shaderNames: Vec<string> = ["void2d"];
 let shaderBases: Vec<int32> = [programBase];
@@ -124,12 +127,16 @@ function declares(module: GPUShaderModuleDescriptor, b: GPUShaderBinding): boole
 	return false;
 }
 
+// A program no app shader links: void2d draws what it draws itself.
+function ownProgram(program: int32): boolean {
+	return program == (Program2D.Blur as int32) || program == (Program2D.BoxInside as int32);
+}
+
 function linkedOf(
 	modules: (() => GPUShaderModuleDescriptor)[], program: int32,
 ): GPUShaderModuleDescriptor {
-	const blur: int32 = Program2D.Blur as int32;
-	if (program == blur) { return blurShaderModule(); }
-	return modules[program < blur ? program : program - 1]();
+	if (ownProgram(program)) { return void2dModule(program); }
+	return modules[program < (Program2D.Blur as int32) ? program : program - 1]();
 }
 
 export function texturesRefusal(
@@ -172,9 +179,9 @@ function hasMultiProgram(program: int32): boolean {
 export function registerShader2d(
 	name: string, modules: (() => GPUShaderModuleDescriptor)[],
 ): Shader2D {
-	if ((modules.length as int32) != PROGRAMS_2D - 1) {
+	if ((modules.length as int32) != PROGRAMS_2D - OWN_PROGRAMS) {
 		stopShader(name, `${modules.length} linked programs, where void2d has ` +
-			`${PROGRAMS_2D - 1} besides its blur`);
+			`${PROGRAMS_2D - OWN_PROGRAMS} besides its blur and its box insides`);
 	}
 	let floats: int32 = -1;
 	let textures: int32 = -1;
@@ -184,7 +191,7 @@ export function registerShader2d(
 		let bytes: int32 = 0;
 		const views: int32[] = [];
 		const samplers: int32[] = [];
-		const skip: boolean = p == (Program2D.Blur as int32) || (textures >= 2 && hasMultiProgram(p));
+		const skip: boolean = ownProgram(p) || (textures >= 2 && hasMultiProgram(p));
 		unbuilt.push(skip);
 		if (!skip) {
 			const base: GPUShaderModuleDescriptor = void2dModule(p);
@@ -228,8 +235,8 @@ export function registerShader2d(
 	shaderFloats.push(floats);
 	shaderTextures.push(textures);
 	shaderBases.push(doorRegisterPrograms(
-		(index: int32): GPUShaderModuleDescriptor => unbuilt[index] && index != (Program2D.Blur as int32)
-			? void2dModule(index) : linkedOf(modules, index),
+		(index: int32): GPUShaderModuleDescriptor =>
+			unbuilt[index] ? void2dModule(index) : linkedOf(modules, index),
 		layouts,
 	));
 	const shader: int32 = (shaderBases.length as int32) - 1;

@@ -107,3 +107,6 @@ export { underlineDistance, dotDistance, dashDistance } from "./shader2d/underli
 export { UiParams, UiVertexBindings, UiAttributes, UiVaryings, uiVs } from "./shader2d/uiVertex";
 export { UiInput, UiEffect, UiBindings, uiColor } from "./shader2d/uiColor";
 export { uiFs, UiPlainVaryings, UiPlainInput, uiPlainVs, uiPlainFs } from "./shader2d/ui";
+export {
+	BoxInsideVaryings, BoxInsideInput, boxInsideVs, boxInsideFs,
+} from "./shader2d/boxInside";
