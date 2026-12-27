@@ -24,6 +24,7 @@ import { ToneMapPass, TONE_MAP_PASS_UNIFORM_LENGTH } from "../toneMap";
 import { Renderer, RendererError, RENDERER_UNIFORM_LENGTH, sceneDepthFormat } from "../renderer";
 import { SceneDepth } from "../../particles/sceneDepth";
 import { DepthCopy } from "../shadowCopy";
+import { DepthFirst } from "../depthFirst";
 import { BufferId } from "../../gpu/handles";
 
 export interface ForwardRenderer {
@@ -60,6 +61,8 @@ export interface ForwardRenderer {
 	fxaa: FxaaPass | null;
 	// The ambient occlusion setScalableAo turned on, drawn before the scene.
 	ambientOcclusion: AmbientOcclusion | null;
+	// The opaque depth setDepthFirst turned on, drawn before the scene pass loads it.
+	depthFirst: DepthFirst | null;
 	// What setSsr (ssr.ms) turned on, drawn over the lit colour after the decals.
 	reflections: FrameReflections | null;
 	effects: Vec<ScreenEffect>;

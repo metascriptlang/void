@@ -67,7 +67,7 @@ function dropsKeyedTexels(context: DrawContext, material: Readonly<Material>): b
 	return context.uniforms.values[block.offset + keyed] > 0.0;
 }
 
-function depthProgram(
+export function depthProgram(
 	context: DrawContext, material: Readonly<Material>,
 ): Result<ProgramKey, ProgramError> {
 	const cuts: boolean = material.program.cutout || dropsKeyedTexels(context, material);

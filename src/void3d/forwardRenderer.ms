@@ -22,6 +22,7 @@ export {
 	setFxaa,
 	setScalableAo,
 	setReverseDepth,
+	setDepthFirst,
 	setEffects,
 	writeEffect,
 	setOutlineBlend,

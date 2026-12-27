@@ -6,6 +6,7 @@ import { SkyMode } from "../sky";
 import { FxaaPass } from "../fxaa";
 import { AMBIENT_OCCLUSION_BLOCKS, AmbientOcclusion } from "../ambientOcclusion";
 import { ScalableAoSettings, setSettings } from "../sao";
+import { DepthFirst, create } from "../depthFirst";
 import { EffectStep, ScreenEffect, effectRefusal, isBloom, isOwnPass } from "../screenEffect";
 import { PixelFormat } from "../../gpu/door";
 import { RenderTarget } from "../../gpu/target";
@@ -76,6 +77,16 @@ export function setReverseDepth(renderer: ForwardRenderer, on: boolean): void {
 	if (renderer.closed) { stopOnClosed("setReverseDepth"); }
 	renderer.core.reversedDepth = on;
 	renderer.depthTarget.reversed = on;
+	renderer.core.changed = true;
+}
+
+// Draws the opaque list's depth once more before the scene, so what is hidden is not shaded; the
+// picture stays. Off as made: it costs a second draw of every opaque mesh. A frame with the outline
+// draws without it.
+export function setDepthFirst(renderer: ForwardRenderer, on: boolean): void {
+	if (renderer.closed) { stopOnClosed("setDepthFirst"); }
+	if (on == (renderer.depthFirst !== null)) { return; }
+	renderer.depthFirst = on ? DepthFirst.create() : null;
 	renderer.core.changed = true;
 }
 

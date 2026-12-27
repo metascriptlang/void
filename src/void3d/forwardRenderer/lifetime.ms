@@ -128,6 +128,7 @@ function make(
 		toneMap: toneMap,
 		hdrColors: new Array(1),
 		fxaa: null,
+		depthFirst: null,
 		ambientOcclusion: null,
 		reflections: null,
 		effects: [],

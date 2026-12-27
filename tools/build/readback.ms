@@ -513,6 +513,7 @@ const CHECKS: Check[] = [
 		],
 	},
 	{ name: "reverseDepth", runs: passes("reverse depth: ") },
+	{ name: "depthFirst", runs: passes("depth first: ") },
 	{
 		name: "outlinePbr",
 		runs: [

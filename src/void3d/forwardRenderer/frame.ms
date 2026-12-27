@@ -14,6 +14,7 @@ import { Environment } from "../environment";
 import "../bloom";
 import { FxaaPass } from "../fxaa";
 import { AmbientOcclusion } from "../ambientOcclusion";
+import { DepthFirst, draw } from "../depthFirst";
 import { FrameReflections } from "../reflectionHook";
 import { ProgramError } from "../gpu3d";
 import { EffectStep, isOwnPass, readsDepth } from "../screenEffect";
@@ -204,6 +205,9 @@ export function prepareFrame(
 	if (occlusion !== null && view !== null) {
 		renderer.core.occlusion = occlusion.draw(renderer.core, items, view, width, height);
 	}
+	const depthFirst: DepthFirst | null = outline === null ? renderer.depthFirst : null;
+	if (depthFirst !== null) { depthFirst.draw(renderer.core, items, renderer.depthTarget); }
+	renderer.sceneDepth.load = depthFirst === null ? LoadAction.Clear : LoadAction.Load;
 	drawFrame(renderer, outline, items, width, height);
 	const fxaa: FxaaPass | null = renderer.fxaa;
 	if (fxaa !== null) {
