@@ -141,8 +141,8 @@ export function drawItemWith(
 // The items at `batch`, neighbours that differ only in their world matrices, as one instanced
 // draw of their rows in their order (Bevy's batch_and_prepare_binned_render_phase). The pass
 // list makes the batches: opaque items whose mesh, material and range are the same (sameBatch),
-// so their program and state are too. `cutByBins` says the cull rows' bins cut the batch, which
-// proved sameBatch already, so the items past the first are not read.
+// so their program and state are too. A staged list was cut by sameBatch or by the cull rows' bins,
+// which prove it, so the items past the first are not read.
 export function drawBatchWith(
 	context: DrawContext,
 	items: Readonly<Span<DrawItem>>,
@@ -152,7 +152,6 @@ export function drawBatchWith(
 	targets: TargetLayout,
 	globals: Readonly<Span<UniformBlock>>,
 	scene: SceneTexture,
-	cutByBins: boolean = false,
 ): void {
 	context.requireOpen("drawBatchWith");
 	const count: int32 = batch.length as int32;
@@ -163,11 +162,9 @@ export function drawBatchWith(
 		rowOffset = context.takeListRows(count);
 	} else {
 		stageRows(context, count);
-	}
-	if (rowOffset == NOT_STAGED || !cutByBins) {
 		for (let i = 0; i < count; i++) {
 			if (!first.sameBatch(items[batch[i]])) { stopOnMixedBatch(i); }
-			if (rowOffset == NOT_STAGED) { writeItemRow(context.rows, i, items[batch[i]]); }
+			writeItemRow(context.rows, i, items[batch[i]]);
 		}
 	}
 	drawStaged(context, first, count, rowOffset, program, state, targets, globals, scene);

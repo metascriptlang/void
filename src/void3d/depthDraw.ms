@@ -10,7 +10,7 @@ import { TargetLayout } from "../gpu/target";
 import { Material, UniformBlock } from "./material";
 import { familyOf, programFor } from "./appMaterial";
 import {
-	DrawContext, DrawItem, NO_SCENE_TEXTURE, drawnFor, drawBatchWith, drawItemWith, endListRows, sameBatch,
+	DrawContext, DrawItem, NO_SCENE_TEXTURE, drawnFor, drawBatchWith, drawItemWith, endListRows,
 	stageListRows,
 } from "./draw";
 
@@ -99,14 +99,12 @@ export function drawDepths(
 	targets: TargetLayout = DEPTH_LAYOUT,
 ): void {
 	stageListRows(context, items, order);
-	const count: int32 = order.length as int32;
 	let i: int32 = 0;
-	while (i < count) {
+	for (let batch = 0; batch < (context.listCounts.length as int32); batch++) {
 		const first: int32 = order[i];
 		const program: ProgramKey = programs.keyFor(items[first]);
 		const state: RenderState = stateOf(context.materials[items[first].material.index]);
-		let end: int32 = i + 1;
-		while (end < count && items[first].sameBatch(items[order[end]])) { end = end + 1; }
+		const end: int32 = i + context.listCounts[batch];
 		if (end - i == 1) {
 			drawItemWith(context, items[first], program, state, targets, globals, NO_SCENE_TEXTURE);
 		} else {

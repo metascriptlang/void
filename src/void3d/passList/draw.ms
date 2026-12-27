@@ -135,8 +135,7 @@ export function drawPassList(
 		if (end - i == 1) {
 			drawItemWith(context, items[index], program, pass, targets, globals, scene);
 		} else {
-			drawBatchWith(context, items, order[i..end], program, pass,
-				targets, globals, scene, culls !== null);
+			drawBatchWith(context, items, order[i..end], program, pass, targets, globals, scene);
 		}
 		i = end;
 	}
@@ -181,8 +180,7 @@ function drawKeptList(
 		} else if (end - i == 1) {
 			drawItemWith(context, items[index], program, pass, targets, globals, scene);
 		} else {
-			drawBatchWith(context, items, order[i..end], program, pass,
-				targets, globals, scene, true);
+			drawBatchWith(context, items, order[i..end], program, pass, targets, globals, scene);
 		}
 		i = end;
 	}
