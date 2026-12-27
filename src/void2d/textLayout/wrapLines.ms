@@ -217,11 +217,11 @@ function placeLine(
 	writeLine(shapes, li, wrap, at, out);
 }
 
-function append(this ref bidi: LayoutBidi, line: LayoutBidi): void {
-	for (const level of line.levels) { bidi.levels.push(level); }
-	for (const reset of line.resets) { bidi.resets.push(reset); }
-	for (const x of line.logicalX) { bidi.logicalX.push(x); }
-	for (const level of line.lineLevels) { bidi.lineLevels.push(level); }
+function append(this ref bidi: LayoutBidi, line: LineWrap): void {
+	for (const level of line.bidi.levels) { bidi.levels.push(level); }
+	for (const reset of line.bidi.resets) { bidi.resets.push(reset); }
+	for (const x of line.bidi.logicalX) { bidi.logicalX.push(x); }
+	for (const level of line.bidi.lineLevels) { bidi.lineLevels.push(level); }
 }
 
 // GPUI's WrappedLineLayout (line_layout.rs:277), cached with its wrap width per line
@@ -285,7 +285,7 @@ export function wrapLines(
 		shapes.glyphStarts.push(at.glyphs);
 		shapes.rowStarts.push(at.rows);
 		placeLine(shapes, li, wrap, at, out);
-		out.bidi.append(wrap.bidi);
+		out.bidi.append(wrap);
 		if (wrap.width > out.width) { out.width = wrap.width; }
 		at.advance(shaped, wrap);
 	}
