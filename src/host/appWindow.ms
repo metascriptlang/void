@@ -19,6 +19,7 @@ const DEFAULT_TITLE = "Void";
 export class AppWindowPlatform {
 	fail(message: string): never { throw new Error(message); }
 	absent(name: string): never { throw new Error(`AppWindowPlatform.${name} is not provided`); }
+	callHandler(handler: () => void): void { handler(); }
 	valid(): boolean { return this.absent("valid"); }
 	frameCount(): uint64 { return this.absent("frameCount"); }
 	framebufferWidth(): int32 { return this.absent("framebufferWidth"); }
@@ -42,8 +43,8 @@ export class AppWindowPlatform {
 	mouseShown(): boolean { return this.absent("mouseShown"); }
 	lockMouse(locked: boolean): void { this.absent("lockMouse"); }
 	mouseLocked(): boolean { return this.absent("mouseLocked"); }
-	toggleFullscreen(): void { this.absent("toggleFullscreen"); }
 	mouseLockRefused(): boolean { return this.absent("mouseLockRefused"); }
+	toggleFullscreen(): void { this.absent("toggleFullscreen"); }
 	isFullscreen(): boolean { return this.absent("isFullscreen"); }
 	droppedCount(): int32 { return this.absent("droppedCount"); }
 	droppedPath(index: int32): string { return this.absent("droppedPath"); }
@@ -98,7 +99,7 @@ export class AppWindow {
 		if (handler === null) { return false; }
 		this.event = e;
 		this.inEvent = true;
-		handler();
+		this.platform.callHandler(handler);
 		this.inEvent = false;
 		return true;
 	}
@@ -271,12 +272,12 @@ export class AppWindow {
 		return this.platform.mouseLocked();
 	}
 
-	setTextInput(on: boolean): void { this.platform.setTextInput(on); }
 	mouseLockRefused(): boolean {
 		this.needWindow("voidMouseLockRefused");
 		return this.platform.mouseLockRefused();
 	}
 
+	setTextInput(on: boolean): void { this.platform.setTextInput(on); }
 
 	setImeRect(x: int32, y: int32, w: int32, h: int32): void { this.platform.setImeRect(x, y, w, h); }
 

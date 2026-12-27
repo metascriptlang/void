@@ -409,9 +409,20 @@ const AWAITS: Check = {
 	runs: passes("await in an app:", [["VOID_DUMMY_FRAMES=1000000"]]),
 };
 
+const THROWN: Check = {
+	name: "thrownInApp",
+	defines: ["voidDummy"],
+	runs: ["init", "frame", "timer", "event"].map((place: string): Run => refused(
+		[`^Error: unhandled exception: thrown in ${place}`],
+		["VOID_DUMMY_FRAMES=1000000", `VOID_THROW_IN=${place}`],
+		"1",
+	)),
+};
+
 export function integrationChecks(hostOs: string, inputs: LazyPath[], screen: Screen): BuildNode[] {
 	return [
 		...judged(AWAITS, inputs, { xvfb: "", needs: [] }),
+		...judged(THROWN, inputs, { xvfb: "", needs: [] }),
 		...checks(hostOs).flatMap((check: Check): BuildNode[] => judged(check, inputs, screen)),
 	];
 }

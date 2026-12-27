@@ -71,6 +71,7 @@ async function run(name: string): Promise<void> {
 		"storeIdentity" => await import("./storeIdentity"),
 		"targetTexture" => await import("./targetTexture"),
 		"textureBudget" => await import("./textureBudget"),
+		"thrownInApp" => await import("./thrownInApp"),
 		"worldLabel" => await import("./worldLabel"),
 		_ => {
 			console.log(`FAIL web programs: none is named '${name}'`);

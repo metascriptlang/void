@@ -38,10 +38,14 @@ typedef struct {
 } msClosure;
 #endif
 
+void msTestErrorFlag(void);
+
+// What the closure throws ends the program with its message, as at the end of a module.
 static inline void voidCallClosure(msClosure c) {
 	if (!c.fn) return;
 	if (c.env) ((void (*)(void *))c.fn)(c.env);
 	else ((void (*)(void))c.fn)();
+	msTestErrorFlag();
 }
 
 __attribute__((noreturn, format(printf, 1, 2))) void voidFail(const char *fmt, ...);
@@ -139,11 +143,11 @@ int voidMouseShown(void);
 // browser grants a lock from a mouse button or wheel event only.
 void voidLockMouse(int locked);
 int voidMouseLocked(void);
+int voidMouseLockRefused(void);
 
 void voidToggleFullscreen(void);
 int voidIsFullscreen(void);
 
-int voidMouseLockRefused(void);
 // The files of the last FilesDropped event. The browser gives file names, not paths.
 int voidDroppedFileCount(void);
 

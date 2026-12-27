@@ -33,8 +33,29 @@ extern function voidAppPlatformIsFullscreen(): int32;
 extern function voidAppPlatformDroppedCount(): int32;
 extern function voidAppPlatformDroppedPath(index: int32): cstring;
 
+when (emcc) {
+	// A page goes on after a listener or a timer that throws, as it does on --target=js.
+	function callFromHost(run: () => void): void { const _returned = exportCallReturns(run); }
+
+	@exportName("voidWebCallReturns")
+	export function exportCallReturns(run: () => void): int32 {
+		try {
+			run();
+			return 1;
+		} catch (e) {
+			const thrown = e as Error;
+			console.error(`Uncaught ${thrown.name}: ${thrown.message}`);
+			return 0;
+		}
+	}
+} else {
+	extern function voidCallClosure(run: () => void): void;
+	function callFromHost(run: () => void): void { voidCallClosure(run); }
+}
+
 class CPlatform extends AppWindowPlatform {
 	fail(message: string): never { voidFail("%s", message); }
+	callHandler(handler: () => void): void { callFromHost(handler); }
 	valid(): boolean { return voidAppPlatformValid() != 0; }
 	frameCount(): uint64 { return voidAppPlatformFrameCount(); }
 	framebufferWidth(): int32 { return voidAppPlatformWidth(); }
@@ -52,6 +73,7 @@ class CPlatform extends AppWindowPlatform {
 	mouseShown(): boolean { return voidAppPlatformMouseShown() != 0; }
 	lockMouse(locked: boolean): void { voidAppPlatformLockMouse(locked ? 1 : 0); }
 	mouseLocked(): boolean { return voidAppPlatformMouseLocked() != 0; }
+	mouseLockRefused(): boolean { return voidAppPlatformMouseLockRefused() != 0; }
 	toggleFullscreen(): void { voidAppPlatformToggleFullscreen(); }
 	isFullscreen(): boolean { return voidAppPlatformIsFullscreen() != 0; }
 	droppedCount(): int32 { return voidAppPlatformDroppedCount(); }
@@ -68,7 +90,6 @@ when ((android || ios) && !voidDummy) {
 	class MobilePlatform extends CPlatform {
 		modifiers(): uint32 { return voidAppPlatformModifiers(); }
 		scale(): float32 { return voidAppPlatformScale(); }
-	mouseLockRefused(): boolean { return voidAppPlatformMouseLockRefused() != 0; }
 		viewsCurrent(): int32 { return exportCurrentView(); }
 		viewsFbWidth(): int32 { return exportFbWidth(); }
 		viewsFbHeight(): int32 { return exportFbHeight(); }
@@ -87,7 +108,7 @@ extern function msRunOnce(timeoutMs: int32): boolean from "msRunOnce";
 // Runs the timers and awaits that are due, between two frames: the platform's own loop drives a
 // frame and never turns MetaScript's (Bevy ticks its pools each frame, task_pool_plugin.rs).
 @exportName("voidTurnLoop")
-export function exportTurnLoop(): void { const _ran = msRunOnce(0); }
+export function exportTurnLoop(): void { callFromHost((): void => { const _ran = msRunOnce(0); }); }
 
 function copyEvent(source: Ptr<NativeAppEvent>): NativeAppEvent { return source[0]; }
 
@@ -260,6 +281,9 @@ export function exportLockMouse(locked: int32): void { appWindow.lockMouse(locke
 @exportName("voidMouseLocked")
 export function exportMouseLocked(): int32 { return appWindow.mouseLocked() ? 1 : 0; }
 
+@exportName("voidMouseLockRefused")
+export function exportMouseLockRefused(): int32 { return appWindow.mouseLockRefused() ? 1 : 0; }
+
 @exportName("voidToggleFullscreen")
 export function exportToggleFullscreen(): void { appWindow.toggleFullscreen(); }
 
@@ -275,9 +299,6 @@ export function exportDroppedFilePath(index: int32): string { return appWindow.d
 when ((android || ios) && !voidDummy) {
 	@exportName("voidKeyDown")
 	export function exportKeyDown(keycode: int32): int32 { return appWindow.keysHeld.isDown(keycode) ? 1 : 0; }
-
-@exportName("voidMouseLockRefused")
-export function exportMouseLockRefused(): int32 { return appWindow.mouseLockRefused() ? 1 : 0; }
 
 	@exportName("voidFbWidth")
 	export function exportFbWidthMobile(): int32 { return appWindow.fbWidth(); }

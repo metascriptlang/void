@@ -144,16 +144,26 @@ static void keepKeysFromBrowser(const VoidAppEvent *e) {
 	if (voidImeKeepsFromBrowser(e->type, e->keyCode)) voidWebConsumeEvent();
 }
 
+int voidWebCallReturns(msClosure run);
+
+// A page has no process to end, so what the app throws closes its window. The door is not shut down: the
+// frame may have left a pass open, which doorShutdown refuses.
+static void callOrClose(msClosure app) {
+	if (voidWindow.quitOrdered || voidWebCallReturns(app)) return;
+	voidWindow.quitOrdered = true;
+	voidWindow.cleanupCb = NULL;
+}
+
 static void _init(void) {
 	imeSetup();
-	voidCallClosure(s_init);
+	callOrClose(s_init);
 }
 
 static void _frame(void) {
 	voidRestoreContextIfLost(restoreDoor);
 	const int64_t started = voidFrameWorkStart();
 	voidTurnLoop();
-	voidCallClosure(s_frame);
+	callOrClose(s_frame);
 	voidFrameWorkEnd(started);
 }
 
