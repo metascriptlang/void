@@ -10,6 +10,7 @@ async function run(name: string): Promise<void> {
 		"appEffects" => await import("./appEffects"),
 		"appMaterialTextures" => await import("./appMaterialTextures"),
 		"askedPipelines" => await import("./askedPipelines"),
+		"bigGlyph" => await import("./bigGlyph"),
 		"billboardBlend" => await import("./billboardBlend"),
 		"blockFrame" => await import("./blockFrame"),
 		"bloom" => await import("./bloom"),

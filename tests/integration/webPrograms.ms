@@ -15,6 +15,7 @@ async function run(name: string): Promise<void> {
 		"anisotropy" => await import("./anisotropy"),
 		"appEffects" => await import("./appEffects"),
 		"askedPipelines" => await import("./askedPipelines"),
+		"bigGlyph" => await import("./bigGlyph"),
 		"billboardBlend" => await import("./billboardBlend"),
 		"blockFrame" => await import("./blockFrame"),
 		"blockImage" => await import("./blockImage"),

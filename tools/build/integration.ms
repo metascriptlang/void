@@ -227,6 +227,7 @@ function checks(hostOs: string): Check[] {
 			),
 		},
 		{ name: "pictureMask", release: true, runs: passes("pictureMask: ") },
+		{ name: "bigGlyph", release: true, runs: passes("bigGlyph: ") },
 		{
 			name: "colourSampler",
 			release: true,
