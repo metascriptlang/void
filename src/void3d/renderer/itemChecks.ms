@@ -218,6 +218,7 @@ function pairProgram(
 	if (!blockFits(key, context.materials[id.index].uniforms)) {
 		return Result.err(RendererError.MaterialBlock);
 	}
+	const drawnLayout: VertexLayout = vertexLayoutOf(key);
 	const bound: Borrow<Material> = context.materials[id.index];
 	if (renderer.cameraPosition === null && fadesWithDistance(context, id.index, key)) {
 		return Result.err(RendererError.CameraPosition);
@@ -231,7 +232,7 @@ function pairProgram(
 		}
 	}
 	const layout: VertexLayout = context.meshes[mesh.index].layout;
-	if (layout != vertexLayoutOf(key)) { return Result.err(RendererError.VertexLayout); }
+	if (layout != drawnLayout) { return Result.err(RendererError.VertexLayout); }
 	if (drawsQuads(layout) && !context.meshes[mesh.index].isQuadShaped()) {
 		return Result.err(RendererError.QuadMesh);
 	}
