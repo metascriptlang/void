@@ -7,6 +7,7 @@ import {
 	isDefaultContext, uploaded, spriteInstanceCount, uiInstanceCount, commandCount,
 	targetCommandCount, effectCount, vertexCount, pointCount, resolveScopes, wantPipelineSlot,
 	wantJoinedSprites, commandPipelineSlot, Program2D, COVERED_SCREEN, DEEP_SCREEN,
+	pipelineSlot,
 } from "../displayList";
 import { Color } from "../types";
 import {
@@ -18,6 +19,7 @@ import { FrameSize, OpeningFill, openingFill } from "../openingFill";
 import { coveringBoxes } from "../coveringBoxes";
 import { RenderTarget } from "../../gpu/target";
 import { fbWidth, fbHeight } from "../../host/gpu";
+import { BlendMode } from "../../gpu/state";
 import { resolvePipelines } from "./pipelines";
 import { finishRecording } from "./run";
 import { stop } from "../stop";
@@ -117,11 +119,9 @@ function chooseCovers(ctx: DrawContext2D, folds: boolean, size: FrameSize, openi
 		ctx.scopeTotal, ctx.uiInstances, size, opening,
 	);
 	if (ctx.covers.length == 0) { return; }
-	for (const box of ctx.covers) {
-		wantPipelineSlot(
-			commandPipelineSlot(Program2D.Ui as int32, ctx.commands[box.command], DEEP_SCREEN),
-		);
-	}
+	wantPipelineSlot(
+		pipelineSlot(Program2D.BoxInside as int32, DEEP_SCREEN, BlendMode.None as int32),
+	);
 	wantPipelines(ctx, COVERED_SCREEN);
 }
 

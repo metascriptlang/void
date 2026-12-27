@@ -1,16 +1,18 @@
 import { doorApplyDepthRange, doorApplyScissor, doorDraw } from "../../gpu/doorGpu.ms";
-import { DrawCommand, Program2D, commandProgram } from "../displayList";
+import { NO_SHADER } from "../commandFields";
+import { DEEP_SCREEN, DrawCommand, Program2D, commandProgram } from "../displayList";
+import { BlendMode } from "../../gpu/state";
 import { CoveringBox, ScissorRect, deviceScaleOf } from "../coverage";
 import { zeroFloats } from "../zeros";
 import { Vec4f, mat4x4f, vec4f } from "../../shader/std";
 import { uniformSize, writeUniform } from "../../shader/uniform";
 import { UiEffect, UiParams } from "../shader2d";
 import { frame } from "./frame";
-import { commandPipeline, device } from "./deviceResources";
+import { commandPipeline, device, pipelineAt } from "./deviceResources";
 import { RecordedFrame, ReplayPass, ReplaySources, replay } from "./input";
 import {
-	applyEffect, applyParams, applyRunBindings, applyShaderBlock, drawsLikeLast, ensureScissor,
-	forgetScissor, keepDrawn, pipelineChanged, startBindings,
+	applyBindings, applyEffect, applyParams, applyRunBindings, applyShaderBlock, drawsLikeLast,
+	ensureScissor, keepDrawn, pipelineChanged, resetBound, startBindings,
 } from "./bound";
 import {
 	clipLanes, flag, gammaRatios, matrixAt, runEffect, textParams, vec4At,
@@ -36,21 +38,28 @@ function standAt(step: int32, boxes: int32): void {
 	doorApplyDepthRange(depth, depth);
 }
 
-export function standUnderBoxes(boxes: int32): void { standAt(0, boxes); }
-
-// Draws the inside of a covering box alone, at its own depth, before anything else.
-export function drawCover(
-	cmd: DrawCommand, nth: int32, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
+// Draws the inside of each covering box in its fill, nearest first, before anything else.
+export function drawCovers(
+	commands: Readonly<Span<DrawCommand>>, pass: ReplayPass, data: RecordedFrame,
 ): void {
-	const box: CoveringBox = data.covers[nth];
 	const boxes: int32 = data.covers.length as int32;
-	startUiRun(cmd, { ...pass, deep: true }, view, data);
-	const r: ScissorRect = box.inside;
-	doorApplyScissor(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
-	forgetScissor();
-	standAt(2 * (boxes - 1 - nth) + 1, boxes);
-	doorDraw(0, 6, 1, box.instance);
-	frame.draws++;
+	const from: ReplaySources = replay.sources;
+	pipelineChanged(pipelineAt(
+		NO_SHADER, Program2D.BoxInside as int32, DEEP_SCREEN, BlendMode.None as int32,
+	));
+	startBindings(device.unitQuad, 0, from.ui, from.uiBase, device.unitQuadIndices);
+	applyBindings();
+	for (let nth: int32 = 0; nth < boxes; nth++) {
+		const box: CoveringBox = data.covers[nth];
+		const r: ScissorRect = box.inside;
+		applyUiParams(commands[box.command], pass, data);
+		doorApplyScissor(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+		standAt(2 * (boxes - 1 - nth) + 1, boxes);
+		doorDraw(0, 6, 1, box.instance);
+		frame.draws++;
+	}
+	resetBound();
+	standAt(0, boxes);
 }
 
 // The run is cut after each covering box in it. The box is drawn again with what it covers, so only
@@ -76,15 +85,8 @@ export function drawUiRun(
 	cmd: DrawCommand, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
 	left: int32,
 ): void {
-	if (cmd.count <= left) { return; }
-	startUiRun(cmd, pass, view, data);
-	drawInstances(cmd, left, data);
-	when (voidProfiler) { coverUiRun(cmd, left, cmd.count - left, pass, data); }
-}
-
-function startUiRun(
-	cmd: DrawCommand, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
-): void {
+	const count: int32 = cmd.count - left;
+	if (count <= 0) { return; }
 	const program: int32 = commandProgram(PROGRAM_UI, cmd);
 	pipelineChanged(commandPipeline(cmd, program, pass));
 	const from: ReplaySources = replay.sources;
@@ -92,16 +94,16 @@ function startUiRun(
 	applyRunBindings(cmd, program, view, data.blocks);
 	ensureScissor(cmd, pass, data);
 	if (!drawsLikeLast(cmd, view, data.effects)) {
-		applyUiParams(cmd, pass, view, data);
+		applyUiParams(cmd, pass, data);
 		applyUiEffect(runEffect(cmd, data), data.effects);
 		keepDrawn(cmd, view);
 	}
 	applyShaderBlock(cmd, program, data.blocks);
+	drawInstances(cmd, left, data);
+	when (voidProfiler) { coverUiRun(cmd, left, count, pass, data); }
 }
 
-function applyUiParams(
-	cmd: DrawCommand, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
-): void {
+function applyUiParams(cmd: DrawCommand, pass: ReplayPass, data: RecordedFrame): void {
 	const scale: float32 = deviceScaleOf(cmd, frame.dpiScale);
 	const params: UiParams = {
 		viewport: vec4f(pass.width, pass.height, 0.0, scale),

@@ -17,7 +17,7 @@ import {
 	PARAMS_SLOT, applyBindings, applyScissor, bindSource, forgetScissor, resetBound, startBindings,
 } from "./bound";
 import { drawSpriteGroup, drawSpriteRun } from "./spriteRun";
-import { drawCover, drawUiRun, standUnderBoxes } from "./uiRun";
+import { drawCovers, drawUiRun } from "./uiRun";
 import { drawVertexRun } from "./vertexRun";
 import { ImageViewId, NO_BUFFER } from "../../gpu/handles";
 
@@ -96,18 +96,6 @@ function standAtDepth(
 let coveredPass: int64 = 0;
 let coveredFrame: int32 = -1;
 
-function drawCovers(
-	commands: Readonly<Span<DrawCommand>>, pass: ReplayPass, data: RecordedFrame,
-): void {
-	coveredPass = doorScreenPass();
-	coveredFrame = frame.serial;
-	for (let nth: int32 = 0; nth < (data.covers.length as int32); nth++) {
-		const cmd: DrawCommand = commands[data.covers[nth].command];
-		drawCover(cmd, nth, pass, replayView(cmd), data);
-	}
-	standUnderBoxes(data.covers.length as int32);
-}
-
 export function runCommands(
 	commands: Readonly<Span<DrawCommand>>, commandCount: int32, plan: JoinPlan, first: int32,
 	data: RecordedFrame, width: float32, height: float32, opening: int32,
@@ -122,7 +110,11 @@ export function runCommands(
 	let sizeDepth: int32 = 0;
 	when (voidProfiler) { coverPass(pass); }
 	resetBound();
-	if (pass.covered) { drawCovers(commands, pass, data); }
+	if (pass.covered) {
+		coveredPass = doorScreenPass();
+		coveredFrame = frame.serial;
+		drawCovers(commands, pass, data);
+	}
 	let lastScope: int32 = NO_SCOPE;
 	let drawnScope: int32 = NO_SCOPE;
 	for (let i: int32 = 0; i < commandCount; i++) {
