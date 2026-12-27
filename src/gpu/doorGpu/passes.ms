@@ -225,6 +225,8 @@ export function openScreenPass(
 	if (screenPass.colorAttachments[0].view.id != screen.id || screenDepth != depth.id) {
 		screenPass = { label: null } as GPURenderPassDescriptor;
 		screenPass.colorAttachments[0] = clearedTo(screen, clear);
+		// The samples are resolved as the pass ends, and every screen pass clears them.
+		if (swapchain.sampleCount > 1) { screenPass.colorAttachments[0].storeOp = "discard"; }
 		if (depth.id != 0) {
 			screenPass.depthStencilAttachment = withStencilOps({
 				view: depth.createView({ label: null }),
