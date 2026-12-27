@@ -1,30 +1,19 @@
+import { linearToSrgb, srgbToLinear } from "../../shader/colour";
 import {
 	Vec2f,
 	Vec3f,
 	Vec4f,
 	abs,
 	floor,
-	le,
 	max,
 	mix,
 	pow,
-	select,
 	sign,
 	vec3f,
 	vec4f,
 } from "../../shader/std";
 
-export function srgbToLinear(c: Vec3f): Vec3f {
-	const lo = c / 12.92;
-	const hi = pow((c + vec3f(0.055)) / 1.055, vec3f(2.4));
-	return select(hi, lo, le(c, vec3f(0.04045)));
-}
-
-export function linearToSrgb(c: Vec3f): Vec3f {
-	const lo = c * 12.92;
-	const hi = vec3f(1.055) * pow(max(c, vec3f(0.0)), vec3f(1.0 / 2.4)) - vec3f(0.055);
-	return select(hi, lo, le(c, vec3f(0.0031308)));
-}
+export { linearToSrgb, srgbToLinear } from "../../shader/colour";
 
 export function linearToOklab(c: Vec3f): Vec3f {
 	let lms = vec3f(
