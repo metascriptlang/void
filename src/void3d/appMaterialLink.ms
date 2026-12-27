@@ -8,7 +8,7 @@ import { ShaderTarget } from "../shader/layout";
 import { buildTarget } from "../shader/buildTarget";
 import { SegmentModule, segmentModuleOf } from "../shader/program";
 import { UNLIMITED_UNIFORM_BYTES, shaderBindingsRefusal } from "../webgpu/types.ms";
-import { AppMaterialFamily, appMaterialFamily, rowStages } from "./appMaterialFamily";
+import { AppMaterialFamily, appMaterialFamily, rowStages, rowsDrawnFor } from "./appMaterialFamily";
 
 const linked: Map<string, AppMaterialFamily> = new Map();
 
@@ -52,8 +52,10 @@ export function linkAppMaterial(
 	if (rowNames.length == 0) {
 		return Result.err("appMaterial '" + name + "' names no program row");
 	}
+	const drawn = rowsDrawnFor(rowNames);
+	if (!drawn.ok) { return Result.err("appMaterial '" + name + "': " + drawn.error); }
 	let modules: SegmentModule[] = [];
-	for (const rowName of rowNames) {
+	for (const rowName of drawn.value) {
 		const made = linkedSegmentModule(name + "." + rowName, rowName, segments, buildTarget());
 		if (!made.ok) {
 			return Result.err("appMaterial '" + name + "', row '" + rowName + "': " + made.error);
@@ -65,7 +67,7 @@ export function linkAppMaterial(
 		}
 		modules.push(made.value);
 	}
-	const family = appMaterialFamily(name, rowNames, modules);
+	const family = appMaterialFamily(name, drawn.value, modules);
 	linked.set(key, family);
 	return Result.ok(family);
 }

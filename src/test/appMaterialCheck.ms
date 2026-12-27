@@ -9,7 +9,8 @@ import {
 } from "../void3d/shader3d";
 import { Program } from "../void3d/program";
 import {
-	ProgramKey, ProgramError, Preset, doorProgram, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH,
+	ProgramKey, ProgramError, Preset, doorProgram, drawnIn, programRow, withNormalMap, withPbr, withPbrMaps,
+	withShadowed, MATERIAL_UNIFORM_SLOT, MATERIAL_UNIFORM_LENGTH,
 } from "../void3d/gpu3d";
 import { RenderState } from "../gpu/state";
 import { identity } from "../math/math3d";
@@ -222,10 +223,18 @@ test "a family caster is refused by name unless the family names its shadow row"
 	assert cast.ok && cast.value == 1;
 }
 
+test "a family that names one receiving row draws it whatever shadow map the frame's sun has" {
+	const receiving: ProgramKey = ProgramKey.of(Program.LitTextured)
+		.withPbr().withPbrMaps().withNormalMap().withShadowed();
+	for (const sun of [[false, false], [true, false], [true, true]]) {
+		const drawn = drawnIn(receiving, Preset.Core, sun[0], false, sun[1]);
+		assert drawn.ok && pbrToonFamily.programFor(programRow(drawn.value)) >= 0;
+	}
+	assert pbrToonFamily.programs.length == 6, "a row that receives no shadow brings no other";
+}
+
 test "a family with colour segments receives and casts through its shadow rows, its block at each program's slot" {
-	assert castingToonFamily.programs.length == 6;
-	for (let k = 0; k < 6; k++) {
-		const program: int32 = castingToonFamily.programs[k];
+	for (const program of castingToonFamily.programs) {
 		const slot: int32 = castingToonFamily.slotIn(program);
 		assert slot >= 0 && (uniformSlotMask(program) & ((1 as uint32) << (slot as uint32))) != 0;
 	}
@@ -234,7 +243,6 @@ test "a family with colour segments receives and casts through its shadow rows, 
 }
 
 test "a pbr row reads the block of an app's light and ambient" {
-	assert pbrToonFamily.programs.length == 4;
 	for (const program of pbrToonFamily.programs) { assert pbrToonFamily.slotIn(program) >= 0; }
 }
 
@@ -413,7 +421,9 @@ test "the same family content is linked once, and other content apart" {
 	const first = linkAppMaterial("rays", ["unlitTextured", "litTextured"], RAYS_IR);
 	const again = linkAppMaterial("rays", ["unlitTextured", "litTextured"], RAYS_IR);
 	const edited = linkAppMaterial("rays", ["unlitTextured"], RAYS_IR);
-	assert first.ok && again.ok && edited.ok;
+	const receiving = linkAppMaterial("rays", ["litTexturedShadowed"], RAYS_IR);
+	assert first.ok && again.ok && edited.ok && receiving.ok;
+	assert receiving.value.programs.length == 3, "a host links a guest's receiving row with its siblings too";
 	assert again.value.id == first.value.id && edited.value.id != first.value.id;
 	assert first.value.blockSlot() == raysFamily.blockSlot();
 }

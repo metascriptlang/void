@@ -11,7 +11,7 @@ import { SegmentModule, runningModule, shaderBuild } from "../shader/program";
 import { glslSegmentIr } from "../shader/emit";
 import { stop } from "../gpu/stop";
 import { PROGRAM_IR_ROWS } from "./programIrRows.ms";
-import { programRow, stageText } from "./programRow";
+import { ProgramRow, programRow, stageText } from "./programRow";
 import { PROGRAM_LAYOUTS } from "./programTableData.ms";
 import { programEffects } from "./programEffects";
 import { VertexLayout, doorLayout, doorProgramOfRow } from "./gpu3d";
@@ -150,6 +150,33 @@ export function programFor(this family: AppMaterialFamily, row: int32): int32 {
 	return -1;
 }
 
+const SHADOW_FEATURES: string[] = ["SHADOWED", "SHADOW_PCF5"];
+
+function apartFromShadow(row: ProgramRow): string {
+	return [row.source, row.vertex, row.fragment, String(row.needsVertexStorage)]
+		.concat(row.features.filter((f) => !SHADOW_FEATURES.includes(f))).join(" ");
+}
+
+// `rowNames` and the rows a frame may draw them as. The frame, not the material, says whether the
+// sun has a map and how it is sampled (drawnIn), as Heaps' DirShadow sets SAMPLING_MODE and
+// Godot's scene its shadow specializations, so a receiving row brings its shadow siblings.
+export function rowsDrawnFor(rowNames: string[]): Result<string[], string> {
+	const drawn = rowNames.slice(0);
+	const kinds: string[] = [];
+	for (const rowName of rowNames) {
+		const at = rowIndexOf(rowName);
+		if (at < 0) { return Result.err("programKeys.txt has no row '" + rowName + "'"); }
+		const row = try programRow(at);
+		if (row.features.includes("SHADOWED")) { kinds.push(apartFromShadow(row)); }
+	}
+	if (kinds.length == 0) { return Result.ok(drawn); }
+	for (let k = 0; k < PROGRAM_IR_ROWS.length; k++) {
+		const row = try programRow(k as int32);
+		if (!drawn.includes(row.name) && kinds.includes(apartFromShadow(row))) { drawn.push(row.name); }
+	}
+	return Result.ok(drawn);
+}
+
 // What a row links before the app's segments: its stages, its features and Void's own segments.
 export struct RowStages {
 	vertexText: string;
@@ -198,22 +225,25 @@ export macro appMaterial(name: Node, rows: Node, effects: Node): Node {
 	if (build == null || segment == null || family == null) {
 		error("appMaterial: a function it expands to is not in scope", name);
 	}
+	const drawn = rowsDrawnFor(rows.elements.map((row) => stringValue(row)));
+	if (!drawn.ok) { error("appMaterial '" + name.name + "': " + drawn.error, rows); }
 	const declarations: Node[] = [];
 	const rowNames: Node[] = [];
 	const modules: Node[] = [];
-	for (let k = 0; k < rows.elements.length; k++) {
-		const rowName = stringValue(rows.elements[k]);
+	for (let k = 0; k < drawn.value.length; k++) {
+		const rowName = drawn.value[k];
+		const at = k < rows.elements.length ? rows.elements[k] : rows;
 		const stages = rowStages(rowName);
 		if (!stages.ok) {
-			error("appMaterial '" + name.name + "': " + stages.error, rows.elements[k]);
+			error("appMaterial '" + name.name + "': " + stages.error, at);
 		}
 		const row = stages.value;
 		if (row.needsVertexStorage) {
 			error("appMaterial '" + name.name + "': row '" + rowName + "' needs VERTEX_STORAGE, " +
-				"which an app family does not draw yet", rows.elements[k]);
+				"which an app family does not draw yet", at);
 		}
 		const segments: Node[] = [];
-		for (const own of row.effects) { segments.push(textNode(own, rows.elements[k])); }
+		for (const own of row.effects) { segments.push(textNode(own, at)); }
 		for (const e of effects.elements) {
 			segments.push(createNodeAt(NodeKind.CallExpr,
 				{ callee: segment, arguments: [e] }, e.location));
@@ -237,7 +267,7 @@ export macro appMaterial(name: Node, rows: Node, effects: Node): Node {
 			declKind: DeclKind.Const,
 			nameLocation: name.location,
 		}, name.location));
-		rowNames.push(textNode(rowName, rows.elements[k]));
+		rowNames.push(textNode(rowName, at));
 		modules.push(createNodeAt(NodeKind.Identifier, { name: moduleName }, name.location));
 	}
 	declarations.push(createNodeAt(NodeKind.VariableDecl, {
