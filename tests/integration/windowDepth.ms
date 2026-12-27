@@ -7,7 +7,8 @@ import { getCanvasConfiguration } from "../../src/webgpu/device";
 import { commit, endPass } from "../../src/gpu/door";
 import { beginScreenPass } from "../../src/gpu/target";
 import { voidCaptureEnvInt, voidCaptureExit } from "../capture/capture.h";
-import { voidRunConfigured } from "../harness/window";
+@include("../../src/host/bridge.h");
+extern function voidRun(w: int32, h: int32, init: () => void, frame: () => void): void;
 
 const FRAMES: int32 = 3;
 const asked: boolean = voidCaptureEnvInt("VOID_SCREEN_DEPTH", 0) != 0;
@@ -29,4 +30,4 @@ function frame(): void {
 	voidCaptureExit(has == asked ? 0 : 1);
 }
 
-voidRunConfigured(64, 64, 4, 0, init, frame);
+voidRun(64, 64, init, frame);
