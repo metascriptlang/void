@@ -59,7 +59,6 @@ export function drawLocalLayers(
 	clips: Readonly<Span<Mat4>>,
 	lit: boolean,
 ): int32 {
-	const materials = shadow.context.materials;
 	shadow.casters.count = 0;
 	if (!lit) {
 		const cached: boolean = shadow.mode == ShadowMode.Static;
@@ -67,13 +66,15 @@ export function drawLocalLayers(
 		return drawLayers(shadow, items, bases, clips, cleared, cached);
 	}
 	if (shadow.mode == ShadowMode.Dynamic) {
-		collectCasters(shadow.casters, items, materials);
+		collectCasters(shadow.casters, items, shadow.context.materials);
 		return drawLayers(shadow, items, bases, clips, everyLayer(clips), false);
 	}
 	const stale: Vec<int32> = staleLayers(shadow, clips);
 	let drawn: int32 = 0;
 	if (stale.length > 0) {
-		collectCasters(shadow.casters, items, materials, CasterSet.StaticOnly);
+		collectCasters(
+			shadow.casters, items, shadow.context.materials, CasterSet.StaticOnly,
+		);
 		drawn = drawLayers(shadow, items, bases, clips, stale, true);
 		for (const layer of stale) {
 			while ((shadow.staticClips.length as int32) <= layer) {
