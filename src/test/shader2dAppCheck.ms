@@ -1,4 +1,4 @@
-import { Sampler, Texture2d, Vec4f, vec4f, textureSample } from "../shader/std";
+import { Vec4f, vec4f } from "../shader/std";
 import { PixelColor } from "../void2d/shader2d";
 import { shader2d } from "../void2d/appShader";
 import {
@@ -31,11 +31,7 @@ import { uniformSize, writeUniform } from "../shader/uniform";
 import { zeroFloats, zeroWords } from "../void2d/zeros";
 import { colorMatrixGrayscale } from "../void2d/effect";
 import { ImageId, ImageViewId, NO_VIEW } from "../gpu/handles";
-
-export struct AppTint {
-	tint: Vec4f;
-	amount: float32;
-}
+import { AppTint, appMasked } from "./appMaskSegment";
 
 struct AppTintBindings {
 	appTint: AppTint;
@@ -52,20 +48,6 @@ function appTinted(pixel: PixelColor, b: AppTintBindings): PixelColor {
 function inverted(pixel: PixelColor): PixelColor {
 	const c: Vec4f = pixel.color;
 	return { color: vec4f(c.w - c.x, c.w - c.y, c.w - c.z, c.w), uv: pixel.uv };
-}
-
-struct AppMaskBindings {
-	appTint: AppTint;
-	maskTex: Texture2d;
-	maskSmp: Sampler;
-	noiseTex: Texture2d;
-	noiseSmp: Sampler;
-}
-
-function appMasked(pixel: PixelColor, b: AppMaskBindings): PixelColor {
-	const mask: Vec4f = textureSample(b.maskTex, b.maskSmp, pixel.uv);
-	const noise: Vec4f = textureSample(b.noiseTex, b.noiseSmp, pixel.uv);
-	return { color: pixel.color * mask.w + noise * b.appTint.amount, uv: pixel.uv };
 }
 
 shader2d(appTint, appTinted);
