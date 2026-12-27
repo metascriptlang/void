@@ -14,7 +14,7 @@ export {
 	AnimFrames,
 	GraphicsMesh,
 	PlacedMesh,
-	NOT_PLACED,
+	notPlaced,
 	TileCell,
 	TileGroupRow,
 } from "./node/records";

@@ -120,7 +120,9 @@ export struct PlacedMesh {
 	alpha: float32;
 }
 
-export const NOT_PLACED: PlacedMesh = { records: [], under: identity2d(), scale: -1.0, alpha: 0.0 };
+export function notPlaced(): PlacedMesh {
+	return { records: [], under: identity2d(), scale: -1.0, alpha: 0.0 };
+}
 
 // `mesh` holds x y u v r g b a and `edges` EDGE_FLOATS for each vertex, stored where a triangle
 // first names it; `indices` names three a triangle, as h2d.Graphics keeps its content.

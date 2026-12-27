@@ -1,4 +1,4 @@
-import { NodeRef, GraphicsMesh, DrawKind, Changed, NOT_PLACED } from "../node";
+import { NodeRef, GraphicsMesh, DrawKind, Changed, notPlaced } from "../node";
 import { Vec2, Color, vec2, rgba } from "../types";
 import { EDGE_FLOATS, FRINGE_HALF_WIDTH } from "../draw";
 import { countMeshIndex } from "./records";
@@ -142,7 +142,7 @@ export function meshOf(g: NodeRef, call: string): GraphicsMesh {
 	}
 	g.scene.markChanged(i, Changed.Content);
 	const target: GraphicsMesh = g.scene.meshes[g.scene.payloads[i]];
-	target.placed = NOT_PLACED;
+	target.placed = notPlaced();
 	return target;
 }
 
