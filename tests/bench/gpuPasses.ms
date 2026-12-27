@@ -1,5 +1,5 @@
 // The GPU time of each pass of a bench's frames, read through the door's timer, printed as
-// `<bench>.gpu` medians at exit.
+// `<bench>.gpu` medians at exit, over the frames since the list of passes last changed.
 
 import {
 	doorEnableGpuTimer, doorGpuTimerFrame, doorGpuTimerPassCount, doorGpuTimerPassLabel,
@@ -21,16 +21,29 @@ export function startGpuPasses(bench: string): void {
 	}
 }
 
+function samePasses(count: int32): boolean {
+	if (count != (labels.length as int32)) { return false; }
+	for (let i = 0; i < count; i++) {
+		if (labels[i] != doorGpuTimerPassLabel(i)) { return false; }
+	}
+	return true;
+}
+
 export function readGpuPasses(): void {
 	if (doorGpuTimerFrame() < 0 || doorGpuTimerFrame() == lastFrame) { return; }
 	lastFrame = doorGpuTimerFrame();
 	let total: float64 = 0.0;
 	const count: int32 = doorGpuTimerPassCount();
-	for (let i = 0; i < count; i++) {
-		if (i == (labels.length as int32)) {
+	if (!samePasses(count)) {
+		labels = [];
+		passMs = [];
+		totalMs = [];
+		for (let i = 0; i < count; i++) {
 			labels.push(doorGpuTimerPassLabel(i));
 			passMs.push([]);
 		}
+	}
+	for (let i = 0; i < count; i++) {
 		passMs[i].push(doorGpuTimerPassMs(i));
 		total = total + doorGpuTimerPassMs(i);
 	}
