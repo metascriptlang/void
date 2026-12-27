@@ -6602,6 +6602,8 @@ stays Heaps' 16 Poisson taps, compared in the shader.
   the block as Pcf is: the binding changes type (a depth texture and a comparison sampler at
   view slot 4 and sampler slot 2), so every SHADOWED row in `programKeys.txt` has a Pcf5 twin
   (195 rows on 2026-12-20) and `drawnIn` picks it when the frame's sun samples with Pcf5.
+  An `appMaterial` family that names a receiving row is built with that row's unshadowed and Pcf5
+  siblings too (`appMaterialFamily.ms` `rowsDrawnFor`), since the frame picks among the three.
 - Backends: every one binds comparison samplers, WebGPU and D3D12 since 2026-12-25.
   A spot or cube map with Pcf5 stops by name (`dirShadowMap/block.ms` `filterScaleOf`).
 - Measured, game web build on m1m, `~/metascript/.scratch/lit-fill/rig/lfJob3.sh`, two
