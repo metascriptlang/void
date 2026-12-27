@@ -182,6 +182,15 @@ function stopOnDecalPhase(phase: Phase): void {
 		"draws the decal lists");
 }
 
+function stopOnPhaseWithoutDecals(phase: Phase): void {
+	stop(`drawDecals(${phase.toString()}); drawPhase draws that list`);
+}
+
+function stopOnEncodedDecals(targets: TargetLayout): void {
+	stop(`drawDecals(DecalAfterToneMap) into a ${targets.color0.toString()} ` +
+		"target; the tone-mapped colour is encoded");
+}
+
 // h3d.scene.pbr.Renderer's draw("beforeTonemappingDecal") and draw("afterTonemappingDecal")
 // (Renderer.hx:864,873): the list of `phase` into the current pass, which has no depth
 // attachment, with `depthView` (the depth target the scene was drawn into) and `depthSampler`
@@ -196,13 +205,12 @@ export function drawDecals(
 ): void {
 	if (renderer.closed) { stopOnClosed("drawDecals"); }
 	if (!isDecalPhase(phase)) {
-		stop(`drawDecals(${phase.toString()}); drawPhase draws that list`);
+		stopOnPhaseWithoutDecals(phase);
 	}
 	const linear: boolean = phase == Phase.Decal && renderer.linearOutput;
 	if ((targets.color0 == PixelFormat.Rgba16f) != linear) {
 		if (phase == Phase.Decal) { stopOnColourSpace(renderer, targets); }
-		stop(`drawDecals(DecalAfterToneMap) into a ${targets.color0.toString()} ` +
-			"target; the tone-mapped colour is encoded");
+		stopOnEncodedDecals(targets);
 	}
 	if (targets.depth != PixelFormat.None) {
 		stop("drawDecals into a pass with a depth attachment; the scene depth is " +

@@ -15,17 +15,13 @@ export function drawSpotShadows(
 	lights: Readonly<Span<float32>>,
 ): int32 {
 	const casters: Result<Vec<int32>, SpotShadowError> = spotCasters(lights);
-	if (!casters.ok) { stop(`drawShadows found a spot caster bad (${casters.error.toString()})`); }
+	if (!casters.ok) { stopOnBadCaster(casters.error); }
 	let clips: Vec<Mat4> = [];
 	let bases: Vec<CameraBasis> = [];
 	const map: Mat4 = mapMatrix();
 	for (const light of casters.value) {
 		const view: Result<CameraView, SpotShadowError> = spotShadowView(lights, light);
-		if (!view.ok) {
-			stop(
-				"drawShadows found the shadowing spot unplaceable (" + view.error.toString() + ")",
-			);
-		}
+		if (!view.ok) { stopOnUnplacedSpot(view.error); }
 		const layer: int32 = clips.length as int32;
 		const at: int32 = SHADOW_SPOT_BASE + layer * 16;
 		(view.value.viewProj * map).writeTo(shadow.shadowValues[at..at + 16], 0);
@@ -45,4 +41,12 @@ export function drawSpotShadows(
 	}
 	shadow.viewProj = clips[0];
 	return drawLocalLayers(shadow, items, bases, clips, casters.value.length > 0);
+}
+
+function stopOnBadCaster(error: SpotShadowError): never {
+	stop(`drawShadows found a spot caster bad (${error.toString()})`);
+}
+
+function stopOnUnplacedSpot(error: SpotShadowError): never {
+	stop(`drawShadows found the shadowing spot unplaceable (${error.toString()})`);
 }
