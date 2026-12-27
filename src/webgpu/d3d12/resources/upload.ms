@@ -1,4 +1,4 @@
-import { dx12ResourceMap } from "../d3d12.h";
+import { dx12ResourceMap } from "../dx12.h";
 import { NativeError, checked } from "../frame.ms";
 import { HeapType, alignUp, allocateBuffer, releaseNow } from "../memory.ms";
 import { STATE_GENERIC_READ } from "../tracker.ms";

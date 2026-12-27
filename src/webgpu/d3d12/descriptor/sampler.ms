@@ -1,4 +1,4 @@
-import { dx12SamplerCreate } from "../d3d12.h";
+import { dx12SamplerCreate } from "../dx12.h";
 import { COMPARISON_NEVER, compareFunction } from "../conv.ms";
 import { NativeError, checked, stop } from "../frame.ms";
 import {

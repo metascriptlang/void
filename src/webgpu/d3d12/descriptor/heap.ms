@@ -1,4 +1,4 @@
-import { dx12DescriptorHeapCreate, dx12DescriptorsCopy, dx12Release } from "../d3d12.h";
+import { dx12DescriptorHeapCreate, dx12DescriptorsCopy, dx12Release } from "../dx12.h";
 import { FrameRing, NativeError, checked, retire } from "../frame.ms";
 
 export enum DescriptorHeapType {

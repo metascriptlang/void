@@ -3,7 +3,7 @@ import {
 	dx12QueryEnd,
 	dx12QueryHeapCreate,
 	dx12TimestampFrequency,
-} from "../d3d12.h";
+} from "../dx12.h";
 import { put, slotOf, vacate } from "../../pool.ms";
 import { GPUBuffer, GPUQuerySet, GPUQuerySetDescriptor } from "../../types.ms";
 import { occlusionQueryIndex, occlusionSetId } from "../../validate.ms";

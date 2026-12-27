@@ -1,4 +1,4 @@
-import { dx12CopyBufferTexture, dx12CopyableFootprint, dx12MemoryZero } from "../d3d12.h";
+import { dx12CopyBufferTexture, dx12CopyableFootprint, dx12MemoryZero } from "../dx12.h";
 import { FormatInfo, copyableFormat, formatInfo, has } from "../conv.ms";
 import { FrameRing, NativeError, checked, stop } from "../frame.ms";
 import { allocateTexture, releaseAfterUse } from "../memory.ms";

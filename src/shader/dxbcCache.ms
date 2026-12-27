@@ -10,7 +10,7 @@ import {
 	publishBlob,
 } from "./cacheScratch";
 
-// The flags dx12ShaderCompile in src/webgpu/d3d12/d3d12.c passes D3DCompile, in fxc's spelling;
+// The flags dx12ShaderCompile in src/webgpu/d3d12/dx12.c passes D3DCompile, in fxc's spelling;
 // keep them in step.
 function fxcFlags(): string[] { return ["-Zpc", "-O3"]; }
 

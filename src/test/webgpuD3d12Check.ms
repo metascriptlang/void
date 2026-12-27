@@ -55,7 +55,7 @@ import { splitTextureCopy } from "../webgpu/d3d12/resources.ms";
 import { FRAMES_IN_FLIGHT } from "../webgpu/d3d12/frame.ms";
 import { PRESENT_MODE_IMMEDIATE, PRESENT_MODE_VSYNC, flipFormat, planPresent, presentCall } from "../webgpu/d3d12/surface.ms";
 import { RING_FULL, allocate, newRing, reclaim, serializeRootSignature, shaderLayout, tableEntries } from "../webgpu/d3d12/descriptor.ms";
-import { dx12CompileLog, dx12MemoryRead, dx12ObjectName, dx12Release, dx12ShaderCompile } from "../webgpu/d3d12/d3d12.h";
+import { dx12CompileLog, dx12MemoryRead, dx12ObjectName, dx12Release, dx12ShaderCompile } from "../webgpu/d3d12/dx12.h";
 import { DX12_OK } from "../webgpu/d3d12/frame.ms";
 import {
 	BLUE,

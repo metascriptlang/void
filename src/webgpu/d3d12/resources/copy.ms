@@ -2,7 +2,7 @@ import {
 	dx12CopyBufferTexture,
 	dx12CopyTexture,
 	dx12MemoryWriteRows,
-} from "../d3d12.h";
+} from "../dx12.h";
 import { FormatInfo, copyableFormat, has } from "../conv.ms";
 import { FrameRing, NativeError, checked, stop } from "../frame.ms";
 import { alignUp } from "../memory.ms";

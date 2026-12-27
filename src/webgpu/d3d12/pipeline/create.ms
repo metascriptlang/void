@@ -1,4 +1,4 @@
-import { dx12ComputePipelineCreate, dx12RenderPipelineCreate } from "../d3d12.h";
+import { dx12ComputePipelineCreate, dx12RenderPipelineCreate } from "../dx12.h";
 import { COMPARISON_ALWAYS, compareFunction, formatInfo } from "../conv.ms";
 import * as dxgi from "../dxgiFormat.ms";
 import { NativeError, checkedFor, stop } from "../frame.ms";

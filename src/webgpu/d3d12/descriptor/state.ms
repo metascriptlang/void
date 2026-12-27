@@ -1,4 +1,4 @@
-import { dx12Release } from "../d3d12.h";
+import { dx12Release } from "../dx12.h";
 import { FrameRing, NativeError } from "../frame.ms";
 import { SubresourceRange } from "../tracker.ms";
 import { GPU_MAX_UNIFORM_BLOCKS } from "../../types.ms";

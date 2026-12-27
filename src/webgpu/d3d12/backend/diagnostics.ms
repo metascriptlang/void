@@ -1,4 +1,4 @@
-import { dx12InfoDrain } from "../d3d12.h";
+import { dx12InfoDrain } from "../dx12.h";
 import * as descriptor from "../descriptor.ms";
 import { waitIdle } from "../frame.ms";
 import { HeapKind } from "../memory.ms";

@@ -1,4 +1,4 @@
-import { dx12DepthStencilView, dx12RenderTargetView, dx12ResolveSubresource } from "../d3d12.h";
+import { dx12DepthStencilView, dx12RenderTargetView, dx12ResolveSubresource } from "../dx12.h";
 import { TextureRecord, ViewRecord, textureRecords, viewRecords } from "../../pool.ms";
 import * as descriptor from "../descriptor.ms";
 import { stop } from "../frame.ms";

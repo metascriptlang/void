@@ -5,7 +5,7 @@ import {
 	dx12SwapchainCurrent,
 	dx12SwapchainRelease,
 	dx12SwapchainResize,
-} from "./d3d12.h";
+} from "./dx12.h";
 import * as dxgi from "./dxgiFormat.ms";
 import { DX12_OK, FRAME_LATENCY, NativeError, checked, stop, stopOnNative } from "./frame.ms";
 import { StateTracker, trackTexture, untrack } from "./tracker.ms";

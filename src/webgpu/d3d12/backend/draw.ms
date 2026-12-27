@@ -4,7 +4,7 @@ import {
 	dx12ExecuteIndirect,
 	dx12SetIndexBuffer,
 	dx12SetVertexBuffer,
-} from "../d3d12.h";
+} from "../dx12.h";
 import { pipelineRecords, slotOf } from "../../pool.ms";
 import { GPUBuffer, GPUIndexFormat, GPU_MAX_VERTEX_BUFFERS } from "../../types.ms";
 import { boundFacts } from "../../validate.ms";

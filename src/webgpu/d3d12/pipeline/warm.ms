@@ -1,7 +1,7 @@
 import { Atomic } from "std/atomic";
 import {
 	dx12Release, dx12RenderPipelineWarm, dx12WarmBegin, dx12WarmEnd, dx12WarmGeneration, dx12WarmStop,
-} from "../d3d12.h";
+} from "../dx12.h";
 import { RenderWords } from "./create.ms";
 
 // What ID3D12Device::CreateGraphicsPipelineState reads, held by the thread that compiles it.

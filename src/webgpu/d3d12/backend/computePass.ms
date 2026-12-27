@@ -1,4 +1,4 @@
-import { dx12Dispatch, dx12Event, dx12ExecuteIndirect, dx12SetPipelineState } from "../d3d12.h";
+import { dx12Dispatch, dx12Event, dx12ExecuteIndirect, dx12SetPipelineState } from "../dx12.h";
 import { slotOf } from "../../pool.ms";
 import {
 	GPUBuffer,

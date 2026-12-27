@@ -1,4 +1,4 @@
-import { dx12CommandSignatureCreate, dx12Release } from "../d3d12.h";
+import { dx12CommandSignatureCreate, dx12Release } from "../dx12.h";
 import { GPU_DRAW_INDEXED_INDIRECT_STRIDE } from "../../types.ms";
 import { commanded, device } from "./device.ms";
 

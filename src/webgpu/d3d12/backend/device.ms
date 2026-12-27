@@ -4,7 +4,7 @@ import {
 	dx12Release,
 	dx12RemovedReason,
 	dx12SetName,
-} from "../d3d12.h";
+} from "../dx12.h";
 import * as descriptor from "../descriptor.ms";
 import {
 	DX12_OK,

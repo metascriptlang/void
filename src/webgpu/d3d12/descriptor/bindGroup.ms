@@ -1,4 +1,4 @@
-import { dx12BufferSrv, dx12BufferUav } from "../d3d12.h";
+import { dx12BufferSrv, dx12BufferUav } from "../dx12.h";
 import { FrameRing, NativeError, checked, stop } from "../frame.ms";
 import { Resources } from "../resources.ms";
 import { STATE_UNORDERED_ACCESS } from "../tracker.ms";

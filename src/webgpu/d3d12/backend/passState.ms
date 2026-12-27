@@ -1,4 +1,4 @@
-import { dx12Event } from "../d3d12.h";
+import { dx12Event } from "../dx12.h";
 import { GPUPassTimestampWrites, GPU_MAX_COLOR_ATTACHMENTS } from "../../types.ms";
 import { GroupEvent } from "./debugGroup.ms";
 import { commanded, descriptors, ring } from "./device.ms";

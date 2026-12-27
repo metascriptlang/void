@@ -8,7 +8,7 @@ import {
 	dx12SetScissorRect,
 	dx12SetStencilReference,
 	dx12SetViewport,
-} from "../d3d12.h";
+} from "../dx12.h";
 import { slotOf, textureRecords, viewRecords } from "../../pool.ms";
 import {
 	GPUBuffer,

@@ -4,7 +4,7 @@ import {
 	dx12SetRootConstantBufferView,
 	dx12SetRootDescriptorTable,
 	dx12SetRootSignature,
-} from "../d3d12.h";
+} from "../dx12.h";
 import { FrameRing, NativeError, checked, stop } from "../frame.ms";
 import { Resources, useBuffer } from "../resources.ms";
 import { transitionRange } from "../tracker.ms";

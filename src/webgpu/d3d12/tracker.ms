@@ -1,4 +1,4 @@
-import { dx12BarrierFlush, dx12BarrierTransition } from "./d3d12.h";
+import { dx12BarrierFlush, dx12BarrierTransition } from "./dx12.h";
 import { stop } from "../types.ms";
 
 @include("d3d12.h");

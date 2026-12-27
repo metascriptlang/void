@@ -1,4 +1,4 @@
-import { dx12Event } from "../d3d12.h";
+import { dx12Event } from "../dx12.h";
 import { commanded, ring } from "./device.ms";
 
 export enum GroupEvent {

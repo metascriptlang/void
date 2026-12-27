@@ -7,7 +7,7 @@ import {
 	dx12ResourceAddress,
 	dx12ResourceMap,
 	dx12ResourceUnmap,
-} from "../d3d12.h";
+} from "../dx12.h";
 import { has } from "../conv.ms";
 import { FrameRing, NativeError, checked, stop } from "../frame.ms";
 import {

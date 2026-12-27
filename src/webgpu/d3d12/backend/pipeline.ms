@@ -1,4 +1,4 @@
-import { dx12Release } from "../d3d12.h";
+import { dx12Release } from "../dx12.h";
 import { put, slotOf, vacate } from "../../pool.ms";
 import {
 	GPUComputePipelineDescriptor,

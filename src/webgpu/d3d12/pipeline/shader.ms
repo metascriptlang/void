@@ -1,4 +1,4 @@
-import { dx12CompileLog, dx12MemoryRead, dx12Release, dx12ShaderCompile } from "../d3d12.h";
+import { dx12CompileLog, dx12MemoryRead, dx12Release, dx12ShaderCompile } from "../dx12.h";
 import { DX12_OK, stop } from "../frame.ms";
 import {
 	GPUShaderAttribute,

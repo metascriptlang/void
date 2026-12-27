@@ -1,4 +1,4 @@
-import { dx12Release, dx12RootSignatureCreate, dx12RootSignatureSerialize } from "../d3d12.h";
+import { dx12Release, dx12RootSignatureCreate, dx12RootSignatureSerialize } from "../dx12.h";
 import { NativeError, checked, stop } from "../frame.ms";
 import {
 	BindingKind,

@@ -1,4 +1,4 @@
-import { dx12Release } from "../d3d12.h";
+import { dx12Release } from "../dx12.h";
 import { FrameRing, NativeError, retire, stop } from "../frame.ms";
 import { DescriptorHeap, DescriptorHeapType, NO_HEAP, descriptorHeap } from "./heap.ms";
 

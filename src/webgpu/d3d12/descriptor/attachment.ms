@@ -1,4 +1,4 @@
-import { dx12DepthStencilView, dx12RenderTargetView } from "../d3d12.h";
+import { dx12DepthStencilView, dx12RenderTargetView } from "../dx12.h";
 import { FormatInfo } from "../conv.ms";
 import { FrameRing, NativeError, checked } from "../frame.ms";
 import { allocateIn, handleAt, scratchHandle } from "./heap.ms";

@@ -1,4 +1,4 @@
-import { dx12BufferCreate, dx12HeapCreate, dx12Release, dx12TextureAllocationInfo, dx12TextureCreate } from "./d3d12.h";
+import { dx12BufferCreate, dx12HeapCreate, dx12Release, dx12TextureAllocationInfo, dx12TextureCreate } from "./dx12.h";
 import { FrameRing, NativeError, checked, recording, retire, stop } from "./frame.ms";
 import { NO_NODE, OffsetAllocator, offsetAllocate, offsetFree, sized } from "../vulkan/memory.ms";
 

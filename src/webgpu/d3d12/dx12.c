@@ -11,7 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "d3d12.h"
+#include "dx12.h"
 
 #define DEVICE(d) ((ID3D12Device *)(uintptr_t)(d))
 #define QUEUE(q) ((ID3D12CommandQueue *)(uintptr_t)(q))

@@ -1,4 +1,4 @@
-import { dx12PointerBits, dx12SubmitPresent, dx12TearingSupported } from "../d3d12.h";
+import { dx12PointerBits, dx12SubmitPresent, dx12TearingSupported } from "../dx12.h";
 import { slotOf, textureRecords } from "../../pool.ms";
 import * as descriptor from "../descriptor.ms";
 import { NativeError, stop } from "../frame.ms";

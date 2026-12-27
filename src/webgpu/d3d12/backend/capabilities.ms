@@ -1,4 +1,4 @@
-import { dx12AdapterDescribe, dx12FormatSupport, dx12TimestampFrequency } from "../d3d12.h";
+import { dx12AdapterDescribe, dx12FormatSupport, dx12TimestampFrequency } from "../dx12.h";
 import {
 	GPUSupportedFeatures,
 	GPUSupportedLimits,

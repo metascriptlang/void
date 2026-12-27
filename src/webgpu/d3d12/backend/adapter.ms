@@ -1,4 +1,4 @@
-import { dx12AdapterDescribe, dx12AdapterDescription, dx12AdapterIsSoftware } from "../d3d12.h";
+import { dx12AdapterDescribe, dx12AdapterDescription, dx12AdapterIsSoftware } from "../dx12.h";
 import { GPUAdapterInfo, GPUDevice, GPUTextureFormat } from "../../types.ms";
 import { stop } from "../frame.ms";
 import { dropSwapchain, holdSamples } from "./canvas.ms";

@@ -1,4 +1,4 @@
-import { dx12TextureSrv, dx12TextureUav } from "../d3d12.h";
+import { dx12TextureSrv, dx12TextureUav } from "../dx12.h";
 import { has } from "../conv.ms";
 import { FrameRing, NativeError, checked, stop } from "../frame.ms";
 import { Resources } from "../resources.ms";

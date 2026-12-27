@@ -15,7 +15,7 @@ import {
 	dx12SubmitDrain,
 	dx12SubmitExecute,
 	dx12SubmitOpen,
-} from "./d3d12.h";
+} from "./dx12.h";
 import { stopIn } from "../types/stop.ms";
 import { StateTracker, decay, flushTransitions } from "./tracker.ms";
 

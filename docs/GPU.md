@@ -218,7 +218,7 @@ The driver call goes through a thin C file, one function per driver method, beca
 Objective-C methods cannot be called from MetaScript directly (measured 2026-10-22: a COM
 vtable call emits an `msClosure` call; importing `d3d11.h` by absolute path makes `msc check`
 exit 127 with no message). The pattern: a `.h` with opaque typedefs and plain prototypes, a
-`.c` with `#define COBJMACROS` and `#include <d3d12.h>` (`d3d12/d3d12.c`), and
+`.c` with `#define COBJMACROS` and `#include <d3d12.h>` (`d3d12/dx12.c`), and
 `import {…} from "./x.h"` in the backend module. Metal follows it with a `.m`.
 
 ## Metal
@@ -305,7 +305,7 @@ Its gold standard is Heaps `h3d/impl/DX12Driver.hx` at `b9aa6dcb` together with 
 hashlink `libs/directx/dx12.cpp` at `d7c31e6`. Dawn `native/d3d12` at `1716e88` covers what the
 WebGPU facade asks for and Heaps' API never needed. The file split follows `vulkan/`: `frame`,
 `tracker`, `descriptor`, `resources`, `pipeline`, `pass`, `conv`, `surface` and `window` .ms
-files over a thin `d3d12.c`, where every call returns an `int32` status and native objects come
+files over a thin `dx12.c`, where every call returns an `int32` status and native objects come
 back as `uint64` out-params. Heaps uses committed resources everywhere (`DX12Driver.hx:2245-2259`,
 `:2554`); `memory.ms` is the part taken from Dawn instead (below, "Buffers and textures up to 4 MB").
 
@@ -534,7 +534,7 @@ What they agree on, and where Void stands:
 
 Measured need and gain: `docs/GPU-MS.md`, the two 2026-11-11 entries and the 2026-11-12 one. The
 design is O3DE's queue thread with bgfx's and Bevy's depth of one frame. The thread and its queue are
-`dx12Submit*` in `src/webgpu/d3d12/d3d12.c`, a port of O3DE's `CommandQueue::ProcessQueue`,
+`dx12Submit*` in `src/webgpu/d3d12/dx12.c`, a port of O3DE's `CommandQueue::ProcessQueue`,
 `QueueCommand` and `FlushCommands` (`Gems/Atom/RHI/Code/Source/RHI/CommandQueue.cpp` at `f3a23b1`):
 one lock, one condition the thread sleeps on, one the callers sleep on, and idle meaning the queue
 is empty and no item runs.
