@@ -124,6 +124,12 @@ export function validSkin(this item: Readonly<DrawItem>, program: ProgramKey): b
 // Whether `item` can share an instanced draw with `first`: the same mesh, material and range,
 // and nothing but a world matrix of its own.
 export function sameBatch(this first: Readonly<DrawItem>, item: Readonly<DrawItem>): boolean {
+	return alone(first) && first.takesIn(item);
+}
+
+// sameBatch once `first` is known to be alone: what the device and the material answered for its
+// skin holds for another skin of that material.
+export function takesIn(this first: Readonly<DrawItem>, item: Readonly<DrawItem>): boolean {
 	const range = item.range;
 	const firstRange = first.range;
 	const sameRange: boolean = range === null ? firstRange === null :
@@ -132,7 +138,9 @@ export function sameBatch(this first: Readonly<DrawItem>, item: Readonly<DrawIte
 		item.material.index == first.material.index &&
 		item.material.generation == first.material.generation && sameRange &&
 		item.notShadowReceiver == first.notShadowReceiver &&
-		(item.morph === null) == (first.morph === null) && alone(first) && alone(item);
+		(item.morph === null) == (first.morph === null) && item.instances === null &&
+		(item.skinPoseOf() === null) == (first.skinPoseOf() === null) &&
+		(item.skinPoseOf() === null || item.jointBase() >= 0);
 }
 
 export function alone(item: Readonly<DrawItem>): boolean {

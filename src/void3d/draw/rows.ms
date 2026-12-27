@@ -10,7 +10,7 @@ import {
 	endStep,
 } from "../frameSteps";
 import { doorAppendBufferOf } from "../../gpu/doorGpu.ms";
-import { DrawItem, sameBatch, jointBase } from "./item";
+import { DrawItem, alone, jointBase, takesIn } from "./item";
 import { DrawContext, requireOpen } from "./context";
 import { MESH_INSTANCE_STRIDE } from "./gpuMesh";
 import { doom } from "./doomed";
@@ -39,7 +39,9 @@ export function cutListRows(
 	let i: int32 = 0;
 	while (i < count) {
 		let end: int32 = i + 1;
-		while (end < count && items[order[i]].sameBatch(items[order[end]])) { end = end + 1; }
+		if (alone(items[order[i]])) {
+			while (end < count && items[order[i]].takesIn(items[order[end]])) { end = end + 1; }
+		}
 		context.listCounts.push(end - i);
 		i = end;
 	}
