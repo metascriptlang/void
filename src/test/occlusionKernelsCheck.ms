@@ -27,7 +27,7 @@ function built(depth: Vec<float32>, width: int32, height: int32, sign: float32):
 	const last: Vec4f = levels[levels.length - 1];
 	for (let i = 0; i <= (last.z as int32); i++) { cells.push({ v: AWAY }); }
 	let first: PyramidFirstBindings = {
-		params: firstParams(width, height, sign),
+		params: firstParams(width, height, levels[0], sign),
 		depth: { width: width, height: height, texels: texels }, cells: cells,
 	};
 	for (let y = 0; y < (levels[0].y as int32); y++) {

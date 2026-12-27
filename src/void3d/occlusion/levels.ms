@@ -61,8 +61,10 @@ export function cellsOf(levels: Readonly<Vec<Vec4f>>): int32 {
 	return (levels[levels.length - 1].z as int32) + 1;
 }
 
-export function firstParams(width: int32, height: int32, sign: float32): PyramidParams {
-	const finest: Vec4f = pyramidLevels(width, height)[0];
+// Of a `width` by `height` depth, read into the `finest` of its levels.
+export function firstParams(
+	width: int32, height: int32, finest: Vec4f, sign: float32,
+): PyramidParams {
 	return {
 		read: vec4f(width as float32, height as float32, powerOf(finest.x), powerOf(finest.y)),
 		write: written(finest, sign),

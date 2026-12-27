@@ -71,7 +71,8 @@ function reduce(
 export function build(
 	this pyramid: DepthPyramid, depth: ImageViewId, toClip: Mat4x4f, sign: float32,
 ): void {
-	reduce(pyramidFirstProgram, firstParams(pyramid.width, pyramid.height, sign),
+	reduce(pyramidFirstProgram,
+		firstParams(pyramid.width, pyramid.height, pyramid.levels[0], sign),
 		[depth, pyramid.cells]);
 	for (let k: int32 = 1; k < (pyramid.levels.length as int32); k++) {
 		reduce(pyramidNextProgram,
