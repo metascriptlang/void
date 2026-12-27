@@ -219,6 +219,8 @@ function pairProgram(
 		return Result.err(RendererError.MaterialBlock);
 	}
 	const drawnLayout: VertexLayout = vertexLayoutOf(key);
+	const views: uint32 = textureSlotMask(key);
+	const samplers: uint32 = samplerSlotMask(key);
 	const bound: Borrow<Material> = context.materials[id.index];
 	if (renderer.cameraPosition === null && fadesWithDistance(context, id.index, key)) {
 		return Result.err(RendererError.CameraPosition);
@@ -236,7 +238,9 @@ function pairProgram(
 	if (drawsQuads(layout) && !context.meshes[mesh.index].isQuadShaped()) {
 		return Result.err(RendererError.QuadMesh);
 	}
-	if (!texturesFit(key, bound)) { return Result.err(RendererError.MaterialTexture); }
+	if (!texturesFit(key, views, samplers, bound)) {
+		return Result.err(RendererError.MaterialTexture);
+	}
 	return Result.ok(key);
 }
 
@@ -289,7 +293,12 @@ function blockFits(program: ProgramKey, block: UniformBlock): boolean {
 // raw view or sampler, or a context texture's role, or by the stand-in of a role left unset. The
 // shadow map's are the scene's to bind for a shadowed program, the clustered lights' for every
 // program and the scene depth for a decal and a soft particle.
-function texturesFit(program: ProgramKey, material: Material): boolean {
+function texturesFit(
+	program: ProgramKey,
+	declaredViews: uint32,
+	declaredSamplers: uint32,
+	material: Material,
+): boolean {
 	const readsDepth: boolean =
 		program.program == Program.Decal || program.program == Program.SoftParticle;
 	const sceneViews: uint32 = CLUSTER_SCENE_VIEWS | (readsDepth ? SCENE_DEPTH_SCENE_VIEWS : 0) |
@@ -297,8 +306,8 @@ function texturesFit(program: ProgramKey, material: Material): boolean {
 	const sceneSamplers: uint32 = CLUSTER_SCENE_SAMPLERS |
 		(readsDepth ? SCENE_DEPTH_SCENE_SAMPLERS : 0) |
 		(program.shadowed ? SHADOW_SCENE_SAMPLERS : 0) | (program.pbr ? ENV_SCENE_SAMPLERS : 0);
-	const views: uint32 = textureSlotMask(program) & ~sceneViews;
-	const samplers: uint32 = samplerSlotMask(program) & ~sceneSamplers;
+	const views: uint32 = declaredViews & ~sceneViews;
+	const samplers: uint32 = declaredSamplers & ~sceneSamplers;
 	let boundViews: uint32 = 0;
 	let boundSamplers: uint32 = 0;
 	for (let slot = 0; slot < 4; slot++) {
