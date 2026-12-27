@@ -27,7 +27,7 @@ const FRAME_FUNCTIONS: [string, string][] = [
 	["skinPalette", "writePalette"],
 	["skinJoints", "writeJoints uploadSkinJoints"],
 	["draw/context", "requireOpen"],
-	["draw/streams", "writeStream"],
+	["draw/streams", "writeStream uploadKeptRows"],
 	["draw/meshHolders", "pinMesh unpinMesh letGoOfMesh meshPinned"],
 	["draw/handles", "hasMesh issuedMesh hasMaterial issuedMaterial"],
 	["draw/materialFits", "slotBit"],
@@ -75,7 +75,7 @@ const FRAME_FUNCTIONS: [string, string][] = [
 	["renderer/itemChecks", "checkItems castersRefusal castRefusal blockFits texturesFit"],
 	["renderer/lightChecks", "checkLights castsSpotMap castsCubeMap cookieOf"],
 	["renderer/frameBlocks", "writeLightValues writeFrameBlocks writeLateFrameBlock"],
-	["renderer/passes", "drawScreen drawPhase phaseCount sceneTextureOf"],
+	["renderer/passes", "drawScreen drawPhase drawDecals phaseCount sceneTextureOf"],
 	["renderer/prepared", "openPrepare closePrepare openScreen"],
 	["renderer/shadows", "drawShadowPass"],
 	["gpu3d/programs", "vertexLayoutOf declares doorProgram"],
@@ -95,12 +95,15 @@ const FRAME_FUNCTIONS: [string, string][] = [
 	["pixelArtRenderer/fits", "rampsHaveLevels levelsAt billboardLevels phasesFitTargets"],
 	["pixelArtRenderer/settings", "postReadsDepth"],
 	["state/renderState", "blends"],
-	["forwardRenderer/frame", "renderFrame prepareFrame resizeTargets placeColours effectsReadDepth"],
+	[
+		"forwardRenderer/frame",
+		"renderFrame prepareFrame drawFrame resizeTargets placeColours effectsReadDepth",
+	],
 	["forwardRenderer/tail", "drawTail drawEffects"],
 	["forwardRenderer/state", "effectsAt shownPasses litColours"],
 	["forwardRenderer/toScreen", "drawToScreen drawDepthToScreen"],
 	["forwardRenderer/outlined", "drawOutlined"],
-	["forwardOutline", "splitOpaque"],
+	["forwardOutline", "splitOpaque drawNormalsApart"],
 	["surfaceNormals", "drawNormals"],
 	["depthFirst", "draw cutRuns drawRuns admit admits clipOf"],
 	["occlusion/runs", "cut recorded runFor recordFor boxed"],
@@ -108,7 +111,8 @@ const FRAME_FUNCTIONS: [string, string][] = [
 	["occlusion/pyramid", "build reduce holds"],
 	["occlusion/levels", "firstParams"],
 	["mirrorSurfaces", "refusal draw"],
-	["ssr", "draw"],
+	["ssr", "draw drawBlurs drawNearest"],
+	["ambientOcclusion", "draw"],
 	["renderer/itemChecks", "pairProgram"],
 	["camera/resolve", "resolve writeCameraBlock"],
 	[
@@ -136,9 +140,11 @@ const FRAME_FUNCTIONS: [string, string][] = [
 	["meshData/mesh", "stride"],
 	["ray", "transformed"],
 	["dirShadowMap/draw", "drawShadows"],
-	["dirShadowMap/layers", "castsAll sceneTexture"],
+	["dirShadowMap/layers", "castsAll sceneTexture drawCasters"],
+	["dirShadowMap/cached", "drawLocalLayers"],
+	["dirShadowMap/spot", "drawSpotShadows"],
 	["dirShadowMap/lightSpace", "lightBasis mapMatrix"],
-	["dirShadowMap/sun", "casterBounds fitClip"],
+	["dirShadowMap/sun", "casterBounds fitClip drawSunShadows drawCachedSun"],
 	["dirShadowMap/sunBox", "rangedShadowBounds widened"],
 	[
 		"worldLabel",
@@ -155,6 +161,29 @@ const FRAME_FUNCTIONS: [string, string][] = [
 ];
 // A struct copy duplicates its Vec; these structs hold none.
 const VEC_FREE = ["scene/tables:MeshInstance", "draw/item:DrawItem", "node/nodeRef:NodeRef"];
+// msc copies these whole lists before a call that only reads them (compiler inbox, 2026-12-20, "a
+// callee that writes any array element"). A count that moves either way fails, so a new copy and a
+// delivered fix both show here.
+const PARKED: [string, int32][] = [
+	["ambientOcclusion:draw", 2],
+	["dirShadowMap/layers:drawCasters", 3],
+	["dirShadowMap/spot:drawSpotShadows", 1],
+	["dirShadowMap/sun:drawCachedSun", 2],
+	["dirShadowMap/sun:drawSunShadows", 1],
+	["draw/streams:uploadKeptRows", 1],
+	["forwardOutline:drawNormalsApart", 1],
+	["forwardRenderer/frame:drawFrame", 2],
+	["forwardRenderer/frame:prepareFrame", 5],
+	["forwardRenderer/tail:drawEffects", 1],
+	["mirrorSurfaces:draw", 1],
+	["pixelArtRenderer/frame:prepareFrame", 3],
+	["renderer/passes:drawDecals", 4],
+	["renderer/passes:drawPhase", 6],
+	["renderer/passes:drawScreen", 1],
+	["ssr:draw", 3],
+	["ssr:drawBlurs", 2],
+	["ssr:drawNearest", 2],
+];
 const FOLDERS = ["void3d", "gpu", "examples", "particles"];
 const STRING_BUILDERS = ["msStringConcat", "msNumberToString", "toString__"];
 
@@ -226,6 +255,7 @@ function calledIn(line: string): string[] {
 // `DrawItem__MsrcZvoid3dZdrawZitemOmsCopy` is `drawZitem:DrawItem`, the module as msc writes it;
 // anything that names no struct stays whole.
 function copiedStruct(call: string): string | null {
+	if (call.includes("CopyWindow__")) { return "a lent list"; }
 	const mangled = call.indexOf("Copy__M");
 	if (!call.endsWith("Copy") && mangled < 0) {
 		return null;
@@ -235,7 +265,11 @@ function copiedStruct(call: string): string | null {
 	const path = name.slice(split + 2).split("Z");
 	const file = path.slice(Math.min(2, path.length - 1)).join("Z");
 	const end = file.lastIndexOf("O");
-	return split > 0 && end > 0 ? `${file.slice(0, end)}:${name.slice(0, split)}` : call;
+	if (split <= 0 || end <= 0) {
+		return call;
+	}
+	const struct = `${file.slice(0, end)}:${name.slice(0, split)}`;
+	return file.includes("OmsArray_") ? `a list of ${struct}` : struct;
 }
 
 function linesOf(dir: string, files: string[], module: string): string[] {
@@ -267,16 +301,26 @@ function check(dir: string): void {
 				continue;
 			}
 			read += 1;
+			const place = `${module}:${name}`;
+			const copies: string[] = [];
 			for (const line of body) {
 				for (const call of calledIn(line)) {
 					const struct = copiedStruct(call);
 					if (struct != null && !holdsNoVec(struct)) {
-						fail(`${module}:${name} copies ${struct}; index the field or take a Span`);
+						copies.push(struct);
 					}
 				}
 				if (STRING_BUILDERS.some((word: string): boolean => line.includes(word))) {
-					fail(`${module}:${name} builds a string: ${line.trim()}`);
+					fail(`${place} builds a string: ${line.trim()}`);
 				}
+			}
+			const parked = PARKED.find(([function_]: [string, int32]): boolean => function_ == place);
+			const owed = parked == null ? 0 : parked[1];
+			if (copies.length != owed) {
+				fail(
+					`${place} copies ${copies.length} (${copies.join(", ")}), ${owed} parked; index ` +
+						"the field or take a Span, or move the parked count when msc changed",
+				);
 			}
 		}
 	}
