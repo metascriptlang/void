@@ -61,7 +61,7 @@ export interface ForwardRenderer {
 	fxaa: FxaaPass | null;
 	// The ambient occlusion setScalableAo turned on, drawn before the scene.
 	ambientOcclusion: AmbientOcclusion | null;
-	// The opaque depth setDepthFirst turned on, drawn before the scene pass loads it.
+	// The opaque depth setOcclusionCulling turned on, drawn before the scene pass loads it.
 	depthFirst: DepthFirst | null;
 	// What setSsr (ssr.ms) turned on, drawn over the lit colour after the decals.
 	reflections: FrameReflections | null;

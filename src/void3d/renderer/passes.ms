@@ -158,6 +158,7 @@ export function drawPhase(
 		renderer.listOf(phase).bins[0..count], items,
 		renderer.drawn, targets, late ? renderer.lateGlobals : renderer.sceneGlobals,
 		scene, renderer.frameCulls, renderer.resident,
+		phase == Phase.Opaque ? renderer.opaqueRuns : null,
 	);
 }
 

@@ -206,8 +206,10 @@ export function prepareFrame(
 		renderer.core.occlusion = occlusion.draw(renderer.core, items, view, width, height);
 	}
 	const depthFirst: DepthFirst | null = outline === null ? renderer.depthFirst : null;
-	if (depthFirst !== null) { depthFirst.draw(renderer.core, items, renderer.depthTarget); }
-	renderer.sceneDepth.load = depthFirst === null ? LoadAction.Clear : LoadAction.Load;
+	renderer.core.opaqueRuns = null;
+	const ahead: boolean = depthFirst !== null &&
+		depthFirst.draw(renderer.core, items, renderer.depthTarget);
+	renderer.sceneDepth.load = ahead ? LoadAction.Load : LoadAction.Clear;
 	drawFrame(renderer, outline, items, width, height);
 	const fxaa: FxaaPass | null = renderer.fxaa;
 	if (fxaa !== null) {

@@ -38,7 +38,7 @@ import {
 } from "./gpuMesh";
 import { logicalElementCount } from "./meshes";
 import { DrawItem, validRange, validInstances, skinPoseOf, validSkin, sameBatch } from "./item";
-import { DrawContext, VertexStorage, requireOpen } from "./context";
+import { DrawContext, RecordedRows, VertexStorage, requireOpen } from "./context";
 import { hasMesh, hasMaterial } from "./handles";
 import { uploadKeptRows } from "./streams";
 import { keepsItsUniforms, keepsItsTexture } from "./materials";
@@ -192,6 +192,23 @@ export function drawKeptBatch(
 	drawStaged(context, first, count, slotOffset, program, state, targets, globals, scene, kept);
 }
 
+// drawBatchWith for a batch whose instance rows and count the GPU wrote; `first` is any item of it.
+export function drawRecordedBatch(
+	context: DrawContext,
+	first: Readonly<DrawItem>,
+	recorded: RecordedRows,
+	program: ProgramKey,
+	state: RenderState,
+	targets: TargetLayout,
+	globals: Readonly<Span<UniformBlock>>,
+	scene: SceneTexture,
+): void {
+	context.requireOpen("drawRecordedBatch");
+	context.recorded = recorded;
+	drawStaged(context, first, 1, 0, program, state, targets, globals, scene);
+	context.recorded = null;
+}
+
 function stopOnMixedBatch(at: int32): void {
 	stop(`drawBatchWith item ${at} differs from the first in more than its world matrix`);
 }
@@ -343,6 +360,11 @@ function bindRows(
 		bindItem(context, mesh, context.listBuffer, rowOffset, material, scene, doorId, kept);
 		return;
 	}
+	const recorded: RecordedRows | null = context.recorded;
+	if (recorded !== null) {
+		bindItem(context, mesh, recorded.rows, recorded.rowOffset, material, scene, doorId);
+		return;
+	}
 	const run = item.instances;
 	if (run !== null) {
 		if (context.meshStorage[run.stream.index] == VertexStorage.Pending &&
@@ -407,6 +429,11 @@ function drawElements(
 	mesh: GpuMesh,
 	instanceCount: int32,
 ): void {
+	const recorded: RecordedRows | null = context.recorded;
+	if (recorded !== null) {
+		drawCounted(recorded.records, recorded.offset);
+		return;
+	}
 	const run = item.instances;
 	const range = item.range;
 	const record: BufferId =

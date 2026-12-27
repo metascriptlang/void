@@ -17,6 +17,7 @@ export {
 	KEPT_ROWS_SLOT,
 	isClosed,
 	requireOpen,
+	RecordedRows,
 } from "./draw/context";
 export {
 	MeshId,
@@ -153,5 +154,7 @@ export {
 	appendSlots,
 } from "./draw/rows";
 export { PipelineMemo, holds, openPrecompile, closePrecompile } from "./draw/pipelines";
-export { drawItem, drawItemWith, drawBatchWith, drawKeptBatch } from "./draw/drawItem";
+export {
+	drawItem, drawItemWith, drawBatchWith, drawKeptBatch, drawRecordedBatch,
+} from "./draw/drawItem";
 export { closeContext } from "./draw/close";

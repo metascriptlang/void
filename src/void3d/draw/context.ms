@@ -36,6 +36,15 @@ export struct DoomedTexture {
 	generation: int32;
 }
 
+// Instance rows a compute pass wrote for a batch, from byte `rowOffset` of `rows`, and the byte in
+// `records` of the indexed indirect record that counts them.
+export struct RecordedRows {
+	rows: BufferId;
+	rowOffset: int32;
+	records: BufferId;
+	offset: int64;
+}
+
 export struct DoomedBuffer {
 	buffer: BufferId;
 	generation: int32;
@@ -133,6 +142,8 @@ export interface DrawContext {
 	listCounts: Vec<int32>;
 	listNext: int32;
 	listCursor: int32;
+	// While a batch draws from rows and a record the GPU wrote.
+	recorded: RecordedRows | null;
 	storage: Vec<DoorStorageBinding>;
 	joints: SkinJoints;
 	morphs: MorphStore;
@@ -228,6 +239,7 @@ function contextOf(uniforms: UniformPool): DrawContext {
 		listCounts: [],
 		listNext: 0,
 		listCursor: 0,
+		recorded: null,
 		storage: keptStorage(),
 		joints: SkinJoints.empty(),
 		morphs: MorphStore.empty(),

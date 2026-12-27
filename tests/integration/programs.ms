@@ -61,6 +61,7 @@ async function run(name: string): Promise<void> {
 		"mrtBlend" => await import("./mrtBlend"),
 		"nodeDepth" => await import("./nodeDepth"),
 		"coveringBoxes" => await import("./coveringBoxes"),
+		"occlusion" => await import("./occlusion"),
 		"outlinePbr" => await import("./outlinePbr"),
 		"paintedSlots" => await import("./paintedSlots"),
 		"parallaxFrame" => await import("./parallaxFrame"),

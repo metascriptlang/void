@@ -14,6 +14,7 @@ import {
 	MESH_INSTANCE_STRIDE,
 	appendSlots,
 	drawKeptBatch,
+	drawRecordedBatch,
 	alone,
 } from "../draw";
 import { ResidentRows } from "../residentRows";
@@ -31,6 +32,7 @@ import {
 	endStep,
 } from "../frameSteps";
 import { ItemCulls, sameBatchBins } from "../itemCull";
+import { OcclusionRuns, recorded } from "../occlusion";
 
 export function stageBinnedRows(
 	context: DrawContext,
@@ -115,9 +117,12 @@ export function drawPassList(
 	scene: SceneTexture,
 	culls: ItemCulls | null = null,
 	resident: ResidentRows | null = null,
+	runs: OcclusionRuns | null = null,
 ): void {
 	if (culls !== null && resident !== null && hasFeature(Feature.VertexStorage)) {
-		drawKeptList(context, order, bins, items, drawn, targets, globals, scene, culls, resident);
+		drawKeptList(
+			context, order, bins, items, drawn, targets, globals, scene, culls, resident, runs,
+		);
 		return;
 	}
 	if (culls === null) {
@@ -144,7 +149,8 @@ export function drawPassList(
 }
 
 // drawPassList over the rows kept on the GPU: one slot per instance in place of its row, each
-// batch drawn by its key's LitResident program; a key with none keeps its rows.
+// batch drawn by its key's LitResident program; a key with none keeps its rows. A batch with a run
+// draws the instances the GPU chose for it.
 function drawKeptList(
 	context: DrawContext,
 	order: Readonly<Span<int32>>,
@@ -156,6 +162,7 @@ function drawKeptList(
 	scene: SceneTexture,
 	culls: ItemCulls,
 	resident: ResidentRows,
+	runs: OcclusionRuns | null,
 ): void {
 	if (resident.capacity < (culls.rows.length as int32)) {
 		stop(`${culls.rows.length} cull rows and ${resident.capacity} kept rows; ` +
@@ -174,7 +181,13 @@ function drawKeptList(
 		const pass: RenderState = context.materials[items[index].material.index].pass;
 		const end: int32 = i + context.listCounts[batch];
 		const kept: ProgramKey | null = alone(items[index]) ? program.residentOf() : null;
-		if (kept !== null) {
+		const run: int32 = runs === null ? -1 : runs.runOf[batch];
+		if (runs !== null && run >= 0) {
+			drawRecordedBatch(context, items[index], runs.recorded(run, false), program, pass,
+				targets, globals, scene);
+			drawRecordedBatch(context, items[index], runs.recorded(run, true), program, pass,
+				targets, globals, scene);
+		} else if (kept !== null) {
 			drawKeptBatch(context, items[index], end - i, base + i * 4, kept, pass,
 				targets, globals, scene, resident.buffer);
 		} else if (end - i == 1) {

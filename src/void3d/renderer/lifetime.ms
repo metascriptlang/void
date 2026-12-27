@@ -110,6 +110,7 @@ export function createDrawing(
 		drawn: [],
 		cullTrusted: [],
 		frameCulls: null,
+		opaqueRuns: null,
 		resident: ResidentRows.empty(),
 		pairs: [],
 		shadow: null,

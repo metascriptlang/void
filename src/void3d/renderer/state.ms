@@ -9,6 +9,7 @@ import { DrawContext, MeshId } from "../draw";
 import { PassList } from "../passList";
 import { ItemCulls } from "../itemCull";
 import { ResidentRows } from "../residentRows";
+import { OcclusionRuns } from "../occlusion";
 import { DirShadowMap } from "../dirShadowMap";
 import { CameraView } from "../camera";
 import { ClusterFrame } from "../clusterFrame";
@@ -95,6 +96,8 @@ export interface Renderer {
 	drawn: Vec<ProgramKey>;
 	cullTrusted: Vec<boolean>;
 	frameCulls: ItemCulls | null;
+	// The opaque batches of this frame whose instances the GPU chose, null when it chose none.
+	opaqueRuns: OcclusionRuns | null;
 	resident: ResidentRows;
 	// The keys beginFrame's checks resolve, kept apart from `drawn` until the frame is accepted.
 	pairs: Vec<ProgramKey>;
