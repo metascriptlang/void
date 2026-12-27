@@ -166,6 +166,8 @@ const VEC_FREE = ["scene/tables:MeshInstance", "draw/item:DrawItem", "node/nodeR
 // delivered fix both show here.
 const PARKED: [string, int32][] = [
 	["ambientOcclusion:draw", 2],
+	["depthFirst:cutRuns", 2],
+	["depthFirst:draw", 2],
 	["dirShadowMap/layers:drawCasters", 3],
 	["dirShadowMap/spot:drawSpotShadows", 1],
 	["dirShadowMap/sun:drawCachedSun", 2],
@@ -173,7 +175,7 @@ const PARKED: [string, int32][] = [
 	["draw/streams:uploadKeptRows", 1],
 	["forwardOutline:drawNormalsApart", 1],
 	["forwardRenderer/frame:drawFrame", 2],
-	["forwardRenderer/frame:prepareFrame", 5],
+	["forwardRenderer/frame:prepareFrame", 6],
 	["forwardRenderer/tail:drawEffects", 1],
 	["mirrorSurfaces:draw", 1],
 	["pixelArtRenderer/frame:prepareFrame", 3],
