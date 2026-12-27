@@ -36,6 +36,16 @@ when (emcc) {
 	import { voidCaptureExit } from "../capture/capture.h";
 	@include("emscripten.h");
 	extern function emscripten_run_script(script: cstring): void;
+	extern function emscripten_run_script_int(script: cstring): int32;
+	if (where == "timer") {
+		emscripten_run_script("window.voidTimerReports = 0; " +
+			"window.addEventListener('error', (e) => { " +
+			"if (e.error?.message !== 'thrown in timer') return; " +
+			"window.voidTimerReports += 1; e.preventDefault(); })");
+	}
+	function pageToldOfTimer(): boolean {
+		return where != "timer" || emscripten_run_script_int("window.voidTimerReports") == 1;
+	}
 	if (endsPage) {
 		emscripten_run_script("setTimeout(() => { " +
 			"Module.canvas.dispatchEvent(new MouseEvent('mousemove', { clientX: 9, clientY: 9, bubbles: true })); " +
@@ -55,7 +65,11 @@ voidRun(64, 64, (): void => {
 		voidAppTextDeliver(AppEventType.TextInput as int32, "a", 0);
 	}
 	if (performance.now() - started > GOES_ON_MS) {
-		when (emcc) { framesWentOn(!endsPage); } else { framesWentOn(false); }
+		when (emcc) {
+			framesWentOn(!endsPage && pageToldOfTimer());
+		} else {
+			framesWentOn(false);
+		}
 	}
 	beginScreenPass({ x: 0.0, y: 0.0, z: 0.0, w: 1.0 });
 	throwIn("frame");
