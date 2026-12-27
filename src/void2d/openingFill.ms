@@ -11,7 +11,7 @@ import {
 import { Color, rgba } from "./types";
 
 // Device pixels a covering edge may fall short by: under half of one of 255 levels of coverage.
-const EDGE_SLACK: float32 = 1.0 / 1024.0;
+export const EDGE_SLACK: float32 = 1.0 / 1024.0;
 
 export struct FrameSize {
 	width: int32;
@@ -24,7 +24,7 @@ export struct OpeningFill {
 	color: Color;
 }
 
-function lane(ui: Readonly<Span<uint32>>, at: int32): float32 { return floatOfBits(ui[at]); }
+export function lane(ui: Readonly<Span<uint32>>, at: int32): float32 { return floatOfBits(ui[at]); }
 
 function zeroLanes(ui: Readonly<Span<uint32>>, from: int32, count: int32): boolean {
 	for (let k: int32 = from; k < from + count; k++) {
@@ -33,13 +33,24 @@ function zeroLanes(ui: Readonly<Span<uint32>>, from: int32, count: int32): boole
 	return true;
 }
 
-function plainRun(cmd: DrawCommand): boolean {
+// A run whose boxes show their own colours, inside a clip that is not turned.
+export function plainRun(cmd: DrawCommand): boolean {
 	const c: Clip = cmd.clip;
-	const r: RoundClip = c.round;
 	return cmd.kind == CommandKind.Draw && cmd.pipeline == Pipeline.Ui &&
 		cmd.blend == BlendMode.Alpha && cmd.effect == NO_EFFECT && cmd.shader == NO_SHADER &&
-		cmd.targetScale == 0.0 && c.ux == 0.0 && c.uy == 0.0 && c.vx == 0.0 && c.vy == 0.0 &&
-		r.topLeft == 0.0 && r.topRight == 0.0 && r.bottomRight == 0.0 && r.bottomLeft == 0.0;
+		cmd.targetScale == 0.0 && c.ux == 0.0 && c.uy == 0.0 && c.vx == 0.0 && c.vy == 0.0;
+}
+
+export function rounded(r: RoundClip): boolean {
+	return r.topLeft != 0.0 || r.topRight != 0.0 || r.bottomRight != 0.0 || r.bottomLeft != 0.0;
+}
+
+// An upright box of one opaque colour, whatever its corners and borders are.
+export function opaqueBox(ui: Readonly<Span<uint32>>, at: int32): boolean {
+	return lane(ui, at + WORD_UI_PARAMS0) == ((InstanceMode.Box as int32) as float32) &&
+		(ui[at + WORD_UI_COLOR_FILL] >> 24) == 0xFF && (ui[at + WORD_UI_COLOR_EXTRA] >> 24) == 0 &&
+		zeroLanes(ui, at + WORD_UI_PARAMS0 + 1, 3) && zeroLanes(ui, at + WORD_UI_PARAMS1, 4) &&
+		lane(ui, at + WORD_UI_AFFINE + 1) == 0.0 && lane(ui, at + WORD_UI_AFFINE + 2) == 0.0;
 }
 
 function covers(origin: float32, extent: float32, dpi: float32, pixels: int32): boolean {
@@ -61,12 +72,9 @@ function hidesFrame(
 ): boolean {
 	const affine: int32 = at + WORD_UI_AFFINE;
 	const box: int32 = at + WORD_UI_ORIGIN_SIZE;
-	return lane(ui, at + WORD_UI_PARAMS0) == ((InstanceMode.Box as int32) as float32) &&
-		zeroLanes(ui, at + WORD_UI_PARAMS0 + 1, 3) && zeroLanes(ui, at + WORD_UI_PARAMS1, 4) &&
+	return opaqueBox(ui, at) &&
 		zeroLanes(ui, at + WORD_UI_UV_RADII, 4) && zeroLanes(ui, at + WORD_UI_BORDERS, 4) &&
 		clipKeepsFrame(ui, at + WORD_UI_CLIP_RECT, shiftX, shiftY, size) &&
-		(ui[at + WORD_UI_COLOR_FILL] >> 24) == 0xFF && (ui[at + WORD_UI_COLOR_EXTRA] >> 24) == 0 &&
-		lane(ui, affine + 1) == 0.0 && lane(ui, affine + 2) == 0.0 &&
 		covers(lane(ui, box) + shiftX, lane(ui, box + 2) * lane(ui, affine), size.dpi, size.width) &&
 		covers(lane(ui, box + 1) + shiftY, lane(ui, box + 3) * lane(ui, affine + 3), size.dpi,
 			size.height);
@@ -86,7 +94,7 @@ export function openingFill(
 	let fill: OpeningFill = { instances: 0, color: clear };
 	if (commandCount == 0) { return fill; }
 	const cmd: DrawCommand = commands[0];
-	if (!plainRun(cmd)) { return fill; }
+	if (!plainRun(cmd) || rounded(cmd.clip.round)) { return fill; }
 	const scope: int32 = scopeAt(cmd, scopeCount, scopes.length > 0);
 	if (scope >= 0 && scopes[scope + SCOPE_DEEP] != 0.0) { return fill; }
 	const seen: ScissorRect = scissorRectOf(
