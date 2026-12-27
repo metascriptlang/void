@@ -1,6 +1,43 @@
 #pragma once
 #include <stdint.h>
 
+#define WG_MAX_VERTEX_BUFFERS 2
+#define WG_MAX_VERTEX_ATTRIBUTES 16
+#define WG_MAX_COLOR_ATTACHMENTS 4
+
+typedef enum WgLimit {
+	LIMIT_TEXTURE_DIMENSION_1D,
+	LIMIT_TEXTURE_DIMENSION_2D,
+	LIMIT_TEXTURE_DIMENSION_3D,
+	LIMIT_TEXTURE_ARRAY_LAYERS,
+	LIMIT_BIND_GROUPS,
+	LIMIT_SAMPLED_TEXTURES,
+	LIMIT_SAMPLERS,
+	LIMIT_STORAGE_BUFFERS,
+	LIMIT_STORAGE_TEXTURES,
+	LIMIT_UNIFORM_BUFFERS,
+	LIMIT_UNIFORM_BINDING_SIZE,
+	LIMIT_STORAGE_BINDING_SIZE,
+	LIMIT_VERTEX_BUFFERS,
+	LIMIT_VERTEX_ATTRIBUTES,
+	LIMIT_COLOR_ATTACHMENTS,
+	LIMIT_WORKGROUP_SIZE_X,
+	LIMIT_WORKGROUP_SIZE_Y,
+	LIMIT_WORKGROUP_SIZE_Z,
+	LIMIT_WORKGROUP_INVOCATIONS,
+	LIMIT_WORKGROUPS_PER_DIMENSION,
+	LIMIT_UNIFORM_ALIGNMENT,
+	LIMIT_STORAGE_ALIGNMENT
+} WgLimit;
+
+typedef enum WgLayoutKind {
+	LAYOUT_UNIFORM,
+	LAYOUT_TEXTURE,
+	LAYOUT_SAMPLER,
+	LAYOUT_STORAGE_BUFFER,
+	LAYOUT_STORAGE_TEXTURE
+} WgLayoutKind;
+
 typedef struct WgBufferImpl *WgBuffer;
 typedef struct WgTextureImpl *WgTexture;
 typedef struct WgViewImpl *WgView;
@@ -11,9 +48,109 @@ typedef struct WgPipelineImpl *WgPipeline;
 typedef struct WgBindGroupImpl *WgBindGroup;
 typedef struct WgQuerySetImpl *WgQuerySet;
 
+typedef struct WgLayoutEntry {
+	int32_t binding;
+	WgLayoutKind kind;
+	int32_t visibility;
+	int32_t bindingType;
+	int32_t viewDimension;
+	int32_t storageFormat;
+} WgLayoutEntry;
+
+typedef struct WgVertexAttribute {
+	int32_t format;
+	int32_t offset;
+	int32_t shaderLocation;
+} WgVertexAttribute;
+
+typedef struct WgVertexBuffer {
+	int32_t arrayStride;
+	int32_t stepMode;
+	int32_t attributeCount;
+	WgVertexAttribute attributes[WG_MAX_VERTEX_ATTRIBUTES];
+} WgVertexBuffer;
+
+typedef struct WgBlend {
+	int32_t operation;
+	int32_t srcFactor;
+	int32_t dstFactor;
+} WgBlend;
+
+typedef struct WgColorTarget {
+	int32_t format;
+	int32_t writeMask;
+	int32_t blendEnabled;
+	WgBlend color;
+	WgBlend alpha;
+} WgColorTarget;
+
+typedef struct WgStencilFace {
+	int32_t compare;
+	int32_t failOp;
+	int32_t depthFailOp;
+	int32_t passOp;
+} WgStencilFace;
+
+typedef struct WgDepthStencil {
+	int32_t format;
+	int32_t writeEnabled;
+	int32_t compare;
+	int32_t stencilReadMask;
+	int32_t stencilWriteMask;
+	int32_t bias;
+	double biasSlopeScale;
+	double biasClamp;
+	WgStencilFace front;
+	WgStencilFace back;
+} WgDepthStencil;
+
+typedef struct WgPipelineState {
+	int32_t topology;
+	int32_t stripIndexFormat;
+	int32_t cullMode;
+	int32_t frontFace;
+	int32_t unclippedDepth;
+	int32_t sampleCount;
+	int32_t bufferCount;
+	WgVertexBuffer buffers[WG_MAX_VERTEX_BUFFERS];
+	int32_t targetCount;
+	WgColorTarget targets[WG_MAX_COLOR_ATTACHMENTS];
+	WgDepthStencil depthStencil;
+} WgPipelineState;
+
+typedef struct WgColorAttachment {
+	WgView view;
+	WgView resolveTarget;
+	int32_t loadOp;
+	int32_t storeOp;
+	int32_t depthSlice;
+	double clear[4];
+} WgColorAttachment;
+
+typedef struct WgDepthAttachment {
+	WgView view;
+	int32_t hasStencil;
+	int32_t depthLoadOp;
+	int32_t depthStoreOp;
+	int32_t stencilLoadOp;
+	int32_t stencilStoreOp;
+	int32_t stencilClear;
+	double depthClear;
+} WgDepthAttachment;
+
+typedef struct WgRenderPass {
+	int32_t width;
+	int32_t height;
+	int32_t colorCount;
+	WgColorAttachment colors[WG_MAX_COLOR_ATTACHMENTS];
+	WgDepthAttachment depth;
+	int32_t timestampBegin;
+	int32_t timestampEnd;
+} WgRenderPass;
+
 int32_t wgSetup(void *device);
 void wgShutdown(void);
-int64_t wgLimit(int32_t which);
+int64_t wgLimit(WgLimit which);
 int32_t wgHasFeature(int32_t feature);
 int32_t wgAdapterIsFallback(void);
 WgView wgViewFrom(void *native);
@@ -122,7 +259,7 @@ void wgReleaseSampler(WgSampler sampler);
 WgModule wgCreateModule(const char *code, const char *label);
 void wgReleaseModule(WgModule module);
 
-WgLayout wgCreateLayout(const int32_t *entries, int32_t count, const char *label);
+WgLayout wgCreateLayout(const WgLayoutEntry *entries, int32_t count, const char *label);
 void wgReleaseLayout(WgLayout layout);
 
 WgPipeline wgCreatePipeline(
@@ -132,8 +269,7 @@ WgPipeline wgCreatePipeline(
 	const char *fragmentEntry,
 	WgLayout uniformLayout,
 	WgLayout resourceLayout,
-	const int32_t *state,
-	const double *depthBias,
+	const WgPipelineState *state,
 	const char *label);
 // Compiles what wgCreatePipeline(the same) would make while the page goes on. `ticket` counts up
 // from 1. It ends with one call of wgpu/pipeline.ms wgPipelineAnswer, which owns the pipeline: NULL
@@ -145,8 +281,7 @@ void wgAskPipeline(
 	const char *fragmentEntry,
 	WgLayout uniformLayout,
 	WgLayout resourceLayout,
-	const int32_t *state,
-	const double *depthBias,
+	const WgPipelineState *state,
 	const char *label,
 	int32_t ticket);
 int32_t wgProcessors(void);
@@ -172,11 +307,7 @@ void wgReleaseBindGroup(WgBindGroup group);
 
 int32_t wgBeginEncoder(void);
 int32_t wgBeginPass(
-	const WgView *colorViews,
-	const WgView *resolveViews,
-	WgView depthView,
-	const int32_t *ints,
-	const double *reals,
+	const WgRenderPass *descriptor,
 	const char *label,
 	WgQuerySet occlusionSet,
 	WgQuerySet timestampSet);
@@ -217,4 +348,3 @@ void wgPushDebugGroup(const char *label);
 void wgPopDebugGroup(void);
 void wgInsertDebugMarker(const char *label);
 
-const char *wgConstantsDisagreement(const int32_t *values, int32_t count);

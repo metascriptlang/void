@@ -20,7 +20,7 @@ import {
 import { entryPoint } from "../validate/shader.ms";
 import { wgslBindingRefusal } from "../validate/webgpuRules.ms";
 import { put, shaderRecords, slotIndex, vacate } from "../pool.ms";
-import { LAYOUT_STRIDE, LayoutKind, WGPUTextureViewDimension } from "./constants";
+import { WGPUTextureViewDimension } from "./constants";
 import {
 	sampleType,
 	samplerType,
@@ -31,7 +31,9 @@ import {
 import { stop } from "./stop";
 import { storageFormatOf } from "./texture";
 import {
+	WgLayoutEntry,
 	WgLayoutImpl,
+	WgLayoutKind,
 	WgModuleImpl,
 	wgCreateLayout,
 	wgCreateModule,
@@ -141,29 +143,31 @@ function createLayout(
 	count: int32,
 	label: string | null,
 ): Ptr<WgLayoutImpl> {
-	const entries = new Array<int32>(GPU_MAX_SHADER_BINDINGS * LAYOUT_STRIDE);
-	for (let i = 0; i < count; i++) { packLayoutEntry(entries, i * LAYOUT_STRIDE, bindings[i]); }
+	let entries: WgLayoutEntry[GPU_MAX_SHADER_BINDINGS] = [{}];
+	for (let i = 0; i < count; i++) { entries[i] = layoutEntry(bindings[i]); }
 	const layout = wgCreateLayout(entries[0], count, labelText(label));
 	if (layout == null) { stop(`wgpuDeviceCreateBindGroupLayout failed for ${labelOf(label)}`); }
 	return layout;
 }
 
-function packLayoutEntry(entries: int32[], at: int32, binding: ShaderBinding): void {
-	entries[at] = binding.binding;
-	entries[at + 1] = binding.visibility;
-	entries[at + 2] = layoutKind(binding.kind) as int32;
-	entries[at + 3] = binding.bindingType;
-	entries[at + 4] = binding.viewDimension as int32;
-	entries[at + 5] = binding.storageFormat;
+function layoutEntry(binding: ShaderBinding): WgLayoutEntry {
+	return {
+		binding: binding.binding,
+		kind: layoutKind(binding.kind),
+		visibility: binding.visibility,
+		bindingType: binding.bindingType,
+		viewDimension: binding.viewDimension as int32,
+		storageFormat: binding.storageFormat,
+	};
 }
 
-function layoutKind(kind: BindingKind): LayoutKind {
+function layoutKind(kind: BindingKind): WgLayoutKind {
 	return match (kind) {
-		BindingKind.Uniform => LayoutKind.Uniform,
-		BindingKind.Texture => LayoutKind.Texture,
-		BindingKind.Sampler => LayoutKind.Sampler,
-		BindingKind.StorageBuffer => LayoutKind.StorageBuffer,
-		BindingKind.StorageTexture => LayoutKind.StorageTexture,
+		BindingKind.Uniform => WgLayoutKind.LAYOUT_UNIFORM,
+		BindingKind.Texture => WgLayoutKind.LAYOUT_TEXTURE,
+		BindingKind.Sampler => WgLayoutKind.LAYOUT_SAMPLER,
+		BindingKind.StorageBuffer => WgLayoutKind.LAYOUT_STORAGE_BUFFER,
+		BindingKind.StorageTexture => WgLayoutKind.LAYOUT_STORAGE_TEXTURE,
 	};
 }
 

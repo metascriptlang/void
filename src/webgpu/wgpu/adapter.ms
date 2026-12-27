@@ -16,11 +16,33 @@ import {
 } from "../types.ms";
 import { NativeEnvironment } from "../types/nativeHandles.ms";
 import { cachedCanvas } from "../validate.ms";
-import { Limit, WGPUFeatureName, checkMirroredConstants } from "./constants";
+import { WGPUFeatureName } from "./constants";
 import { stop, stopOnMember } from "./stop";
 import { dropAskedPipelines } from "./pipeline";
 import { commandsLeft } from "./queue";
-import { wgAdapterIsFallback, wgHasFeature, wgLimit, wgSetup, wgShutdown } from "./wgpu.h";
+import {
+	WgLimit,
+	wgAdapterIsFallback,
+	wgHasFeature,
+	wgLimit,
+	wgSetup,
+	wgShutdown,
+} from "./wgpu.h";
+
+@include("webgpu/webgpu.h");
+extern const WGPUFeatureName_TimestampQuery: WGPUFeatureName;
+extern const WGPUFeatureName_TextureCompressionBC: WGPUFeatureName;
+extern const WGPUFeatureName_TextureCompressionETC2: WGPUFeatureName;
+extern const WGPUFeatureName_TextureCompressionASTC: WGPUFeatureName;
+extern const WGPUFeatureName_Depth32FloatStencil8: WGPUFeatureName;
+extern const WGPUFeatureName_DepthClipControl: WGPUFeatureName;
+extern const WGPUFeatureName_Float32Filterable: WGPUFeatureName;
+extern const WGPUFeatureName_Float32Blendable: WGPUFeatureName;
+extern const WGPUFeatureName_RG11B10UfloatRenderable: WGPUFeatureName;
+extern const WGPUFeatureName_BGRA8UnormStorage: WGPUFeatureName;
+extern const WGPUFeatureName_IndirectFirstInstance: WGPUFeatureName;
+extern const WGPUFeatureName_ShaderF16: WGPUFeatureName;
+extern const WGPUFeatureName_DualSourceBlending: WGPUFeatureName;
 
 @passC("--use-port=emdawnwebgpu");
 @passL("--use-port=emdawnwebgpu");
@@ -34,7 +56,6 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 	if (environment.device === null) {
 		stop("requestDevice needs the WGPUDevice the window created");
 	}
-	checkMirroredConstants();
 	if (wgSetup(environment.device) == 0) { stop("the WGPUDevice gave no queue or no limits"); }
 	isFallbackAdapter = wgAdapterIsFallback() == 1;
 	const sampleCount = cachedCanvas().sampleCount;
@@ -63,48 +84,57 @@ export function adapterInfo(): GPUAdapterInfo {
 	};
 }
 
-function limitOf(which: Limit): int32 { return wgLimit(which as int32) as int32; }
+function limitOf(which: WgLimit): int32 { return wgLimit(which) as int32; }
 
 export function limits(): GPUSupportedLimits {
 	return {
-		maxTextureDimension1D: limitOf(Limit.TextureDimension1D),
-		maxTextureDimension2D: limitOf(Limit.TextureDimension2D),
-		maxTextureDimension3D: limitOf(Limit.TextureDimension3D),
-		maxTextureArrayLayers: limitOf(Limit.TextureArrayLayers),
-		maxBindGroups: Math.min(limitOf(Limit.BindGroups), GPU_RESOURCE_GROUP + 1),
+		maxTextureDimension1D: limitOf(WgLimit.LIMIT_TEXTURE_DIMENSION_1D),
+		maxTextureDimension2D: limitOf(WgLimit.LIMIT_TEXTURE_DIMENSION_2D),
+		maxTextureDimension3D: limitOf(WgLimit.LIMIT_TEXTURE_DIMENSION_3D),
+		maxTextureArrayLayers: limitOf(WgLimit.LIMIT_TEXTURE_ARRAY_LAYERS),
+		maxBindGroups: Math.min(limitOf(WgLimit.LIMIT_BIND_GROUPS), GPU_RESOURCE_GROUP + 1),
 		maxSampledTexturesPerShaderStage: Math.min(
-			limitOf(Limit.SampledTextures),
+			limitOf(WgLimit.LIMIT_SAMPLED_TEXTURES),
 			GPU_MAX_BIND_GROUP_ENTRIES,
 		),
-		maxSamplersPerShaderStage: Math.min(limitOf(Limit.Samplers), GPU_MAX_BIND_GROUP_ENTRIES),
+		maxSamplersPerShaderStage: Math.min(
+			limitOf(WgLimit.LIMIT_SAMPLERS),
+			GPU_MAX_BIND_GROUP_ENTRIES,
+		),
 		maxStorageBuffersPerShaderStage: Math.min(
-			limitOf(Limit.StorageBuffers),
+			limitOf(WgLimit.LIMIT_STORAGE_BUFFERS),
 			GPU_MAX_BIND_GROUP_ENTRIES,
 		),
 		maxStorageBuffersInVertexStage: Math.min(
-			limitOf(Limit.StorageBuffers),
+			limitOf(WgLimit.LIMIT_STORAGE_BUFFERS),
 			GPU_MAX_BIND_GROUP_ENTRIES,
 		),
 		maxStorageTexturesPerShaderStage: Math.min(
-			limitOf(Limit.StorageTextures),
+			limitOf(WgLimit.LIMIT_STORAGE_TEXTURES),
 			GPU_MAX_BIND_GROUP_ENTRIES,
 		),
 		maxUniformBuffersPerShaderStage: Math.min(
-			limitOf(Limit.UniformBuffers),
+			limitOf(WgLimit.LIMIT_UNIFORM_BUFFERS),
 			GPU_MAX_UNIFORM_BLOCKS,
 		),
-		maxUniformBufferBindingSize: wgLimit(Limit.UniformBindingSize as int32),
-		maxStorageBufferBindingSize: wgLimit(Limit.StorageBindingSize as int32),
-		maxVertexBuffers: Math.min(limitOf(Limit.VertexBuffers), GPU_MAX_VERTEX_BUFFERS),
-		maxVertexAttributes: Math.min(limitOf(Limit.VertexAttributes), GPU_MAX_VERTEX_ATTRIBUTES),
-		maxColorAttachments: Math.min(limitOf(Limit.ColorAttachments), GPU_MAX_COLOR_ATTACHMENTS),
-		maxComputeWorkgroupSizeX: limitOf(Limit.WorkgroupSizeX),
-		maxComputeWorkgroupSizeY: limitOf(Limit.WorkgroupSizeY),
-		maxComputeWorkgroupSizeZ: limitOf(Limit.WorkgroupSizeZ),
-		maxComputeInvocationsPerWorkgroup: limitOf(Limit.WorkgroupInvocations),
-		maxComputeWorkgroupsPerDimension: limitOf(Limit.WorkgroupsPerDimension),
-		minUniformBufferOffsetAlignment: limitOf(Limit.UniformAlignment),
-		minStorageBufferOffsetAlignment: limitOf(Limit.StorageAlignment),
+		maxUniformBufferBindingSize: wgLimit(WgLimit.LIMIT_UNIFORM_BINDING_SIZE),
+		maxStorageBufferBindingSize: wgLimit(WgLimit.LIMIT_STORAGE_BINDING_SIZE),
+		maxVertexBuffers: Math.min(limitOf(WgLimit.LIMIT_VERTEX_BUFFERS), GPU_MAX_VERTEX_BUFFERS),
+		maxVertexAttributes: Math.min(
+			limitOf(WgLimit.LIMIT_VERTEX_ATTRIBUTES),
+			GPU_MAX_VERTEX_ATTRIBUTES,
+		),
+		maxColorAttachments: Math.min(
+			limitOf(WgLimit.LIMIT_COLOR_ATTACHMENTS),
+			GPU_MAX_COLOR_ATTACHMENTS,
+		),
+		maxComputeWorkgroupSizeX: limitOf(WgLimit.LIMIT_WORKGROUP_SIZE_X),
+		maxComputeWorkgroupSizeY: limitOf(WgLimit.LIMIT_WORKGROUP_SIZE_Y),
+		maxComputeWorkgroupSizeZ: limitOf(WgLimit.LIMIT_WORKGROUP_SIZE_Z),
+		maxComputeInvocationsPerWorkgroup: limitOf(WgLimit.LIMIT_WORKGROUP_INVOCATIONS),
+		maxComputeWorkgroupsPerDimension: limitOf(WgLimit.LIMIT_WORKGROUPS_PER_DIMENSION),
+		minUniformBufferOffsetAlignment: limitOf(WgLimit.LIMIT_UNIFORM_ALIGNMENT),
+		minStorageBufferOffsetAlignment: limitOf(WgLimit.LIMIT_STORAGE_ALIGNMENT),
 	};
 }
 
@@ -114,19 +144,19 @@ struct FeatureEntry {
 }
 
 const FEATURE_TABLE: FeatureEntry[] = [
-	{ native: WGPUFeatureName.TimestampQuery, name: "timestamp-query" },
-	{ native: WGPUFeatureName.TextureCompressionBC, name: "texture-compression-bc" },
-	{ native: WGPUFeatureName.TextureCompressionETC2, name: "texture-compression-etc2" },
-	{ native: WGPUFeatureName.TextureCompressionASTC, name: "texture-compression-astc" },
-	{ native: WGPUFeatureName.Depth32FloatStencil8, name: "depth32float-stencil8" },
-	{ native: WGPUFeatureName.DepthClipControl, name: "depth-clip-control" },
-	{ native: WGPUFeatureName.Float32Filterable, name: "float32-filterable" },
-	{ native: WGPUFeatureName.Float32Blendable, name: "float32-blendable" },
-	{ native: WGPUFeatureName.RG11B10UfloatRenderable, name: "rg11b10ufloat-renderable" },
-	{ native: WGPUFeatureName.BGRA8UnormStorage, name: "bgra8unorm-storage" },
-	{ native: WGPUFeatureName.IndirectFirstInstance, name: "indirect-first-instance" },
-	{ native: WGPUFeatureName.ShaderF16, name: "shader-f16" },
-	{ native: WGPUFeatureName.DualSourceBlending, name: "dual-source-blending" },
+	{ native: WGPUFeatureName_TimestampQuery, name: "timestamp-query" },
+	{ native: WGPUFeatureName_TextureCompressionBC, name: "texture-compression-bc" },
+	{ native: WGPUFeatureName_TextureCompressionETC2, name: "texture-compression-etc2" },
+	{ native: WGPUFeatureName_TextureCompressionASTC, name: "texture-compression-astc" },
+	{ native: WGPUFeatureName_Depth32FloatStencil8, name: "depth32float-stencil8" },
+	{ native: WGPUFeatureName_DepthClipControl, name: "depth-clip-control" },
+	{ native: WGPUFeatureName_Float32Filterable, name: "float32-filterable" },
+	{ native: WGPUFeatureName_Float32Blendable, name: "float32-blendable" },
+	{ native: WGPUFeatureName_RG11B10UfloatRenderable, name: "rg11b10ufloat-renderable" },
+	{ native: WGPUFeatureName_BGRA8UnormStorage, name: "bgra8unorm-storage" },
+	{ native: WGPUFeatureName_IndirectFirstInstance, name: "indirect-first-instance" },
+	{ native: WGPUFeatureName_ShaderF16, name: "shader-f16" },
+	{ native: WGPUFeatureName_DualSourceBlending, name: "dual-source-blending" },
 ];
 
 export function features(): GPUSupportedFeatures {

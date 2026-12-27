@@ -46,6 +46,12 @@ import {
 	wgWriteTexture,
 } from "./wgpu.h";
 
+@include("webgpu/webgpu.h");
+extern const WGPUTextureDimension_3D: WGPUTextureDimension;
+extern const WGPUTextureDimension_2D: WGPUTextureDimension;
+extern const WGPUTextureAspect_All: WGPUTextureAspect;
+extern const WGPUTextureAspect_DepthOnly: WGPUTextureAspect;
+
 export const NO_TEXTURE = null as unknown as Ptr<WgTextureImpl>;
 export const NO_VIEW = null as unknown as Ptr<WgViewImpl>;
 
@@ -92,7 +98,7 @@ export function createTexture(texture: TextureRecord, descriptor: GPUTextureDesc
 		texture.height,
 		texture.layers,
 		texture.mipLevels,
-		(texture.volume ? WGPUTextureDimension.ThreeD : WGPUTextureDimension.TwoD) as int32,
+		(texture.volume ? WGPUTextureDimension_3D : WGPUTextureDimension_2D) as int32,
 		info.native as int32,
 		usage,
 		sampleCount,
@@ -174,7 +180,7 @@ export function createView(view: ViewRecord, descriptor: GPUTextureViewDescripto
 	const dimension = viewDimensionOf(view.dimension);
 	const native = wgCreateView(
 		textures[t].native,
-		WGPUTextureAspect.All as int32,
+		WGPUTextureAspect_All as int32,
 		dimension as int32,
 		baseMip,
 		mipCount,
@@ -189,7 +195,7 @@ export function createView(view: ViewRecord, descriptor: GPUTextureViewDescripto
 		if (info.stencil) {
 			binding = wgCreateView(
 				textures[t].native,
-				WGPUTextureAspect.DepthOnly as int32,
+				WGPUTextureAspect_DepthOnly as int32,
 				dimension as int32,
 				baseMip,
 				mipCount,

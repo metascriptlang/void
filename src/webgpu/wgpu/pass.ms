@@ -28,31 +28,14 @@ import {
 } from "../pool.ms";
 import { NO_BIND_GROUP, bindGroups } from "./bindGroup";
 import { buffers } from "./buffer";
-import {
-	PASS_COLOR_COUNT,
-	PASS_COLOR_OPS,
-	PASS_COLOR_OP_STRIDE,
-	PASS_DEPTH_CLEAR,
-	PASS_DEPTH_LOAD,
-	PASS_DEPTH_STENCIL,
-	PASS_DEPTH_STORE,
-	PASS_HEIGHT,
-	PASS_SIZE,
-	PASS_STENCIL_CLEAR,
-	PASS_STENCIL_LOAD,
-	PASS_STENCIL_STORE,
-	PASS_TIMESTAMP_BEGIN,
-	PASS_TIMESTAMP_END,
-	PASS_WIDTH,
-	WGPUTextureViewDimension,
-} from "./constants";
+import { WGPUTextureViewDimension } from "./constants";
 import { indexFormat, loadOp, storeOp } from "./conv";
 import { pipelines } from "./pipeline";
 import { NO_QUERY_SET, querySets, timestampNative } from "./query";
 import { stop } from "./stop";
-import { NO_VIEW, textures, views } from "./texture";
+import { textures, views } from "./texture";
 import {
-	WgViewImpl,
+	WgRenderPass,
 	wgBeginComputePass,
 	wgBeginOcclusionQuery,
 	wgBeginPass,
@@ -79,79 +62,62 @@ import {
 	wgSetViewport,
 } from "./wgpu.h";
 
+@include("webgpu/webgpu.h");
+extern const WGPUTextureViewDimension_3D: WGPUTextureViewDimension;
+
 export function beginRenderPass(
 	encoder: GPUCommandEncoder,
 	descriptor: GPURenderPassDescriptor,
 	extent: GPUExtent3D,
 ): GPURenderPassEncoder {
 	const occlusionId = descriptor.occlusionQuerySet.id;
-	let count = 0;
-	let ints: int32[PASS_SIZE] = [0];
-	let reals: float64[PASS_STENCIL_CLEAR + 1] = [0];
-	let colorViews: Ptr<WgViewImpl>[GPU_MAX_COLOR_ATTACHMENTS] = [
-		NO_VIEW,
-		NO_VIEW,
-		NO_VIEW,
-		NO_VIEW,
-	];
-	let resolveViews: Ptr<WgViewImpl>[GPU_MAX_COLOR_ATTACHMENTS] = [
-		NO_VIEW,
-		NO_VIEW,
-		NO_VIEW,
-		NO_VIEW,
-	];
-	let depthNative = NO_VIEW;
+	let pass: WgRenderPass = {};
+	pass.width = extent.width;
+	pass.height = extent.height;
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
 		const attachment = descriptor.colorAttachments[i];
-		const op = PASS_COLOR_OPS + i * PASS_COLOR_OP_STRIDE;
-		ints[op + 2] = -1;
+		pass.colors[i].depthSlice = -1;
 		if (attachment.view.id == 0) { continue; }
 		const v = viewRecords.slotIndex(attachment.view.id);
-		const slice = attachment.depthSlice;
 		let resolve = views[v].swapchainResolve;
 		if (attachment.resolveTarget.id != 0) {
 			resolve = views[viewRecords.slotIndex(attachment.resolveTarget.id)].native;
 		}
-		const color = attachment.clearValue;
-		colorViews[i] = views[v].native;
-		resolveViews[i] = resolve;
-		ints[op] = loadOp(attachment.loadOp, i, "loadOp") as int32;
-		ints[op + 1] = storeOp(attachment.storeOp, i, "storeOp") as int32;
-		ints[op + 2] = views[v].dimension == WGPUTextureViewDimension.ThreeD ? slice : -1;
-		reals[i * 4] = color.r;
-		reals[i * 4 + 1] = color.g;
-		reals[i * 4 + 2] = color.b;
-		reals[i * 4 + 3] = color.a;
-		count = i + 1;
+		const clear = attachment.clearValue;
+		pass.colors[i] = {
+			view: views[v].native,
+			resolveTarget: resolve,
+			loadOp: loadOp(attachment.loadOp, i, "loadOp") as int32,
+			storeOp: storeOp(attachment.storeOp, i, "storeOp") as int32,
+			depthSlice: views[v].dimension == WGPUTextureViewDimension_3D
+				? attachment.depthSlice
+				: -1,
+			clear: [clear.r, clear.g, clear.b, clear.a],
+		};
+		pass.colorCount = i + 1;
 	}
 	const depthView = descriptor.depthStencilAttachment.view.id;
 	if (depthView != 0) {
 		const v = viewRecords.slotIndex(depthView);
 		const info = textures[textureRecords.slotIndex(viewRecords.slots[v].texture)].info;
 		const depth = descriptor.depthStencilAttachment;
-		depthNative = views[v].native;
-		ints[PASS_DEPTH_LOAD] = loadOp(depth.depthLoadOp, -1, "depthLoadOp") as int32;
-		ints[PASS_DEPTH_STORE] = storeOp(depth.depthStoreOp, -1, "depthStoreOp") as int32;
-		ints[PASS_DEPTH_STENCIL] = info.stencil ? 1 : 0;
-		reals[PASS_DEPTH_CLEAR] = depth.depthClearValue;
+		pass.depth.view = views[v].native;
+		pass.depth.depthLoadOp = loadOp(depth.depthLoadOp, -1, "depthLoadOp") as int32;
+		pass.depth.depthStoreOp = storeOp(depth.depthStoreOp, -1, "depthStoreOp") as int32;
+		pass.depth.depthClear = depth.depthClearValue;
 		if (info.stencil) {
-			ints[PASS_STENCIL_LOAD] = loadOp(depth.stencilLoadOp, -1, "stencilLoadOp") as int32;
-			ints[PASS_STENCIL_STORE] = storeOp(depth.stencilStoreOp, -1, "stencilStoreOp") as int32;
-			reals[PASS_STENCIL_CLEAR] = depth.stencilClearValue as float64;
+			pass.depth.hasStencil = 1;
+			pass.depth.stencilLoadOp = loadOp(depth.stencilLoadOp, -1, "stencilLoadOp") as int32;
+			pass.depth.stencilStoreOp =
+				storeOp(depth.stencilStoreOp, -1, "stencilStoreOp") as int32;
+			pass.depth.stencilClear = depth.stencilClearValue as int32;
 		}
 	}
 	const writes = descriptor.timestampWrites;
-	ints[PASS_COLOR_COUNT] = count;
-	ints[PASS_WIDTH] = extent.width;
-	ints[PASS_HEIGHT] = extent.height;
-	ints[PASS_TIMESTAMP_BEGIN] = writes.beginningOfPassWriteIndex;
-	ints[PASS_TIMESTAMP_END] = writes.endOfPassWriteIndex;
+	pass.timestampBegin = writes.beginningOfPassWriteIndex;
+	pass.timestampEnd = writes.endOfPassWriteIndex;
 	if (wgBeginPass(
-		colorViews[0],
-		resolveViews[0],
-		depthNative,
-		ints[0],
-		reals[0],
+		pass,
 		labelText(descriptor.label),
 		occlusionId == 0 ? NO_QUERY_SET : querySets[querySetRecords.slotIndex(occlusionId)].native,
 		timestampNative(writes),

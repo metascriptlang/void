@@ -6,9 +6,6 @@
 #include <emscripten/threading.h>
 
 #define MAX_ENTRIES 64
-#define MAX_BUFFERS 2
-#define MAX_ATTRIBUTES 16
-#define MAX_TARGETS 4
 
 static WGPUDevice device;
 static WGPUQueue queue;
@@ -51,32 +48,7 @@ void wgShutdown(void) {
 	device = NULL;
 }
 
-enum {
-	LIMIT_TEXTURE_DIMENSION_1D,
-	LIMIT_TEXTURE_DIMENSION_2D,
-	LIMIT_TEXTURE_DIMENSION_3D,
-	LIMIT_TEXTURE_ARRAY_LAYERS,
-	LIMIT_BIND_GROUPS,
-	LIMIT_SAMPLED_TEXTURES,
-	LIMIT_SAMPLERS,
-	LIMIT_STORAGE_BUFFERS,
-	LIMIT_STORAGE_TEXTURES,
-	LIMIT_UNIFORM_BUFFERS,
-	LIMIT_UNIFORM_BINDING_SIZE,
-	LIMIT_STORAGE_BINDING_SIZE,
-	LIMIT_VERTEX_BUFFERS,
-	LIMIT_VERTEX_ATTRIBUTES,
-	LIMIT_COLOR_ATTACHMENTS,
-	LIMIT_WORKGROUP_SIZE_X,
-	LIMIT_WORKGROUP_SIZE_Y,
-	LIMIT_WORKGROUP_SIZE_Z,
-	LIMIT_WORKGROUP_INVOCATIONS,
-	LIMIT_WORKGROUPS_PER_DIMENSION,
-	LIMIT_UNIFORM_ALIGNMENT,
-	LIMIT_STORAGE_ALIGNMENT
-};
-
-int64_t wgLimit(int32_t which) {
+int64_t wgLimit(WgLimit which) {
 	switch (which) {
 	case LIMIT_TEXTURE_DIMENSION_1D: return limits.maxTextureDimension1D;
 	case LIMIT_TEXTURE_DIMENSION_2D: return limits.maxTextureDimension2D;
@@ -401,34 +373,28 @@ void wgReleaseModule(WgModule module) {
 	if (module) wgpuShaderModuleRelease((WGPUShaderModule)module);
 }
 
-#define LAYOUT_STRIDE 6
-
-enum { LAYOUT_UNIFORM, LAYOUT_TEXTURE, LAYOUT_SAMPLER, LAYOUT_STORAGE_BUFFER, LAYOUT_STORAGE_TEXTURE };
-
-WgLayout wgCreateLayout(const int32_t *entries, int32_t count, const char *label) {
+WgLayout wgCreateLayout(const WgLayoutEntry *entries, int32_t count, const char *label) {
 	if (count > MAX_ENTRIES) return NULL;
 	WGPUBindGroupLayoutEntry layoutEntries[MAX_ENTRIES];
 	for (int32_t i = 0; i < count; i++) {
-		const int32_t *e = entries + i * LAYOUT_STRIDE;
-		int32_t kind = e[2];
-		int32_t bindingType = e[3];
+		const WgLayoutEntry *e = &entries[i];
 		WGPUBindGroupLayoutEntry entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
-		entry.binding = (uint32_t)e[0];
-		entry.visibility = (WGPUShaderStage)e[1];
-		if (kind == LAYOUT_UNIFORM) {
+		entry.binding = (uint32_t)e->binding;
+		entry.visibility = (WGPUShaderStage)e->visibility;
+		if (e->kind == LAYOUT_UNIFORM) {
 			entry.buffer.type = WGPUBufferBindingType_Uniform;
 			entry.buffer.hasDynamicOffset = 1;
-		} else if (kind == LAYOUT_TEXTURE) {
-			entry.texture.sampleType = (WGPUTextureSampleType)bindingType;
-			entry.texture.viewDimension = (WGPUTextureViewDimension)e[4];
-		} else if (kind == LAYOUT_STORAGE_BUFFER) {
-			entry.buffer.type = (WGPUBufferBindingType)bindingType;
-		} else if (kind == LAYOUT_STORAGE_TEXTURE) {
-			entry.storageTexture.access = (WGPUStorageTextureAccess)bindingType;
-			entry.storageTexture.format = (WGPUTextureFormat)e[5];
-			entry.storageTexture.viewDimension = (WGPUTextureViewDimension)e[4];
+		} else if (e->kind == LAYOUT_TEXTURE) {
+			entry.texture.sampleType = (WGPUTextureSampleType)e->bindingType;
+			entry.texture.viewDimension = (WGPUTextureViewDimension)e->viewDimension;
+		} else if (e->kind == LAYOUT_STORAGE_BUFFER) {
+			entry.buffer.type = (WGPUBufferBindingType)e->bindingType;
+		} else if (e->kind == LAYOUT_STORAGE_TEXTURE) {
+			entry.storageTexture.access = (WGPUStorageTextureAccess)e->bindingType;
+			entry.storageTexture.format = (WGPUTextureFormat)e->storageFormat;
+			entry.storageTexture.viewDimension = (WGPUTextureViewDimension)e->viewDimension;
 		} else {
-			entry.sampler.type = (WGPUSamplerBindingType)bindingType;
+			entry.sampler.type = (WGPUSamplerBindingType)e->bindingType;
 		}
 		layoutEntries[i] = entry;
 	}
@@ -443,36 +409,21 @@ void wgReleaseLayout(WgLayout layout) {
 	if (layout) wgpuBindGroupLayoutRelease((WGPUBindGroupLayout)layout);
 }
 
-enum {
-	PL_BUFFER_COUNT,
-	PL_TARGET_COUNT,
-	PL_TOPOLOGY,
-	PL_STRIP_INDEX_FORMAT,
-	PL_CULL_MODE,
-	PL_FRONT_FACE,
-	PL_SAMPLE_COUNT,
-	PL_DEPTH_FORMAT,
-	PL_DEPTH_WRITE,
-	PL_DEPTH_COMPARE,
-	PL_STENCIL_READ_MASK,
-	PL_STENCIL_WRITE_MASK,
-	PL_DEPTH_BIAS,
-	PL_STENCIL_FRONT,
-	PL_STENCIL_BACK = PL_STENCIL_FRONT + 4,
-	PL_UNCLIPPED_DEPTH = PL_STENCIL_BACK + 4,
-	PL_BUFFERS,
-	PL_BUFFER_STRIDE = 3 + MAX_ATTRIBUTES * 3,
-	PL_TARGETS = PL_BUFFERS + MAX_BUFFERS * PL_BUFFER_STRIDE,
-	PL_TARGET_STRIDE = 10
-};
-
-static WGPUStencilFaceState stencilFaceOf(const int32_t *face) {
+static WGPUStencilFaceState stencilFaceOf(const WgStencilFace *face) {
 	WGPUStencilFaceState state = WGPU_STENCIL_FACE_STATE_INIT;
-	state.compare = (WGPUCompareFunction)face[0];
-	state.failOp = (WGPUStencilOperation)face[1];
-	state.depthFailOp = (WGPUStencilOperation)face[2];
-	state.passOp = (WGPUStencilOperation)face[3];
+	state.compare = (WGPUCompareFunction)face->compare;
+	state.failOp = (WGPUStencilOperation)face->failOp;
+	state.depthFailOp = (WGPUStencilOperation)face->depthFailOp;
+	state.passOp = (WGPUStencilOperation)face->passOp;
 	return state;
+}
+
+static WGPUBlendComponent blendOf(const WgBlend *blend) {
+	WGPUBlendComponent component = WGPU_BLEND_COMPONENT_INIT;
+	component.operation = (WGPUBlendOperation)blend->operation;
+	component.srcFactor = (WGPUBlendFactor)blend->srcFactor;
+	component.dstFactor = (WGPUBlendFactor)blend->dstFactor;
+	return component;
 }
 
 static WGPUPipelineLayout pipelineLayoutOf(WgLayout uniformLayout, WgLayout resourceLayout, const char *label) {
@@ -511,47 +462,41 @@ static WGPURenderPipeline createPipeline(
 	const char *fragmentEntry,
 	WgLayout uniformLayout,
 	WgLayout resourceLayout,
-	const int32_t *state,
-	const double *depthBias,
+	const WgPipelineState *state,
 	const char *label,
 	int32_t ticket) {
 	WGPUPipelineLayout layout = pipelineLayoutOf(uniformLayout, resourceLayout, label);
 	WGPURenderPipeline pipeline = NULL;
 	if (layout) {
-		int32_t targetCount = state[PL_TARGET_COUNT];
-		WGPUVertexBufferLayout vertexBuffers[MAX_BUFFERS];
-		WGPUVertexAttribute vertexAttributes[MAX_BUFFERS][MAX_ATTRIBUTES];
-		WGPUColorTargetState colorTargets[MAX_TARGETS];
-		WGPUBlendState blendStates[MAX_TARGETS];
+		WGPUVertexBufferLayout vertexBuffers[WG_MAX_VERTEX_BUFFERS];
+		WGPUVertexAttribute vertexAttributes[WG_MAX_VERTEX_BUFFERS][WG_MAX_VERTEX_ATTRIBUTES];
+		WGPUColorTargetState colorTargets[WG_MAX_COLOR_ATTACHMENTS];
+		WGPUBlendState blendStates[WG_MAX_COLOR_ATTACHMENTS];
 		WGPUDepthStencilState depthStencil;
 		memset(vertexBuffers, 0, sizeof(vertexBuffers));
 		memset(colorTargets, 0, sizeof(colorTargets));
-		for (int32_t b = 0; b < state[PL_BUFFER_COUNT]; b++) {
-			const int32_t *buffer = state + PL_BUFFERS + b * PL_BUFFER_STRIDE;
-			if (buffer[0] == 0 && buffer[2] == 0) continue;
-			vertexBuffers[b].arrayStride = (uint64_t)buffer[0];
-			vertexBuffers[b].stepMode = (WGPUVertexStepMode)buffer[1];
-			vertexBuffers[b].attributeCount = (size_t)buffer[2];
+		for (int32_t b = 0; b < state->bufferCount; b++) {
+			const WgVertexBuffer *buffer = &state->buffers[b];
+			if (buffer->arrayStride == 0 && buffer->attributeCount == 0) continue;
+			vertexBuffers[b].arrayStride = (uint64_t)buffer->arrayStride;
+			vertexBuffers[b].stepMode = (WGPUVertexStepMode)buffer->stepMode;
+			vertexBuffers[b].attributeCount = (size_t)buffer->attributeCount;
 			vertexBuffers[b].attributes = vertexAttributes[b];
-			for (int32_t a = 0; a < buffer[2]; a++) {
-				vertexAttributes[b][a].format = (WGPUVertexFormat)buffer[3 + a * 3];
-				vertexAttributes[b][a].offset = (uint64_t)buffer[4 + a * 3];
-				vertexAttributes[b][a].shaderLocation = (uint32_t)buffer[5 + a * 3];
+			for (int32_t a = 0; a < buffer->attributeCount; a++) {
+				vertexAttributes[b][a].format = (WGPUVertexFormat)buffer->attributes[a].format;
+				vertexAttributes[b][a].offset = (uint64_t)buffer->attributes[a].offset;
+				vertexAttributes[b][a].shaderLocation = (uint32_t)buffer->attributes[a].shaderLocation;
 			}
 		}
-		for (int32_t i = 0; i < targetCount; i++) {
-			const int32_t *t = state + PL_TARGETS + i * PL_TARGET_STRIDE;
-			if (t[0] == 0) continue;
+		for (int32_t i = 0; i < state->targetCount; i++) {
+			const WgColorTarget *t = &state->targets[i];
+			if (t->format == 0) continue;
 			WGPUColorTargetState target = WGPU_COLOR_TARGET_STATE_INIT;
-			target.format = (WGPUTextureFormat)t[0];
-			target.writeMask = (WGPUColorWriteMask)t[9];
-			if (t[1]) {
-				blendStates[i].color.operation = (WGPUBlendOperation)t[2];
-				blendStates[i].color.srcFactor = (WGPUBlendFactor)t[3];
-				blendStates[i].color.dstFactor = (WGPUBlendFactor)t[4];
-				blendStates[i].alpha.operation = (WGPUBlendOperation)t[5];
-				blendStates[i].alpha.srcFactor = (WGPUBlendFactor)t[6];
-				blendStates[i].alpha.dstFactor = (WGPUBlendFactor)t[7];
+			target.format = (WGPUTextureFormat)t->format;
+			target.writeMask = (WGPUColorWriteMask)t->writeMask;
+			if (t->blendEnabled) {
+				blendStates[i].color = blendOf(&t->color);
+				blendStates[i].alpha = blendOf(&t->alpha);
 				target.blend = &blendStates[i];
 			}
 			colorTargets[i] = target;
@@ -561,33 +506,33 @@ static WGPURenderPipeline createPipeline(
 		desc.layout = layout;
 		desc.vertex.module = (WGPUShaderModule)vertex;
 		desc.vertex.entryPoint = text(vertexEntry);
-		desc.vertex.bufferCount = (size_t)state[PL_BUFFER_COUNT];
+		desc.vertex.bufferCount = (size_t)state->bufferCount;
 		desc.vertex.buffers = vertexBuffers;
-		desc.primitive.topology = (WGPUPrimitiveTopology)state[PL_TOPOLOGY];
-		desc.primitive.stripIndexFormat = (WGPUIndexFormat)state[PL_STRIP_INDEX_FORMAT];
-		desc.primitive.cullMode = (WGPUCullMode)state[PL_CULL_MODE];
-		desc.primitive.frontFace = (WGPUFrontFace)state[PL_FRONT_FACE];
-		desc.primitive.unclippedDepth = state[PL_UNCLIPPED_DEPTH] != 0;
-		if (state[PL_DEPTH_FORMAT] != WGPUTextureFormat_Undefined) {
+		desc.primitive.topology = (WGPUPrimitiveTopology)state->topology;
+		desc.primitive.stripIndexFormat = (WGPUIndexFormat)state->stripIndexFormat;
+		desc.primitive.cullMode = (WGPUCullMode)state->cullMode;
+		desc.primitive.frontFace = (WGPUFrontFace)state->frontFace;
+		desc.primitive.unclippedDepth = state->unclippedDepth != 0;
+		if (state->depthStencil.format != WGPUTextureFormat_Undefined) {
 			depthStencil = (WGPUDepthStencilState)WGPU_DEPTH_STENCIL_STATE_INIT;
-			depthStencil.format = (WGPUTextureFormat)state[PL_DEPTH_FORMAT];
+			depthStencil.format = (WGPUTextureFormat)state->depthStencil.format;
 			depthStencil.depthWriteEnabled =
-				state[PL_DEPTH_WRITE] ? WGPUOptionalBool_True : WGPUOptionalBool_False;
-			depthStencil.depthCompare = (WGPUCompareFunction)state[PL_DEPTH_COMPARE];
-			depthStencil.stencilReadMask = (uint32_t)state[PL_STENCIL_READ_MASK];
-			depthStencil.stencilWriteMask = (uint32_t)state[PL_STENCIL_WRITE_MASK];
-			depthStencil.depthBias = state[PL_DEPTH_BIAS];
-			depthStencil.depthBiasSlopeScale = (float)depthBias[0];
-			depthStencil.depthBiasClamp = (float)depthBias[1];
-			depthStencil.stencilFront = stencilFaceOf(state + PL_STENCIL_FRONT);
-			depthStencil.stencilBack = stencilFaceOf(state + PL_STENCIL_BACK);
+				state->depthStencil.writeEnabled ? WGPUOptionalBool_True : WGPUOptionalBool_False;
+			depthStencil.depthCompare = (WGPUCompareFunction)state->depthStencil.compare;
+			depthStencil.stencilReadMask = (uint32_t)state->depthStencil.stencilReadMask;
+			depthStencil.stencilWriteMask = (uint32_t)state->depthStencil.stencilWriteMask;
+			depthStencil.depthBias = state->depthStencil.bias;
+			depthStencil.depthBiasSlopeScale = (float)state->depthStencil.biasSlopeScale;
+			depthStencil.depthBiasClamp = (float)state->depthStencil.biasClamp;
+			depthStencil.stencilFront = stencilFaceOf(&state->depthStencil.front);
+			depthStencil.stencilBack = stencilFaceOf(&state->depthStencil.back);
 			desc.depthStencil = &depthStencil;
 		}
-		desc.multisample.count = (uint32_t)state[PL_SAMPLE_COUNT];
+		desc.multisample.count = (uint32_t)state->sampleCount;
 		WGPUFragmentState fragmentState = WGPU_FRAGMENT_STATE_INIT;
 		fragmentState.module = (WGPUShaderModule)fragment;
 		fragmentState.entryPoint = text(fragmentEntry);
-		fragmentState.targetCount = (size_t)targetCount;
+		fragmentState.targetCount = (size_t)state->targetCount;
 		fragmentState.targets = colorTargets;
 		desc.fragment = &fragmentState;
 		if (ticket > 0) {
@@ -613,10 +558,9 @@ WgPipeline wgCreatePipeline(
 	const char *fragmentEntry,
 	WgLayout uniformLayout,
 	WgLayout resourceLayout,
-	const int32_t *state,
-	const double *depthBias,
+	const WgPipelineState *state,
 	const char *label) {
-	return (WgPipeline)createPipeline(vertex, vertexEntry, fragment, fragmentEntry, uniformLayout, resourceLayout, state, depthBias, label, 0);
+	return (WgPipeline)createPipeline(vertex, vertexEntry, fragment, fragmentEntry, uniformLayout, resourceLayout, state, label, 0);
 }
 
 void wgAskPipeline(
@@ -626,11 +570,10 @@ void wgAskPipeline(
 	const char *fragmentEntry,
 	WgLayout uniformLayout,
 	WgLayout resourceLayout,
-	const int32_t *state,
-	const double *depthBias,
+	const WgPipelineState *state,
 	const char *label,
 	int32_t ticket) {
-	createPipeline(vertex, vertexEntry, fragment, fragmentEntry, uniformLayout, resourceLayout, state, depthBias, label, ticket);
+	createPipeline(vertex, vertexEntry, fragment, fragmentEntry, uniformLayout, resourceLayout, state, label, ticket);
 }
 
 void wgReleasePipeline(WgPipeline pipeline) {
@@ -711,72 +654,53 @@ static WGPUPassTimestampWrites timestampWrites(WgQuerySet set, int32_t begin, in
 	return writes;
 }
 
-enum {
-	PASS_COLOR_COUNT,
-	PASS_WIDTH,
-	PASS_HEIGHT,
-	PASS_TIMESTAMP_BEGIN,
-	PASS_TIMESTAMP_END,
-	PASS_DEPTH_LOAD,
-	PASS_DEPTH_STORE,
-	PASS_DEPTH_STENCIL,
-	PASS_STENCIL_LOAD,
-	PASS_STENCIL_STORE,
-	PASS_COLOR_OPS,
-	PASS_COLOR_OP_STRIDE = 3
-};
-enum { PASS_DEPTH_CLEAR = MAX_TARGETS * 4, PASS_STENCIL_CLEAR };
-
 int32_t wgBeginPass(
-	const WgView *colorViews,
-	const WgView *resolveViews,
-	WgView depthView,
-	const int32_t *ints,
-	const double *reals,
+	const WgRenderPass *descriptor,
 	const char *label,
 	WgQuerySet occlusionSet,
 	WgQuerySet timestampSet) {
-	passWidth = ints[PASS_WIDTH];
-	passHeight = ints[PASS_HEIGHT];
-	WGPURenderPassColorAttachment colorAttachments[MAX_TARGETS];
-	for (int32_t i = 0; i < ints[PASS_COLOR_COUNT]; i++) {
-		const int32_t *op = ints + PASS_COLOR_OPS + i * PASS_COLOR_OP_STRIDE;
+	passWidth = descriptor->width;
+	passHeight = descriptor->height;
+	WGPURenderPassColorAttachment colorAttachments[WG_MAX_COLOR_ATTACHMENTS];
+	for (int32_t i = 0; i < descriptor->colorCount; i++) {
+		const WgColorAttachment *color = &descriptor->colors[i];
 		WGPURenderPassColorAttachment attachment = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
-		if (op[2] >= 0) attachment.depthSlice = (uint32_t)op[2];
-		attachment.view = (WGPUTextureView)colorViews[i];
-		attachment.resolveTarget = (WGPUTextureView)resolveViews[i];
-		if (colorViews[i]) {
-			attachment.loadOp = (WGPULoadOp)op[0];
-			attachment.storeOp = (WGPUStoreOp)op[1];
+		if (color->depthSlice >= 0) attachment.depthSlice = (uint32_t)color->depthSlice;
+		attachment.view = (WGPUTextureView)color->view;
+		attachment.resolveTarget = (WGPUTextureView)color->resolveTarget;
+		if (color->view) {
+			attachment.loadOp = (WGPULoadOp)color->loadOp;
+			attachment.storeOp = (WGPUStoreOp)color->storeOp;
 		}
-		attachment.clearValue.r = reals[i * 4];
-		attachment.clearValue.g = reals[i * 4 + 1];
-		attachment.clearValue.b = reals[i * 4 + 2];
-		attachment.clearValue.a = reals[i * 4 + 3];
+		attachment.clearValue.r = color->clear[0];
+		attachment.clearValue.g = color->clear[1];
+		attachment.clearValue.b = color->clear[2];
+		attachment.clearValue.a = color->clear[3];
 		colorAttachments[i] = attachment;
 	}
+	const WgDepthAttachment *depth = &descriptor->depth;
 	WGPURenderPassDepthStencilAttachment depthAttachment =
 		WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
-	if (depthView) {
-		depthAttachment.view = (WGPUTextureView)depthView;
-		depthAttachment.depthLoadOp = (WGPULoadOp)ints[PASS_DEPTH_LOAD];
-		depthAttachment.depthStoreOp = (WGPUStoreOp)ints[PASS_DEPTH_STORE];
-		depthAttachment.depthClearValue = (float)reals[PASS_DEPTH_CLEAR];
-		if (ints[PASS_DEPTH_STENCIL]) {
-			depthAttachment.stencilLoadOp = (WGPULoadOp)ints[PASS_STENCIL_LOAD];
-			depthAttachment.stencilStoreOp = (WGPUStoreOp)ints[PASS_STENCIL_STORE];
-			depthAttachment.stencilClearValue = (uint32_t)reals[PASS_STENCIL_CLEAR];
+	if (depth->view) {
+		depthAttachment.view = (WGPUTextureView)depth->view;
+		depthAttachment.depthLoadOp = (WGPULoadOp)depth->depthLoadOp;
+		depthAttachment.depthStoreOp = (WGPUStoreOp)depth->depthStoreOp;
+		depthAttachment.depthClearValue = (float)depth->depthClear;
+		if (depth->hasStencil) {
+			depthAttachment.stencilLoadOp = (WGPULoadOp)depth->stencilLoadOp;
+			depthAttachment.stencilStoreOp = (WGPUStoreOp)depth->stencilStoreOp;
+			depthAttachment.stencilClearValue = (uint32_t)depth->stencilClear;
 		}
 	}
 	WGPURenderPassDescriptor desc = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
 	desc.label = text(label);
 	desc.occlusionQuerySet = (WGPUQuerySet)occlusionSet;
 	WGPUPassTimestampWrites writes =
-		timestampWrites(timestampSet, ints[PASS_TIMESTAMP_BEGIN], ints[PASS_TIMESTAMP_END]);
+		timestampWrites(timestampSet, descriptor->timestampBegin, descriptor->timestampEnd);
 	if (timestampSet) desc.timestampWrites = &writes;
-	desc.colorAttachmentCount = (size_t)ints[PASS_COLOR_COUNT];
+	desc.colorAttachmentCount = (size_t)descriptor->colorCount;
 	desc.colorAttachments = colorAttachments;
-	if (depthView) desc.depthStencilAttachment = &depthAttachment;
+	if (depth->view) desc.depthStencilAttachment = &depthAttachment;
 	pass = wgpuCommandEncoderBeginRenderPass(encoder, &desc);
 	return pass ? 1 : 0;
 }
@@ -973,250 +897,4 @@ void wgInsertDebugMarker(const char *label) {
 	if (pass) wgpuRenderPassEncoderInsertDebugMarker(pass, text(label));
 	else if (computePass) wgpuComputePassEncoderInsertDebugMarker(computePass, text(label));
 	else wgpuCommandEncoderInsertDebugMarker(encoder, text(label));
-}
-
-typedef struct { const char *name; int32_t value; } DriverConstant;
-
-#define DRIVER(name) { #name, (int32_t)(name) }
-
-static char s_constantsDisagreement[256];
-
-const char *wgConstantsDisagreement(const int32_t *values, int32_t count) {
-	const DriverConstant driverConstants[] = {
-		DRIVER(WGPUTextureFormat_R8Unorm),
-		DRIVER(WGPUTextureFormat_R16Float),
-		DRIVER(WGPUTextureFormat_RG8Unorm),
-		DRIVER(WGPUTextureFormat_R32Float),
-		DRIVER(WGPUTextureFormat_R32Uint),
-		DRIVER(WGPUTextureFormat_RG16Float),
-		DRIVER(WGPUTextureFormat_RGBA8Unorm),
-		DRIVER(WGPUTextureFormat_RGBA8UnormSrgb),
-		DRIVER(WGPUTextureFormat_RGBA8Uint),
-		DRIVER(WGPUTextureFormat_RGBA8Sint),
-		DRIVER(WGPUTextureFormat_BGRA8Unorm),
-		DRIVER(WGPUTextureFormat_BGRA8UnormSrgb),
-		DRIVER(WGPUTextureFormat_RGB10A2Unorm),
-		DRIVER(WGPUTextureFormat_RG11B10Ufloat),
-		DRIVER(WGPUTextureFormat_RG32Float),
-		DRIVER(WGPUTextureFormat_RGBA16Uint),
-		DRIVER(WGPUTextureFormat_RGBA16Float),
-		DRIVER(WGPUTextureFormat_RGBA32Float),
-		DRIVER(WGPUTextureFormat_RGBA32Uint),
-		DRIVER(WGPUTextureFormat_Depth16Unorm),
-		DRIVER(WGPUTextureFormat_Depth24PlusStencil8),
-		DRIVER(WGPUTextureFormat_Depth32Float),
-		DRIVER(WGPUTextureFormat_BC1RGBAUnorm),
-		DRIVER(WGPUTextureFormat_BC3RGBAUnorm),
-		DRIVER(WGPUTextureFormat_BC4RUnorm),
-		DRIVER(WGPUTextureFormat_BC5RGUnorm),
-		DRIVER(WGPUTextureFormat_BC7RGBAUnorm),
-		DRIVER(WGPUTextureFormat_ETC2RGB8Unorm),
-		DRIVER(WGPUTextureFormat_ETC2RGBA8Unorm),
-		DRIVER(WGPUTextureFormat_EACR11Unorm),
-		DRIVER(WGPUTextureFormat_EACRG11Unorm),
-		DRIVER(WGPUTextureFormat_ASTC4x4Unorm),
-		DRIVER(WGPUFeatureName_DepthClipControl),
-		DRIVER(WGPUFeatureName_Depth32FloatStencil8),
-		DRIVER(WGPUFeatureName_TextureCompressionBC),
-		DRIVER(WGPUFeatureName_TextureCompressionETC2),
-		DRIVER(WGPUFeatureName_TextureCompressionASTC),
-		DRIVER(WGPUFeatureName_TimestampQuery),
-		DRIVER(WGPUFeatureName_IndirectFirstInstance),
-		DRIVER(WGPUFeatureName_ShaderF16),
-		DRIVER(WGPUFeatureName_RG11B10UfloatRenderable),
-		DRIVER(WGPUFeatureName_BGRA8UnormStorage),
-		DRIVER(WGPUFeatureName_Float32Filterable),
-		DRIVER(WGPUFeatureName_Float32Blendable),
-		DRIVER(WGPUFeatureName_DualSourceBlending),
-		DRIVER(WGPUPrimitiveTopology_PointList),
-		DRIVER(WGPUPrimitiveTopology_LineList),
-		DRIVER(WGPUPrimitiveTopology_LineStrip),
-		DRIVER(WGPUPrimitiveTopology_TriangleList),
-		DRIVER(WGPUPrimitiveTopology_TriangleStrip),
-		DRIVER(WGPUTextureDimension_2D),
-		DRIVER(WGPUTextureDimension_3D),
-		DRIVER(WGPUTextureViewDimension_2D),
-		DRIVER(WGPUTextureViewDimension_2DArray),
-		DRIVER(WGPUTextureViewDimension_Cube),
-		DRIVER(WGPUTextureViewDimension_CubeArray),
-		DRIVER(WGPUTextureViewDimension_3D),
-		DRIVER(WGPUMipmapFilterMode_Nearest),
-		DRIVER(WGPUMipmapFilterMode_Linear),
-		DRIVER(WGPUBufferBindingType_Storage),
-		DRIVER(WGPUBufferBindingType_ReadOnlyStorage),
-		DRIVER(WGPUStorageTextureAccess_WriteOnly),
-		DRIVER(WGPUStorageTextureAccess_ReadOnly),
-		DRIVER(WGPUStorageTextureAccess_ReadWrite),
-		DRIVER(WGPUTextureSampleType_Float),
-		DRIVER(WGPUTextureSampleType_UnfilterableFloat),
-		DRIVER(WGPUTextureSampleType_Depth),
-		DRIVER(WGPUTextureSampleType_Sint),
-		DRIVER(WGPUTextureSampleType_Uint),
-		DRIVER(WGPUSamplerBindingType_Filtering),
-		DRIVER(WGPUSamplerBindingType_NonFiltering),
-		DRIVER(WGPUSamplerBindingType_Comparison),
-		DRIVER(WGPUTextureAspect_All),
-		DRIVER(WGPUTextureAspect_DepthOnly),
-		DRIVER(WGPULoadOp_Load),
-		DRIVER(WGPULoadOp_Clear),
-		DRIVER(WGPUStoreOp_Store),
-		DRIVER(WGPUStoreOp_Discard),
-		DRIVER(WGPUVertexStepMode_Vertex),
-		DRIVER(WGPUVertexStepMode_Instance),
-		DRIVER(WGPUCullMode_None),
-		DRIVER(WGPUCullMode_Front),
-		DRIVER(WGPUCullMode_Back),
-		DRIVER(WGPUFrontFace_CCW),
-		DRIVER(WGPUFrontFace_CW),
-		DRIVER(WGPUCompareFunction_Never),
-		DRIVER(WGPUCompareFunction_Less),
-		DRIVER(WGPUCompareFunction_Equal),
-		DRIVER(WGPUCompareFunction_LessEqual),
-		DRIVER(WGPUCompareFunction_Greater),
-		DRIVER(WGPUCompareFunction_NotEqual),
-		DRIVER(WGPUCompareFunction_GreaterEqual),
-		DRIVER(WGPUCompareFunction_Always),
-		DRIVER(WGPUBlendFactor_Zero),
-		DRIVER(WGPUBlendFactor_One),
-		DRIVER(WGPUBlendFactor_Src),
-		DRIVER(WGPUBlendFactor_OneMinusSrc),
-		DRIVER(WGPUBlendFactor_SrcAlpha),
-		DRIVER(WGPUBlendFactor_OneMinusSrcAlpha),
-		DRIVER(WGPUBlendFactor_Dst),
-		DRIVER(WGPUBlendFactor_OneMinusDst),
-		DRIVER(WGPUBlendFactor_DstAlpha),
-		DRIVER(WGPUBlendFactor_OneMinusDstAlpha),
-		DRIVER(WGPUBlendFactor_SrcAlphaSaturated),
-		DRIVER(WGPUBlendFactor_Constant),
-		DRIVER(WGPUBlendFactor_OneMinusConstant),
-		DRIVER(WGPUBlendOperation_Add),
-		DRIVER(WGPUBlendOperation_Subtract),
-		DRIVER(WGPUBlendOperation_ReverseSubtract),
-		DRIVER(WGPUBlendOperation_Min),
-		DRIVER(WGPUBlendOperation_Max),
-		DRIVER(WGPUStencilOperation_Keep),
-		DRIVER(WGPUStencilOperation_Zero),
-		DRIVER(WGPUStencilOperation_Replace),
-		DRIVER(WGPUStencilOperation_Invert),
-		DRIVER(WGPUStencilOperation_IncrementClamp),
-		DRIVER(WGPUStencilOperation_DecrementClamp),
-		DRIVER(WGPUStencilOperation_IncrementWrap),
-		DRIVER(WGPUStencilOperation_DecrementWrap),
-		DRIVER(WGPUVertexFormat_Float32),
-		DRIVER(WGPUVertexFormat_Float32x2),
-		DRIVER(WGPUVertexFormat_Float32x3),
-		DRIVER(WGPUVertexFormat_Float32x4),
-		DRIVER(WGPUVertexFormat_Uint32),
-		DRIVER(WGPUVertexFormat_Uint32x2),
-		DRIVER(WGPUVertexFormat_Uint32x3),
-		DRIVER(WGPUVertexFormat_Uint32x4),
-		DRIVER(WGPUVertexFormat_Sint32),
-		DRIVER(WGPUVertexFormat_Sint32x2),
-		DRIVER(WGPUVertexFormat_Sint32x3),
-		DRIVER(WGPUVertexFormat_Sint32x4),
-		DRIVER(WGPUVertexFormat_Uint8x2),
-		DRIVER(WGPUVertexFormat_Uint8x4),
-		DRIVER(WGPUVertexFormat_Sint8x2),
-		DRIVER(WGPUVertexFormat_Sint8x4),
-		DRIVER(WGPUVertexFormat_Unorm8x2),
-		DRIVER(WGPUVertexFormat_Unorm8x4),
-		DRIVER(WGPUVertexFormat_Snorm8x2),
-		DRIVER(WGPUVertexFormat_Snorm8x4),
-		DRIVER(WGPUVertexFormat_Uint16x2),
-		DRIVER(WGPUVertexFormat_Uint16x4),
-		DRIVER(WGPUVertexFormat_Sint16x2),
-		DRIVER(WGPUVertexFormat_Sint16x4),
-		DRIVER(WGPUVertexFormat_Unorm16x2),
-		DRIVER(WGPUVertexFormat_Unorm16x4),
-		DRIVER(WGPUVertexFormat_Snorm16x2),
-		DRIVER(WGPUVertexFormat_Snorm16x4),
-		DRIVER(WGPUVertexFormat_Float16x2),
-		DRIVER(WGPUVertexFormat_Float16x4),
-		DRIVER(WGPUAddressMode_ClampToEdge),
-		DRIVER(WGPUAddressMode_Repeat),
-		DRIVER(WGPUAddressMode_MirrorRepeat),
-		DRIVER(WGPUFilterMode_Nearest),
-		DRIVER(WGPUFilterMode_Linear),
-		DRIVER(WGPUIndexFormat_Uint16),
-		DRIVER(WGPUIndexFormat_Uint32),
-		DRIVER(WGPUColorWriteMask_All),
-		DRIVER(LIMIT_TEXTURE_DIMENSION_1D),
-		DRIVER(LIMIT_TEXTURE_DIMENSION_2D),
-		DRIVER(LIMIT_TEXTURE_DIMENSION_3D),
-		DRIVER(LIMIT_TEXTURE_ARRAY_LAYERS),
-		DRIVER(LIMIT_BIND_GROUPS),
-		DRIVER(LIMIT_SAMPLED_TEXTURES),
-		DRIVER(LIMIT_SAMPLERS),
-		DRIVER(LIMIT_STORAGE_BUFFERS),
-		DRIVER(LIMIT_STORAGE_TEXTURES),
-		DRIVER(LIMIT_UNIFORM_BUFFERS),
-		DRIVER(LIMIT_UNIFORM_BINDING_SIZE),
-		DRIVER(LIMIT_STORAGE_BINDING_SIZE),
-		DRIVER(LIMIT_VERTEX_BUFFERS),
-		DRIVER(LIMIT_VERTEX_ATTRIBUTES),
-		DRIVER(LIMIT_COLOR_ATTACHMENTS),
-		DRIVER(LIMIT_WORKGROUP_SIZE_X),
-		DRIVER(LIMIT_WORKGROUP_SIZE_Y),
-		DRIVER(LIMIT_WORKGROUP_SIZE_Z),
-		DRIVER(LIMIT_WORKGROUP_INVOCATIONS),
-		DRIVER(LIMIT_WORKGROUPS_PER_DIMENSION),
-		DRIVER(LIMIT_UNIFORM_ALIGNMENT),
-		DRIVER(LIMIT_STORAGE_ALIGNMENT),
-		DRIVER(LAYOUT_UNIFORM),
-		DRIVER(LAYOUT_TEXTURE),
-		DRIVER(LAYOUT_SAMPLER),
-		DRIVER(LAYOUT_STORAGE_BUFFER),
-		DRIVER(LAYOUT_STORAGE_TEXTURE),
-		DRIVER(LAYOUT_STRIDE),
-		DRIVER(PL_BUFFER_COUNT),
-		DRIVER(PL_TARGET_COUNT),
-		DRIVER(PL_TOPOLOGY),
-		DRIVER(PL_STRIP_INDEX_FORMAT),
-		DRIVER(PL_CULL_MODE),
-		DRIVER(PL_FRONT_FACE),
-		DRIVER(PL_SAMPLE_COUNT),
-		DRIVER(PL_DEPTH_FORMAT),
-		DRIVER(PL_DEPTH_WRITE),
-		DRIVER(PL_DEPTH_COMPARE),
-		DRIVER(PL_STENCIL_READ_MASK),
-		DRIVER(PL_STENCIL_WRITE_MASK),
-		DRIVER(PL_DEPTH_BIAS),
-		DRIVER(PL_STENCIL_FRONT),
-		DRIVER(PL_STENCIL_BACK),
-		DRIVER(PL_UNCLIPPED_DEPTH),
-		DRIVER(PL_BUFFERS),
-		DRIVER(PL_TARGET_STRIDE),
-		DRIVER(PASS_COLOR_COUNT),
-		DRIVER(PASS_WIDTH),
-		DRIVER(PASS_HEIGHT),
-		DRIVER(PASS_TIMESTAMP_BEGIN),
-		DRIVER(PASS_TIMESTAMP_END),
-		DRIVER(PASS_DEPTH_LOAD),
-		DRIVER(PASS_DEPTH_STORE),
-		DRIVER(PASS_DEPTH_STENCIL),
-		DRIVER(PASS_STENCIL_LOAD),
-		DRIVER(PASS_STENCIL_STORE),
-		DRIVER(PASS_COLOR_OPS),
-		DRIVER(PASS_COLOR_OP_STRIDE),
-		DRIVER(PL_BUFFER_STRIDE),
-		DRIVER(PL_TARGETS),
-		DRIVER(PASS_DEPTH_CLEAR),
-		DRIVER(PASS_STENCIL_CLEAR),
-		DRIVER(MAX_BUFFERS),
-		DRIVER(MAX_ATTRIBUTES),
-		DRIVER(MAX_TARGETS),
-	};
-	int32_t known = (int32_t)(sizeof driverConstants / sizeof driverConstants[0]);
-	s_constantsDisagreement[0] = 0;
-	if (count != known) {
-		snprintf(s_constantsDisagreement, sizeof s_constantsDisagreement, "constants.ms lists %d constants and wgpu.c checks %d", (int)count, (int)known);
-		return s_constantsDisagreement;
-	}
-	for (int32_t i = 0; i < known; i++) {
-		if (values[i] == driverConstants[i].value) continue;
-		snprintf(s_constantsDisagreement, sizeof s_constantsDisagreement, "entry %d: %s is %d in webgpu.h or wgpu.c and %d in constants.ms",
-			(int)i, driverConstants[i].name, (int)driverConstants[i].value, (int)values[i]);
-		break;
-	}
-	return s_constantsDisagreement;
 }

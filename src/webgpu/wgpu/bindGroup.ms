@@ -117,8 +117,8 @@ function boundView(view: uint32, shader: int32, group: int32, binding: int32): P
 	if (expected === null) { return slot.binding; }
 	if (slot.dimension != expected) {
 		stop(
-			`bind group entry ${binding}: the view dimension ${slot.dimension} differs from the ` +
-				`shader's ${expected}`,
+			`bind group entry ${binding}: the view dimension ${slot.dimension as int32} differs ` +
+				`from the shader's ${expected as int32}`,
 		);
 	}
 	return slot.native;
