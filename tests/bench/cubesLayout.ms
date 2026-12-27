@@ -73,8 +73,9 @@ export function cubesCamera(
 
 export const WHITE: Rgba = { red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0 };
 
-// Bevy's Cuboid: six faces of four vertices, each with its own normal, 24 vertices, 36 indices.
-export function cuboidData(half: Vec3, color: Rgba): MeshData {
+// Bevy's Cuboid: six faces of four vertices, each with its own normal, 24 vertices, 36 indices. Each
+// face is cut into `split` by `split` quads, which draws the same picture from more triangles.
+export function cuboidData(half: Vec3, color: Rgba, split: int32 = 1): MeshData {
 	let data: MeshData = MeshData.empty();
 	const faces: Vec<Vec3> = [
 		vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -1.0), vec3(0.0, 1.0, 0.0),
@@ -91,10 +92,18 @@ export function cuboidData(half: Vec3, color: Rgba): MeshData {
 		const c: Vec3 = vec3(n.x * half.x, n.y * half.y, n.z * half.z);
 		const du: Vec3 = vec3(u.x * half.x, u.y * half.y, u.z * half.z);
 		const dv: Vec3 = vec3(v.x * half.x, v.y * half.y, v.z * half.z);
-		const built: Result<int32, MeshError> = addQuad(
-			data, c - du - dv, c + du - dv, c + du + dv, c - du + dv, n, color,
-		);
-		if (!built.ok) { unreachable; }
+		const step: float32 = 2.0 / (split as float32);
+		for (let at = 0; at < split * split; at++) {
+			const left: float32 = step * ((at % split) as float32) - 1.0;
+			const low: float32 = step * ((at / split) as float32) - 1.0;
+			const near: Vec3 = c + du.scaled(left);
+			const far: Vec3 = c + du.scaled(left + step);
+			const built: Result<int32, MeshError> = addQuad(
+				data, near + dv.scaled(low), far + dv.scaled(low), far + dv.scaled(low + step),
+				near + dv.scaled(low + step), n, color,
+			);
+			if (!built.ok) { unreachable; }
+		}
 	}
 	return move data;
 }

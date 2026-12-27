@@ -1,9 +1,11 @@
 // Void's counterpart of Bevy's many_cubes stress test run with `--benchmark` (docs/VOID3D.md
 // "Bevy comparison bench"): the same layouts, cube count, white material, light and camera
 // step, and frame_time lines in the format of Bevy's LogDiagnosticsPlugin, so one reader parses
-// both logs (scripts/frameTime.sh). BENCH_CUBES_LAYOUT is sphere (default), cube or dense;
+// both logs (scripts/frameTime.sh). BENCH_CUBES_OCCLUSION=1 turns occlusion culling on, whose scene is
+// dense, where the shell hides the rest. BENCH_CUBES_LAYOUT is sphere (default), cube or dense;
 // BENCH_CUBES_COUNT the cube count; BENCH_CUBES_MESHES how many different cube meshes they are dealt
-// (Bevy's --mesh-count, 1 by default); BENCH_CUBES_SECONDS how many lines to print before exiting;
+// (Bevy's --mesh-count, 1 by default); BENCH_CUBES_SPLIT cuts each face into that many quads a side;
+// BENCH_CUBES_GPU=1 prints the GPU time of each pass at exit; BENCH_CUBES_SECONDS how many lines to print before exiting;
 // BENCH_CUBES_SAMPLES the MSAA count (Bevy's 4 by default; the macOS window driver takes only 1,
 // so a Mac run is not the Bevy-comparable arm). BENCH_CUBES_PHASES=1 also prints, at exit, the
 // median CPU time of refresh, collectLights and renderFrame's steps (prepareFrame, drawToScreen and
@@ -36,6 +38,7 @@ import {
 } from "../../src/void3d/scene";
 import {
 	ForwardRenderer, ForwardError, FORWARD_UNIFORM_LENGTH, renderFrame, prepareFrame, drawToScreen,
+	setOcclusionCulling,
 } from "../../src/void3d/forwardRenderer";
 import { endPass, commit } from "../../src/gpu/door";
 import {
@@ -44,6 +47,7 @@ import {
 import { beginScreenPass } from "../../src/gpu/target";
 import { accepted } from "../harness/accepted";
 import { addSunToward } from "../harness/sun";
+import { startGpuPasses, readGpuPasses, printGpuPasses } from "./gpuPasses";
 import { median, windowMedian } from "./median";
 import { litMaterial, pbrMaterial } from "../harness/materials";
 import { voidRunConfigured } from "../harness/window";
@@ -80,6 +84,8 @@ let cameraRotation: Mat4 = identity();
 let cameraPosition: Vec3 = vec3(0.0, 0.0, 0.0);
 let frameLog: FrameTimeLog = startFrameTimeLog(1);
 const PHASES: boolean = env.get("BENCH_CUBES_PHASES") == "1";
+const GPU: boolean = env.get("BENCH_CUBES_GPU") == "1";
+const SPLIT: int32 = positiveEnv("BENCH_CUBES_SPLIT", 1);
 let refreshMs: Vec<float64> = [];
 let lightsMs: Vec<float64> = [];
 let prepareMs: Vec<float64> = [];
@@ -138,7 +144,7 @@ function layoutOf(name: string): Layout {
 }
 
 function cuboid(half: Vec3): MeshId {
-	return accepted(addMeshData(context, cuboidData(half, WHITE)), "a mesh");
+	return accepted(addMeshData(context, cuboidData(half, WHITE, SPLIT)), "a mesh");
 }
 
 // StandardMaterial::from(Color::WHITE): metallic 0, perceptual roughness 0.5.
@@ -227,6 +233,7 @@ function init(): void {
 	// DirectionalLight, no shadows, Transform::IDENTITY.looking_at((0, -1, -1), Vec3::Y).
 	const _sun = addSunToward(scene, vec3(0.0, -1.0, -1.0).normalized(), 1.0);
 	console.log(`cubes.instances ${count}`);
+	if (GPU) { startGpuPasses("cubes"); }
 	if (PHASES) {
 		timeFrameSteps(true);
 		for (let step = 0; step < STEP_COUNT; step++) { stepMs.push([]); }
@@ -237,6 +244,7 @@ function init(): void {
 			cameraRotation = cameraRotation * rotationZ(CAMERA_STEP) * rotationX(CAMERA_STEP);
 		}
 	}
+	setOcclusionCulling(forward, env.get("BENCH_CUBES_OCCLUSION") == "1");
 	frameLog = startFrameTimeLog(positiveEnv("BENCH_CUBES_SECONDS", 30));
 }
 
@@ -248,9 +256,11 @@ function frame(): void {
 	const linesBefore: int32 = frameLog.lines;
 	const done: boolean = tick(frameLog, performance.now());
 	if (PHASES && frameLog.lines != linesBefore) { printWindow(); }
+	if (GPU) { readGpuPasses(); }
 	if (done) {
 		console.log(`cubes.frames ${frameLog.frames}`);
 		if (PHASES) { printPhases(); }
+		if (GPU) { printGpuPasses("cubes"); }
 		exit(0);
 	}
 	// move_camera: rotate_z then rotate_x, both about the world axes, by the fixed step.
