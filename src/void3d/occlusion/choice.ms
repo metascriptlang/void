@@ -98,7 +98,7 @@ function choose(set: OcclusionRuns, kept: BufferId, phase: float32, tested: bool
 		set.pyramid.cells, early ? set.rejectedBuffer : set.itemBuffer, set.tallyBuffer,
 		set.recordBuffer,
 	];
-	applyComputePipeline(computePipelineFor(chooseProgram) as uint32);
+	applyComputePipeline(computePipelineFor(chooseProgram));
 	applyComputeResources(buffers[0..8], [], [], []);
 	applyComputeUniformsOf(0, block[0..1]);
 	computeDispatch(((set.items.length as int32) + OCCLUSION_GROUP - 1) / OCCLUSION_GROUP, 1, 1);

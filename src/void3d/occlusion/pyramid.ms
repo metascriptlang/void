@@ -57,7 +57,7 @@ function reduce(
 	program: int32, params: PyramidParams, resources: Readonly<Span<uint32>>,
 ): void {
 	const block: PyramidParams[1] = [params];
-	applyComputePipeline(computePipelineFor(program) as uint32);
+	applyComputePipeline(computePipelineFor(program));
 	applyComputeResources(resources, [], [], []);
 	applyComputeUniformsOf(0, block[0..1]);
 	computeDispatch(
