@@ -7416,6 +7416,12 @@ no help: frames that overlap (no `mtlTakeTurn`), 4.60, 4.53 and 4.53 ms; the dra
 at the tick, 4.59, 4.54 and 4.51 against 4.63, 4.59 and 4.49. The GPU time of an almost empty frame says nothing: the
 clock falls, and one shadow pass reads 1.1 ms with one cube and 0.2 with 1000 foxes.
 
+Since then the shadow and depth passes draw the batches `stageListRows` cut (`drawDepths`), where each list was compared
+three times over: 4.47, 4.58, 4.62, 4.59 and 4.54 ms a frame before, 4.33, 4.38, 4.35, 4.31 and 4.36 after, turned about
+on m1m at load 10 to 14; shadowCasters 0.30 to 0.17 ms. What is left above Bevy is the work Bevy shares out, which waits
+for tasks that write disjoint rows in place ("Propagating on the pool" above), and the joint rows' trip through a new
+staging buffer each frame, 4% of the main thread, since the Metal backend writes a storage buffer by a blit.
+
 ### M8 delta
 
 The implementation keeps the intended subset narrow: one caller-owned buffer, float32
