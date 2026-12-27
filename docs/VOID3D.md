@@ -8649,12 +8649,12 @@ showGltfVariant(scene, data, assets.bindings, nodes, gltfVariants(data)[1]);
   item reads the copy, and draws its mips (`sceneCopy.ms`, WebGLRenderer.js `renderTransmissionPass`). A frame without
   glass has the passes it had. As in three.js, glass does not see glass.
 - **A glTF light falls with the square of the distance** (`LightInstance.inverseSquare`, written as a negative range in
-  the light's record), with three.js's window at its range and its soft cone. Other lights keep Heaps' falloff.
+  the light's record), with three.js's window at its range and its soft cone, in both presets: the pixel-art ramp
+  steps the energy that window leaves. Other lights keep Heaps' falloff.
 - **LINES and POINTS are quads one pixel wide** through `Program.Line`, whose block says a pixel size of 0 for "the view's own".
 
 Ceilings: under LDR, transmission sees the scene after its tone curve; the back faces of double-sided glass are not
-drawn first; the pixel-art preset and the outlined frame refuse a physical material, as they do a stock pbr one; the
-pixel-art lights read no inverse square; a node mirrored later by an animation or by the app keeps its winding; POINTS
+drawn first; the pixel-art preset and the outlined frame refuse a physical material, as they do a stock pbr one; a node mirrored later by an animation or by the app keeps its winding; POINTS
 and LINES take no texture, mask, morph or skin.
 
 Pinned by `gltfPhysicalCheck`, `gltfDocumentCheck`, `physicalShaderCheck` (each lobe against numbers worked out apart)
