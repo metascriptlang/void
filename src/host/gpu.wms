@@ -20,6 +20,8 @@ import "../platform/web/keyNamesExports";
 when (webgpu) {
 	@passC("--use-port=emdawnwebgpu");
 	@passC("-DVOID_WGPU");
+	// Every browser with WebGPU runs wasm SIMD; one that has WebGL2 alone may not (Safari before 16.4).
+	@passC("-msimd128");
 	@passL("--use-port=emdawnwebgpu");
 } else when (webgl2) {
 	@passC("-DVOID_GLES3");
