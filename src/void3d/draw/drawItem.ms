@@ -152,6 +152,7 @@ export function drawBatchWith(
 	targets: TargetLayout,
 	globals: Readonly<Span<UniformBlock>>,
 	scene: SceneTexture,
+	family: AppMaterialFamily | null = null,
 ): void {
 	context.requireOpen("drawBatchWith");
 	const count: int32 = batch.length as int32;
@@ -167,7 +168,9 @@ export function drawBatchWith(
 			writeItemRow(context.rows, i, items[batch[i]]);
 		}
 	}
-	drawStaged(context, first, count, rowOffset, program, state, targets, globals, scene);
+	drawStaged(
+		context, first, count, rowOffset, program, state, targets, globals, scene, NO_BUFFER, family,
+	);
 }
 
 const NOT_STAGED: int32 = -1;

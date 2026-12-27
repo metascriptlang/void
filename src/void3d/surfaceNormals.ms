@@ -13,7 +13,7 @@ import {
 	DrawContext,
 	DrawItem,
 	NO_SCENE_TEXTURE,
-	drawItemWith,
+	drawBatchWith,
 	endListRows,
 	stageListRows,
 } from "./draw";
@@ -155,16 +155,19 @@ export function drawNormals(
 ): void {
 	const family: AppMaterialFamily = normalsFamily();
 	stageListRows(context, items, order);
-	for (const at of order) {
-		const item: Readonly<DrawItem> = items[at];
+	let i: int32 = 0;
+	for (let batch = 0; batch < (context.listCounts.length as int32); batch++) {
+		const item: Readonly<DrawItem> = items[order[i]];
+		const end: int32 = i + context.listCounts[batch];
 		const material: Borrow<Material> = context.materials[item.material.index];
 		const state: RenderState = RenderState.defaults()
 			.withCulling(material.pass.culling)
 			.withDepth(false, Compare.LessEqual)
 			.withDepthBias(DEPTH_NUDGE, 0.0);
-		drawItemWith(
+		drawBatchWith(
 			context,
-			item,
+			items,
+			order[i..end],
 			normalsKey(material.program, item.morph !== null),
 			state,
 			targets,
@@ -172,6 +175,7 @@ export function drawNormals(
 			NO_SCENE_TEXTURE,
 			family,
 		);
+		i = end;
 	}
 	endListRows(context);
 }

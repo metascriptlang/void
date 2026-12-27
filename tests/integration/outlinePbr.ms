@@ -1,4 +1,4 @@
-// The line drawing over pbr surfaces: a turned cube on a floor, black under no light, so a frame is
+// The line drawing over pbr surfaces: two turned cubes of one mesh on a floor, black under no light, so a frame is
 // its lines alone, and each arrangement must leave the ones the lit programs leave, pixel for pixel:
 // all pbr, a pbr cube on a lit floor, one whose morph the GPU moves. VOID_OUTLINE_PBR_OFF=1 keeps the
 // pbr normals out of the frame; VOID_OUTLINE_PBR_HDR=1 draws through the HDR preset.
@@ -49,6 +49,7 @@ const BLACK: Vec4 = { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
 const DARK: Rgba = { red: 0.0, green: 0.0, blue: 0.0, alpha: 1.0 };
 const EYE: Vec3 = { x: 0.0, y: 2.0, z: 6.0 };
 const TURN: Quat = { x: 0.0, y: 0.295520, z: 0.0, w: 0.955336 };
+const CUBES_X: Vec<float32> = [-1.5, 1.5];
 const FRAMES: int32 = 2;
 const LIT: int32 = 0;
 const PBR: int32 = 1;
@@ -56,8 +57,8 @@ const MORPHED: int32 = 2;
 const STAGES: Vec<Stage> = [
 	{ name: "lit", cube: LIT, floor: LIT },
 	{ name: "pbr", cube: PBR, floor: PBR },
-	{ name: "a pbr cube on a lit floor", cube: PBR, floor: LIT },
-	{ name: "a morphed pbr cube on a pbr floor", cube: MORPHED, floor: PBR },
+	{ name: "pbr cubes on a lit floor", cube: PBR, floor: LIT },
+	{ name: "morphed pbr cubes on a pbr floor", cube: MORPHED, floor: PBR },
 ];
 const hdr: boolean = voidCaptureEnvInt("VOID_OUTLINE_PBR_HDR", 0) != 0;
 const off: boolean = voidCaptureEnvInt("VOID_OUTLINE_PBR_OFF", 0) != 0;
@@ -127,6 +128,10 @@ function addMorphedCube(at: Transform3D, material: MaterialId): void {
 	cubes.push(node.value);
 }
 
+function turnedAt(x: float32): Transform3D {
+	return { ...Transform3D.fromTranslation(vec3(x, 1.0, 0.0)), rotation: TURN };
+}
+
 function init(): void {
 	if (voidCaptureBackend() == 0) { voidCaptureExit(3); }
 	gfxSetup();
@@ -138,13 +143,11 @@ function init(): void {
 	const pbr: MaterialId = added(key, block.value);
 	const lit: MaterialId =
 		added(ProgramKey.of(Program.Lit), [0.0, 0.0, MATERIAL_SOLID, 0.0, 1.0, 1.0, 1.0, 1.0]);
-	const turned: Transform3D = {
-		...Transform3D.fromTranslation(vec3(0.0, 1.0, 0.0)), rotation: TURN,
-	};
 	const cube: MeshId = uploaded(cubeMesh(1.0, DARK));
-	addPlain(cubes, turned, cube, lit);
-	addPlain(cubes, turned, cube, pbr);
-	addMorphedCube(turned, pbr);
+	for (const material of [lit, pbr]) {
+		for (const x of CUBES_X) { addPlain(cubes, turnedAt(x), cube, material); }
+	}
+	for (const x of CUBES_X) { addMorphedCube(turnedAt(x), pbr); }
 	let floor: MeshData = MeshData.empty();
 	if (!addQuad(floor, vec3(-3.0, 0.0, 2.0), vec3(3.0, 0.0, 2.0), vec3(3.0, 0.0, -2.0), vec3(-3.0, 0.0, -2.0),
 		vec3(0.0, 1.0, 0.0), DARK).ok) { unreachable; }
@@ -162,7 +165,7 @@ function init(): void {
 }
 
 function show(): void {
-	for (let i = 0; i < cubes.length; i++) { setVisible(scene, cubes[i], i == STAGES[stage].cube); }
+	for (let i = 0; i < cubes.length; i++) { setVisible(scene, cubes[i], (i >> 1) == STAGES[stage].cube); }
 	for (let i = 0; i < floors.length; i++) { setVisible(scene, floors[i], i == STAGES[stage].floor); }
 }
 
