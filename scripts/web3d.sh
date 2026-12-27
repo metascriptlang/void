@@ -28,7 +28,7 @@ VOID_DIR_SHADOW_CASE=18,VOID_DIR_SHADOW_CASE=19,VOID_DIR_SHADOW_CASE=20,VOID_DIR
 	movingMaterial:VOID_MOVING_PIXEL_ART=1 mrtBlend renderOrder:VOID_RENDER_ORDER_PIXEL_ART=1
 	sortLayer:VOID_SORT_LAYER_PIXEL_ART=1 targetTexture:VOID_TARGET_TEXTURE_PRESET=pixelArt
 	worldLabel:VOID_WORLD_LABEL_PRESET=pixelArt exposure:VOID_EXPOSURE_PIXEL_ART=1
-	copyAlpha decal:VOID_DECAL_STENCIL=1 sao:VOID_SAO_OFF=1 fog:VOID_FOG_OFF=1 screenColour screenDepth graphicsLine:VOID_REVERSE_DEPTH=1 browserEmoji browserFace pbrEffects textureBudget reverseDepth ssr:VOID_REVERSE_DEPTH=1
+	copyAlpha decal:VOID_DECAL_STENCIL=1 sao:VOID_SAO_OFF=1 fog:VOID_FOG_OFF=1 screenColour screenDepth graphicsLine:VOID_REVERSE_DEPTH=1 browserEmoji browserFace pbrEffects textureBudget reverseDepth occlusion ssr:VOID_REVERSE_DEPTH=1
 	forwardOutline:VOID_OUTLINE_FRAMEBUFFER_FACTOR=2,VOID_OUTLINE_STENCIL=1,VOID_REVERSE_DEPTH=1
 	particleVisual:VOID_PARTICLE_VISUAL_PIXEL_ART=1 particleMesh:VOID_PARTICLE_MESH_PIXEL_ART=1
 	lightShadows:VOID_LIGHT_SHADOW_CASE=1,VOID_LIGHT_SHADOW_CASE=2,VOID_LIGHT_SHADOW_CASE=3,\
@@ -37,7 +37,7 @@ VOID_LIGHT_SHADOW_CASE=1&VOID_LIGHT_SHADOW_SECOND=1
 	meshLod:VOID_MESH_LOD_INDEX32=1,VOID_MESH_LOD_OUTLINE=1,\
 VOID_MESH_LOD_INDEX32=1&VOID_MESH_LOD_OUTLINE=1
 	specularTexture forwardSpecular meshInstances skinJoints doorBlendModes pipelineCacheOwner sceneTarget storeIdentity pictureMask nodeDepth externalImageCopy imageLoad gltfLoad mipFrame anisotropy fxaaForward:VOID_FXAA_CASE=1,VOID_FXAA_CASE=2 appEffects:VOID_EFFECTS_HDR=1 blockFrame blockImage gltfBlocks gltfOffFrame pictureOffFrame pageMemory:VOID_SCREEN_DEPTH=1 physicalMaterials particleGpuTarget particleCapture mouseLockRefused thrownInApp:VOID_THROW_IN=init,VOID_THROW_IN=frame,VOID_THROW_IN=event,VOID_THROW_IN=timer"
-WGPU_CHECKS="externalImageCopy imageLoad gltfLoad mipFrame blockFrame blockImage gltfBlocks gltfOffFrame skinJoints physicalMaterials particleGpuTarget askedPipelines pageMemory:VOID_SCREEN_DEPTH=1 screenDepth pbrEffects textureBudget reverseDepth nodeDepth
+WGPU_CHECKS="externalImageCopy imageLoad gltfLoad mipFrame blockFrame blockImage gltfBlocks gltfOffFrame skinJoints physicalMaterials particleGpuTarget askedPipelines pageMemory:VOID_SCREEN_DEPTH=1 screenDepth pbrEffects textureBudget reverseDepth occlusion nodeDepth
 	ssr:VOID_REVERSE_DEPTH=1 graphicsLine:VOID_REVERSE_DEPTH=1 movingMaterial:VOID_MOVING_PIXEL_ART=1
 	dirShadow:VOID_DIR_SHADOW_CASE=6,VOID_DIR_SHADOW_PCF5=1,\
 VOID_DIR_SHADOW_CASE=18,VOID_DIR_SHADOW_CASE=19,VOID_DIR_SHADOW_CASE=20,VOID_DIR_SHADOW_CASE=21"

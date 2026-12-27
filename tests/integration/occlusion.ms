@@ -1,12 +1,13 @@
 // Occlusion culling changes no pixel, and the GPU does leave boxes out: tilted boxes through one another,
 // small ones wholly behind a wall that the camera then sees from the other side, two squares of two materials in
-// one plane, whose later one loses, a wireframe with a box behind it and a half clear square, drawn
+// one plane, whose later one loses, a wireframe (none in a browser) with a box behind it and a half clear square, drawn
 // without it, in a frame given no culls, which draws as without it, in one with no depth before it, in
 // the next, and in one whose camera jumped to the other side; then all of it reversed.
 import { gfxSetup } from "../../src/host/gpu";
 import { Vec4, quatBetween, vec3 } from "../../src/math/math3d";
 import { MeshData, Rgba } from "../../src/void3d/meshData";
 import { LIGHT_UNIFORM_LENGTH, MATERIAL_UNIFORM_LENGTH, Program, VERTEX_UNIFORM_LENGTH } from "../../src/void3d/gpu3d";
+import { Feature, hasFeature } from "../../src/gpu/feature";
 import { Blend, BlendMode, Compare, RenderState } from "../../src/gpu/state";
 import { Material, Phase } from "../../src/void3d/material";
 import { DrawContext, DrawItem, MaterialId, MeshId, addMaterial, addMeshData } from "../../src/void3d/draw";
@@ -32,8 +33,8 @@ import { addFacingSquare } from "../harness/squares";
 import { addSunToward } from "../harness/sun";
 import { voidRunConfigured } from "../harness/window";
 
-const WIDTH: int32 = 480;
-const HEIGHT: int32 = 360;
+const WIDTH: int32 = 320;
+const HEIGHT: int32 = 240;
 const BOXES: int32 = 60;
 const BOX_MESHES: int32 = 4;
 const HIDDEN: int32 = 12;
@@ -110,10 +111,12 @@ function init(): void {
 	const other: MaterialId = litMaterial(context);
 	const _first = placedMesh(scene, at(-3.0, 2.8, 4.5), square(0.8, 1.0, 0.0, 0.0), plain);
 	const _second = placedMesh(scene, at(-2.4, 2.4, 4.5), square(0.8, 0.0, 1.0, 0.0), other);
-	const wire: MaterialId =
-		lit({ ...RenderState.defaults(), wireframe: true }, Phase.Opaque, 1.0);
-	const _wire = placedMesh(
-		scene, at(2.6, -1.4, 4.6), cubeMesh(0.9, { red: 1.0, green: 1.0, blue: 0.0, alpha: 1.0 }), wire);
+	if (hasFeature(Feature.PolygonModeLine)) {
+		const wire: MaterialId =
+			lit({ ...RenderState.defaults(), wireframe: true }, Phase.Opaque, 1.0);
+		const _wire = placedMesh(scene, at(2.6, -1.4, 4.6),
+			cubeMesh(0.9, { red: 1.0, green: 1.0, blue: 0.0, alpha: 1.0 }), wire);
+	}
 	const masked: MaterialId = lit(
 		RenderState.defaults().withBlend(Blend.SourceAlpha, Blend.OneMinusSourceAlpha), Phase.Opaque, 0.4);
 	const _masked = placedMesh(scene, at(2.4, 1.6, 5.0), square(1.0, 0.0, 1.0, 1.0), masked);
@@ -126,7 +129,7 @@ function draw(culled: boolean, byGpu: boolean, reversed: boolean, behind: boolea
 	setOcclusionCulling(forward, culled);
 	setReverseDepth(forward, reversed);
 	const count: int32 = refresh(scene, items);
-	if (count != BOXES + HIDDEN + 6) { fail(`the scene draws ${count} items`); }
+	if (count != BOXES + HIDDEN + (hasFeature(Feature.PolygonModeLine) ? 6 : 5)) { fail(`the scene draws ${count} items`); }
 	if (!collectLights(scene, lights).ok) { unreachable; }
 	const camera: Camera3D = {
 		position: behind ? vec3(-2.0, 1.5, -11.0) : vec3(1.5, 1.0, 12.0),
