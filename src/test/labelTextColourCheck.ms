@@ -288,6 +288,7 @@ test "the colour bucket is monotone, idempotent, never smaller and under 1.25x p
 }
 
 test "a zoomed label draws the bucket tile scaled down to the requested size" {
+	setSdfRegime(false);
 	const index = shapedAt(GRIN, 16.0);
 	const text = placeLabel(index, trs2d(0.0, 0.0, 0.0, 1.37, 1.37), 1.0);
 	const g = text.layout.glyphs[0];
@@ -338,6 +339,7 @@ test "an unscaled emoji leaves the sampler alone" {
 }
 
 test "a zoom whose bucket tile the device cannot hold still draws the glyph at its exact size" {
+	setSdfRegime(false);
 	const longestSide: int32 = glyphAtlas.longestSide;
 	glyphAtlas.longestSide = glyphAtlas.pageSize;
 	defer restoreLongestSide(longestSide);
