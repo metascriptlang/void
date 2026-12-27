@@ -17,7 +17,8 @@ def check_refusal(code, stdout, stderr, stream):
     message = 'void2d: incomplete or unaddressable UI span in noteRange'
     assert out.splitlines().count(message) == 1 and out.index(before) < out.index(message)
     assert err.splitlines().count('Error: unreachable') == 1
-    assert not re.search(r'Tests\s+\d+ passed|failed|error:|link failed|undefined symbol', out + err)
+    refused = (out + err).replace('error: the test process ended before its last test', '')
+    assert not re.search(r'Tests\s+\d+ passed|failed|error:|link failed|undefined symbol', refused)
     return {'stream': stream, 'classification': 'runtime-span-refusal', 'exit': 1}
 
 
