@@ -180,20 +180,10 @@ export class WindowEvents {
 	}
 
 	lockMouse(locked: boolean): void {
-		this.state.mouse.requestedLock = locked;
-		this.state.mouse.lockRefused = false;
+		this.state.mouse.lockRefused = locked && !requestPointerLock(this.canvas);
 		if (!locked) {
 			exitPointerLock();
 		}
-	}
-
-	updateMouseLock(): void {
-		const mouse = this.state.mouse;
-		if (!mouse.requestedLock) {
-			return;
-		}
-		mouse.requestedLock = false;
-		mouse.lockRefused = !requestPointerLock(this.canvas);
 	}
 
 	askQuit(): void {
@@ -245,9 +235,6 @@ export class WindowEvents {
 			e.mouseButton = pressed as int32;
 		}
 		this.window.windowEvent(e);
-		if (buttonEvent) {
-			this.updateMouseLock();
-		}
 		return true;
 	}
 
@@ -255,7 +242,6 @@ export class WindowEvents {
 		const state = this.state;
 		state.mouseButtons = intField(event, "buttons");
 		if (!this.enabled()) {
-			this.updateMouseLock();
 			return true;
 		}
 		let e = state.initEvent(AppEventType.MouseScroll);
@@ -270,7 +256,6 @@ export class WindowEvents {
 		e.scrollX = scale * (numberField(event, "deltaX") as float32);
 		e.scrollY = scale * (numberField(event, "deltaY") as float32);
 		this.window.windowEvent(e);
-		this.updateMouseLock();
 		return true;
 	}
 
@@ -449,7 +434,6 @@ export class WindowEvents {
 		});
 		this.add(documentTarget(), "pointerlockerror", (event: Js): boolean => {
 			this.state.mouse.locked = false;
-			this.state.mouse.requestedLock = false;
 			this.state.mouse.lockRefused = true;
 			return true;
 		});

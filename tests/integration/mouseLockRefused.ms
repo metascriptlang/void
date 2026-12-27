@@ -1,17 +1,13 @@
-// A browser refuses a mouse lock asked outside a real press: the app can tell that from a lock still waiting, and
-// the page hears no unhandled rejection. Web only: scripts/web3d.sh runs it.
+// A browser refuses a mouse lock asked with no press behind it, and the app hears so without a press. The page hears no
+// unhandled rejection. Web only: scripts/web3d.sh runs it.
 
 @include("../../src/host/bridge.h");
-@include("emscripten.h");
 import { voidCaptureExit } from "../capture/capture.h";
 import { gfxSetup } from "../../src/host/gpu";
 import { lockMouse, mouseLocked, mouseLockRefused } from "../../src/host/window";
 
 extern function voidRun(w: int32, h: int32, init: () => void, frame: () => void): void;
-extern function emscripten_run_script(script: cstring): void;
 
-const SCRIPTED_PRESS = "for (const name of ['mousedown', 'mouseup']) " +
-	"Module.canvas.dispatchEvent(new MouseEvent(name, { clientX: 9, clientY: 9, bubbles: true }));";
 let frames: int32 = 0;
 
 function end(failure: string): void {
@@ -21,13 +17,13 @@ function end(failure: string): void {
 
 voidRun(64, 64, gfxSetup, (): void => {
 	frames = frames + 1;
-	if (frames == 1) { lockMouse(true); }
-	if (frames == 5) {
-		if (mouseLockRefused()) { end("said before the browser was asked"); return; }
-		emscripten_run_script(SCRIPTED_PRESS);
+	if (frames == 1) {
+		lockMouse(true);
+		if (mouseLockRefused()) { end("said before the browser answered"); }
+		return;
 	}
-	if (frames > 5 && mouseLocked()) { end("the browser gave the lock"); return; }
-	if (frames > 5 && mouseLockRefused()) {
+	if (mouseLocked()) { end("the browser gave the lock"); return; }
+	if (mouseLockRefused()) {
 		lockMouse(true);
 		end(mouseLockRefused() ? "still said after a new lockMouse(true)" : "");
 		return;

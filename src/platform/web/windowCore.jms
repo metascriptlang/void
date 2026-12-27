@@ -13,7 +13,6 @@ export class WindowMouse {
 	posValid: boolean = false;
 	shown: boolean = true;
 	locked: boolean = false;
-	requestedLock: boolean = false;
 	lockRefused: boolean = false;
 	cursor: int32 = 0;
 }

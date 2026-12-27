@@ -569,12 +569,6 @@ EM_JS(void, voidJsRemoveDropListeners, (void), {
 	canvas.removeEventListener('drop', Module.voidDrop);
 });
 
-static void updateMouseLockState(void) {
-	if (!voidWindow.mouse.requestedLock) return;
-	voidWindow.mouse.requestedLock = false;
-	voidWindow.mouse.lockRefused = !voidJsRequestPointerLock();
-}
-
 static bool pointerLockChange(int type, const EmscriptenPointerlockChangeEvent *e, void *userData) {
 	(void)type;
 	(void)userData;
@@ -587,7 +581,6 @@ static bool pointerLockError(int type, const void *reserved, void *userData) {
 	(void)reserved;
 	(void)userData;
 	voidWindow.mouse.locked = false;
-	voidWindow.mouse.requestedLock = false;
 	voidWindow.mouse.lockRefused = true;
 	return true;
 }
@@ -672,7 +665,6 @@ static bool mouseCallback(int type, const EmscriptenMouseEvent *e, void *userDat
 		voidWindow.event.mouseButton = e->button == 0 ? VOID_MOUSE_LEFT : e->button == 1 ? VOID_MOUSE_MIDDLE : VOID_MOUSE_RIGHT;
 	}
 	voidWindowCallEvent();
-	if (buttonEvent) updateMouseLockState();
 	return true;
 }
 
@@ -680,10 +672,7 @@ static bool wheelCallback(int type, const EmscriptenWheelEvent *e, void *userDat
 	(void)type;
 	(void)userData;
 	s.mouseButtons = e->mouse.buttons;
-	if (!voidWindowEventsEnabled()) {
-		updateMouseLockState();
-		return true;
-	}
+	if (!voidWindowEventsEnabled()) return true;
 	voidWindowInitEvent(VOID_EVENT_MOUSE_SCROLL);
 	voidWindow.event.modifiers = mods(e->mouse.ctrlKey, e->mouse.shiftKey, e->mouse.altKey, e->mouse.metaKey);
 	float scale;
@@ -696,7 +685,6 @@ static bool wheelCallback(int type, const EmscriptenWheelEvent *e, void *userDat
 	voidWindow.event.scrollX = scale * (float)e->deltaX;
 	voidWindow.event.scrollY = scale * (float)e->deltaY;
 	voidWindowCallEvent();
-	updateMouseLockState();
 	return true;
 }
 
@@ -889,8 +877,7 @@ void voidWindowShowMouse(bool shown) {
 }
 
 void voidWindowLockMouse(bool locked) {
-	voidWindow.mouse.requestedLock = locked;
-	voidWindow.mouse.lockRefused = false;
+	voidWindow.mouse.lockRefused = locked && !voidJsRequestPointerLock();
 	if (!locked) voidJsExitPointerLock();
 }
 
