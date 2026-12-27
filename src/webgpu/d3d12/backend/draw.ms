@@ -111,15 +111,9 @@ function applyIndexBuffer(): void {
 	pass.indexDirty = false;
 }
 
-@noinline function stopOnIndexFormat(format: string): never {
-	stop(`GPUIndexFormat '${format}' is not supported`);
-}
-
 function indexFormat(format: GPUIndexFormat): int32 {
-	const value: string = format;
-	return match (value) {
+	return match (format) {
 		"uint16" => DXGI_R16_UINT,
 		"uint32" => DXGI_R32_UINT,
-		_ => stopOnIndexFormat(value),
 	};
 }

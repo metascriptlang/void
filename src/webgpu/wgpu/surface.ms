@@ -11,13 +11,13 @@ let swapchainDepth: uint32 = 0;
 export function adoptSwapchain(color: uint32, depth: uint32): void {
 	swapchainColor = color;
 	swapchainDepth = depth;
-	adoptSwapchainTexture(color, "NativeEnvironment.colorFormat");
-	if (depth != 0) { adoptSwapchainTexture(depth, "NativeEnvironment.depthFormat"); }
+	adoptSwapchainTexture(color);
+	if (depth != 0) { adoptSwapchainTexture(depth); }
 }
 
-function adoptSwapchainTexture(id: uint32, member: string): void {
+function adoptSwapchainTexture(id: uint32): void {
 	put(textures, id, {
-		info: formatInfo(textureRecords.record(id).format, member),
+		info: formatInfo(textureRecords.record(id).format),
 		native: NO_TEXTURE,
 	});
 	put(views, textureRecords.record(id).swapchainView, {

@@ -2,9 +2,9 @@ import { dx12SamplerCreate } from "../d3d12.h";
 import { COMPARISON_NEVER, compareFunction } from "../conv.ms";
 import { NativeError, checked, stop } from "../frame.ms";
 import {
+	DEFAULT_ADDRESS_MODE,
+	GPUAddressMode,
 	GPUSamplerDescriptor,
-	addressModeNative,
-	linearFilter,
 	samplerMaxLod,
 } from "../../types.ms";
 import { clampedAnisotropy } from "../../validate.ms";
@@ -21,24 +21,19 @@ const FILTER_ANISOTROPIC: int32 = 0x55;
 const ADDRESS_WRAP: int32 = 1;
 const ADDRESS_MIRROR: int32 = 2;
 const ADDRESS_CLAMP: int32 = 3;
-const ADDRESS_MODES: int32[] = [ADDRESS_CLAMP, ADDRESS_WRAP, ADDRESS_MIRROR];
+
+function addressMode(mode: GPUAddressMode): int32 {
+	return match (mode) {
+		"clamp-to-edge" => ADDRESS_CLAMP,
+		"repeat" => ADDRESS_WRAP,
+		"mirror-repeat" => ADDRESS_MIRROR,
+	};
+}
 
 export function samplerKeyOf(descriptor: GPUSamplerDescriptor): SamplerKey {
-	const magLinear = linearFilter(
-		descriptor.magFilter ?? "",
-		"GPUSamplerDescriptor.magFilter",
-		"d3d12",
-	);
-	const minLinear = linearFilter(
-		descriptor.minFilter ?? "",
-		"GPUSamplerDescriptor.minFilter",
-		"d3d12",
-	);
-	const mipLinear = linearFilter(
-		descriptor.mipmapFilter ?? "",
-		"GPUSamplerDescriptor.mipmapFilter",
-		"d3d12",
-	);
+	const magLinear = descriptor.magFilter == "linear";
+	const minLinear = descriptor.minFilter == "linear";
+	const mipLinear = descriptor.mipmapFilter == "linear";
 	const compare = descriptor.compare;
 	const maxAnisotropy = clampedAnisotropy(descriptor.maxAnisotropy);
 	let filter: int32 = 0;
@@ -52,28 +47,13 @@ export function samplerKeyOf(descriptor: GPUSamplerDescriptor): SamplerKey {
 	if (compare != null) { filter |= FILTER_COMPARISON; }
 	return {
 		filter: filter,
-		addressU: addressModeNative(
-			ADDRESS_MODES,
-			descriptor.addressModeU ?? "",
-			"GPUSamplerDescriptor.addressModeU",
-			"d3d12",
-		),
-		addressV: addressModeNative(
-			ADDRESS_MODES,
-			descriptor.addressModeV ?? "",
-			"GPUSamplerDescriptor.addressModeV",
-			"d3d12",
-		),
-		addressW: addressModeNative(
-			ADDRESS_MODES,
-			descriptor.addressModeW ?? "",
-			"GPUSamplerDescriptor.addressModeW",
-			"d3d12",
-		),
+		addressU: addressMode(descriptor.addressModeU ?? DEFAULT_ADDRESS_MODE),
+		addressV: addressMode(descriptor.addressModeV ?? DEFAULT_ADDRESS_MODE),
+		addressW: addressMode(descriptor.addressModeW ?? DEFAULT_ADDRESS_MODE),
 		maxAnisotropy: maxAnisotropy,
 		compare: compare == null
 			? COMPARISON_NEVER
-			: compareFunction(compare, "GPUSamplerDescriptor.compare"),
+			: compareFunction(compare),
 		minLod: descriptor.lodMinClamp,
 		maxLod: samplerMaxLod(descriptor.lodMaxClamp),
 	};

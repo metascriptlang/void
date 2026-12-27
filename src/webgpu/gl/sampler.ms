@@ -1,4 +1,9 @@
-import { GPUSampler, GPUSamplerDescriptor, linearFilter, samplerMaxLod } from "../types.ms";
+import {
+	DEFAULT_ADDRESS_MODE,
+	GPUSampler,
+	GPUSamplerDescriptor,
+	samplerMaxLod,
+} from "../types.ms";
 import { put, samplerRecords, slotIndex, vacate } from "../pool.ms";
 import { clampedAnisotropy } from "../validate.ms";
 import { cacheInvalidateTextureSampler } from "./cache";
@@ -65,21 +70,9 @@ export function closeDummySampler(): void {
 }
 
 export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): void {
-	const minLinear = linearFilter(
-		descriptor.minFilter ?? "",
-		"GPUSamplerDescriptor.minFilter",
-		"gl",
-	);
-	const magLinear = linearFilter(
-		descriptor.magFilter ?? "",
-		"GPUSamplerDescriptor.magFilter",
-		"gl",
-	);
-	const mipLinear = linearFilter(
-		descriptor.mipmapFilter ?? "",
-		"GPUSamplerDescriptor.mipmapFilter",
-		"gl",
-	);
+	const minLinear = descriptor.minFilter == "linear";
+	const magLinear = descriptor.magFilter == "linear";
+	const mipLinear = descriptor.mipmapFilter == "linear";
 	const maxLod = samplerMaxLod(descriptor.lodMaxClamp);
 	const native = oglCreateSampler();
 	let minFilter = minLinear ? GL_LINEAR_MIPMAP_NEAREST : GL_NEAREST_MIPMAP_NEAREST;
@@ -91,17 +84,17 @@ export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): voi
 	oglSamplerParameteri(
 		native,
 		GL_TEXTURE_WRAP_S,
-		addressMode(descriptor.addressModeU ?? "", "GPUSamplerDescriptor.addressModeU"),
+		addressMode(descriptor.addressModeU ?? DEFAULT_ADDRESS_MODE),
 	);
 	oglSamplerParameteri(
 		native,
 		GL_TEXTURE_WRAP_T,
-		addressMode(descriptor.addressModeV ?? "", "GPUSamplerDescriptor.addressModeV"),
+		addressMode(descriptor.addressModeV ?? DEFAULT_ADDRESS_MODE),
 	);
 	oglSamplerParameteri(
 		native,
 		GL_TEXTURE_WRAP_R,
-		addressMode(descriptor.addressModeW ?? "", "GPUSamplerDescriptor.addressModeW"),
+		addressMode(descriptor.addressModeW ?? DEFAULT_ADDRESS_MODE),
 	);
 	setSamplerBorderColor(native);
 	const compare = descriptor.compare;
@@ -112,7 +105,7 @@ export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): voi
 		oglSamplerParameteri(
 			native,
 			GL_TEXTURE_COMPARE_FUNC,
-			compareFunction(compare, "GPUSamplerDescriptor.compare"),
+			compareFunction(compare),
 		);
 	}
 	setSamplerAnisotropy(native, clampedAnisotropy(descriptor.maxAnisotropy));

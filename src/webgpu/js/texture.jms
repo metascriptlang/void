@@ -10,13 +10,13 @@ import {
 	GPUTextureViewDescriptor,
 	TextureFormatFacts,
 	refuse,
+	textureFormatFacts,
 } from "../types.ms";
 import { hasFlag } from "../types/flags.ms";
 import { cachedFeatures } from "../validate.ms";
 import { checkedTextureWrite } from "../validate/copy.ms";
 import { storageFormatRefusal, textureUsageRefusal } from "../validate/webgpuRules.ms";
 import { TextureRecord, ViewRecord, put, slotIndex, textureRecords, vacate } from "../pool.ms";
-import { formatInfo, viewDimensionOf } from "./conv";
 import { device, queue } from "./device";
 import { elementKind } from "./elementKind";
 import {
@@ -48,7 +48,7 @@ struct ViewSlot {
 
 export let textures: Vec<TextureSlot> = [
 	{
-		info: { index: 0, blockBytes: 0, blockSide: 1, depth: false, stencil: false },
+		info: { blockBytes: 0, blockSide: 1, depth: false, stencil: false },
 		native: NONE,
 	},
 ];
@@ -60,11 +60,7 @@ export function createTexture(
 	texture: TextureRecord,
 	descriptor: GPUTextureDescriptor,
 ): void {
-	const info = formatInfo(descriptor.format, "GPUTextureDescriptor.format");
-	const dimension: string | null = descriptor.dimension;
-	if (dimension != null && dimension != "2d" && dimension != "3d") {
-		stopOnMember("GPUTextureDescriptor.dimension", dimension);
-	}
+	const info = textureFormatFacts(descriptor.format);
 	const sampleCount = texture.sampleCount;
 	if (sampleCount != 1 && sampleCount != 4) {
 		stopOnMember("GPUTextureDescriptor.sampleCount", `${sampleCount}`);
@@ -137,7 +133,7 @@ export function createView(
 	descriptor: GPUTextureViewDescriptor,
 ): void {
 	const textureIndex = textureRecords.slotIndex(view.texture);
-	const dimension = viewDimensionOf(view.dimension);
+	const dimension = view.dimension;
 	const native = jsNew();
 	setText(native, "dimension", dimension);
 	setNumber(native, "baseMipLevel", view.baseMip);
@@ -174,7 +170,6 @@ export function storageFormatOf(
 	if (format == null) {
 		stop(`${member} is required for a storage-texture binding`);
 	}
-	formatInfo(format, member);
 	refuse(storageFormatRefusal(format, member, cachedFeatures()));
 	return format;
 }

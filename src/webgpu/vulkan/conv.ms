@@ -69,21 +69,15 @@ export {
 } from "./conv/usage";
 export { addressMode, compareOp, filter } from "./conv/sampler";
 export {
-	INPUT_RATE_INSTANCE,
-	INPUT_RATE_VERTEX,
-	TOPOLOGY_LINE_STRIP,
-	TOPOLOGY_TRIANGLE_STRIP,
+	blendFactor,
 	blendOp,
 	cullMode,
-	destinationFactor,
 	frontFace,
 	indexType,
 	inputRate,
 	loadOp,
-	pipelineCompare,
 	samplingStages,
 	shaderStages,
-	sourceFactor,
 	stencilOp,
 	storeOp,
 	topology,

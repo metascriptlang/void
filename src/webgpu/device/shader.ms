@@ -24,7 +24,7 @@ import { useDevice } from "./deviceThread";
 		if (kind == null) { continue; }
 		record.bindings[record.bindingCount] = {
 			binding: descriptor.bindings[i].binding,
-			kind: bindingKind(kind, shaderRecords.core.backend),
+			kind: bindingKind(kind),
 			size: descriptor.bindings[i].size,
 			sampleType: descriptor.bindings[i].sampleType,
 			samplerType: descriptor.bindings[i].samplerType,

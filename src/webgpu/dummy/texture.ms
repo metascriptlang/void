@@ -7,19 +7,15 @@ import {
 	GPUTextureUsage,
 	GPUTextureView,
 	GPUTextureViewDescriptor,
+	textureFormatFacts,
 } from "../types.ms";
 import { hasFlag } from "../types/flags.ms";
 import { checkedTextureWrite } from "../validate/copy.ms";
 import { TextureRecord, ViewRecord, textureRecords } from "../pool.ms";
-import { formatInfo, viewDimensionOf } from "./conv";
 import { stop, stopOnMember } from "./stop";
 
 export function createTexture(texture: TextureRecord, descriptor: GPUTextureDescriptor): void {
-	const info = formatInfo(descriptor.format, "GPUTextureDescriptor.format");
-	const dimension: string | null = descriptor.dimension;
-	if (dimension != null && dimension != "2d" && dimension != "3d") {
-		stopOnMember("GPUTextureDescriptor.dimension", dimension);
-	}
+	const info = textureFormatFacts(descriptor.format);
 	const sampleCount = texture.sampleCount;
 	if (sampleCount != 1 && sampleCount != 4) {
 		stopOnMember("GPUTextureDescriptor.sampleCount", `${sampleCount}`);
@@ -42,13 +38,11 @@ export function writeTexture<T>(
 	if (texture.sampleCount != 1) {
 		stop(`writeTexture on GPUTexture ${texture.id}, which is multisampled`);
 	}
-	const info = formatInfo(texture.format, "texture format");
+	const info = textureFormatFacts(texture.format);
 	const bytes = (data.length as int64) * (sizeof T as int64);
 	checkedTextureWrite(destination, bytes, layout, size, info.blockBytes, info.blockSide);
 }
 
-export function createView(view: ViewRecord, descriptor: GPUTextureViewDescriptor): void {
-	viewDimensionOf(view.dimension);
-}
+export function createView(_view: ViewRecord, _descriptor: GPUTextureViewDescriptor): void {}
 
 export function destroyView(view: GPUTextureView): void {}

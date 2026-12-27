@@ -64,8 +64,10 @@ export function blockLevelBytes(facts: TextureFormatFacts, width: int32, height:
 	return (columns as int64) * (rows as int64) * (facts.blockBytes as int64);
 }
 
-function blockChainBytes(format: string, width: int32, height: int32, levels: int32): int64 {
-	const facts = textureFormatFacts(format, "texture format", "door");
+function blockChainBytes(
+	format: GPUTextureFormat, width: int32, height: int32, levels: int32,
+): int64 {
+	const facts = textureFormatFacts(format);
 	let bytes: int64 = 0;
 	for (let level = 0; level < levels; level++) {
 		bytes += blockLevelBytes(facts, mipSide(width, level), mipSide(height, level));
@@ -82,7 +84,7 @@ export function blockImageBytes(
 	if (!isCompressedFormat(name) && format != PixelFormat.Rgba8) {
 		stop(`${name} is not a compressed format`);
 	}
-	const side: int32 = textureFormatFacts(name, "texture format", "door").blockSide;
+	const side: int32 = textureFormatFacts(name).blockSide;
 	if (width <= 0 || height <= 0 || width % side != 0 || height % side != 0) { return -1; }
 	if (levels < 1 || levels > fullMipChain(Math.max(width, height))) { return -1; }
 	return blockChainBytes(name, width, height, levels);

@@ -17,7 +17,6 @@ import {
 import { NativeEnvironment } from "../types/nativeHandles.ms";
 import { cachedCanvas } from "../validate.ms";
 import { Limit, WGPUFeatureName, checkMirroredConstants } from "./constants";
-import { formatInfo } from "./conv";
 import { stop, stopOnMember } from "./stop";
 import { dropAskedPipelines } from "./pipeline";
 import { commandsLeft } from "./queue";
@@ -45,10 +44,7 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 	return { id: 1, queue: { id: 1 } };
 }
 
-export function formatRenderable(format: GPUTextureFormat): boolean {
-	formatInfo(format, "formatRenderable format");
-	return true;
-}
+export function formatRenderable(_format: GPUTextureFormat): boolean { return true; }
 
 export function shutdown(): void {
 	dropAskedPipelines();

@@ -75,7 +75,7 @@ export function limits(): GPUSupportedLimits {
 }
 
 function formatFeatures(format: GPUTextureFormat): uint32 {
-	const native = formatInfo(format, natives.depthStencil, "features format").native;
+	const native = formatInfo(format, natives.depthStencil).native;
 	return vulkanFormatOptimalFeatures(native);
 }
 
@@ -104,7 +104,7 @@ export function features(): GPUSupportedFeatures {
 }
 
 export function formatRenderable(format: GPUTextureFormat): boolean {
-	const info = formatInfo(format, natives.depthStencil, "formatRenderable format");
+	const info = formatInfo(format, natives.depthStencil);
 	const wanted = info.depth
 		? FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT
 		: FORMAT_FEATURE_COLOR_ATTACHMENT;

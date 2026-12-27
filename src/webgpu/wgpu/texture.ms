@@ -69,19 +69,15 @@ export function storageFormatOf(
 	member: string,
 ): WGPUTextureFormat {
 	if (format == null) { stop(`${member} is required for a storage-texture binding`); }
-	const info = formatInfo(format, member);
+	const info = formatInfo(format);
 	refuse(storageFormatRefusal(format, member, cachedFeatures()));
 	return info.native;
 }
 
 export function createTexture(texture: TextureRecord, descriptor: GPUTextureDescriptor): void {
-	const info = formatInfo(descriptor.format, "GPUTextureDescriptor.format");
+	const info = formatInfo(descriptor.format);
 	if (hasFlag(descriptor.usage, GPUTextureUsage.STORAGE_BINDING as int32)) {
 		storageFormatOf(descriptor.format, "GPUTextureDescriptor.format");
-	}
-	const dimension: string | null = descriptor.dimension;
-	if (dimension != null && dimension != "2d" && dimension != "3d") {
-		stopOnMember("GPUTextureDescriptor.dimension", dimension);
 	}
 	const sampleCount = texture.sampleCount;
 	if (sampleCount != 1 && sampleCount != 4) {

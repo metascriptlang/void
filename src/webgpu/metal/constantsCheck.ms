@@ -1,4 +1,12 @@
-import { GPUTextureFormat } from "../types.ms";
+import {
+	GPUBlendFactor,
+	GPUBlendOperation,
+	GPUCompareFunction,
+	GPUPrimitiveTopology,
+	GPUStencilOperation,
+	GPUTextureFormat,
+	GPUVertexFormat,
+} from "../types.ms";
 import {
 	MTLColorWriteMask,
 	MTLCompareFunction,
@@ -35,53 +43,47 @@ const CHECKED_PIXEL_FORMATS: GPUTextureFormat[] = [
 	"eac-r11unorm", "eac-rg11unorm", "astc-4x4-unorm",
 ];
 
-const CHECKED_VERTEX_FORMATS: string[] = [
+const CHECKED_VERTEX_FORMATS: GPUVertexFormat[] = [
 	"uint8x2", "uint8x4", "sint8x2", "sint8x4", "unorm8x2", "unorm8x4", "snorm8x2", "snorm8x4",
 	"uint16x2", "uint16x4", "sint16x2", "sint16x4", "unorm16x2", "unorm16x4", "snorm16x2",
 	"snorm16x4", "float16x2", "float16x4", "float32", "float32x2", "float32x3", "float32x4",
 	"sint32", "sint32x2", "sint32x3", "sint32x4", "uint32", "uint32x2", "uint32x3", "uint32x4",
 ];
 
-const CHECKED_BLEND_FACTORS: string[] = [
+const CHECKED_BLEND_FACTORS: GPUBlendFactor[] = [
 	"zero", "one", "src", "one-minus-src", "src-alpha", "one-minus-src-alpha", "dst",
 	"one-minus-dst", "dst-alpha", "one-minus-dst-alpha", "src-alpha-saturated", "constant",
 	"one-minus-constant",
 ];
 
-const CHECKED_BLEND_OPERATIONS: string[] = [
+const CHECKED_BLEND_OPERATIONS: GPUBlendOperation[] = [
 	"add", "subtract", "reverse-subtract", "min", "max",
 ];
 
-const CHECKED_STENCIL_OPERATIONS: string[] = [
+const CHECKED_STENCIL_OPERATIONS: GPUStencilOperation[] = [
 	"keep", "zero", "replace", "increment-clamp", "decrement-clamp", "invert", "increment-wrap",
 	"decrement-wrap",
 ];
 
-const CHECKED_COMPARE_FUNCTIONS: string[] = [
+const CHECKED_COMPARE_FUNCTIONS: GPUCompareFunction[] = [
 	"never", "less", "equal", "less-equal", "greater", "not-equal", "greater-equal", "always",
 ];
 
-const CHECKED_TOPOLOGIES: string[] = [
+const CHECKED_TOPOLOGIES: GPUPrimitiveTopology[] = [
 	"point-list", "line-list", "line-strip", "triangle-list", "triangle-strip",
 ];
 
 export function checkMirroredConstants(): void {
 	let values: Vec<int32> = [MTLPixelFormat.Invalid as int32];
-	for (const name of CHECKED_PIXEL_FORMATS) {
-		values.push(formatInfo(name, "x").pixel as int32);
-	}
+	for (const name of CHECKED_PIXEL_FORMATS) { values.push(formatInfo(name).pixel as int32); }
 	for (const name of CHECKED_VERTEX_FORMATS) { values.push(vertexFormat(name) as int32); }
-	for (const name of CHECKED_BLEND_FACTORS) { values.push(blendFactor(name, "x") as int32); }
-	for (const name of CHECKED_BLEND_OPERATIONS) {
-		values.push(blendOperation(name, "x") as int32);
-	}
+	for (const name of CHECKED_BLEND_FACTORS) { values.push(blendFactor(name) as int32); }
+	for (const name of CHECKED_BLEND_OPERATIONS) { values.push(blendOperation(name) as int32); }
 	for (const name of CHECKED_STENCIL_OPERATIONS) {
-		values.push(stencilOperation(name, "x") as int32);
+		values.push(stencilOperation(name) as int32);
 	}
 	values.push(MTLCompareFunction.Never as int32);
-	for (const name of CHECKED_COMPARE_FUNCTIONS) {
-		values.push(compareFunction(name, "x") as int32);
-	}
+	for (const name of CHECKED_COMPARE_FUNCTIONS) { values.push(compareFunction(name) as int32); }
 	values.push(cullMode("none") as int32);
 	values.push(cullMode("front") as int32);
 	values.push(cullMode("back") as int32);
@@ -91,13 +93,13 @@ export function checkMirroredConstants(): void {
 	values.push(MTLColorWriteMask.Green as int32);
 	values.push(MTLColorWriteMask.Blue as int32);
 	values.push(MTLColorWriteMask.Alpha as int32);
-	values.push(filterMode("nearest", "x") as int32);
-	values.push(filterMode("linear", "x") as int32);
-	values.push(mipFilterMode("nearest", "x") as int32);
-	values.push(mipFilterMode("linear", "x") as int32);
-	values.push(addressMode("clamp-to-edge", "x") as int32);
-	values.push(addressMode("repeat", "x") as int32);
-	values.push(addressMode("mirror-repeat", "x") as int32);
+	values.push(filterMode("nearest") as int32);
+	values.push(filterMode("linear") as int32);
+	values.push(mipFilterMode("nearest") as int32);
+	values.push(mipFilterMode("linear") as int32);
+	values.push(addressMode("clamp-to-edge") as int32);
+	values.push(addressMode("repeat") as int32);
+	values.push(addressMode("mirror-repeat") as int32);
 	for (const name of CHECKED_TOPOLOGIES) { values.push(primitiveType(name) as int32); }
 	values.push(indexType("uint16") as int32);
 	values.push(indexType("uint32") as int32);

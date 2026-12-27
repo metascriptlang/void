@@ -31,7 +31,7 @@ import {
 	viewRecords,
 } from "../pool.ms";
 import { bindGroups } from "./bindGroup";
-import { indexSize, loadOp, storeOp } from "./conv";
+import { stopOnMember } from "./stop";
 import { pipelines } from "./pipeline";
 import { querySets, writeTimestamp } from "./query";
 import { shaders } from "./shader";
@@ -44,6 +44,10 @@ struct PassTimestamps {
 let renderPass: PassTimestamps = { set: 0 };
 let computePass: PassTimestamps = { set: 0 };
 
+function requireOp(op: string | null, member: string): void {
+	if (op == null) { stopOnMember(member, ""); }
+}
+
 export function beginRenderPass(
 	passEncoder: GPUCommandEncoder,
 	descriptor: GPURenderPassDescriptor,
@@ -51,19 +55,22 @@ export function beginRenderPass(
 ): GPURenderPassEncoder {
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
 		if (descriptor.colorAttachments[i].view.id == 0) { continue; }
-		loadOp(descriptor.colorAttachments[i].loadOp, `colorAttachments[${i}].loadOp`);
-		storeOp(descriptor.colorAttachments[i].storeOp, `colorAttachments[${i}].storeOp`);
+		requireOp(descriptor.colorAttachments[i].loadOp, `colorAttachments[${i}].loadOp`);
+		requireOp(descriptor.colorAttachments[i].storeOp, `colorAttachments[${i}].storeOp`);
 	}
 	if (descriptor.depthStencilAttachment.view.id != 0) {
-		loadOp(descriptor.depthStencilAttachment.depthLoadOp, "depthStencilAttachment.depthLoadOp");
-		storeOp(
+		requireOp(
+			descriptor.depthStencilAttachment.depthLoadOp,
+			"depthStencilAttachment.depthLoadOp",
+		);
+		requireOp(
 			descriptor.depthStencilAttachment.depthStoreOp,
 			"depthStencilAttachment.depthStoreOp",
 		);
 		const stencilLoadOp = descriptor.depthStencilAttachment.stencilLoadOp;
 		if (stencilLoadOp != null) {
-			loadOp(stencilLoadOp, "depthStencilAttachment.stencilLoadOp");
-			storeOp(
+			requireOp(stencilLoadOp, "depthStencilAttachment.stencilLoadOp");
+			requireOp(
 				descriptor.depthStencilAttachment.stencilStoreOp,
 				"depthStencilAttachment.stencilStoreOp",
 			);
@@ -99,7 +106,6 @@ export function setVertexBuffer(slot: int32, buffer: GPUBuffer, offset: int64): 
 
 export function setIndexBuffer(buffer: GPUBuffer, format: GPUIndexFormat, offset: int64): void {
 	bufferRecords.slotIndex(buffer.id);
-	indexSize(format);
 }
 
 export function setBindGroup(

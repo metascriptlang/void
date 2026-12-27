@@ -12,23 +12,24 @@ export enum SurfaceError {
 	DeviceLost,
 }
 
-export const PRESENT_IMMEDIATE: uint32 = 0;
-export const PRESENT_MAILBOX: uint32 = 1;
-export const PRESENT_FIFO: uint32 = 2;
-export const PRESENT_FIFO_RELAXED: uint32 = 3;
+@include("vulkan/vulkan_core.h");
+export extern const PRESENT_IMMEDIATE: uint32 from "VK_PRESENT_MODE_IMMEDIATE_KHR";
+export extern const PRESENT_MAILBOX: uint32 from "VK_PRESENT_MODE_MAILBOX_KHR";
+export extern const PRESENT_FIFO: uint32 from "VK_PRESENT_MODE_FIFO_KHR";
+export extern const PRESENT_FIFO_RELAXED: uint32 from "VK_PRESENT_MODE_FIFO_RELAXED_KHR";
 
-export const TRANSFORM_IDENTITY: uint32 = 0x1;
-export const TRANSFORM_ROTATE_90: uint32 = 0x2;
-export const TRANSFORM_ROTATE_180: uint32 = 0x4;
-export const TRANSFORM_ROTATE_270: uint32 = 0x8;
+export extern const TRANSFORM_IDENTITY: uint32 from "VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR";
+export extern const TRANSFORM_ROTATE_90: uint32 from "VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR";
+export extern const TRANSFORM_ROTATE_180: uint32 from "VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR";
+export extern const TRANSFORM_ROTATE_270: uint32 from "VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR";
 
-export const ALPHA_OPAQUE: uint32 = 0x1;
-export const ALPHA_PRE_MULTIPLIED: uint32 = 0x2;
-export const ALPHA_POST_MULTIPLIED: uint32 = 0x4;
-export const ALPHA_INHERIT: uint32 = 0x8;
+export extern const ALPHA_OPAQUE: uint32 from "VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR";
+export extern const ALPHA_PRE_MULTIPLIED: uint32 from "VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR";
+export extern const ALPHA_POST_MULTIPLIED: uint32 from "VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR";
+export extern const ALPHA_INHERIT: uint32 from "VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR";
 
 export const UNDEFINED_EXTENT: uint32 = 0xFFFFFFFF;
-export const COLOR_SPACE_SRGB_NONLINEAR: uint32 = 0;
+export extern const COLOR_SPACE_SRGB_NONLINEAR: uint32 from "VK_COLOR_SPACE_SRGB_NONLINEAR_KHR";
 
 export struct SurfaceCaps {
 	minImages: uint32;
@@ -109,8 +110,8 @@ export function chooseFormat(
 ): GPUTextureFormat {
 	const member = "GPUCanvasConfiguration.format";
 	const other = swappedOrder(wanted);
-	if (listed(formats, formatInfo(wanted, 0, member).native)) { return wanted; }
-	if (listed(formats, formatInfo(other, 0, member).native)) { return other; }
+	if (listed(formats, formatInfo(wanted, 0).native)) { return wanted; }
+	if (listed(formats, formatInfo(other, 0).native)) { return other; }
 	const value: string = wanted;
 	stop(
 		`${member} '${value}' is not supported by the surface, nor is its swapped channel order`,
@@ -233,7 +234,7 @@ export function planSwapchain(
 	const presentMode = choosePresentMode(info.presentModes, config.presentMode);
 	return Result.ok({
 		format: format,
-		native: formatInfo(format, 0, "GPUCanvasConfiguration.format").native,
+		native: formatInfo(format, 0).native,
 		colorSpace: COLOR_SPACE_SRGB_NONLINEAR,
 		width: sideways ? upright.height : upright.width,
 		height: sideways ? upright.width : upright.height,

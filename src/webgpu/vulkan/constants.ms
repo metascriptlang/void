@@ -1,67 +1,81 @@
-export const STAGE_DRAW_INDIRECT: uint32 = 0x2;
-export const STAGE_VERTEX_INPUT: uint32 = 0x4;
-export const STAGE_VERTEX_SHADER: uint32 = 0x8;
-export const STAGE_FRAGMENT_SHADER: uint32 = 0x80;
-export const STAGE_EARLY_FRAGMENT_TESTS: uint32 = 0x100;
-export const STAGE_LATE_FRAGMENT_TESTS: uint32 = 0x200;
-export const STAGE_COLOR_ATTACHMENT_OUTPUT: uint32 = 0x400;
-export const STAGE_COMPUTE_SHADER: uint32 = 0x800;
-export const STAGE_TRANSFER: uint32 = 0x1000;
-export const STAGE_HOST: uint32 = 0x4000;
+@include("vulkan/vulkan_core.h");
+export extern const STAGE_DRAW_INDIRECT: uint32 from "VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT";
+export extern const STAGE_VERTEX_INPUT: uint32 from "VK_PIPELINE_STAGE_VERTEX_INPUT_BIT";
+export extern const STAGE_VERTEX_SHADER: uint32 from "VK_PIPELINE_STAGE_VERTEX_SHADER_BIT";
+export extern const STAGE_FRAGMENT_SHADER: uint32 from "VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT";
+export extern const STAGE_EARLY_FRAGMENT_TESTS: uint32
+	from "VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT";
+export extern const STAGE_LATE_FRAGMENT_TESTS: uint32
+	from "VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT";
+export extern const STAGE_COLOR_ATTACHMENT_OUTPUT: uint32
+	from "VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT";
+export extern const STAGE_COMPUTE_SHADER: uint32 from "VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT";
+export extern const STAGE_TRANSFER: uint32 from "VK_PIPELINE_STAGE_TRANSFER_BIT";
+export extern const STAGE_HOST: uint32 from "VK_PIPELINE_STAGE_HOST_BIT";
 
-export const ACCESS_INDIRECT_COMMAND_READ: uint32 = 0x1;
-export const ACCESS_INDEX_READ: uint32 = 0x2;
-export const ACCESS_VERTEX_ATTRIBUTE_READ: uint32 = 0x4;
-export const ACCESS_UNIFORM_READ: uint32 = 0x8;
-export const ACCESS_SHADER_READ: uint32 = 0x20;
-export const ACCESS_SHADER_WRITE: uint32 = 0x40;
-export const ACCESS_COLOR_ATTACHMENT_READ: uint32 = 0x80;
-export const ACCESS_COLOR_ATTACHMENT_WRITE: uint32 = 0x100;
-export const ACCESS_DEPTH_STENCIL_ATTACHMENT_READ: uint32 = 0x200;
-export const ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE: uint32 = 0x400;
-export const ACCESS_TRANSFER_READ: uint32 = 0x800;
-export const ACCESS_TRANSFER_WRITE: uint32 = 0x1000;
-export const ACCESS_HOST_READ: uint32 = 0x2000;
+export extern const ACCESS_INDIRECT_COMMAND_READ: uint32 from "VK_ACCESS_INDIRECT_COMMAND_READ_BIT";
+export extern const ACCESS_INDEX_READ: uint32 from "VK_ACCESS_INDEX_READ_BIT";
+export extern const ACCESS_VERTEX_ATTRIBUTE_READ: uint32 from "VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT";
+export extern const ACCESS_UNIFORM_READ: uint32 from "VK_ACCESS_UNIFORM_READ_BIT";
+export extern const ACCESS_SHADER_READ: uint32 from "VK_ACCESS_SHADER_READ_BIT";
+export extern const ACCESS_SHADER_WRITE: uint32 from "VK_ACCESS_SHADER_WRITE_BIT";
+export extern const ACCESS_COLOR_ATTACHMENT_READ: uint32 from "VK_ACCESS_COLOR_ATTACHMENT_READ_BIT";
+export extern const ACCESS_COLOR_ATTACHMENT_WRITE: uint32
+	from "VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT";
+export extern const ACCESS_DEPTH_STENCIL_ATTACHMENT_READ: uint32
+	from "VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT";
+export extern const ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE: uint32
+	from "VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT";
+export extern const ACCESS_TRANSFER_READ: uint32 from "VK_ACCESS_TRANSFER_READ_BIT";
+export extern const ACCESS_TRANSFER_WRITE: uint32 from "VK_ACCESS_TRANSFER_WRITE_BIT";
+export extern const ACCESS_HOST_READ: uint32 from "VK_ACCESS_HOST_READ_BIT";
 
-export const LAYOUT_UNDEFINED: int32 = 0;
-export const LAYOUT_GENERAL: int32 = 1;
-export const LAYOUT_COLOR_ATTACHMENT: int32 = 2;
-export const LAYOUT_DEPTH_STENCIL_ATTACHMENT: int32 = 3;
-export const LAYOUT_DEPTH_STENCIL_READ_ONLY: int32 = 4;
-export const LAYOUT_SHADER_READ_ONLY: int32 = 5;
-export const LAYOUT_TRANSFER_SRC: int32 = 6;
-export const LAYOUT_TRANSFER_DST: int32 = 7;
-export const LAYOUT_PRESENT: int32 = 1000001002;
+export extern const LAYOUT_UNDEFINED: int32 from "VK_IMAGE_LAYOUT_UNDEFINED";
+export extern const LAYOUT_GENERAL: int32 from "VK_IMAGE_LAYOUT_GENERAL";
+export extern const LAYOUT_COLOR_ATTACHMENT: int32 from "VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL";
+export extern const LAYOUT_DEPTH_STENCIL_ATTACHMENT: int32
+	from "VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL";
+export extern const LAYOUT_DEPTH_STENCIL_READ_ONLY: int32
+	from "VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL";
+export extern const LAYOUT_SHADER_READ_ONLY: int32 from "VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL";
+export extern const LAYOUT_TRANSFER_SRC: int32 from "VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL";
+export extern const LAYOUT_TRANSFER_DST: int32 from "VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL";
+export extern const LAYOUT_PRESENT: int32 from "VK_IMAGE_LAYOUT_PRESENT_SRC_KHR";
 
-export const LOAD_OP_LOAD: uint32 = 0;
-export const LOAD_OP_CLEAR: uint32 = 1;
-export const LOAD_OP_DONT_CARE: uint32 = 2;
+export extern const LOAD_OP_LOAD: uint32 from "VK_ATTACHMENT_LOAD_OP_LOAD";
+export extern const LOAD_OP_CLEAR: uint32 from "VK_ATTACHMENT_LOAD_OP_CLEAR";
+export extern const LOAD_OP_DONT_CARE: uint32 from "VK_ATTACHMENT_LOAD_OP_DONT_CARE";
 
-export const STORE_OP_STORE: uint32 = 0;
-export const STORE_OP_DONT_CARE: uint32 = 1;
+export extern const STORE_OP_STORE: uint32 from "VK_ATTACHMENT_STORE_OP_STORE";
+export extern const STORE_OP_DONT_CARE: uint32 from "VK_ATTACHMENT_STORE_OP_DONT_CARE";
 
-export const QUERY_OCCLUSION: uint32 = 0;
-export const QUERY_TIMESTAMP: uint32 = 2;
+export extern const QUERY_OCCLUSION: uint32 from "VK_QUERY_TYPE_OCCLUSION";
+export extern const QUERY_TIMESTAMP: uint32 from "VK_QUERY_TYPE_TIMESTAMP";
 
-export const ASPECT_COLOR: uint32 = 0x1;
-export const ASPECT_DEPTH: uint32 = 0x2;
-export const ASPECT_STENCIL: uint32 = 0x4;
+export extern const ASPECT_COLOR: uint32 from "VK_IMAGE_ASPECT_COLOR_BIT";
+export extern const ASPECT_DEPTH: uint32 from "VK_IMAGE_ASPECT_DEPTH_BIT";
+export extern const ASPECT_STENCIL: uint32 from "VK_IMAGE_ASPECT_STENCIL_BIT";
 
-export const IMAGE_TYPE_2D: int32 = 1;
-export const IMAGE_TYPE_3D: int32 = 2;
-export const IMAGE_CREATE_CUBE_COMPATIBLE: uint32 = 0x10;
+export extern const IMAGE_TYPE_2D: int32 from "VK_IMAGE_TYPE_2D";
+export extern const IMAGE_TYPE_3D: int32 from "VK_IMAGE_TYPE_3D";
+export extern const IMAGE_CREATE_CUBE_COMPATIBLE: uint32 from "VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT";
 
-export const FORMAT_FEATURE_COLOR_ATTACHMENT: uint32 = 0x80;
-export const FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND: uint32 = 0x100;
-export const FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT: uint32 = 0x200;
-export const FORMAT_FEATURE_FILTER_LINEAR: uint32 = 0x1000;
+export extern const FORMAT_FEATURE_COLOR_ATTACHMENT: uint32
+	from "VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT";
+export extern const FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND: uint32
+	from "VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT";
+export extern const FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT: uint32
+	from "VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT";
+export extern const FORMAT_FEATURE_FILTER_LINEAR: uint32
+	from "VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT";
 
-export const SHADER_STAGE_VERTEX: uint32 = 0x1;
-export const SHADER_STAGE_FRAGMENT: uint32 = 0x10;
-export const SHADER_STAGE_COMPUTE: uint32 = 0x20;
+export extern const SHADER_STAGE_VERTEX: uint32 from "VK_SHADER_STAGE_VERTEX_BIT";
+export extern const SHADER_STAGE_FRAGMENT: uint32 from "VK_SHADER_STAGE_FRAGMENT_BIT";
+export extern const SHADER_STAGE_COMPUTE: uint32 from "VK_SHADER_STAGE_COMPUTE_BIT";
 
-export const DESCRIPTOR_SAMPLER: uint32 = 0;
-export const DESCRIPTOR_SAMPLED_IMAGE: uint32 = 2;
-export const DESCRIPTOR_STORAGE_IMAGE: uint32 = 3;
-export const DESCRIPTOR_STORAGE_BUFFER: uint32 = 7;
-export const DESCRIPTOR_UNIFORM_BUFFER_DYNAMIC: uint32 = 8;
+export extern const DESCRIPTOR_SAMPLER: uint32 from "VK_DESCRIPTOR_TYPE_SAMPLER";
+export extern const DESCRIPTOR_SAMPLED_IMAGE: uint32 from "VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE";
+export extern const DESCRIPTOR_STORAGE_IMAGE: uint32 from "VK_DESCRIPTOR_TYPE_STORAGE_IMAGE";
+export extern const DESCRIPTOR_STORAGE_BUFFER: uint32 from "VK_DESCRIPTOR_TYPE_STORAGE_BUFFER";
+export extern const DESCRIPTOR_UNIFORM_BUFFER_DYNAMIC: uint32
+	from "VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC";

@@ -176,7 +176,7 @@ export function setIndexBuffer(
 	if (!hasFlag(bufferRecords.slots[b].usage, GPUBufferUsage.INDEX as int32)) {
 		stop(`setIndexBuffer: GPUBuffer ${buffer.id} was created without INDEX`);
 	}
-	const kind = indexType(format, "setIndexBuffer format");
+	const kind = indexType(format);
 	const alignment: int64 = kind == 0 ? 2 : 4;
 	if (offset < 0 || offset % alignment != 0 || offset > bufferRecords.slots[b].size) {
 		stop(

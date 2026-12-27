@@ -28,7 +28,7 @@ import {
 } from "../pool.ms";
 import { bindGroups } from "./bindGroup";
 import { buffers } from "./buffer";
-import { indexFormat, loadOp, storeOp } from "./conv";
+import { loadOp, storeOp } from "./conv";
 import {
 	Js,
 	NONE,
@@ -168,7 +168,7 @@ export function setIndexBuffer(
 ): void {
 	renderPass.setIndexBuffer(
 		buffers[bufferRecords.slotIndex(buffer.id)].native,
-		indexFormat(format),
+		format,
 		num(offset),
 	);
 }

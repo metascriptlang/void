@@ -39,7 +39,7 @@ function texelCopyBytes(
 	copy: GPUTexelCopyTextureInfo,
 	size: GPUExtent3D,
 ): int32 {
-	const format = formatInfo(texture.format, "texture format");
+	const format = formatInfo(texture.format);
 	if (format.depth) {
 		checkedDepthTexelCopy(
 			member,

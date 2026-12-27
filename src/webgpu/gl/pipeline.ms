@@ -1,9 +1,16 @@
 import {
+	DEFAULT_BLEND_OPERATION,
+	DEFAULT_COMPARE,
+	DEFAULT_CULL_MODE,
+	DEFAULT_DESTINATION_FACTOR,
+	DEFAULT_FRONT_FACE,
+	DEFAULT_SOURCE_FACTOR,
+	DEFAULT_TOPOLOGY,
 	GPUBlendComponent,
 	GPUComputePipelineDescriptor,
 	GPURenderPipeline,
 	GPURenderPipelineDescriptor,
-	GPUVertexAttribute,
+	GPUVertexFormat,
 	GPUVertexBufferLayout,
 	GPU_MAX_COLOR_ATTACHMENTS,
 	GPU_MAX_VERTEX_ATTRIBUTES,
@@ -26,7 +33,6 @@ import {
 	blendOperation,
 	compareFunction,
 	cullFace,
-	destinationFactor,
 	formatInfo,
 	frontFace,
 	primitiveMode,
@@ -100,8 +106,8 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 	slot.wireframe = descriptor.primitive.polygonMode == "line";
 	describeDepthStencil(descriptor, slot);
 	describeBlend(descriptor, slot);
-	slot.cullFace = cullFace(descriptor.primitive.cullMode ?? "none");
-	slot.frontFace = frontFace(descriptor.primitive.frontFace ?? "ccw");
+	slot.cullFace = cullFace(descriptor.primitive.cullMode ?? DEFAULT_CULL_MODE);
+	slot.frontFace = frontFace(descriptor.primitive.frontFace ?? DEFAULT_FRONT_FACE);
 	slot.sampleCount = descriptor.multisample.count;
 	put(pipelines, id, slot);
 }
@@ -115,7 +121,7 @@ export function createComputePipeline(id: uint32, descriptor: GPUComputePipeline
 }
 
 function describePrimitive(descriptor: GPURenderPipelineDescriptor, ref slot: PipelineSlot): void {
-	slot.primitive = primitiveMode(descriptor.primitive.topology);
+	slot.primitive = primitiveMode(descriptor.primitive.topology ?? DEFAULT_TOPOLOGY);
 	slot.stripRestart = slot.primitive == GL_LINE_STRIP || slot.primitive == GL_TRIANGLE_STRIP;
 }
 
@@ -130,7 +136,7 @@ function describeDepthStencil(
 	const info = formatInfo(depthFormat, "depthStencil.format");
 	if (!info.depth) { stopOnMember("depthStencil.format", depthFormat); }
 	slot.depthWrite = state.depthWriteEnabled;
-	slot.depthCompare = compareFunction(state.depthCompare, "depthStencil.depthCompare");
+	slot.depthCompare = compareFunction(state.depthCompare ?? DEFAULT_COMPARE);
 	if (state.depthBiasClamp != 0) {
 		stop(
 			"depthStencil.depthBiasClamp above 0 is not ported to gl: sokol_gfx documents the " +
@@ -142,8 +148,8 @@ function describeDepthStencil(
 	slot.stencil = info.stencil;
 	slot.stencilReadMask = stencil8Mask(state.stencilReadMask);
 	slot.stencilWriteMask = stencil8Mask(state.stencilWriteMask);
-	slot.stencilFront = stencilFace(state.stencilFront, "depthStencil.stencilFront");
-	slot.stencilBack = stencilFace(state.stencilBack, "depthStencil.stencilBack");
+	slot.stencilFront = stencilFace(state.stencilFront);
+	slot.stencilBack = stencilFace(state.stencilBack);
 }
 
 function describeAttributes(
@@ -153,17 +159,15 @@ function describeAttributes(
 ): void {
 	for (let b = 0; b < GPU_MAX_VERTEX_BUFFERS; b++) {
 		const layout: Borrow<GPUVertexBufferLayout> = descriptor.vertex.buffers[b];
-		const stepMode: string | null = layout.stepMode;
-		if (stepMode != null && stepMode != "vertex" && stepMode != "instance") {
-			stopOnMember("vertex.buffers stepMode", stepMode);
-		}
 		for (let a = 0; a < GPU_MAX_VERTEX_ATTRIBUTES; a++) {
-			if (layout.attributes[a].format == null) { continue; }
+			const format = layout.attributes[a].format;
+			if (format == null) { continue; }
 			if (layout.arrayStride <= 0) {
 				stop(`vertex buffer ${b} has attributes and no arrayStride`);
 			}
 			const location = shader.attributeLocation(layout.attributes[a].shaderLocation);
-			if (location !== null) { slot.addAttribute(location, b, layout, layout.attributes[a]); }
+			if (location === null) { continue; }
+			slot.addAttribute(location, b, layout, format, layout.attributes[a].offset);
 		}
 	}
 }
@@ -173,7 +177,8 @@ function addAttribute(
 	location: int32,
 	bufferSlot: int32,
 	layout: GPUVertexBufferLayout,
-	attribute: GPUVertexAttribute,
+	format: GPUVertexFormat,
+	offset: int32,
 ): void {
 	if (location < 0 || location >= maxVertexAttributes) {
 		stop(
@@ -184,18 +189,18 @@ function addAttribute(
 	if (slot.attributes[location].enabled) {
 		stop(`two vertex attributes feed GL location ${location}`);
 	}
-	const format = vertexFormatInfo(attribute.format ?? "");
+	const native = vertexFormatInfo(format);
 	const instanced = layout.stepMode == "instance";
 	slot.attributes[location] = {
 		enabled: true,
 		bufferSlot: bufferSlot,
 		divisor: instanced ? 1 : 0,
 		stride: layout.arrayStride,
-		offset: attribute.offset,
-		size: format.components,
-		attributeType: format.componentType,
-		normalized: format.normalized,
-		integer: format.integer,
+		offset: offset,
+		size: native.components,
+		attributeType: native.componentType,
+		normalized: native.normalized,
+		integer: native.integer,
 	};
 	if (instanced) { slot.instanced = true; }
 }
@@ -217,12 +222,12 @@ function describeBlend(descriptor: GPURenderPipelineDescriptor, ref slot: Pipeli
 		}
 		slot.blends[i] = {
 			enabled: enabled,
-			sourceColor: blendFactor(color.srcFactor, "blend.color.srcFactor"),
-			destinationColor: destinationFactor(color.dstFactor, "blend.color.dstFactor"),
-			operationColor: blendOperation(color.operation ?? "", "blend.color.operation"),
-			sourceAlpha: blendFactor(alpha.srcFactor, "blend.alpha.srcFactor"),
-			destinationAlpha: destinationFactor(alpha.dstFactor, "blend.alpha.dstFactor"),
-			operationAlpha: blendOperation(alpha.operation ?? "", "blend.alpha.operation"),
+			sourceColor: blendFactor(color.srcFactor ?? DEFAULT_SOURCE_FACTOR),
+			destinationColor: blendFactor(color.dstFactor ?? DEFAULT_DESTINATION_FACTOR),
+			operationColor: blendOperation(color.operation ?? DEFAULT_BLEND_OPERATION),
+			sourceAlpha: blendFactor(alpha.srcFactor ?? DEFAULT_SOURCE_FACTOR),
+			destinationAlpha: blendFactor(alpha.dstFactor ?? DEFAULT_DESTINATION_FACTOR),
+			operationAlpha: blendOperation(alpha.operation ?? DEFAULT_BLEND_OPERATION),
 		};
 		if (first === null) {
 			first = i;

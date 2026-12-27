@@ -74,7 +74,7 @@ export function addBinding(
 ): void {
 	const kindName = binding.kind;
 	if (kindName == null) { return; }
-	const kind = bindingKind(kindName, "gl");
+	const kind = bindingKind(kindName);
 	const writable = bindingWritable(binding);
 	if (writable && !slot.compute) {
 		stop(

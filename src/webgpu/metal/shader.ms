@@ -76,7 +76,7 @@ function addBinding(this ref slot: ShaderSlot, binding: GPUShaderBinding, comput
 	if (kind == null) { return; }
 	const native: NativeBinding = {
 		binding: binding.binding,
-		kind: bindingKind(kind, "metal"),
+		kind: bindingKind(kind),
 		vertexStage: has(binding.visibility, GPUShaderStage.VERTEX as int32),
 		fragmentStage: has(binding.visibility, GPUShaderStage.FRAGMENT as int32),
 		computeStage: compute,

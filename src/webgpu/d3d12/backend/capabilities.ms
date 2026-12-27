@@ -98,7 +98,7 @@ function formatSupport(format: int32): uint32 {
 }
 
 export function formatRenderable(format: GPUTextureFormat): boolean {
-	const info = formatInfo(format, "formatRenderable format");
+	const info = formatInfo(format);
 	if (info.depth) {
 		return (formatSupport(info.depthStencil) & FORMAT_SUPPORT1_DEPTH_STENCIL) != 0;
 	}
@@ -106,7 +106,7 @@ export function formatRenderable(format: GPUTextureFormat): boolean {
 }
 
 function sampledSupport(format: GPUTextureFormat): uint32 {
-	return formatSupport(formatInfo(format, "features format").shaderResource);
+	return formatSupport(formatInfo(format).shaderResource);
 }
 
 export function features(): GPUSupportedFeatures {

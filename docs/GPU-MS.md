@@ -964,6 +964,9 @@ table's length differs from the member count. Every row was checked against the 
 all five backends; D3D11 keeps a colour and an alpha blend-factor table, GL its BGRA gap. For
 Vulkan: `conv.ms:78-106` (its own `formatInfo`) and `conv.ms:196-237` can become tables read the
 same way. A WARP run of `webgpuD3d11Check` and a GL run are the checks this side cannot make.
+Since 2026-12-28 a table is a `match` on the WebGPU name in the backend's own `conv`, with no
+ordinal: a name with no value does not compile, and what a member left out reads is in
+`types/defaults.ms`.
 
 Progress, step 7 (merged at `50213677`): the frame calls check each rule once, above the backend.
 `checkedDrawState` now also refuses an indexed strip draw whose index format differs from the

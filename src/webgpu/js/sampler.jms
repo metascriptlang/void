@@ -1,7 +1,12 @@
-import { GPUSampler, GPUSamplerDescriptor, samplerMaxLod } from "../types.ms";
+import {
+	DEFAULT_ADDRESS_MODE,
+	DEFAULT_FILTER,
+	GPUSampler,
+	GPUSamplerDescriptor,
+	samplerMaxLod,
+} from "../types.ms";
 import { clampedAnisotropy } from "../validate.ms";
 import { put, vacate } from "../pool.ms";
-import { addressMode, compareFunction, filterMode } from "./conv";
 import { device } from "./device";
 import { Js, NONE, jsNew, labelled, setNumber, setText } from "./native";
 
@@ -16,30 +21,12 @@ export function createSampler(
 	descriptor: GPUSamplerDescriptor,
 ): void {
 	const native = jsNew();
-	const addressModeU = addressMode(
-		descriptor.addressModeU ?? "",
-		"GPUSamplerDescriptor.addressModeU",
-	);
-	const addressModeV = addressMode(
-		descriptor.addressModeV ?? "",
-		"GPUSamplerDescriptor.addressModeV",
-	);
-	const addressModeW = addressMode(
-		descriptor.addressModeW ?? "",
-		"GPUSamplerDescriptor.addressModeW",
-	);
-	const magFilter = filterMode(
-		descriptor.magFilter ?? "",
-		"GPUSamplerDescriptor.magFilter",
-	);
-	const minFilter = filterMode(
-		descriptor.minFilter ?? "",
-		"GPUSamplerDescriptor.minFilter",
-	);
-	const mipmapFilter = filterMode(
-		descriptor.mipmapFilter ?? "",
-		"GPUSamplerDescriptor.mipmapFilter",
-	);
+	const addressModeU = descriptor.addressModeU ?? DEFAULT_ADDRESS_MODE;
+	const addressModeV = descriptor.addressModeV ?? DEFAULT_ADDRESS_MODE;
+	const addressModeW = descriptor.addressModeW ?? DEFAULT_ADDRESS_MODE;
+	const magFilter = descriptor.magFilter ?? DEFAULT_FILTER;
+	const minFilter = descriptor.minFilter ?? DEFAULT_FILTER;
+	const mipmapFilter = descriptor.mipmapFilter ?? DEFAULT_FILTER;
 	setText(native, "addressModeU", addressModeU);
 	setText(native, "addressModeV", addressModeV);
 	setText(native, "addressModeW", addressModeW);
@@ -50,11 +37,7 @@ export function createSampler(
 	setNumber(native, "lodMaxClamp", samplerMaxLod(descriptor.lodMaxClamp));
 	const compare = descriptor.compare;
 	if (compare != null) {
-		setText(
-			native,
-			"compare",
-			compareFunction(compare, "GPUSamplerDescriptor.compare"),
-		);
+		setText(native, "compare", compare);
 	}
 	setNumber(
 		native,

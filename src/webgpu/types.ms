@@ -27,6 +27,22 @@ export {
 	GPU_UNIFORM_GROUP,
 	UNLIMITED_UNIFORM_BYTES,
 } from "./types/constants.ms";
+export { BindingKind, bindingKind } from "./types/bindingKind.ms";
+export {
+	DEFAULT_ADDRESS_MODE,
+	DEFAULT_BLEND_OPERATION,
+	DEFAULT_COMPARE,
+	DEFAULT_CULL_MODE,
+	DEFAULT_DESTINATION_FACTOR,
+	DEFAULT_FILTER,
+	DEFAULT_FRONT_FACE,
+	DEFAULT_SAMPLE_TYPE,
+	DEFAULT_SOURCE_FACTOR,
+	DEFAULT_STENCIL_OPERATION,
+	DEFAULT_STEP_MODE,
+	DEFAULT_TOPOLOGY,
+	DEFAULT_VIEW_DIMENSION,
+} from "./types/defaults.ms";
 export {
 	GPUBindGroupDescriptor,
 	GPUBindGroupEntry,
@@ -73,11 +89,9 @@ export {
 	featureBit,
 } from "./types/deviceInfo.ms";
 export {
-	FORMAT_COUNT,
 	TextureFormatFacts,
 	compressionFeature,
 	isCompressedFormat,
-	stopOnFormat,
 	textureFormatFacts,
 	vertexFormatBaseType,
 	vertexFormatSize,
@@ -132,26 +146,6 @@ export {
 	GPUVertexFormat,
 	GPUVertexStepMode,
 } from "./types/names.ms";
-export {
-	BindingKind,
-	addressModeIndex,
-	addressModeNative,
-	bindingKind,
-	blendFactorIndex,
-	blendFactorNative,
-	blendOperationIndex,
-	blendOperationNative,
-	compareIndex,
-	compareNative,
-	linearFilter,
-	nativeAt,
-	stencilOperationIndex,
-	stencilOperationNative,
-	topologyIndex,
-	topologyNative,
-	vertexFormatIndex,
-	vertexFormatNative,
-} from "./types/nativeTables.ms";
 export { labelOf, labelText, refuse, stop } from "./types/stop.ms";
 export {
 	checkedMapAsync,

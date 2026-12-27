@@ -33,7 +33,7 @@ let swapchainDepth: uint32 = 0;
 export function adoptSwapchain(color: uint32, depth: uint32): void {
 	swapchainColor = color;
 	swapchainDepth = depth;
-	const info = formatInfo(textureRecords.record(color).format, "NativeEnvironment.colorFormat");
+	const info = formatInfo(textureRecords.record(color).format);
 	put(natives.textures, color, {
 		native: 0,
 		placement: COMMITTED,

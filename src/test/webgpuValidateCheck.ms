@@ -1,5 +1,8 @@
 import {
 	BindingKind,
+	DEFAULT_COMPARE,
+	DEFAULT_SOURCE_FACTOR,
+	DEFAULT_TOPOLOGY,
 	GPUBindGroupDescriptor,
 	GPUBindGroupEntry,
 	GPUBufferUsage,
@@ -21,12 +24,9 @@ import {
 	GPUTextureUsage,
 	GPUTextureViewDescriptor,
 	GPUVertexBufferLayout,
-	compareIndex,
-	blendFactorIndex,
 	bufferCopyRefusal,
 	dispatchIndirectRefusal,
 	stageStorageRefusal,
-	topologyIndex,
 } from "../webgpu/types";
 import {
 	AttachmentFacts,
@@ -1298,17 +1298,17 @@ test "a descriptor member an author leaves out is null and reads as the WebGPU d
 	const primitive: GPUPrimitiveState = {};
 	assert primitive.topology == null && primitive.stripIndexFormat == null;
 	assert primitive.cullMode == null && primitive.frontFace == null;
-	assert topologyIndex(primitive.topology, "primitive.topology", "dummy") == topologyIndex("triangle-list", "primitive.topology", "dummy");
+	assert (primitive.topology ?? DEFAULT_TOPOLOGY) == "triangle-list";
 	const depth: GPUDepthStencilState = { depthWriteEnabled: false, depthCompare: "always" };
 	assert depth.format == null && depth.stencilFront.compare == null;
-	assert compareIndex(depth.stencilFront.compare, "stencilFront.compare", "dummy") == compareIndex("always", "stencilFront.compare", "dummy");
+	assert (depth.stencilFront.compare ?? DEFAULT_COMPARE) == "always";
 	const sampler: GPUSamplerDescriptor = { label: null };
 	assert sampler.compare == null;
 	const layout: GPUVertexBufferLayout = { arrayStride: 8 };
 	assert layout.stepMode == null && layout.attributes[0].format == null;
 	const descriptor: GPURenderPipelineDescriptor = { label: null };
 	assert descriptor.fragment.targets[0].format == null;
-	assert blendFactorIndex(descriptor.fragment.targets[0].blend.color.srcFactor, "srcFactor", "dummy") == blendFactorIndex("one", "srcFactor", "dummy");
+	assert (descriptor.fragment.targets[0].blend.color.srcFactor ?? DEFAULT_SOURCE_FACTOR) == "one";
 	const pass: GPURenderPassDescriptor = { label: null };
 	assert pass.depthStencilAttachment.stencilLoadOp == null && pass.depthStencilAttachment.stencilStoreOp == null;
 	assert pass.depthStencilAttachment.depthLoadOp == null && pass.depthStencilAttachment.depthStoreOp == null;

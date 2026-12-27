@@ -1,4 +1,9 @@
-import { GPUBindGroupEntry, GPUTextureView, GPUTextureViewDescriptor } from "../types.ms";
+import {
+	GPUBindGroupEntry,
+	GPUTextureView,
+	GPUTextureViewDescriptor,
+	GPUTextureViewDimension,
+} from "../types.ms";
 import {
 	TextureRecord,
 	ViewRecord,
@@ -43,13 +48,13 @@ function viewDimensionName(dimension: ViewDimension): string {
 	};
 }
 
-function viewDimensionOf(name: string): ViewDimension {
+function viewDimensionOf(name: GPUTextureViewDimension): ViewDimension {
 	return match (name) {
 		"2d" => ViewDimension.TwoD,
 		"2d-array" => ViewDimension.TwoDArray,
 		"cube" => ViewDimension.Cube,
 		"3d" => ViewDimension.ThreeD,
-		_ => stopOnMember("GPUTextureViewDescriptor.dimension", name),
+		"cube-array" => stopOnMember("GPUTextureViewDescriptor.dimension", name),
 	};
 }
 

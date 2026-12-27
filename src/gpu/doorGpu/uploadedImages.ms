@@ -103,7 +103,7 @@ function makeChainOf<T>(
 		mipLevelCount: levels,
 	}, false);
 	if (texture.id == 0) { return NO_IMAGE; }
-	const facts = textureFormatFacts(format, "texture format", "door");
+	const facts = textureFormatFacts(format);
 	let offset: int64 = 0;
 	for (let level = 0; level < levels; level++) {
 		const w: int32 = alignedToBlock(mipSide(width, level), facts.blockSide);

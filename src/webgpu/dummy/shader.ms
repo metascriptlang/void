@@ -43,7 +43,7 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 		if (kindName == null) { continue; }
 		const binding: ShaderBinding = {
 			binding: source.binding,
-			kind: bindingKind(kindName, "dummy"),
+			kind: bindingKind(kindName),
 			visibility: source.visibility,
 		};
 		checkStorageMember(source, binding.kind);

@@ -3,7 +3,7 @@ import { GPUColorTargetState, GPUShaderBinding } from "../types/descriptors.ms";
 import { GPUSupportedFeatures, has } from "../types/deviceInfo.ms";
 import { hasFlag } from "../types/flags.ms";
 import { GPUTextureFormat } from "../types/names.ms";
-import { BindingKind } from "../types/nativeTables.ms";
+import { BindingKind } from "../types/bindingKind.ms";
 import { TextureRecord } from "../pool/records.ms";
 
 const MAX_UNIFORM_WGSL_BINDING = 16;

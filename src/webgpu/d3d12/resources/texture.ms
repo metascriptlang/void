@@ -54,7 +54,7 @@ export function createTexture(
 	ring: FrameRing,
 	texture: TextureRecord,
 ): Result<void, NativeError> {
-	const info = formatInfo(texture.format, "GPUTextureDescriptor.format");
+	const info = formatInfo(texture.format);
 	const flags = textureFlags(texture, info);
 	const pooled = flags == 0 && !info.depth && texture.sampleCount == 1;
 	const made = try placeTexture(r, texture, info, flags, pooled);
@@ -67,7 +67,7 @@ export function makeTexture(
 	ref r: Resources,
 	texture: TextureRecord,
 ): Result<TextureNative, NativeError> {
-	const info = formatInfo(texture.format, "GPUTextureDescriptor.format");
+	const info = formatInfo(texture.format);
 	const made = try placeTexture(r, texture, info, textureFlags(texture, info), false);
 	return Result.ok(made.texture);
 }

@@ -98,7 +98,7 @@ function attachColor(index: int32, attachment: GPURenderPassColorAttachment): vo
 function attachDepth(attachment: GPURenderPassDepthStencilAttachment): void {
 	const v = viewRecords.slotIndex(attachment.view.id);
 	const texture = textureRecords.slotIndex(viewRecords.slots[v].texture);
-	const stencil = formatInfo(textureRecords.slots[texture].format, "depth format").stencil;
+	const stencil = formatInfo(textureRecords.slots[texture].format).stencil;
 	const depthLoad = loadAction(
 		attachment.depthLoadOp,
 		-1,

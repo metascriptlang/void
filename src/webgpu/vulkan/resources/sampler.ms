@@ -1,7 +1,12 @@
 import { vulkanSamplerCreate } from "../vulkan.h";
 import { addressMode, compareOp, filter } from "../conv";
 import { ResourceError, checked } from "../status";
-import { GPUSamplerDescriptor, samplerMaxLod } from "../../types.ms";
+import {
+	DEFAULT_ADDRESS_MODE,
+	DEFAULT_FILTER,
+	GPUSamplerDescriptor,
+	samplerMaxLod,
+} from "../../types.ms";
 import { clampedAnisotropy } from "../../validate.ms";
 import { put, slotOf, vacate } from "../../pool.ms";
 import { retire } from "./retire";
@@ -14,15 +19,15 @@ export function createSampler(
 ): Result<void, ResourceError> {
 	let native: uint64 = 0;
 	try checked(vulkanSamplerCreate(
-		filter(descriptor.magFilter ?? "", "GPUSamplerDescriptor.magFilter"),
-		filter(descriptor.minFilter ?? "", "GPUSamplerDescriptor.minFilter"),
-		filter(descriptor.mipmapFilter ?? "", "GPUSamplerDescriptor.mipmapFilter"),
-		addressMode(descriptor.addressModeU ?? "", "GPUSamplerDescriptor.addressModeU"),
-		addressMode(descriptor.addressModeV ?? "", "GPUSamplerDescriptor.addressModeV"),
-		addressMode(descriptor.addressModeW ?? "", "GPUSamplerDescriptor.addressModeW"),
+		filter(descriptor.magFilter ?? DEFAULT_FILTER),
+		filter(descriptor.minFilter ?? DEFAULT_FILTER),
+		filter(descriptor.mipmapFilter ?? DEFAULT_FILTER),
+		addressMode(descriptor.addressModeU ?? DEFAULT_ADDRESS_MODE),
+		addressMode(descriptor.addressModeV ?? DEFAULT_ADDRESS_MODE),
+		addressMode(descriptor.addressModeW ?? DEFAULT_ADDRESS_MODE),
 		descriptor.lodMinClamp,
 		samplerMaxLod(descriptor.lodMaxClamp),
-		compareOp(descriptor.compare, "GPUSamplerDescriptor.compare"),
+		descriptor.compare == null ? -1 : compareOp(descriptor.compare),
 		clampedAnisotropy(descriptor.maxAnisotropy) as uint32,
 		native,
 	));

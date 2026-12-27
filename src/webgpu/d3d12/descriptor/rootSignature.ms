@@ -137,7 +137,7 @@ function stageTable(
 	for (const binding of bindings) {
 		const kindName = binding.kind;
 		if (kindName == null || (binding.visibility & stage) == 0) { continue; }
-		const kind = bindingKind(kindName, "d3d12");
+		const kind = bindingKind(kindName);
 		if (kind == BindingKind.Uniform || (kind == BindingKind.Sampler) != samplers) { continue; }
 		slots.push({
 			binding: binding.binding,
@@ -161,7 +161,7 @@ export function shaderLayout(
 	for (const binding of bindings) {
 		const kindName = binding.kind;
 		if (kindName == null) { continue; }
-		const kind = bindingKind(kindName, "d3d12");
+		const kind = bindingKind(kindName);
 		checkedBinding(binding, kind, writable(binding, kind), compute);
 		if (kind == BindingKind.Uniform) {
 			layout.uniforms.push({ binding: binding.binding, register: binding.nativeSlot });

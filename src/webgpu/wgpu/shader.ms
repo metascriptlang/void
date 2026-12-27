@@ -1,5 +1,7 @@
 import {
 	BindingKind,
+	DEFAULT_SAMPLE_TYPE,
+	DEFAULT_VIEW_DIMENSION,
 	GPUShaderBinding,
 	GPUShaderModule,
 	GPUShaderModuleDescriptor,
@@ -20,11 +22,11 @@ import { wgslBindingRefusal } from "../validate/webgpuRules.ms";
 import { put, shaderRecords, slotIndex, vacate } from "../pool.ms";
 import { LAYOUT_STRIDE, LayoutKind, WGPUTextureViewDimension } from "./constants";
 import {
-	bindingViewDimension,
 	sampleType,
 	samplerType,
 	storageAccess,
 	storageBufferType,
+	viewDimensionOf,
 } from "./conv";
 import { stop } from "./stop";
 import { storageFormatOf } from "./texture";
@@ -65,7 +67,7 @@ export let shaders: Vec<ShaderSlot> = [{}];
 function bindingType(binding: GPUShaderBinding, kind: BindingKind): int32 {
 	return match (kind) {
 		BindingKind.Uniform => 0,
-		BindingKind.Texture => sampleType(binding.sampleType ?? "") as int32,
+		BindingKind.Texture => sampleType(binding.sampleType ?? DEFAULT_SAMPLE_TYPE) as int32,
 		BindingKind.Sampler => samplerType(binding.samplerType ?? "filtering") as int32,
 		BindingKind.StorageBuffer => storageBufferType(binding.bufferType ?? "") as int32,
 		BindingKind.StorageTexture => storageAccess(binding.storageAccess ?? "") as int32,
@@ -86,13 +88,13 @@ export function createShaderModule(id: uint32, descriptor: GPUShaderModuleDescri
 	for (const source of descriptor.bindings) {
 		const kindName = source.kind;
 		if (kindName == null) { continue; }
-		const kind = bindingKind(kindName, "wgpu");
+		const kind = bindingKind(kindName);
 		const native: ShaderBinding = {
 			binding: source.binding,
 			kind: kind,
 			visibility: source.visibility,
 			bindingType: bindingType(source, kind),
-			viewDimension: bindingViewDimension(source.viewDimension ?? ""),
+			viewDimension: viewDimensionOf(source.viewDimension ?? DEFAULT_VIEW_DIMENSION),
 			storageFormat: kind == BindingKind.StorageTexture
 				? storageFormatOf(source.storageFormat, "GPUShaderBinding.storageFormat") as int32
 				: 0,

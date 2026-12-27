@@ -1,4 +1,12 @@
 import {
+	DEFAULT_BLEND_OPERATION,
+	DEFAULT_COMPARE,
+	DEFAULT_CULL_MODE,
+	DEFAULT_DESTINATION_FACTOR,
+	DEFAULT_FRONT_FACE,
+	DEFAULT_SOURCE_FACTOR,
+	DEFAULT_STENCIL_OPERATION,
+	DEFAULT_TOPOLOGY,
 	GPUBlendComponent,
 	GPUColorTargetState,
 	GPUComputePipelineDescriptor,
@@ -29,7 +37,6 @@ import {
 	colorWriteMask,
 	compareFunction,
 	cullMode,
-	destinationFactor,
 	formatInfo,
 	primitiveType,
 	stencilOperation,
@@ -90,7 +97,7 @@ struct DepthPixels {
 function depthPixelsOf(descriptor: GPURenderPipelineDescriptor): DepthPixels {
 	const depthFormat = descriptor.depthStencil.format;
 	if (depthFormat == null) { return { depth: MTLPixelFormat.Invalid, stencil: MTLPixelFormat.Invalid }; }
-	const info = formatInfo(depthFormat, "depthStencil.format");
+	const info = formatInfo(depthFormat);
 	if (!info.depth) { stopOnMember("depthStencil.format", depthFormat); }
 	return { depth: info.pixel, stencil: info.stencil ? info.pixel : MTLPixelFormat.Invalid };
 }
@@ -155,9 +162,9 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 	slot.depthBias = descriptor.depthStencil.depthBias as float32;
 	slot.depthBiasSlope = descriptor.depthStencil.depthBiasSlopeScale;
 	slot.depthBiasClamp = descriptor.depthStencil.depthBiasClamp;
-	slot.primitive = primitiveType(descriptor.primitive.topology);
-	slot.cullMode = cullMode(descriptor.primitive.cullMode ?? "none");
-	slot.winding = winding(descriptor.primitive.frontFace ?? "ccw");
+	slot.primitive = primitiveType(descriptor.primitive.topology ?? DEFAULT_TOPOLOGY);
+	slot.cullMode = cullMode(descriptor.primitive.cullMode ?? DEFAULT_CULL_MODE);
+	slot.winding = winding(descriptor.primitive.frontFace ?? DEFAULT_FRONT_FACE);
 	slot.depthClamp = descriptor.primitive.unclippedDepth;
 	slot.wireframe = descriptor.primitive.polygonMode == "line";
 	put(pipelines, id, slot);
@@ -172,7 +179,7 @@ function newDepthState(
 	const back: Borrow<GPUStencilFaceState> = state.stencilBack;
 	const compare = state.format == null
 		? MTLCompareFunction.Always
-		: compareFunction(state.depthCompare, "depthStencil.depthCompare");
+		: compareFunction(state.depthCompare ?? DEFAULT_COMPARE);
 	const native = mtlNewDepthState(
 		device,
 		compare as int32,
@@ -180,14 +187,14 @@ function newDepthState(
 		stencil ? 1 : 0,
 		stencilMask(state.stencilReadMask),
 		stencilMask(state.stencilWriteMask),
-		stencilOperation(front.failOp ?? "", "depthStencil.stencilFront.failOp") as int32,
-		stencilOperation(front.depthFailOp ?? "", "depthStencil.stencilFront.depthFailOp") as int32,
-		stencilOperation(front.passOp ?? "", "depthStencil.stencilFront.passOp") as int32,
-		compareFunction(front.compare, "depthStencil.stencilFront.compare") as int32,
-		stencilOperation(back.failOp ?? "", "depthStencil.stencilBack.failOp") as int32,
-		stencilOperation(back.depthFailOp ?? "", "depthStencil.stencilBack.depthFailOp") as int32,
-		stencilOperation(back.passOp ?? "", "depthStencil.stencilBack.passOp") as int32,
-		compareFunction(back.compare, "depthStencil.stencilBack.compare") as int32,
+		stencilOperation(front.failOp ?? DEFAULT_STENCIL_OPERATION) as int32,
+		stencilOperation(front.depthFailOp ?? DEFAULT_STENCIL_OPERATION) as int32,
+		stencilOperation(front.passOp ?? DEFAULT_STENCIL_OPERATION) as int32,
+		compareFunction(front.compare ?? DEFAULT_COMPARE) as int32,
+		stencilOperation(back.failOp ?? DEFAULT_STENCIL_OPERATION) as int32,
+		stencilOperation(back.depthFailOp ?? DEFAULT_STENCIL_OPERATION) as int32,
+		stencilOperation(back.passOp ?? DEFAULT_STENCIL_OPERATION) as int32,
+		compareFunction(back.compare ?? DEFAULT_COMPARE) as int32,
 	);
 	if (native == null) {
 		stop(`newDepthStencilStateWithDescriptor failed for ${labelOf(descriptor.label)}`);
@@ -244,19 +251,19 @@ function describeColorTargets(descriptor: GPURenderPipelineDescriptor): void {
 		const target: Borrow<GPUColorTargetState> = descriptor.fragment.targets[i];
 		const format = target.format;
 		if (format == null) { continue; }
-		const info = formatInfo(format, `fragment.targets[${i}].format`);
+		const info = formatInfo(format);
 		const color: Borrow<GPUBlendComponent> = target.blend.color;
 		const alpha: Borrow<GPUBlendComponent> = target.blend.alpha;
 		mtlPipelineColor(
 			i,
 			info.pixel as int32,
 			target.blendEnabled ? 1 : 0,
-			blendFactor(color.srcFactor, "blend.color.srcFactor") as int32,
-			destinationFactor(color.dstFactor, "blend.color.dstFactor") as int32,
-			blendOperation(color.operation ?? "", "blend.color.operation") as int32,
-			blendFactor(alpha.srcFactor, "blend.alpha.srcFactor") as int32,
-			destinationFactor(alpha.dstFactor, "blend.alpha.dstFactor") as int32,
-			blendOperation(alpha.operation ?? "", "blend.alpha.operation") as int32,
+			blendFactor(color.srcFactor ?? DEFAULT_SOURCE_FACTOR) as int32,
+			blendFactor(color.dstFactor ?? DEFAULT_DESTINATION_FACTOR) as int32,
+			blendOperation(color.operation ?? DEFAULT_BLEND_OPERATION) as int32,
+			blendFactor(alpha.srcFactor ?? DEFAULT_SOURCE_FACTOR) as int32,
+			blendFactor(alpha.dstFactor ?? DEFAULT_DESTINATION_FACTOR) as int32,
+			blendOperation(alpha.operation ?? DEFAULT_BLEND_OPERATION) as int32,
 			colorWriteMask(target.writeMask),
 		);
 	}

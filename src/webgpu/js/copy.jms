@@ -57,11 +57,7 @@ function toJs(
 	setObject(native, "buffer", buffers[slot].native);
 	setNumber(native, "offset", num(info.offset));
 	setNumber(native, "bytesPerRow", bytesPerRow);
-	setNumber(
-		native,
-		"rowsPerImage",
-		info.rowsPerImage == 0 ? size.height : info.rowsPerImage,
-	);
+	setNumber(native, "rowsPerImage", info.rowsPerImage == 0 ? size.height : info.rowsPerImage);
 	return native;
 }
 

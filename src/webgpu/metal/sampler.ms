@@ -1,4 +1,12 @@
-import { GPUSampler, GPUSamplerDescriptor, labelOf, labelText, samplerMaxLod } from "../types.ms";
+import {
+	DEFAULT_ADDRESS_MODE,
+	DEFAULT_FILTER,
+	GPUSampler,
+	GPUSamplerDescriptor,
+	labelOf,
+	labelText,
+	samplerMaxLod,
+} from "../types.ms";
 import { put, samplerRecords, slotIndex, vacate } from "../pool.ms";
 import { clampedAnisotropy } from "../validate.ms";
 import { MTLCompareFunction } from "./constants";
@@ -14,25 +22,22 @@ struct SamplerSlot {
 export let samplers: Vec<SamplerSlot> = [{}];
 
 export function createSampler(id: uint32, descriptor: GPUSamplerDescriptor): void {
-	const minFilter = filterMode(descriptor.minFilter ?? "", "GPUSamplerDescriptor.minFilter");
-	const magFilter = filterMode(descriptor.magFilter ?? "", "GPUSamplerDescriptor.magFilter");
-	const mipFilter = mipFilterMode(
-		descriptor.mipmapFilter ?? "",
-		"GPUSamplerDescriptor.mipmapFilter",
-	);
+	const minFilter = filterMode(descriptor.minFilter ?? DEFAULT_FILTER);
+	const magFilter = filterMode(descriptor.magFilter ?? DEFAULT_FILTER);
+	const mipFilter = mipFilterMode(descriptor.mipmapFilter ?? DEFAULT_FILTER);
 	const maxAnisotropy = clampedAnisotropy(descriptor.maxAnisotropy);
 	const maxLod = samplerMaxLod(descriptor.lodMaxClamp);
 	const compare = descriptor.compare == null
 		? MTLCompareFunction.Never
-		: compareFunction(descriptor.compare, "GPUSamplerDescriptor.compare");
+		: compareFunction(descriptor.compare);
 	const native = mtlNewSampler(
 		device,
 		minFilter as int32,
 		magFilter as int32,
 		mipFilter as int32,
-		addressMode(descriptor.addressModeU ?? "", "GPUSamplerDescriptor.addressModeU") as int32,
-		addressMode(descriptor.addressModeV ?? "", "GPUSamplerDescriptor.addressModeV") as int32,
-		addressMode(descriptor.addressModeW ?? "", "GPUSamplerDescriptor.addressModeW") as int32,
+		addressMode(descriptor.addressModeU ?? DEFAULT_ADDRESS_MODE) as int32,
+		addressMode(descriptor.addressModeV ?? DEFAULT_ADDRESS_MODE) as int32,
+		addressMode(descriptor.addressModeW ?? DEFAULT_ADDRESS_MODE) as int32,
 		descriptor.lodMinClamp,
 		maxLod,
 		maxAnisotropy,

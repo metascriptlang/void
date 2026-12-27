@@ -1,16 +1,22 @@
 import {
-	FORMAT_COUNT,
+	GPUAddressMode,
+	GPUBlendFactor,
+	GPUBlendOperation,
+	GPUCompareFunction,
+	GPUCullMode,
+	GPUFilterMode,
+	GPUFrontFace,
 	GPUIndexFormat,
+	GPUMipmapFilterMode,
+	GPUPrimitiveTopology,
+	GPUSamplerBindingType,
+	GPUStencilOperation,
 	GPUTextureFormat,
-	addressModeNative,
-	blendFactorNative,
-	blendOperationNative,
-	compareNative,
-	nativeAt,
-	stencilOperationNative,
+	GPUTextureSampleType,
+	GPUTextureViewDimension,
+	GPUVertexFormat,
+	GPUVertexStepMode,
 	textureFormatFacts,
-	topologyNative,
-	vertexFormatNative,
 } from "../types.ms";
 import { attachmentMember } from "../types/stop.ms";
 import {
@@ -46,45 +52,47 @@ export struct FormatInfo {
 	stencil: boolean;
 }
 
-const NATIVE_FORMATS: WGPUTextureFormat[] = [
-	WGPUTextureFormat.R8Unorm,
-	WGPUTextureFormat.RG8Unorm,
-	WGPUTextureFormat.RGBA8Unorm,
-	WGPUTextureFormat.RGBA8UnormSrgb,
-	WGPUTextureFormat.BGRA8Unorm,
-	WGPUTextureFormat.BGRA8UnormSrgb,
-	WGPUTextureFormat.RGBA8Uint,
-	WGPUTextureFormat.RGBA8Sint,
-	WGPUTextureFormat.R16Float,
-	WGPUTextureFormat.RG16Float,
-	WGPUTextureFormat.RGBA16Float,
-	WGPUTextureFormat.RGBA16Uint,
-	WGPUTextureFormat.R32Float,
-	WGPUTextureFormat.RG32Float,
-	WGPUTextureFormat.RGBA32Float,
-	WGPUTextureFormat.RGBA32Uint,
-	WGPUTextureFormat.R32Uint,
-	WGPUTextureFormat.RGB10A2Unorm,
-	WGPUTextureFormat.RG11B10Ufloat,
-	WGPUTextureFormat.Depth16Unorm,
-	WGPUTextureFormat.Depth32Float,
-	WGPUTextureFormat.Depth24PlusStencil8,
-	WGPUTextureFormat.BC1RGBAUnorm,
-	WGPUTextureFormat.BC3RGBAUnorm,
-	WGPUTextureFormat.BC4RUnorm,
-	WGPUTextureFormat.BC5RGUnorm,
-	WGPUTextureFormat.BC7RGBAUnorm,
-	WGPUTextureFormat.ETC2RGB8Unorm,
-	WGPUTextureFormat.ETC2RGBA8Unorm,
-	WGPUTextureFormat.EACR11Unorm,
-	WGPUTextureFormat.EACRG11Unorm,
-	WGPUTextureFormat.ASTC4x4Unorm,
-];
+function nativeFormat(format: GPUTextureFormat): WGPUTextureFormat {
+	return match (format) {
+		"r8unorm" => WGPUTextureFormat.R8Unorm,
+		"rg8unorm" => WGPUTextureFormat.RG8Unorm,
+		"rgba8unorm" => WGPUTextureFormat.RGBA8Unorm,
+		"rgba8unorm-srgb" => WGPUTextureFormat.RGBA8UnormSrgb,
+		"bgra8unorm" => WGPUTextureFormat.BGRA8Unorm,
+		"bgra8unorm-srgb" => WGPUTextureFormat.BGRA8UnormSrgb,
+		"rgba8uint" => WGPUTextureFormat.RGBA8Uint,
+		"rgba8sint" => WGPUTextureFormat.RGBA8Sint,
+		"r16float" => WGPUTextureFormat.R16Float,
+		"rg16float" => WGPUTextureFormat.RG16Float,
+		"rgba16float" => WGPUTextureFormat.RGBA16Float,
+		"rgba16uint" => WGPUTextureFormat.RGBA16Uint,
+		"r32float" => WGPUTextureFormat.R32Float,
+		"rg32float" => WGPUTextureFormat.RG32Float,
+		"rgba32float" => WGPUTextureFormat.RGBA32Float,
+		"rgba32uint" => WGPUTextureFormat.RGBA32Uint,
+		"r32uint" => WGPUTextureFormat.R32Uint,
+		"rgb10a2unorm" => WGPUTextureFormat.RGB10A2Unorm,
+		"rg11b10ufloat" => WGPUTextureFormat.RG11B10Ufloat,
+		"depth16unorm" => WGPUTextureFormat.Depth16Unorm,
+		"depth32float" => WGPUTextureFormat.Depth32Float,
+		"depth24plus-stencil8" => WGPUTextureFormat.Depth24PlusStencil8,
+		"bc1-rgba-unorm" => WGPUTextureFormat.BC1RGBAUnorm,
+		"bc3-rgba-unorm" => WGPUTextureFormat.BC3RGBAUnorm,
+		"bc4-r-unorm" => WGPUTextureFormat.BC4RUnorm,
+		"bc5-rg-unorm" => WGPUTextureFormat.BC5RGUnorm,
+		"bc7-rgba-unorm" => WGPUTextureFormat.BC7RGBAUnorm,
+		"etc2-rgb8unorm" => WGPUTextureFormat.ETC2RGB8Unorm,
+		"etc2-rgba8unorm" => WGPUTextureFormat.ETC2RGBA8Unorm,
+		"eac-r11unorm" => WGPUTextureFormat.EACR11Unorm,
+		"eac-rg11unorm" => WGPUTextureFormat.EACRG11Unorm,
+		"astc-4x4-unorm" => WGPUTextureFormat.ASTC4x4Unorm,
+	};
+}
 
-export function formatInfo(format: GPUTextureFormat, member: string): FormatInfo {
-	const facts = textureFormatFacts(format, member, "wgpu");
+export function formatInfo(format: GPUTextureFormat): FormatInfo {
+	const facts = textureFormatFacts(format);
 	return {
-		native: nativeAt(NATIVE_FORMATS, FORMAT_COUNT, facts.index, "wgpu", "native format"),
+		native: nativeFormat(format),
 		blockBytes: facts.blockBytes,
 		blockSide: facts.blockSide,
 		depth: facts.depth,
@@ -92,179 +100,153 @@ export function formatInfo(format: GPUTextureFormat, member: string): FormatInfo
 	};
 }
 
-const COMPARE_FUNCTIONS: WGPUCompareFunction[] = [
-	WGPUCompareFunction.Never,
-	WGPUCompareFunction.Less,
-	WGPUCompareFunction.Equal,
-	WGPUCompareFunction.LessEqual,
-	WGPUCompareFunction.Greater,
-	WGPUCompareFunction.NotEqual,
-	WGPUCompareFunction.GreaterEqual,
-	WGPUCompareFunction.Always,
-];
-
-export function compareFunction(compare: string | null, member: string): WGPUCompareFunction {
-	return compareNative(COMPARE_FUNCTIONS, compare, member, "wgpu");
+export function compareFunction(compare: GPUCompareFunction): WGPUCompareFunction {
+	return match (compare) {
+		"never" => WGPUCompareFunction.Never,
+		"less" => WGPUCompareFunction.Less,
+		"equal" => WGPUCompareFunction.Equal,
+		"less-equal" => WGPUCompareFunction.LessEqual,
+		"greater" => WGPUCompareFunction.Greater,
+		"not-equal" => WGPUCompareFunction.NotEqual,
+		"greater-equal" => WGPUCompareFunction.GreaterEqual,
+		"always" => WGPUCompareFunction.Always,
+	};
 }
 
-export function cullMode(cull: string): WGPUCullMode {
+export function cullMode(cull: GPUCullMode): WGPUCullMode {
 	return match (cull) {
 		"none" => WGPUCullMode.None,
 		"front" => WGPUCullMode.Front,
 		"back" => WGPUCullMode.Back,
-		_ => stopOnMember("primitive.cullMode", cull),
 	};
 }
 
-export function frontFace(face: string): WGPUFrontFace {
+export function frontFace(face: GPUFrontFace): WGPUFrontFace {
 	return match (face) {
 		"ccw" => WGPUFrontFace.CCW,
 		"cw" => WGPUFrontFace.CW,
-		_ => stopOnMember("primitive.frontFace", face),
 	};
 }
 
-const BLEND_FACTORS: WGPUBlendFactor[] = [
-	WGPUBlendFactor.Zero,
-	WGPUBlendFactor.One,
-	WGPUBlendFactor.Src,
-	WGPUBlendFactor.OneMinusSrc,
-	WGPUBlendFactor.SrcAlpha,
-	WGPUBlendFactor.OneMinusSrcAlpha,
-	WGPUBlendFactor.Dst,
-	WGPUBlendFactor.OneMinusDst,
-	WGPUBlendFactor.DstAlpha,
-	WGPUBlendFactor.OneMinusDstAlpha,
-	WGPUBlendFactor.SrcAlphaSaturated,
-	WGPUBlendFactor.Constant,
-	WGPUBlendFactor.OneMinusConstant,
-];
-
-export function blendFactor(factor: string | null, member: string): WGPUBlendFactor {
-	return blendFactorNative(BLEND_FACTORS, factor, member, "wgpu");
+export function blendFactor(factor: GPUBlendFactor): WGPUBlendFactor {
+	return match (factor) {
+		"zero" => WGPUBlendFactor.Zero,
+		"one" => WGPUBlendFactor.One,
+		"src" => WGPUBlendFactor.Src,
+		"one-minus-src" => WGPUBlendFactor.OneMinusSrc,
+		"src-alpha" => WGPUBlendFactor.SrcAlpha,
+		"one-minus-src-alpha" => WGPUBlendFactor.OneMinusSrcAlpha,
+		"dst" => WGPUBlendFactor.Dst,
+		"one-minus-dst" => WGPUBlendFactor.OneMinusDst,
+		"dst-alpha" => WGPUBlendFactor.DstAlpha,
+		"one-minus-dst-alpha" => WGPUBlendFactor.OneMinusDstAlpha,
+		"src-alpha-saturated" => WGPUBlendFactor.SrcAlphaSaturated,
+		"constant" => WGPUBlendFactor.Constant,
+		"one-minus-constant" => WGPUBlendFactor.OneMinusConstant,
+	};
 }
 
-export function destinationFactor(factor: string | null, member: string): WGPUBlendFactor {
-	if (factor == null) { return WGPUBlendFactor.Zero; }
-	return blendFactor(factor, member);
+export function blendOperation(operation: GPUBlendOperation): WGPUBlendOperation {
+	return match (operation) {
+		"add" => WGPUBlendOperation.Add,
+		"subtract" => WGPUBlendOperation.Subtract,
+		"reverse-subtract" => WGPUBlendOperation.ReverseSubtract,
+		"min" => WGPUBlendOperation.Min,
+		"max" => WGPUBlendOperation.Max,
+	};
 }
 
-const BLEND_OPERATIONS: WGPUBlendOperation[] = [
-	WGPUBlendOperation.Add,
-	WGPUBlendOperation.Subtract,
-	WGPUBlendOperation.ReverseSubtract,
-	WGPUBlendOperation.Min,
-	WGPUBlendOperation.Max,
-];
-
-export function blendOperation(operation: string, member: string): WGPUBlendOperation {
-	return blendOperationNative(BLEND_OPERATIONS, operation, member, "wgpu");
+export function vertexFormat(format: GPUVertexFormat): WGPUVertexFormat {
+	return match (format) {
+		"uint8x2" => WGPUVertexFormat.Uint8x2,
+		"uint8x4" => WGPUVertexFormat.Uint8x4,
+		"sint8x2" => WGPUVertexFormat.Sint8x2,
+		"sint8x4" => WGPUVertexFormat.Sint8x4,
+		"unorm8x2" => WGPUVertexFormat.Unorm8x2,
+		"unorm8x4" => WGPUVertexFormat.Unorm8x4,
+		"snorm8x2" => WGPUVertexFormat.Snorm8x2,
+		"snorm8x4" => WGPUVertexFormat.Snorm8x4,
+		"uint16x2" => WGPUVertexFormat.Uint16x2,
+		"uint16x4" => WGPUVertexFormat.Uint16x4,
+		"sint16x2" => WGPUVertexFormat.Sint16x2,
+		"sint16x4" => WGPUVertexFormat.Sint16x4,
+		"unorm16x2" => WGPUVertexFormat.Unorm16x2,
+		"unorm16x4" => WGPUVertexFormat.Unorm16x4,
+		"snorm16x2" => WGPUVertexFormat.Snorm16x2,
+		"snorm16x4" => WGPUVertexFormat.Snorm16x4,
+		"float16x2" => WGPUVertexFormat.Float16x2,
+		"float16x4" => WGPUVertexFormat.Float16x4,
+		"float32" => WGPUVertexFormat.Float32,
+		"float32x2" => WGPUVertexFormat.Float32x2,
+		"float32x3" => WGPUVertexFormat.Float32x3,
+		"float32x4" => WGPUVertexFormat.Float32x4,
+		"uint32" => WGPUVertexFormat.Uint32,
+		"uint32x2" => WGPUVertexFormat.Uint32x2,
+		"uint32x3" => WGPUVertexFormat.Uint32x3,
+		"uint32x4" => WGPUVertexFormat.Uint32x4,
+		"sint32" => WGPUVertexFormat.Sint32,
+		"sint32x2" => WGPUVertexFormat.Sint32x2,
+		"sint32x3" => WGPUVertexFormat.Sint32x3,
+		"sint32x4" => WGPUVertexFormat.Sint32x4,
+	};
 }
 
-const VERTEX_FORMATS: WGPUVertexFormat[] = [
-	WGPUVertexFormat.Uint8x2,
-	WGPUVertexFormat.Uint8x4,
-	WGPUVertexFormat.Sint8x2,
-	WGPUVertexFormat.Sint8x4,
-	WGPUVertexFormat.Unorm8x2,
-	WGPUVertexFormat.Unorm8x4,
-	WGPUVertexFormat.Snorm8x2,
-	WGPUVertexFormat.Snorm8x4,
-	WGPUVertexFormat.Uint16x2,
-	WGPUVertexFormat.Uint16x4,
-	WGPUVertexFormat.Sint16x2,
-	WGPUVertexFormat.Sint16x4,
-	WGPUVertexFormat.Unorm16x2,
-	WGPUVertexFormat.Unorm16x4,
-	WGPUVertexFormat.Snorm16x2,
-	WGPUVertexFormat.Snorm16x4,
-	WGPUVertexFormat.Float16x2,
-	WGPUVertexFormat.Float16x4,
-	WGPUVertexFormat.Float32,
-	WGPUVertexFormat.Float32x2,
-	WGPUVertexFormat.Float32x3,
-	WGPUVertexFormat.Float32x4,
-	WGPUVertexFormat.Uint32,
-	WGPUVertexFormat.Uint32x2,
-	WGPUVertexFormat.Uint32x3,
-	WGPUVertexFormat.Uint32x4,
-	WGPUVertexFormat.Sint32,
-	WGPUVertexFormat.Sint32x2,
-	WGPUVertexFormat.Sint32x3,
-	WGPUVertexFormat.Sint32x4,
-];
-
-export function vertexFormat(format: string): WGPUVertexFormat {
-	return vertexFormatNative(VERTEX_FORMATS, format, "vertex attribute format", "wgpu");
+export function primitiveTopology(topology: GPUPrimitiveTopology): WGPUPrimitiveTopology {
+	return match (topology) {
+		"point-list" => WGPUPrimitiveTopology.PointList,
+		"line-list" => WGPUPrimitiveTopology.LineList,
+		"line-strip" => WGPUPrimitiveTopology.LineStrip,
+		"triangle-list" => WGPUPrimitiveTopology.TriangleList,
+		"triangle-strip" => WGPUPrimitiveTopology.TriangleStrip,
+	};
 }
 
-const PRIMITIVE_TOPOLOGIES: WGPUPrimitiveTopology[] = [
-	WGPUPrimitiveTopology.PointList,
-	WGPUPrimitiveTopology.LineList,
-	WGPUPrimitiveTopology.LineStrip,
-	WGPUPrimitiveTopology.TriangleList,
-	WGPUPrimitiveTopology.TriangleStrip,
-];
-
-export function primitiveTopology(topology: string | null): WGPUPrimitiveTopology {
-	return topologyNative(PRIMITIVE_TOPOLOGIES, topology, "primitive.topology", "wgpu");
+export function stencilOperation(operation: GPUStencilOperation): WGPUStencilOperation {
+	return match (operation) {
+		"keep" => WGPUStencilOperation.Keep,
+		"zero" => WGPUStencilOperation.Zero,
+		"replace" => WGPUStencilOperation.Replace,
+		"invert" => WGPUStencilOperation.Invert,
+		"increment-clamp" => WGPUStencilOperation.IncrementClamp,
+		"decrement-clamp" => WGPUStencilOperation.DecrementClamp,
+		"increment-wrap" => WGPUStencilOperation.IncrementWrap,
+		"decrement-wrap" => WGPUStencilOperation.DecrementWrap,
+	};
 }
 
-const STENCIL_OPERATIONS: WGPUStencilOperation[] = [
-	WGPUStencilOperation.Keep,
-	WGPUStencilOperation.Zero,
-	WGPUStencilOperation.Replace,
-	WGPUStencilOperation.Invert,
-	WGPUStencilOperation.IncrementClamp,
-	WGPUStencilOperation.DecrementClamp,
-	WGPUStencilOperation.IncrementWrap,
-	WGPUStencilOperation.DecrementWrap,
-];
-
-export function stencilOperation(operation: string, member: string): WGPUStencilOperation {
-	return stencilOperationNative(STENCIL_OPERATIONS, operation, member, "wgpu");
-}
-
-export function mipmapFilterMode(filter: string): WGPUMipmapFilterMode {
+export function mipmapFilterMode(filter: GPUMipmapFilterMode): WGPUMipmapFilterMode {
 	return match (filter) {
-		"" | "nearest" => WGPUMipmapFilterMode.Nearest,
+		"nearest" => WGPUMipmapFilterMode.Nearest,
 		"linear" => WGPUMipmapFilterMode.Linear,
-		_ => stopOnMember("GPUSamplerDescriptor.mipmapFilter", filter),
 	};
 }
 
-export function stepMode(mode: string): WGPUVertexStepMode {
+export function stepMode(mode: GPUVertexStepMode): WGPUVertexStepMode {
 	return match (mode) {
 		"vertex" => WGPUVertexStepMode.Vertex,
 		"instance" => WGPUVertexStepMode.Instance,
-		_ => stopOnMember("vertex.buffers stepMode", mode),
 	};
 }
 
-const ADDRESS_MODES: WGPUAddressMode[] = [
-	WGPUAddressMode.ClampToEdge,
-	WGPUAddressMode.Repeat,
-	WGPUAddressMode.MirrorRepeat,
-];
-
-export function addressMode(mode: string, member: string): WGPUAddressMode {
-	return addressModeNative(ADDRESS_MODES, mode, member, "wgpu");
+export function addressMode(mode: GPUAddressMode): WGPUAddressMode {
+	return match (mode) {
+		"clamp-to-edge" => WGPUAddressMode.ClampToEdge,
+		"repeat" => WGPUAddressMode.Repeat,
+		"mirror-repeat" => WGPUAddressMode.MirrorRepeat,
+	};
 }
 
-export function filterMode(filter: string, member: string): WGPUFilterMode {
+export function filterMode(filter: GPUFilterMode): WGPUFilterMode {
 	return match (filter) {
-		"" | "nearest" => WGPUFilterMode.Nearest,
+		"nearest" => WGPUFilterMode.Nearest,
 		"linear" => WGPUFilterMode.Linear,
-		_ => stopOnMember(member, filter),
 	};
 }
 
 export function indexFormat(format: GPUIndexFormat): WGPUIndexFormat {
-	const value: string = format;
-	return match (value) {
+	return match (format) {
 		"uint16" => WGPUIndexFormat.Uint16,
 		"uint32" => WGPUIndexFormat.Uint32,
-		_ => stopOnMember("setIndexBuffer indexFormat", value),
 	};
 }
 
@@ -286,34 +268,21 @@ export function storeOp(op: string | null, index: int32, field: string): WGPUSto
 	};
 }
 
-export function sampleType(sample: string): WGPUTextureSampleType {
+export function sampleType(sample: GPUTextureSampleType): WGPUTextureSampleType {
 	return match (sample) {
-		"" | "float" => WGPUTextureSampleType.Float,
+		"float" => WGPUTextureSampleType.Float,
 		"unfilterable-float" => WGPUTextureSampleType.UnfilterableFloat,
 		"depth" => WGPUTextureSampleType.Depth,
 		"sint" => WGPUTextureSampleType.Sint,
 		"uint" => WGPUTextureSampleType.Uint,
-		_ => stopOnMember("GPUShaderBinding.sampleType", sample),
 	};
 }
 
-export function bindingViewDimension(dimension: string): WGPUTextureViewDimension {
-	return match (dimension) {
-		"" | "2d" => WGPUTextureViewDimension.TwoD,
-		"2d-array" => WGPUTextureViewDimension.TwoDArray,
-		"cube" => WGPUTextureViewDimension.Cube,
-		"cube-array" => WGPUTextureViewDimension.CubeArray,
-		"3d" => WGPUTextureViewDimension.ThreeD,
-		_ => stopOnMember("GPUShaderBinding.viewDimension", dimension),
-	};
-}
-
-export function samplerType(sampler: string): WGPUSamplerBindingType {
+export function samplerType(sampler: GPUSamplerBindingType): WGPUSamplerBindingType {
 	return match (sampler) {
 		"filtering" => WGPUSamplerBindingType.Filtering,
 		"non-filtering" => WGPUSamplerBindingType.NonFiltering,
 		"comparison" => WGPUSamplerBindingType.Comparison,
-		_ => stopOnMember("GPUShaderBinding.samplerType", sampler),
 	};
 }
 
@@ -334,13 +303,12 @@ export function storageAccess(access: string): WGPUStorageTextureAccess {
 	};
 }
 
-export function viewDimensionOf(name: string): WGPUTextureViewDimension {
+export function viewDimensionOf(name: GPUTextureViewDimension): WGPUTextureViewDimension {
 	return match (name) {
 		"2d" => WGPUTextureViewDimension.TwoD,
 		"2d-array" => WGPUTextureViewDimension.TwoDArray,
 		"cube" => WGPUTextureViewDimension.Cube,
 		"cube-array" => WGPUTextureViewDimension.CubeArray,
 		"3d" => WGPUTextureViewDimension.ThreeD,
-		_ => stopOnMember("GPUTextureViewDescriptor.dimension", name),
 	};
 }

@@ -30,18 +30,20 @@ import { BufferRest, TextureRest } from "../tracker";
 import { GPUBufferUsage, GPUTextureUsage } from "../../types.ms";
 import { hasFlag } from "../../types/flags.ms";
 
-const TRANSFER_SRC: uint32 = 0x1;
-const TRANSFER_DST: uint32 = 0x2;
-const BUFFER_UNIFORM: uint32 = 0x10;
-const BUFFER_STORAGE: uint32 = 0x20;
-const BUFFER_INDEX: uint32 = 0x40;
-const BUFFER_VERTEX: uint32 = 0x80;
-const BUFFER_INDIRECT: uint32 = 0x100;
-const IMAGE_SAMPLED: uint32 = 0x4;
-const IMAGE_STORAGE: uint32 = 0x8;
-const IMAGE_COLOR_ATTACHMENT: uint32 = 0x10;
-const IMAGE_DEPTH_STENCIL_ATTACHMENT: uint32 = 0x20;
-const IMAGE_TRANSIENT_ATTACHMENT: uint32 = 0x40;
+@include("vulkan/vulkan_core.h");
+extern const TRANSFER_SRC: uint32 from "VK_BUFFER_USAGE_TRANSFER_SRC_BIT";
+extern const TRANSFER_DST: uint32 from "VK_BUFFER_USAGE_TRANSFER_DST_BIT";
+extern const BUFFER_UNIFORM: uint32 from "VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT";
+extern const BUFFER_STORAGE: uint32 from "VK_BUFFER_USAGE_STORAGE_BUFFER_BIT";
+extern const BUFFER_INDEX: uint32 from "VK_BUFFER_USAGE_INDEX_BUFFER_BIT";
+extern const BUFFER_VERTEX: uint32 from "VK_BUFFER_USAGE_VERTEX_BUFFER_BIT";
+extern const BUFFER_INDIRECT: uint32 from "VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT";
+extern const IMAGE_SAMPLED: uint32 from "VK_IMAGE_USAGE_SAMPLED_BIT";
+extern const IMAGE_STORAGE: uint32 from "VK_IMAGE_USAGE_STORAGE_BIT";
+extern const IMAGE_COLOR_ATTACHMENT: uint32 from "VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT";
+extern const IMAGE_DEPTH_STENCIL_ATTACHMENT: uint32
+	from "VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT";
+extern const IMAGE_TRANSIENT_ATTACHMENT: uint32 from "VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT";
 
 export function bufferUsageFlags(usage: int32): uint32 {
 	let flags: uint32 = TRANSFER_DST;

@@ -7,6 +7,7 @@ import {
 	GPUTextureUsage,
 	GPUTextureView,
 	GPUTextureViewDescriptor,
+	GPUTextureViewDimension,
 	checkedTexelWritePitch,
 	labelOf,
 	labelText,
@@ -70,11 +71,7 @@ export let textures: Vec<TextureSlot> = [{}];
 export let views: Vec<ViewSlot> = [{}];
 
 export function createTexture(texture: TextureRecord, descriptor: GPUTextureDescriptor): void {
-	const info = formatInfo(descriptor.format, "GPUTextureDescriptor.format");
-	const dimension: string | null = descriptor.dimension;
-	if (dimension != null && dimension != "2d" && dimension != "3d") {
-		stopOnMember("GPUTextureDescriptor.dimension", dimension);
-	}
+	const info = formatInfo(descriptor.format);
 	const sampleCount = texture.sampleCount;
 	if (sampleCount != 1 && mtlSupportsSampleCount(device, sampleCount) == 0) {
 		stopOnMember("GPUTextureDescriptor.sampleCount", `${sampleCount}`);
@@ -136,7 +133,7 @@ export function writeTexture<T>(
 ): void {
 	const index = textureRecords.slotIndex(destination.texture.id);
 	const bytes = (data.length as int64) * (sizeof T as int64);
-	const info = formatInfo(textureRecords.slots[index].format, "texture format");
+	const info = formatInfo(textureRecords.slots[index].format);
 	const bytesPerRow = textureCopyPitch(
 		textureRecords.slots[index],
 		info,
@@ -248,14 +245,13 @@ function textureCopyPitch(
 	);
 }
 
-function viewTypeOf(dimension: string, sampleCount: int32): MTLTextureType {
+function viewTypeOf(dimension: GPUTextureViewDimension, sampleCount: int32): MTLTextureType {
 	return match (dimension) {
 		"2d" => sampleCount > 1 ? MTLTextureType.TwoDMultisample : MTLTextureType.TwoD,
 		"2d-array" => MTLTextureType.TwoDArray,
 		"cube" => MTLTextureType.Cube,
 		"cube-array" => MTLTextureType.CubeArray,
 		"3d" => MTLTextureType.ThreeD,
-		_ => stopOnMember("GPUTextureViewDescriptor.dimension", dimension),
 	};
 }
 
@@ -304,7 +300,7 @@ function newView(
 	const format = textureRecords.record(view.texture).format;
 	const native = mtlNewTextureView(
 		base,
-		formatInfo(format, "texture format").pixel as int32,
+		formatInfo(format).pixel as int32,
 		viewType as int32,
 		view.baseMip,
 		view.mipCount,

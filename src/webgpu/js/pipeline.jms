@@ -1,4 +1,13 @@
 import {
+	DEFAULT_BLEND_OPERATION,
+	DEFAULT_COMPARE,
+	DEFAULT_CULL_MODE,
+	DEFAULT_DESTINATION_FACTOR,
+	DEFAULT_FRONT_FACE,
+	DEFAULT_SOURCE_FACTOR,
+	DEFAULT_STENCIL_OPERATION,
+	DEFAULT_STEP_MODE,
+	DEFAULT_TOPOLOGY,
 	GPUBlendComponent,
 	GPUComputePipelineDescriptor,
 	GPUDepthStencilState,
@@ -11,8 +20,7 @@ import {
 	GPU_MAX_VERTEX_ATTRIBUTES,
 	GPU_MAX_VERTEX_BUFFERS,
 	refuse,
-	topologyNative,
-	vertexFormatNative,
+	textureFormatFacts,
 } from "../types.ms";
 import {
 	cachedFeatures,
@@ -24,20 +32,6 @@ import {
 import { entryPoint } from "../validate/shader.ms";
 import { float32BlendRefusal } from "../validate/webgpuRules.ms";
 import { put, shaderRecords, slotIndex, vacate } from "../pool.ms";
-import {
-	TOPOLOGIES,
-	VERTEX_FORMATS,
-	blendFactor,
-	blendOperation,
-	compareFunction,
-	cullMode,
-	destinationFactor,
-	formatInfo,
-	frontFace,
-	indexFormat,
-	stencilOperation,
-	stepMode,
-} from "./conv";
 import { device } from "./device";
 import {
 	Js,
@@ -78,51 +72,35 @@ function pipelineLayout(this shader: ShaderSlot, label: string | null): Js {
 
 function toJs(this face: GPUStencilFaceState, member: string): Js {
 	const native = jsNew();
-	setText(
-		native,
-		"compare",
-		compareFunction(face.compare, `${member}.compare`),
-	);
-	setText(native, "failOp", stencilOperation(face.failOp ?? "", `${member}.failOp`));
-	setText(
-		native,
-		"depthFailOp",
-		stencilOperation(face.depthFailOp ?? "", `${member}.depthFailOp`),
-	);
-	setText(native, "passOp", stencilOperation(face.passOp ?? "", `${member}.passOp`));
+	setText(native, "compare", face.compare ?? DEFAULT_COMPARE);
+	setText(native, "failOp", face.failOp ?? DEFAULT_STENCIL_OPERATION);
+	setText(native, "depthFailOp", face.depthFailOp ?? DEFAULT_STENCIL_OPERATION);
+	setText(native, "passOp", face.passOp ?? DEFAULT_STENCIL_OPERATION);
 	return native;
 }
 
 function toJs(this state: GPUPrimitiveState): Js {
 	const native = jsNew();
-	setText(
-		native,
-		"topology",
-		topologyNative(TOPOLOGIES, state.topology, "primitive.topology", "js"),
-	);
+	setText(native, "topology", state.topology ?? DEFAULT_TOPOLOGY);
 	const strip = state.stripIndexFormat;
 	if (strip != null) {
-		setText(native, "stripIndexFormat", indexFormat(strip));
+		setText(native, "stripIndexFormat", strip);
 	}
-	setText(native, "cullMode", cullMode(state.cullMode ?? "none"));
-	setText(native, "frontFace", frontFace(state.frontFace ?? "ccw"));
+	setText(native, "cullMode", state.cullMode ?? DEFAULT_CULL_MODE);
+	setText(native, "frontFace", state.frontFace ?? DEFAULT_FRONT_FACE);
 	setFlag(native, "unclippedDepth", state.unclippedDepth);
 	return native;
 }
 
 function toJs(this state: GPUDepthStencilState, format: GPUTextureFormat): Js {
-	const info = formatInfo(format, "depthStencil.format");
+	const info = textureFormatFacts(format);
 	if (!info.depth) {
 		stopOnMember("depthStencil.format", format);
 	}
 	const native = jsNew();
 	setText(native, "format", format);
 	setFlag(native, "depthWriteEnabled", state.depthWriteEnabled);
-	setText(
-		native,
-		"depthCompare",
-		compareFunction(state.depthCompare, "depthStencil.depthCompare"),
-	);
+	setText(native, "depthCompare", state.depthCompare ?? DEFAULT_COMPARE);
 	setNumber(native, "stencilReadMask", stencil8Mask(state.stencilReadMask));
 	setNumber(native, "stencilWriteMask", stencil8Mask(state.stencilWriteMask));
 	setNumber(native, "depthBias", state.depthBias);
@@ -161,23 +139,14 @@ function vertexBuffers(this descriptor: GPURenderPipelineDescriptor): Js {
 				continue;
 			}
 			const attribute = jsNew();
-			setText(
-				attribute,
-				"format",
-				vertexFormatNative(
-					VERTEX_FORMATS,
-					format,
-					"vertex attribute format",
-					"js",
-				),
-			);
+			setText(attribute, "format", format);
 			setNumber(attribute, "offset", source.offset);
 			setNumber(attribute, "shaderLocation", source.shaderLocation);
 			attributes.push(attribute);
 		}
 		const native = jsNew();
 		setNumber(native, "arrayStride", layout.arrayStride);
-		setText(native, "stepMode", stepMode(layout.stepMode ?? "vertex"));
+		setText(native, "stepMode", layout.stepMode ?? DEFAULT_STEP_MODE);
 		setObject(native, "attributes", attributes);
 		list.push(
 			layout.arrayStride == 0 && attributes.length == 0 ? NONE : native,
@@ -188,21 +157,9 @@ function vertexBuffers(this descriptor: GPURenderPipelineDescriptor): Js {
 
 function toJs(this component: GPUBlendComponent, member: string): Js {
 	const native = jsNew();
-	setText(
-		native,
-		"operation",
-		blendOperation(component.operation ?? "", `${member}.operation`),
-	);
-	setText(
-		native,
-		"srcFactor",
-		blendFactor(component.srcFactor, `${member}.srcFactor`),
-	);
-	setText(
-		native,
-		"dstFactor",
-		destinationFactor(component.dstFactor, `${member}.dstFactor`),
-	);
+	setText(native, "operation", component.operation ?? DEFAULT_BLEND_OPERATION);
+	setText(native, "srcFactor", component.srcFactor ?? DEFAULT_SOURCE_FACTOR);
+	setText(native, "dstFactor", component.dstFactor ?? DEFAULT_DESTINATION_FACTOR);
 	return native;
 }
 
@@ -222,7 +179,7 @@ function colorTargets(this descriptor: GPURenderPipelineDescriptor): Js {
 			continue;
 		}
 		const member = `fragment.targets[${i}].format`;
-		const info = formatInfo(format, member);
+		const info = textureFormatFacts(format);
 		if (info.depth) {
 			stopOnMember(member, format);
 		}

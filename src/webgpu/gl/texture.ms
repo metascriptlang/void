@@ -56,10 +56,6 @@ function checkTextureDescriptor(
 	descriptor: GPUTextureDescriptor,
 	info: FormatInfo,
 ): void {
-	const dimension: string | null = descriptor.dimension;
-	if (dimension != null && dimension != "2d" && dimension != "3d") {
-		stopOnMember("GPUTextureDescriptor.dimension", dimension);
-	}
 	if (texture.sampleCount != 1 && texture.sampleCount != 4) {
 		stopOnMember("GPUTextureDescriptor.sampleCount", `${texture.sampleCount}`);
 	}

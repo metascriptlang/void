@@ -16,14 +16,14 @@ export function adoptSwapchain(ref r: VulkanResources, color: uint32, depth: uin
 	const colorRecord = textureRecords.record(color);
 	put(r.textures, color, {
 		native: 0,
-		info: formatInfo(colorRecord.format, r.depthStencil, "NativeEnvironment.colorFormat"),
+		info: formatInfo(colorRecord.format, r.depthStencil),
 		rest: swapchainRest(),
 		memory: NO_ALLOCATION,
 	});
 	put(r.views, colorRecord.swapchainView, NO_VIEW);
 	if (depth == 0) { return; }
 	const depthRecord = textureRecords.record(depth);
-	const info = formatInfo(depthRecord.format, r.depthStencil, "NativeEnvironment.depthFormat");
+	const info = formatInfo(depthRecord.format, r.depthStencil);
 	put(r.textures, depth, {
 		native: 0,
 		info: info,

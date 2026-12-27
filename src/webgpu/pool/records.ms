@@ -11,8 +11,9 @@ import {
 	GPUSamplerBindingType,
 	GPUTextureFormat,
 	GPUTextureSampleType,
+	GPUTextureViewDimension,
 } from "../types/names.ms";
-import { BindingKind } from "../types/nativeTables.ms";
+import { BindingKind } from "../types/bindingKind.ms";
 
 export struct BufferRecord {
 	id: uint32;
@@ -47,7 +48,7 @@ export struct TextureRecord {
 export struct ViewRecord {
 	id: uint32;
 	texture: uint32;
-	dimension: string;
+	dimension: GPUTextureViewDimension;
 	baseMip: int32;
 	mipCount: int32;
 	baseLayer: int32;

@@ -16,7 +16,6 @@ import {
 import { cachedCanvas } from "../validate.ms";
 import { resetBound } from "./bound";
 import { checkMirroredConstants } from "./constantsCheck";
-import { formatInfo } from "./conv";
 import { device, holdDevice, releaseDevice } from "./device";
 import { FRAMES_IN_FLIGHT, commitFrame, dropCommands } from "./frame";
 import { MAX_STAGE_UNIFORM_BUFFERS } from "./shader";
@@ -81,10 +80,7 @@ export function setup(environment: NativeEnvironment): GPUDevice {
 	return { id: 1, queue: { id: 1 } };
 }
 
-export function formatRenderable(format: GPUTextureFormat): boolean {
-	formatInfo(format, "formatRenderable format");
-	return true;
-}
+export function formatRenderable(_format: GPUTextureFormat): boolean { return true; }
 
 export function shutdown(): void {
 	deviceName = "";

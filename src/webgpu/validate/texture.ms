@@ -94,14 +94,14 @@ export function compressedTextureRefusal(
 	descriptor: GPUTextureDescriptor,
 	features: GPUSupportedFeatures,
 ): string {
-	const format: string = descriptor.format;
+	const format = descriptor.format;
 	const feature = compressionFeature(format);
 	if (feature == null) { return ""; }
 	if (!features.has(feature)) {
 		return `texture format ${format} needs the feature ${feature}, which this device does ` +
 			"not have";
 	}
-	const block = textureFormatFacts(format, "GPUTextureDescriptor.format", "device").blockSide;
+	const block = textureFormatFacts(format).blockSide;
 	const width = descriptor.size.width;
 	const height = descriptor.size.height;
 	if (width % block != 0 || height % block != 0) {

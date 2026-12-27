@@ -1,4 +1,5 @@
 import { GPUTextureViewDescriptor } from "../types/descriptors.ms";
+import { GPUTextureViewDimension } from "../types/names.ms";
 import { refuse } from "../types/stop.ms";
 
 export function viewMipsRefusal(
@@ -82,10 +83,10 @@ export function checkedCubeView(
 
 // A view without a dimension takes its texture's; a 3d view needs a 3d texture and no other does.
 export function resolvedViewDimension(
-	dimension: string | null,
+	dimension: GPUTextureViewDimension | null,
 	volume: boolean,
 	layers: int32,
-): string {
+): GPUTextureViewDimension {
 	if (dimension != null) { return dimension; }
 	return volume ? "3d" : (layers > 1 ? "2d-array" : "2d");
 }
@@ -99,18 +100,18 @@ export function viewDimensionRefusal(name: string, volume: boolean, texture: uin
 }
 
 export function checkedViewDimension(
-	dimension: string | null,
+	dimension: GPUTextureViewDimension | null,
 	volume: boolean,
 	layers: int32,
 	texture: uint32,
-): string {
+): GPUTextureViewDimension {
 	const name = resolvedViewDimension(dimension, volume, layers);
 	refuse(viewDimensionRefusal(name, volume, texture));
 	return name;
 }
 
 export struct ViewRange {
-	dimension: string;
+	dimension: GPUTextureViewDimension;
 	baseMip: int32;
 	mipCount: int32;
 	baseLayer: int32;

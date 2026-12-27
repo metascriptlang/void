@@ -1,6 +1,4 @@
 import { NativeSwapchain } from "../types/nativeHandles.ms";
-import { cachedCanvas } from "../validate.ms";
-import { formatInfo } from "./conv";
 import { stop } from "./stop";
 
 let swapchainColor: uint32 = 0;
@@ -9,11 +7,6 @@ let swapchainDepth: uint32 = 0;
 export function adoptSwapchain(color: uint32, depth: uint32): void {
 	swapchainColor = color;
 	swapchainDepth = depth;
-	formatInfo(cachedCanvas().format, "NativeEnvironment.colorFormat");
-	const depthFormat = cachedCanvas().depthFormat;
-	if (depth != 0 && depthFormat != null) {
-		formatInfo(depthFormat, "NativeEnvironment.depthFormat");
-	}
 }
 
 export function acquireSwapchain(swapchain: NativeSwapchain): void {

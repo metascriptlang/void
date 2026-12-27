@@ -4,12 +4,12 @@ import {
 	GPUTexelCopyBufferInfo,
 	GPUTexelCopyTextureInfo,
 	checkedTexelBufferLayout,
+	textureFormatFacts,
 } from "../types.ms";
 import { checkedDepthCopy } from "../validate/copy.ms";
 import { bufferRecords, record, slotIndex, textureRecords } from "../pool.ms";
 import { buffers } from "./buffer";
 import { copyBytes, zeroBytes } from "./bytes.ms";
-import { formatInfo } from "./conv";
 
 function texelCopyBytes(
 	member: string,
@@ -17,7 +17,7 @@ function texelCopyBytes(
 	copy: GPUTexelCopyTextureInfo,
 	size: GPUExtent3D,
 ): int32 {
-	const format = formatInfo(textureRecords.record(copy.texture.id).format, "texture format");
+	const format = textureFormatFacts(textureRecords.record(copy.texture.id).format);
 	if (format.depth) { checkedDepthCopy(member, writes, copy, format.stencil, size); }
 	return format.blockBytes;
 }

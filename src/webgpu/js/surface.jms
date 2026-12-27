@@ -1,8 +1,7 @@
-import { GPUTextureUsage } from "../types.ms";
+import { GPUTextureUsage, textureFormatFacts } from "../types.ms";
 import { NativeSwapchain } from "../types/nativeHandles.ms";
 import { cachedCanvas } from "../validate.ms";
 import { put, slotIndex, textureRecords, viewRecords } from "../pool.ms";
-import { formatInfo } from "./conv";
 import { device, deviceLive } from "./device";
 import { Js, NONE, extent3, isNone, jsNew, setNumber, setObject, setText } from "./native";
 import { stop } from "./stop";
@@ -128,15 +127,15 @@ export function surfaceUse(surface: Surface): void {
 export function adoptSwapchain(color: uint32, depth: uint32): void {
 	swapchainColor = color;
 	swapchainDepth = depth;
-	adoptSwapchainTexture(color, "NativeEnvironment.colorFormat");
+	adoptSwapchainTexture(color);
 	if (depth != 0) {
-		adoptSwapchainTexture(depth, "NativeEnvironment.depthFormat");
+		adoptSwapchainTexture(depth);
 	}
 }
 
-function adoptSwapchainTexture(id: uint32, member: string): void {
+function adoptSwapchainTexture(id: uint32): void {
 	const record = textureRecords.slots[textureRecords.slotIndex(id)];
-	put(textures, id, { info: formatInfo(record.format, member), native: NONE });
+	put(textures, id, { info: textureFormatFacts(record.format), native: NONE });
 	put(views, record.swapchainView, {
 		native: NONE,
 		binding: NONE,

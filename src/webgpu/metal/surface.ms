@@ -1,5 +1,4 @@
 import { put, record, slotIndex, textureRecords, viewRecords } from "../pool.ms";
-import { formatInfo } from "./conv";
 import { stop } from "./stop";
 import { NO_TEXTURE, textures, views } from "./texture";
 import { mtlKeepUntilFrameDone, mtlTextureFrom } from "./metal.h";
@@ -19,12 +18,11 @@ let swapchainDepth: uint32 = 0;
 export function adoptSwapchain(color: uint32, depth: uint32): void {
 	swapchainColor = color;
 	swapchainDepth = depth;
-	adoptSwapchainTexture(color, "NativeEnvironment.colorFormat");
-	if (depth != 0) { adoptSwapchainTexture(depth, "NativeEnvironment.depthFormat"); }
+	adoptSwapchainTexture(color);
+	if (depth != 0) { adoptSwapchainTexture(depth); }
 }
 
-function adoptSwapchainTexture(id: uint32, member: string): void {
-	formatInfo(textureRecords.record(id).format, member);
+function adoptSwapchainTexture(id: uint32): void {
 	put(textures, id, textures[0]);
 	put(views, textureRecords.record(id).swapchainView, views[0]);
 }

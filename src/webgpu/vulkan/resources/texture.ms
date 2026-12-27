@@ -148,7 +148,7 @@ export function createTexture(
 	if (dimension != null && dimension != "2d" && dimension != "3d") {
 		stop(`GPUTextureDescriptor.dimension '${dimension}' is not supported`);
 	}
-	const info = formatInfo(texture.format, r.depthStencil, "GPUTextureDescriptor.format");
+	const info = formatInfo(texture.format, r.depthStencil);
 	put(r.textures, texture.id, try createImage(r, info, texture));
 	return Result.ok(null);
 }

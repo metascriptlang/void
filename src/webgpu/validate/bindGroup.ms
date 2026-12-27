@@ -11,7 +11,7 @@ import { has } from "../types/deviceInfo.ms";
 import { hasFlag } from "../types/flags.ms";
 import { isDepthFormat } from "../types/formats.ms";
 import { GPUTextureFormat } from "../types/names.ms";
-import { BindingKind } from "../types/nativeTables.ms";
+import { BindingKind } from "../types/bindingKind.ms";
 import { refuse, stop } from "../types/stop.ms";
 import { bufferRecords, samplerRecords, textureRecords, viewRecords } from "../pool.ms";
 import { record, slotIndex } from "../pool/handles.ms";

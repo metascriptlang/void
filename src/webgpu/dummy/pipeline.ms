@@ -1,25 +1,15 @@
 import {
-	GPUBlendComponent,
 	GPUComputePipelineDescriptor,
 	GPURenderPipeline,
 	GPURenderPipelineDescriptor,
-	GPUStencilFaceState,
 	GPU_MAX_COLOR_ATTACHMENTS,
 	GPU_MAX_VERTEX_ATTRIBUTES,
 	GPU_MAX_VERTEX_BUFFERS,
+	textureFormatFacts,
 } from "../types.ms";
 import { checkedComputeModule, checkedRenderModule } from "../validate.ms";
 import { entryPoint } from "../validate/shader.ms";
 import { put, shaderRecords, slotIndex, slotOf, vacate } from "../pool.ms";
-import {
-	blendFactor,
-	blendOperation,
-	compareFunction,
-	formatInfo,
-	primitiveType,
-	stencilOperation,
-	vertexFormat,
-} from "./conv";
 import { shaders } from "./shader";
 import { stop, stopOnMember } from "./stop";
 
@@ -72,15 +62,6 @@ export function createRenderPipeline(id: uint32, descriptor: GPURenderPipelineDe
 	describeVertexLayout(descriptor, slot);
 	describeColorTargets(descriptor);
 	describeDepthStencil(descriptor);
-	primitiveType(descriptor.primitive.topology);
-	const cull: string | null = descriptor.primitive.cullMode;
-	if (cull != null && cull != "none" && cull != "front" && cull != "back") {
-		stopOnMember("primitive.cullMode", cull);
-	}
-	const face: string | null = descriptor.primitive.frontFace;
-	if (face != null && face != "ccw" && face != "cw") {
-		stopOnMember("primitive.frontFace", face);
-	}
 	slot.unclippedDepth = descriptor.primitive.unclippedDepth;
 	slot.wireframe = descriptor.primitive.polygonMode == "line";
 	const sampleCount = descriptor.multisample.count;
@@ -95,15 +76,10 @@ function describeVertexLayout(
 	ref slot: PipelineSlot,
 ): void {
 	for (let b = 0; b < GPU_MAX_VERTEX_BUFFERS; b++) {
-		const stepMode: string | null = descriptor.vertex.buffers[b].stepMode;
-		if (stepMode != null && stepMode != "vertex" && stepMode != "instance") {
-			stopOnMember("vertex.buffers stepMode", stepMode);
-		}
 		let used = false;
 		for (let a = 0; a < GPU_MAX_VERTEX_ATTRIBUTES; a++) {
 			const format = descriptor.vertex.buffers[b].attributes[a].format;
 			if (format == null) { continue; }
-			vertexFormat(format);
 			const location = descriptor.vertex.buffers[b].attributes[a].shaderLocation;
 			if (location < 0 || location >= GPU_MAX_VERTEX_ATTRIBUTES) {
 				stopOnMember("vertex attribute shaderLocation", `${location}`);
@@ -122,38 +98,16 @@ function describeColorTargets(descriptor: GPURenderPipelineDescriptor): void {
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
 		const format = descriptor.fragment.targets[i].format;
 		if (format == null) { continue; }
-		const info = formatInfo(format, `fragment.targets[${i}].format`);
+		const info = textureFormatFacts(format);
 		if (info.depth) { stopOnMember(`fragment.targets[${i}].format`, format); }
-		const color: GPUBlendComponent = descriptor.fragment.targets[i].blend.color;
-		const alpha: GPUBlendComponent = descriptor.fragment.targets[i].blend.alpha;
-		checkBlend(color, "blend.color");
-		checkBlend(alpha, "blend.alpha");
 	}
 }
 
 function describeDepthStencil(descriptor: GPURenderPipelineDescriptor): void {
 	const depthFormat = descriptor.depthStencil.format;
 	if (depthFormat == null) { return; }
-	const info = formatInfo(depthFormat, "depthStencil.format");
+	const info = textureFormatFacts(depthFormat);
 	if (!info.depth) { stopOnMember("depthStencil.format", depthFormat); }
-	compareFunction(descriptor.depthStencil.depthCompare, "depthStencil.depthCompare");
-	const front: GPUStencilFaceState = descriptor.depthStencil.stencilFront;
-	const back: GPUStencilFaceState = descriptor.depthStencil.stencilBack;
-	checkStencilFace(front, "depthStencil.stencilFront");
-	checkStencilFace(back, "depthStencil.stencilBack");
-}
-
-function checkBlend(component: GPUBlendComponent, member: string): void {
-	blendFactor(component.srcFactor, `${member}.srcFactor`);
-	blendFactor(component.dstFactor, `${member}.dstFactor`);
-	blendOperation(component.operation ?? "", `${member}.operation`);
-}
-
-function checkStencilFace(face: GPUStencilFaceState, member: string): void {
-	stencilOperation(face.failOp ?? "", `${member}.failOp`);
-	stencilOperation(face.depthFailOp ?? "", `${member}.depthFailOp`);
-	stencilOperation(face.passOp ?? "", `${member}.passOp`);
-	compareFunction(face.compare, `${member}.compare`);
 }
 
 // Whether a render pipeline was made with primitive.polygonMode "line".

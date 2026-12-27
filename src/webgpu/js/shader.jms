@@ -1,5 +1,7 @@
 import {
 	BindingKind,
+	DEFAULT_SAMPLE_TYPE,
+	DEFAULT_VIEW_DIMENSION,
 	GPUShaderBinding,
 	GPUShaderModule,
 	GPUShaderModuleDescriptor,
@@ -12,13 +14,7 @@ import {
 import { entryPoint } from "../validate/shader.ms";
 import { wgslBindingRefusal } from "../validate/webgpuRules.ms";
 import { put, vacate } from "../pool.ms";
-import {
-	bindingViewDimension,
-	sampleType,
-	samplerType,
-	storageAccess,
-	storageBufferType,
-} from "./conv";
+import { storageAccess, storageBufferType } from "./conv";
 import { device } from "./device";
 import {
 	Js,
@@ -85,8 +81,8 @@ function bindingType(
 ): string {
 	return match (kind) {
 		BindingKind.Uniform => "uniform",
-		BindingKind.Texture => sampleType(binding.sampleType ?? ""),
-		BindingKind.Sampler => samplerType(binding.samplerType ?? "filtering"),
+		BindingKind.Texture => binding.sampleType ?? DEFAULT_SAMPLE_TYPE,
+		BindingKind.Sampler => binding.samplerType ?? "filtering",
 		BindingKind.StorageBuffer => storageBufferType(binding.bufferType ?? ""),
 		BindingKind.StorageTexture => storageAccess(binding.storageAccess ?? ""),
 	};
@@ -162,13 +158,13 @@ export function createShaderModule(
 		if (kindName == null) {
 			continue;
 		}
-		const kind = bindingKind(kindName, "js");
+		const kind = bindingKind(kindName);
 		const native: ShaderBinding = {
 			binding: source.binding,
 			kind: kind,
 			visibility: source.visibility,
 			bindingType: source.bindingType(kind),
-			viewDimension: bindingViewDimension(source.viewDimension ?? ""),
+			viewDimension: source.viewDimension ?? DEFAULT_VIEW_DIMENSION,
 			storageFormat:
 				kind == BindingKind.StorageTexture
 					? storageFormatOf(

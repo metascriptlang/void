@@ -119,7 +119,7 @@ function readBindings(ref shader: ShaderNative, descriptor: GPUShaderModuleDescr
 		const binding: ShaderBinding = {
 			group: descriptor.bindings[i].group,
 			binding: descriptor.bindings[i].binding,
-			kind: bindingKind(kindName, "vulkan"),
+			kind: bindingKind(kindName),
 			stages: shaderStages(descriptor.bindings[i].visibility),
 			writable: bindingWritable(descriptor.bindings[i]),
 			size: descriptor.bindings[i].size,

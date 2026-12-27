@@ -6,14 +6,13 @@ import {
 	STORE_OP_STORE,
 } from "../constants";
 import {
+	blendFactor,
 	blendOp,
+	compareOp,
 	cullMode,
-	destinationFactor,
 	formatInfo,
 	frontFace,
 	inputRate,
-	pipelineCompare,
-	sourceFactor,
 	stencilOp,
 	topology,
 	vertexFormat,
@@ -31,6 +30,15 @@ import { ResourceError } from "../status";
 import { PipelineWords } from "../warmPipelines";
 import { VulkanResources } from "../resources";
 import {
+	DEFAULT_BLEND_OPERATION,
+	DEFAULT_COMPARE,
+	DEFAULT_CULL_MODE,
+	DEFAULT_DESTINATION_FACTOR,
+	DEFAULT_FRONT_FACE,
+	DEFAULT_SOURCE_FACTOR,
+	DEFAULT_STENCIL_OPERATION,
+	DEFAULT_STEP_MODE,
+	DEFAULT_TOPOLOGY,
 	GPURenderPipelineDescriptor,
 	GPUStencilFaceState,
 	GPU_MAX_COLOR_ATTACHMENTS,
@@ -60,14 +68,13 @@ function colorTargetWords(
 	i: int32,
 ): void {
 	const target = descriptor.fragment.targets[i];
-	const member = `fragment.targets[${i}]`;
 	words.push(target.blendEnabled ? 1 : 0);
-	words.push(sourceFactor(target.blend.color.srcFactor, `${member}.blend.color.srcFactor`));
-	words.push(destinationFactor(target.blend.color.dstFactor, `${member}.blend.color.dstFactor`));
-	words.push(blendOp(target.blend.color.operation ?? "add", `${member}.blend.color.operation`));
-	words.push(sourceFactor(target.blend.alpha.srcFactor, `${member}.blend.alpha.srcFactor`));
-	words.push(destinationFactor(target.blend.alpha.dstFactor, `${member}.blend.alpha.dstFactor`));
-	words.push(blendOp(target.blend.alpha.operation ?? "add", `${member}.blend.alpha.operation`));
+	words.push(blendFactor(target.blend.color.srcFactor ?? DEFAULT_SOURCE_FACTOR));
+	words.push(blendFactor(target.blend.color.dstFactor ?? DEFAULT_DESTINATION_FACTOR));
+	words.push(blendOp(target.blend.color.operation ?? DEFAULT_BLEND_OPERATION));
+	words.push(blendFactor(target.blend.alpha.srcFactor ?? DEFAULT_SOURCE_FACTOR));
+	words.push(blendFactor(target.blend.alpha.dstFactor ?? DEFAULT_DESTINATION_FACTOR));
+	words.push(blendOp(target.blend.alpha.operation ?? DEFAULT_BLEND_OPERATION));
 	words.push(colorWriteBits(target.writeMask) as uint32);
 }
 
@@ -82,11 +89,11 @@ function unusedTargetWords(ref words: Vec<uint32>): void {
 	words.push(0);
 }
 
-function stencilFaceWords(ref words: Vec<uint32>, face: GPUStencilFaceState, member: string): void {
-	words.push(stencilOp(face.failOp ?? "keep", `${member}.failOp`));
-	words.push(stencilOp(face.passOp ?? "keep", `${member}.passOp`));
-	words.push(stencilOp(face.depthFailOp ?? "keep", `${member}.depthFailOp`));
-	words.push(pipelineCompare(face.compare, `${member}.compare`));
+function stencilFaceWords(ref words: Vec<uint32>, face: GPUStencilFaceState): void {
+	words.push(stencilOp(face.failOp ?? DEFAULT_STENCIL_OPERATION));
+	words.push(stencilOp(face.passOp ?? DEFAULT_STENCIL_OPERATION));
+	words.push(stencilOp(face.depthFailOp ?? DEFAULT_STENCIL_OPERATION));
+	words.push(compareOp(face.compare ?? DEFAULT_COMPARE) as uint32);
 }
 
 function stateWords(
@@ -97,17 +104,17 @@ function stateWords(
 	const strip = isStripTopology(descriptor.primitive.topology);
 	const ds = descriptor.depthStencil;
 	let words: Vec<uint32> = [];
-	words.push(topology(descriptor.primitive.topology));
+	words.push(topology(descriptor.primitive.topology ?? DEFAULT_TOPOLOGY));
 	words.push(strip ? 1 : 0);
-	words.push(cullMode(descriptor.primitive.cullMode));
-	words.push(frontFace(descriptor.primitive.frontFace));
+	words.push(cullMode(descriptor.primitive.cullMode ?? DEFAULT_CULL_MODE));
+	words.push(frontFace(descriptor.primitive.frontFace ?? DEFAULT_FRONT_FACE));
 	words.push(descriptor.multisample.count as uint32);
 	words.push(depth ? 1 : 0);
 	words.push(depth && ds.depthWriteEnabled ? 1 : 0);
-	words.push(pipelineCompare(ds.depthCompare, "depthStencil.depthCompare"));
+	words.push(compareOp(ds.depthCompare ?? DEFAULT_COMPARE) as uint32);
 	words.push(stencil ? 1 : 0);
-	stencilFaceWords(words, ds.stencilFront, "depthStencil.stencilFront");
-	stencilFaceWords(words, ds.stencilBack, "depthStencil.stencilBack");
+	stencilFaceWords(words, ds.stencilFront);
+	stencilFaceWords(words, ds.stencilBack);
 	words.push(stencilMask(ds.stencilReadMask));
 	words.push(stencilMask(ds.stencilWriteMask));
 	words.push(ds.depthBias as uint32);
@@ -134,17 +141,14 @@ function vertexWords(
 			if (attribute.format == null) { continue; }
 			attributes.push(attribute.shaderLocation as uint32);
 			attributes.push(b as uint32);
-			attributes.push(vertexFormat(
-				attribute.format,
-				`vertex.buffers[${b}].attributes[${a}].format`,
-			));
+			attributes.push(vertexFormat(attribute.format));
 			attributes.push(attribute.offset as uint32);
 			used = true;
 		}
 		if (!used) { continue; }
 		buffers.push(b as uint32);
 		buffers.push(layout.arrayStride as uint32);
-		buffers.push(inputRate(layout.stepMode, `vertex.buffers[${b}].stepMode`));
+		buffers.push(inputRate(layout.stepMode ?? DEFAULT_STEP_MODE));
 	}
 	bufferCount = (buffers.length / VERTEX_BUFFER_WORDS) as uint32;
 	attributeCount = (attributes.length / VERTEX_ATTRIBUTE_WORDS) as uint32;
@@ -176,14 +180,14 @@ function compatiblePass(
 			unusedTargetWords(targets);
 			continue;
 		}
-		const info = formatInfo(format, r.depthStencil, `fragment.targets[${i}].format`);
+		const info = formatInfo(format, r.depthStencil);
 		if (info.depth) { stop(`fragment.targets[${i}].format is a depth format`); }
 		colorKeyWords(key, info.native, samples, LOAD_OP_LOAD, STORE_OP_STORE, 0);
 		colorTargetWords(targets, descriptor, i);
 	}
 	const depthFormat = descriptor.depthStencil.format;
 	if (depthFormat != null) {
-		const info = formatInfo(depthFormat, r.depthStencil, "depthStencil.format");
+		const info = formatInfo(depthFormat, r.depthStencil);
 		if (!info.depth) { stop("depthStencil.format is not a depth format"); }
 		depth = true;
 		stencil = (info.aspect & ASPECT_STENCIL) != 0;

@@ -1,23 +1,44 @@
-import { addressModeNative, compareNative } from "../../types.ms";
-import { stopOnMember } from "../../types/stop.ms";
+import { GPUAddressMode, GPUCompareFunction, GPUFilterMode } from "../../types.ms";
 
-export function filter(mode: string, member: string): int32 {
+@include("vulkan/vulkan_core.h");
+extern const VK_FILTER_NEAREST: int32;
+extern const VK_FILTER_LINEAR: int32;
+extern const VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE: int32;
+extern const VK_SAMPLER_ADDRESS_MODE_REPEAT: int32;
+extern const VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT: int32;
+extern const VK_COMPARE_OP_NEVER: int32;
+extern const VK_COMPARE_OP_LESS: int32;
+extern const VK_COMPARE_OP_EQUAL: int32;
+extern const VK_COMPARE_OP_LESS_OR_EQUAL: int32;
+extern const VK_COMPARE_OP_GREATER: int32;
+extern const VK_COMPARE_OP_NOT_EQUAL: int32;
+extern const VK_COMPARE_OP_GREATER_OR_EQUAL: int32;
+extern const VK_COMPARE_OP_ALWAYS: int32;
+
+export function filter(mode: GPUFilterMode): int32 {
 	return match (mode) {
-		"" | "nearest" => 0,
-		"linear" => 1,
-		_ => stopOnMember("vulkan", member, mode),
+		"nearest" => VK_FILTER_NEAREST,
+		"linear" => VK_FILTER_LINEAR,
 	};
 }
 
-const ADDRESS_MODES: int32[] = [2, 0, 1];
-
-export function addressMode(mode: string, member: string): int32 {
-	return addressModeNative(ADDRESS_MODES, mode, member, "vulkan");
+export function addressMode(mode: GPUAddressMode): int32 {
+	return match (mode) {
+		"clamp-to-edge" => VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+		"repeat" => VK_SAMPLER_ADDRESS_MODE_REPEAT,
+		"mirror-repeat" => VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT,
+	};
 }
 
-export const COMPARE_OPS: int32[] = [0, 1, 2, 3, 4, 5, 6, 7];
-
-export function compareOp(compare: string | null, member: string): int32 {
-	if (compare == null) { return -1; }
-	return compareNative(COMPARE_OPS, compare, member, "vulkan");
+export function compareOp(compare: GPUCompareFunction): int32 {
+	return match (compare) {
+		"never" => VK_COMPARE_OP_NEVER,
+		"less" => VK_COMPARE_OP_LESS,
+		"equal" => VK_COMPARE_OP_EQUAL,
+		"less-equal" => VK_COMPARE_OP_LESS_OR_EQUAL,
+		"greater" => VK_COMPARE_OP_GREATER,
+		"not-equal" => VK_COMPARE_OP_NOT_EQUAL,
+		"greater-equal" => VK_COMPARE_OP_GREATER_OR_EQUAL,
+		"always" => VK_COMPARE_OP_ALWAYS,
+	};
 }

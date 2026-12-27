@@ -2,7 +2,7 @@ import { dx12TextureSrv, dx12TextureUav } from "../d3d12.h";
 import { has } from "../conv.ms";
 import { FrameRing, NativeError, checked, stop } from "../frame.ms";
 import { Resources } from "../resources.ms";
-import { GPUTextureUsage } from "../../types.ms";
+import { GPUTextureUsage, GPUTextureViewDimension } from "../../types.ms";
 import { ViewRecord, put, slotOf, textureRecords, vacate } from "../../pool.ms";
 import { handleAt } from "./heap.ms";
 import { Descriptors, NO_DESCRIPTOR, ViewNative, allocateView, retireView } from "./state.ms";
@@ -13,19 +13,14 @@ const VIEW_CUBE: int32 = 2;
 const VIEW_CUBE_ARRAY: int32 = 3;
 const VIEW_3D: int32 = 4;
 
-function viewDimensionOf(name: string): int32 {
+function viewDimensionOf(name: GPUTextureViewDimension): int32 {
 	return match (name) {
 		"2d" => VIEW_2D,
 		"2d-array" => VIEW_2D_ARRAY,
 		"cube" => VIEW_CUBE,
 		"cube-array" => VIEW_CUBE_ARRAY,
 		"3d" => VIEW_3D,
-		_ => stopOnView(name),
 	};
-}
-
-@noinline function stopOnView(name: string): int32 {
-	stop(`GPUTextureViewDescriptor.dimension '${name}' is not supported`);
 }
 
 export function createView(

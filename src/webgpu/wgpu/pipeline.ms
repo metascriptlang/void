@@ -1,4 +1,13 @@
 import {
+	DEFAULT_BLEND_OPERATION,
+	DEFAULT_COMPARE,
+	DEFAULT_CULL_MODE,
+	DEFAULT_DESTINATION_FACTOR,
+	DEFAULT_FRONT_FACE,
+	DEFAULT_SOURCE_FACTOR,
+	DEFAULT_STENCIL_OPERATION,
+	DEFAULT_STEP_MODE,
+	DEFAULT_TOPOLOGY,
 	GPUBlendComponent,
 	GPUComputePipelineDescriptor,
 	GPUDepthStencilState,
@@ -54,7 +63,6 @@ import {
 	blendOperation,
 	compareFunction,
 	cullMode,
-	destinationFactor,
 	formatInfo,
 	frontFace,
 	indexFormat,
@@ -94,7 +102,7 @@ struct PipelineParts {
 function partsOf(descriptor: GPURenderPipelineDescriptor): PipelineParts {
 	const state = new Array<int32>(PL_SIZE);
 	let depthBias: float64[2] = [0, 0];
-	const topology = primitiveTopology(descriptor.primitive.topology);
+	const topology = primitiveTopology(descriptor.primitive.topology ?? DEFAULT_TOPOLOGY);
 	const stripIndexFormat = stripIndexFormatOf(descriptor.primitive);
 	state[PL_BUFFER_COUNT] = describeVertexBuffers(descriptor, state);
 	const depthFormat = descriptor.depthStencil.format;
@@ -106,8 +114,8 @@ function partsOf(descriptor: GPURenderPipelineDescriptor): PipelineParts {
 	state[PL_TARGET_COUNT] = describeColorTargets(descriptor, state);
 	state[PL_TOPOLOGY] = topology as int32;
 	state[PL_STRIP_INDEX_FORMAT] = stripIndexFormat;
-	state[PL_CULL_MODE] = cullMode(descriptor.primitive.cullMode ?? "none") as int32;
-	state[PL_FRONT_FACE] = frontFace(descriptor.primitive.frontFace ?? "ccw") as int32;
+	state[PL_CULL_MODE] = cullMode(descriptor.primitive.cullMode ?? DEFAULT_CULL_MODE) as int32;
+	state[PL_FRONT_FACE] = frontFace(descriptor.primitive.frontFace ?? DEFAULT_FRONT_FACE) as int32;
 	state[PL_UNCLIPPED_DEPTH] = descriptor.primitive.unclippedDepth ? 1 : 0;
 	state[PL_SAMPLE_COUNT] = descriptor.multisample.count;
 	return { state: state, depthBias: depthBias };
@@ -207,13 +215,12 @@ function packDepthStencil(
 	depthStencil: GPUDepthStencilState,
 	format: GPUTextureFormat,
 ): void {
-	const info = formatInfo(format, "depthStencil.format");
+	const info = formatInfo(format);
 	if (!info.depth) { stopOnMember("depthStencil.format", format); }
 	state[PL_DEPTH_FORMAT] = info.native as int32;
 	state[PL_DEPTH_WRITE] = depthStencil.depthWriteEnabled ? 1 : 0;
 	state[PL_DEPTH_COMPARE] = compareFunction(
-		depthStencil.depthCompare,
-		"depthStencil.depthCompare",
+		depthStencil.depthCompare ?? DEFAULT_COMPARE,
 	) as int32;
 	state[PL_STENCIL_READ_MASK] = stencil8Mask(depthStencil.stencilReadMask);
 	state[PL_STENCIL_WRITE_MASK] = stencil8Mask(depthStencil.stencilWriteMask);
@@ -233,10 +240,10 @@ function packStencilFace(
 	face: GPUStencilFaceState,
 	member: string,
 ): void {
-	state[at] = compareFunction(face.compare, `${member}.compare`) as int32;
-	state[at + 1] = stencilOperation(face.failOp ?? "", `${member}.failOp`) as int32;
-	state[at + 2] = stencilOperation(face.depthFailOp ?? "", `${member}.depthFailOp`) as int32;
-	state[at + 3] = stencilOperation(face.passOp ?? "", `${member}.passOp`) as int32;
+	state[at] = compareFunction(face.compare ?? DEFAULT_COMPARE) as int32;
+	state[at + 1] = stencilOperation(face.failOp ?? DEFAULT_STENCIL_OPERATION) as int32;
+	state[at + 2] = stencilOperation(face.depthFailOp ?? DEFAULT_STENCIL_OPERATION) as int32;
+	state[at + 3] = stencilOperation(face.passOp ?? DEFAULT_STENCIL_OPERATION) as int32;
 }
 
 function stripIndexFormatOf(state: GPUPrimitiveState): int32 {
@@ -256,7 +263,9 @@ function describeVertexBuffers(descriptor: GPURenderPipelineDescriptor, state: i
 		if (!used) { continue; }
 		const at = PL_BUFFERS + b * PL_BUFFER_STRIDE;
 		state[at] = stride;
-		state[at + 1] = stepMode(descriptor.vertex.buffers[b].stepMode ?? "vertex") as int32;
+		state[at + 1] = stepMode(
+			descriptor.vertex.buffers[b].stepMode ?? DEFAULT_STEP_MODE,
+		) as int32;
 		let attributes = 0;
 		for (let a = 0; a < GPU_MAX_VERTEX_ATTRIBUTES; a++) {
 			const format = descriptor.vertex.buffers[b].attributes[a].format;
@@ -279,7 +288,7 @@ function describeColorTargets(descriptor: GPURenderPipelineDescriptor, state: in
 		const format = descriptor.fragment.targets[i].format;
 		if (format == null) { continue; }
 		const member = `fragment.targets[${i}].format`;
-		const info = formatInfo(format, member);
+		const info = formatInfo(format);
 		if (info.depth) { stopOnMember(member, format); }
 		refuse(float32BlendRefusal(descriptor.fragment.targets[i], i, cachedFeatures()));
 		const color: GPUBlendComponent = descriptor.fragment.targets[i].blend.color;
@@ -288,12 +297,12 @@ function describeColorTargets(descriptor: GPURenderPipelineDescriptor, state: in
 		const at = PL_TARGETS + i * PL_TARGET_STRIDE;
 		state[at] = info.native as int32;
 		state[at + 1] = descriptor.fragment.targets[i].blendEnabled ? 1 : 0;
-		state[at + 2] = blendOperation(color.operation ?? "", "blend.color.operation") as int32;
-		state[at + 3] = blendFactor(color.srcFactor, "blend.color.srcFactor") as int32;
-		state[at + 4] = destinationFactor(color.dstFactor, "blend.color.dstFactor") as int32;
-		state[at + 5] = blendOperation(alpha.operation ?? "", "blend.alpha.operation") as int32;
-		state[at + 6] = blendFactor(alpha.srcFactor, "blend.alpha.srcFactor") as int32;
-		state[at + 7] = destinationFactor(alpha.dstFactor, "blend.alpha.dstFactor") as int32;
+		state[at + 2] = blendOperation(color.operation ?? DEFAULT_BLEND_OPERATION) as int32;
+		state[at + 3] = blendFactor(color.srcFactor ?? DEFAULT_SOURCE_FACTOR) as int32;
+		state[at + 4] = blendFactor(color.dstFactor ?? DEFAULT_DESTINATION_FACTOR) as int32;
+		state[at + 5] = blendOperation(alpha.operation ?? DEFAULT_BLEND_OPERATION) as int32;
+		state[at + 6] = blendFactor(alpha.srcFactor ?? DEFAULT_SOURCE_FACTOR) as int32;
+		state[at + 7] = blendFactor(alpha.dstFactor ?? DEFAULT_DESTINATION_FACTOR) as int32;
 		state[at + 9] = colorWriteBits(writeMask);
 		count = i + 1;
 	}
