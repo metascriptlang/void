@@ -119,6 +119,12 @@ is ported from the emscripten backend (`:7466-8350`, the WebGPU device and surfa
 into `src/platform/web/`: it delivers `VoidAppEvent`s itself, makes the WebGPU device and surface
 or the WebGL2 context, and gives the door its swapchain views (WebGL2 draws framebuffer 0).
 
+The screen pass discards its samples once resolved, on every backend that resolves them itself, because each
+screen pass starts from a clear; Metal and Vulkan then write back 1x where they wrote 5x. In a browser `destroy`
+destroys the object after the submit that may name it (`src/webgpu/wgpu/queue.ms`): releasing the last
+reference frees nothing until the page collects its garbage, so a page resized five times held six sets of screen
+attachments (`tests/integration/pageMemory.ms`, 2026-12-27).
+
 ## The door on this layer
 
 The render layers above keep the door's contract (`src/gpu/door.h`, `door.ms`): typed pipeline and
