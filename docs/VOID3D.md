@@ -6766,8 +6766,8 @@ nodes as Bevy spawns entities, and runs at Bevy's window: 1920x1080, scale 1, no
 The picture is not the same one. A void3d scene is drawn with one sample, whatever `BENCH_*_SAMPLES` says: that is the
 swapchain's count, and the swapchain takes a full-screen copy (`forwardRenderer/state.ms` `FORWARD_LAYOUT`). Bevy's
 defaults are 4 samples, the TonyMcMapface tone map with dither and nine shadow comparisons a lookup against one here, so
-a row below that beats Bevy says that void's frame is shorter and not that it does the same work sooner. No run has
-sized the three (2026-12-24); `transform_hierarchy` draws nothing and is not touched by it.
+a row below that beats Bevy says that void's frame is shorter and not that it does the same work sooner. "Beside Bevy
+on Metal" below takes the three from Bevy's camera; `transform_hierarchy` draws nothing and is not touched by them.
 One value differs: Bevy draws the cube's half size from a seeded rng in [0.25, 0.75]
 (`many_cubes.rs:447-450`), and void3d uses 0.5 until a Bevy run gives the real one. Only `many_cubes` and `bevymark_3d` step by a fixed
 1/60 (`--benchmark`); the others are time-driven, so their camera or animation phase differs
@@ -6989,7 +6989,8 @@ before `prepareFrame` in the emitted bench; 24-28 ms of a 33-40 ms prepareFrame 
 the callee makes to the items land in the copy on C and not on JS. Compiler card
 `~/metascript/.inbox/compiler/2026-11-25-a-span-whose-source-the-callee-grows-loses-the-write-on-c.md`
 (second sighting); `src/examples/campfireScene/frame.ms` passes its module-level `sceneItems` the same
-way. Until it is delivered, only the named steps of a benchCubes prepareFrame are a measurement.
+way. That copy went when `prepareFrame` took `items` by `ref`; the ones it makes itself, before each call that reads
+the list, are in "Beside Bevy on Metal" below.
 
 **many_lights and many_foxes, void3d side alone (2026-11-30).** Both are ported as benches:
 `tests/bench/benchLights.ms` (rows 6, `many_lights.rs:50-140`: 100k point lights of range 0.3 on
@@ -7377,6 +7378,38 @@ before the shared mesh 5.36, 5.34 and 5.34; Bevy 4.61, 4.76 and 4.80. So many_fo
 mesh is worth 5 to 6%. A run's seconds stay within 0.3 ms. The CPU still holds it: cpuFrame 5.23 ms, samplePose 1.78,
 prepareFrame 1.23, skinSync 1.01 and syncWorld 0.87. The rows of `many_materials` were not taken again; their margin of
 four to five times is past that noise.
+
+### Beside Bevy on Metal (2026-12-27)
+
+m1m (Apple M1 Pro, 1800x1080 of the 1920x1080 both ask for, no vsync) in a quiet window, three rounds turned about,
+each number the median of a round's one-second averages after two warm-up seconds. void tree `d75c986878d6` `--release`,
+msc `3bcf65dc6b6`; Bevy with the scope's `stress-test` profile, its camera without what void does not draw (4x MSAA,
+the tone map, the dither, the nine-tap shadow filter). Bevy's own picture, one round, cost it 0.0 to 0.5 ms more.
+
+| Workload | void | Bevy | Bevy's commit |
+|---|---|---|---|
+| one cube, what the display takes | 3.40, 3.42, 3.41 ms | 5.66, 3.51, 3.57 ms | `2bddbdfd7` |
+| `many_cubes`, 160 000 | 17.35, 17.42, 17.42 ms | 3.69, 3.69, 3.69 ms | `451aa55b1` |
+| the same of 1000 meshes | 18.09, 18.10, 18.04 ms | 3.70, 3.71, 3.71 ms | `451aa55b1` |
+| the same of 10 000 meshes | 22.69, 22.66, 22.97 ms | 4.13, 4.02, 4.02 ms | `451aa55b1` |
+| `many_lights`, 100 000 | 10.55, 10.55, 10.56 ms | 17.82, 17.84, 17.73 ms | `451aa55b1` |
+| `many_materials --grid-size 60` | 5.46, 5.45, 5.46 ms | 77.79, 79.25, 78.10 ms | `2bddbdfd7` |
+| `many_foxes`, 1000 | 4.59, 4.56, 4.57 ms | 4.08, 4.02, 4.03 ms | `2bddbdfd7` |
+| `many_morph_targets`, 1024 | 3.70, 3.67, 3.69 ms | 3.59, 3.61, 3.61 ms | `451aa55b1` |
+
+**The cubes are not the renderer's time.** The emitted C of `prepareFrame` copies the whole item list before each call
+that reads it (`beginFrame`, `drawShadowPass`, `drawFrame`): of 17.1 ms at 160 000 items the named steps hold 0.7. The
+same objects linked with those copies read in place, in the same window: 3.55, 3.68 and 3.69 ms at one mesh, 3.67, 3.70
+and 3.62 at 1000, 5.84, 5.88 and 5.92 at 10 000, and at 1.6 million cubes 4.74, 4.71 and 4.69 ms beside Bevy's 14.29,
+14.25 and 14.24. About 19 ns an item and copy, so 1000 items pay about 0.1 ms a frame. The compiler's:
+`~/metascript/.inbox/compiler/2026-12-20-a-callee-that-writes-any-array-element-makes-the-caller-copy-a-by-value-argument.md`.
+
+**A draw for each mesh** costs nothing the display shows at 1000 meshes and 1.8 ms against Bevy at 10 000 (7862 draws),
+where Bevy sends one multi-draw over shared slabs (`bevy_render/src/slab_allocator.rs`). Not built: no app has asked
+for thousands of different meshes in one view, and D3D12 and WebGPU, whose draws cost more, are not measured.
+
+**many_foxes trails by 13% here and the GPU holds it**, not the CPU as on D3D12: `BENCH_FOXES_GPU=1` reads 4.32 ms of GPU
+a frame against cpuFrame 3.58. Letting frames overlap (no `mtlTakeTurn`) changes nothing: 4.60, 4.53 and 4.53 ms.
 
 ### M8 delta
 
