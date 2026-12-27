@@ -1,5 +1,6 @@
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec4, vec3 } from "../../src/math/math3d";
+import { NO_PIPELINE, NO_SHADER } from "../../src/gpu/handles";
 import { RenderState, BlendMode } from "../../src/gpu/state";
 import { SWAPCHAIN_LAYOUT, beginScreenPass } from "../../src/gpu/target";
 import {
@@ -145,7 +146,7 @@ function pipelineOf(cache: PipelineCache, spec: PipelineSpec): PipelineId {
 function shadersHeld(cache: PipelineCache): int32 {
 	let count: int32 = 0;
 	for (let i = 0; i < (cache.shaders.length as int32); i++) {
-		if (cache.shaders[i] != 0) { count = count + 1; }
+		if (cache.shaders[i] != NO_SHADER) { count = count + 1; }
 	}
 	return count;
 }
@@ -153,7 +154,7 @@ function shadersHeld(cache: PipelineCache): int32 {
 function pipelinesHeld(cache: PipelineCache): int32 {
 	let count: int32 = 0;
 	for (let i = 0; i < (cache.entries.length as int32); i++) {
-		if (cache.entries[i].pipeline != 0) { count = count + 1; }
+		if (cache.entries[i].pipeline != NO_PIPELINE) { count = count + 1; }
 	}
 	return count;
 }
