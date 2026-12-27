@@ -3,7 +3,7 @@
 // (packages/playwright-core/src/server/chromium/chromium.ts:227,451 and crConnection.ts:150-210
 // @5c5b535).
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromePath } from './chromePath.mjs';
@@ -78,8 +78,15 @@ function endWithDriver(end) {
 	}
 }
 
+// For a new profile Chrome on Windows tries an empty password, a failed logon (event 4625), and ten in
+// ten minutes lock the account of the host.
+const windowsPasswordAlreadyChecked = JSON.stringify({
+	password_manager: { os_password_blank: false, os_password_last_changed: '99999999999999999' },
+});
+
 export async function openChrome(name, flags = []) {
 	const profile = mkdtempSync(join(tmpdir(), `void-${name}-`));
+	writeFileSync(join(profile, 'Local State'), windowsPasswordAlreadyChecked);
 	const browser = spawn(chromePath(), [
 		'--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
 		'--password-store=basic', '--no-first-run', ...flags, 'about:blank',
