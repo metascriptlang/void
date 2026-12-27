@@ -1,4 +1,4 @@
-import { ScissorRect, scissorRectOf, scopeAt } from "../coverage";
+import { CoveringBox, ScissorRect, scissorRectOf, scopeAt } from "../coverage";
 import { DrawCommand } from "../displayList";
 import { frame } from "./frame";
 import { BufferId, ImageViewId, NO_BUFFER } from "../../gpu/handles";
@@ -57,6 +57,7 @@ export struct RecordedFrame {
 	indices: Readonly<Span<uint32>>;
 	sprites: Readonly<Span<float32>>;
 	ui: Readonly<Span<uint32>>;
+	covers: Readonly<Span<CoveringBox>>;
 }
 
 export struct ReplayPass {
@@ -64,6 +65,7 @@ export struct ReplayPass {
 	height: float32;
 	target: boolean;
 	deep: boolean;
+	covered: boolean;
 }
 
 export function runScope(cmd: DrawCommand, data: RecordedFrame): int32 {

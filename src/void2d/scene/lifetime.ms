@@ -37,7 +37,7 @@ export function create(this typeof Scene2D, clear: Color): Scene2D {
 		hitShapes: new Map<int32, Vec2[]>(),
 		stack: [], root: NO_NODE_2D, view: View2D.create(true), views: [],
 		clear: clear, cam: camera(), scaleMode: ScaleMode.Resize, designW: 0.0, designH: 0.0,
-		defaultSmooth: true, culls: [],
+		defaultSmooth: true, skipsHidden: false, culls: [],
 	};
 	s.root = s.newRow(DrawKind.Group, NO_NODE_2D);
 	return s;

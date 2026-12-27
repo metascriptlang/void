@@ -42,10 +42,21 @@ export function prepare(this s: Scene2D, wf: float32, hf: float32, dpi: float32)
 	if (passState() != PassState.None) { stop("prepare Scene2D with a pass already open"); }
 	s.paint(wf, hf, dpi);
 	s.refreshScopes();
+	s.view.context.skipsHidden = s.skipsHidden;
 	s.view.context.prepare();
 	for (const v of s.views) { v.context.prepare(); }
 	s.clearChanges();
 	s.retryRefused();
+}
+
+// Draws no pixel that one of the topmost large opaque boxes covers, in a scene that opens its pass
+// with beginScreen and draws the whole of itself there: GPUI's depth pass (metal_renderer.rs:754-790
+// @a923622), with a run cut at each box in place of a depth an instance. The screen needs a depth
+// buffer, setScreenDepth(true) before gfxSetup, and it is this scene's for that pass: draw nothing
+// in it afterwards that tests against depth.
+export function setSkipsHidden(this s: Scene2D, on: boolean): void {
+	s.requireOpen("setSkipsHidden");
+	s.skipsHidden = on;
 }
 
 // The screen pass of a prepared scene, in place of beginScreenPassWith(s.clear.r, ...): opaque

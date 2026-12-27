@@ -5,7 +5,8 @@ import {
 import { SAMPLER_COUNT } from "../commandFields";
 import {
 	DrawCommand,
-	PROGRAMS_2D, BLEND_MODES, DEEP_SCREEN, PIPELINE_SLOTS, PIPELINE_TARGETS, shaderPipelineSlot,
+	PROGRAMS_2D, BLEND_MODES, COVERED_SCREEN, DEEP_SCREEN, PIPELINE_SLOTS, PIPELINE_TARGETS,
+	shaderPipelineSlot,
 } from "../displayList";
 import { zeroWords } from "../zeros";
 import { Vec2f } from "../../shader/std";
@@ -72,18 +73,23 @@ export function pipelineAt(shader: int32, program: int32, target: int32, blend: 
 	if (id == 0) {
 		fail(
 			`void2d: replay reached shader ${shader} program ${program}, ` +
-			`${["screen", "offscreen", "deep screen"][target]} target, blend ${blend}, which flushTargets ` +
-			"did not prepare",
+			`${["screen", "offscreen", "deep screen", "covered screen"][target]} target, ` +
+			`blend ${blend}, which was not prepared`,
 		);
 	}
 	return id;
 }
 
+function passTarget(cmd: DrawCommand, pass: ReplayPass): int32 {
+	if (pass.target || cmd.targetScale != 0.0) { return 1; }
+	if (pass.deep) { return DEEP_SCREEN; }
+	return pass.covered ? COVERED_SCREEN : 0;
+}
+
 export function commandPipeline(
 	cmd: DrawCommand, program: int32, pass: ReplayPass,
 ): uint32 {
-	const target: int32 = pass.target || cmd.targetScale != 0.0 ? 1 : pass.deep ? DEEP_SCREEN : 0;
-	return pipelineAt(cmd.shader, program, target, cmd.blend as int32);
+	return pipelineAt(cmd.shader, program, passTarget(cmd, pass), cmd.blend as int32);
 }
 
 export function makeDeviceResources(): void {

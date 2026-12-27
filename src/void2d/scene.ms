@@ -7,5 +7,5 @@ export { create, add, close, releaseGpu, isClosed } from "./scene/lifetime";
 export { tick, nextChangeSeconds } from "./scene/clock";
 export { isDirty, paint } from "./scene/paint";
 export {
-	present, presentAt, prepare, beginScreen, drawScreen, paintedSlots, drawScreenUntil, drawTarget,
+	present, presentAt, prepare, setSkipsHidden, beginScreen, drawScreen, paintedSlots, drawScreenUntil, drawTarget,
 } from "./scene/present";

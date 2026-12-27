@@ -161,6 +161,7 @@ export interface Scene2D {
 	// rejects that default, because scaled UI and text are the common case here, not pixel
 	// art. A pixel-art scene sets it false once instead of tagging every node.
 	defaultSmooth: boolean;
+	skipsHidden: boolean;
 }
 
 export function holdsView(this s: Scene2D, v: View2D): boolean {

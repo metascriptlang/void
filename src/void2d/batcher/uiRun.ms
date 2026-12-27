@@ -1,6 +1,6 @@
-import { doorDraw } from "../../gpu/doorGpu.ms";
+import { doorApplyDepthRange, doorApplyScissor, doorDraw } from "../../gpu/doorGpu.ms";
 import { DrawCommand, Program2D, commandProgram } from "../displayList";
-import { deviceScaleOf } from "../coverage";
+import { CoveringBox, ScissorRect, deviceScaleOf } from "../coverage";
 import { zeroFloats } from "../zeros";
 import { Vec4f, mat4x4f, vec4f } from "../../shader/std";
 import { uniformSize, writeUniform } from "../../shader/uniform";
@@ -10,7 +10,7 @@ import { commandPipeline, device } from "./deviceResources";
 import { RecordedFrame, ReplayPass, ReplaySources, replay } from "./input";
 import {
 	applyEffect, applyParams, applyRunBindings, applyShaderBlock, drawsLikeLast, ensureScissor,
-	keepDrawn, pipelineChanged, startBindings,
+	forgetScissor, keepDrawn, pipelineChanged, startBindings,
 } from "./bound";
 import {
 	clipLanes, flag, gammaRatios, matrixAt, runEffect, textParams, vec4At,
@@ -29,12 +29,62 @@ const uiFx: float32[] = zeroFloats(UI_EFFECT_FLOATS);
 const lastUiParams: float32[] = zeroFloats(UI_PARAMS_FLOATS);
 const lastUiFx: float32[] = zeroFloats(UI_EFFECT_FLOATS);
 
+// A step nearer for each covering box and for what lies on it, from what lies under the lowest. The
+// first is already nearer than the cleared depth, which nothing drawn may equal.
+function standAt(step: int32, boxes: int32): void {
+	const depth: float32 = 1.0 - ((step + 1) as float32) / ((2 * boxes + 2) as float32);
+	doorApplyDepthRange(depth, depth);
+}
+
+export function standUnderBoxes(boxes: int32): void { standAt(0, boxes); }
+
+// Draws the inside of a covering box alone, at its own depth, before anything else.
+export function drawCover(
+	cmd: DrawCommand, nth: int32, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
+): void {
+	const box: CoveringBox = data.covers[nth];
+	const boxes: int32 = data.covers.length as int32;
+	startUiRun(cmd, { ...pass, deep: true }, view, data);
+	const r: ScissorRect = box.inside;
+	doorApplyScissor(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+	forgetScissor();
+	standAt(2 * (boxes - 1 - nth) + 1, boxes);
+	doorDraw(0, 6, 1, box.instance);
+	frame.draws++;
+}
+
+// The run is cut after each covering box in it. The box is drawn again with what it covers, so only
+// its edge shows.
+function drawInstances(cmd: DrawCommand, left: int32, data: RecordedFrame): void {
+	const end: int32 = cmd.first + cmd.count;
+	const boxes: int32 = data.covers.length as int32;
+	let at: int32 = cmd.first + left;
+	for (let nth: int32 = boxes - 1; nth >= 0; nth--) {
+		const box: int32 = data.covers[nth].instance;
+		if (box < at || box >= end) { continue; }
+		doorDraw(0, 6, box + 1 - at, at);
+		frame.draws++;
+		standAt(2 * (boxes - nth), boxes);
+		at = box + 1;
+	}
+	if (at >= end) { return; }
+	doorDraw(0, 6, end - at, at);
+	frame.draws++;
+}
+
 export function drawUiRun(
 	cmd: DrawCommand, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
 	left: int32,
 ): void {
-	const count: int32 = cmd.count - left;
-	if (count <= 0) { return; }
+	if (cmd.count <= left) { return; }
+	startUiRun(cmd, pass, view, data);
+	drawInstances(cmd, left, data);
+	when (voidProfiler) { coverUiRun(cmd, left, cmd.count - left, pass, data); }
+}
+
+function startUiRun(
+	cmd: DrawCommand, pass: ReplayPass, view: ImageViewId, data: RecordedFrame,
+): void {
 	const program: int32 = commandProgram(PROGRAM_UI, cmd);
 	pipelineChanged(commandPipeline(cmd, program, pass));
 	const from: ReplaySources = replay.sources;
@@ -47,9 +97,6 @@ export function drawUiRun(
 		keepDrawn(cmd, view);
 	}
 	applyShaderBlock(cmd, program, data.blocks);
-	doorDraw(0, 6, count, cmd.first + left);
-	frame.draws++;
-	when (voidProfiler) { coverUiRun(cmd, left, count, pass, data); }
 }
 
 function applyUiParams(

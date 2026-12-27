@@ -19,6 +19,13 @@ export struct ScissorRect {
 	y1: int32;
 }
 
+// A recorded box and the device pixels it covers with one opaque colour.
+export struct CoveringBox {
+	command: int32;
+	instance: int32;
+	inside: ScissorRect;
+}
+
 // The C cast of a float to int on x86-64 (cvttss2si): truncation, and INT32_MIN for NaN and for
 // every value outside the int range. Written out so every target gives the answer the C gave.
 export function truncated(value: float64): int32 {

@@ -8,7 +8,7 @@ export {
 	void2dAtlasImagesAlive, void2dGlyphUploadCount, void2dGlyphUploadBytes, void2dGlyphPageView,
 } from "./batcher/glyphPages";
 export { void2dRememberContext, void2dActivateContext } from "./batcher/contexts";
-export { void2dReleaseList } from "./batcher/lists";
+export { listAt, void2dReleaseList } from "./batcher/lists";
 export { writeAppTextures } from "./batcher/bound";
 export { void2dSetTextGamma } from "./batcher/uniforms";
 export { void2dReplayTargets, void2dReplayList, void2dReplay } from "./batcher/replay";

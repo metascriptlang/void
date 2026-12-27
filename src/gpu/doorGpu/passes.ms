@@ -257,11 +257,13 @@ export function doorEndPass(): void {
 	closeRenderPass();
 }
 
-// The open screen pass's number in this frame while no pipeline has been applied in it, else 0.
-export function doorBlankScreenPass(): int64 {
-	const blank = openPass == PassState.Screen && currentPipeline < 0;
-	return blank ? countedThisFrame(DOOR_STAT_PASSES) : 0;
+// The open screen pass's number in this frame, 0 with none open.
+export function doorScreenPass(): int64 {
+	return openPass == PassState.Screen ? countedThisFrame(DOOR_STAT_PASSES) : 0;
 }
+
+// The same while no pipeline has been applied in it, else 0.
+export function doorBlankScreenPass(): int64 { return currentPipeline < 0 ? doorScreenPass() : 0; }
 
 // Whether the open pass is the screen's and has a depth buffer.
 export function doorScreenHasDepth(): boolean {

@@ -1,6 +1,6 @@
 import {
 	PassState, doorApplyDepthRange, doorApplyPipeline, doorApplyUniformsOf, doorBeginColorPass, doorDraw, doorEndPass,
-	doorPassState,
+	doorPassState, doorScreenPass,
 } from "../../gpu/doorGpu.ms";
 import { NO_SCOPE, NO_SHADER, SCOPE_DEEP, SCOPE_DEPTH } from "../commandFields";
 import { CommandKind, DrawCommand, Pipeline, Program2D, samplerIndex } from "../displayList";
@@ -9,6 +9,7 @@ import { vec4f } from "../../shader/std";
 import { uniformSize, writeUniform } from "../../shader/uniform";
 import { BlurParams } from "../shader2d";
 import { fail } from "./command";
+import { frame } from "./frame";
 import { device, pipelineAt } from "./deviceResources";
 import { JoinPlan, RecordedFrame, ReplayPass, runScope } from "./input";
 import { replayView } from "./joins";
@@ -16,7 +17,7 @@ import {
 	PARAMS_SLOT, applyBindings, applyScissor, bindSource, forgetScissor, resetBound, startBindings,
 } from "./bound";
 import { drawSpriteGroup, drawSpriteRun } from "./spriteRun";
-import { drawUiRun } from "./uiRun";
+import { drawCover, drawUiRun, standUnderBoxes } from "./uiRun";
 import { drawVertexRun } from "./vertexRun";
 import { ImageViewId, NO_BUFFER } from "../../gpu/handles";
 
@@ -80,6 +81,10 @@ function standAtDepth(
 ): boolean {
 	const at: int32 = runScope(cmd, data);
 	if (at >= 0 && data.scopes[at + SCOPE_DEEP] != 0.0) {
+		if (coveredFrame == frame.serial && coveredPass == doorScreenPass()) {
+			fail("void2d: setDepth in a screen pass whose first scene skips what its boxes hide, " +
+				"so the depth buffer is that scene's; leave setSkipsHidden off there");
+		}
 		doorApplyDepthRange(data.scopes[at + SCOPE_DEPTH], data.scopes[at + SCOPE_DEPTH]);
 		return true;
 	}
@@ -87,18 +92,37 @@ function standAtDepth(
 	return false;
 }
 
+// The screen pass whose depth buffer the covering boxes of its first scene fill.
+let coveredPass: int64 = 0;
+let coveredFrame: int32 = -1;
+
+function drawCovers(
+	commands: Readonly<Span<DrawCommand>>, pass: ReplayPass, data: RecordedFrame,
+): void {
+	coveredPass = doorScreenPass();
+	coveredFrame = frame.serial;
+	for (let nth: int32 = 0; nth < (data.covers.length as int32); nth++) {
+		const cmd: DrawCommand = commands[data.covers[nth].command];
+		drawCover(cmd, nth, pass, replayView(cmd), data);
+	}
+	standUnderBoxes(data.covers.length as int32);
+}
+
 export function runCommands(
 	commands: Readonly<Span<DrawCommand>>, commandCount: int32, plan: JoinPlan, first: int32,
 	data: RecordedFrame, width: float32, height: float32, opening: int32,
 ): void {
 	const target: boolean = doorPassState() == (PassState.Target as int32);
-	let pass: ReplayPass = { width, height, target, deep: false };
+	let pass: ReplayPass = {
+		width, height, target, deep: false, covered: data.covers.length > 0,
+	};
 	let sizeStack: float32[16] = [
 		0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
 	];
 	let sizeDepth: int32 = 0;
 	when (voidProfiler) { coverPass(pass); }
 	resetBound();
+	if (pass.covered) { drawCovers(commands, pass, data); }
 	let lastScope: int32 = NO_SCOPE;
 	let drawnScope: int32 = NO_SCOPE;
 	for (let i: int32 = 0; i < commandCount; i++) {
@@ -148,5 +172,5 @@ export function runCommands(
 			},
 		}
 	}
-	if (pass.deep) { doorApplyDepthRange(0.0, 1.0); }
+	if (pass.deep || pass.covered) { doorApplyDepthRange(0.0, 1.0); }
 }

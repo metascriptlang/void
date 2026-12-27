@@ -2,6 +2,7 @@ import {
 	DOOR_BUFFER_INDEX, DOOR_BUFFER_VERTEX, doorUpdateBufferOf, doorUpdateBufferRangeOf,
 } from "../../gpu/doorGpu.ms";
 import { listTarget } from "../coverage";
+import { refreshBoxes } from "../coveringBoxes";
 import { UI_STRIDE, UI_WORDS } from "../instanceLayout";
 import { frame } from "./frame";
 import { fail } from "./command";
@@ -23,6 +24,9 @@ export class DisplayList {
 	slots: Vec<float32> = [];
 	updatedFrame: int32 = -1;
 	stale: boolean = false;
+	// The instances that could cover others at this DPI, kept while a scene asks for them; 0 when not.
+	boxes: Vec<int32> = [];
+	boxesDpi: float32 = 0.0;
 }
 
 const lists: DisplayList[] = [];
@@ -45,6 +49,20 @@ export function void2dReleaseList(id: int32): void {
 		if (l.buf[i] != NO_BUFFER) { closeBuffer(l.buf[i]); }
 	}
 	lists[id] = new DisplayList();
+}
+
+export function keepListBoxes(
+	l: DisplayList, wanted: boolean, uiInstances: Readonly<Span<uint32>>, uiCount: int32,
+	ranges: Readonly<Span<int32>>, rangeCount: int32,
+): void {
+	if (!wanted) {
+		l.boxes.length = 0;
+		l.boxesDpi = 0.0;
+		return;
+	}
+	const known: boolean = l.boxesDpi == frame.dpiScale;
+	refreshBoxes(l.boxes, uiInstances, uiCount, ranges, known ? rangeCount : -1, frame.dpiScale);
+	l.boxesDpi = frame.dpiScale;
 }
 
 export function forgetLists(): void {

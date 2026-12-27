@@ -5,6 +5,7 @@ import { NO_COLOR_MATRIX } from "../effect";
 import { BlendMode } from "../../gpu/state";
 import { NO_SHADER, SCOPE_FLOATS, NO_SCOPE } from "../commandFields";
 import { UI_WORDS, REC_SPRITE_FLOATS } from "../instanceLayout";
+import { CoveringBox } from "../coverage";
 import "../face";
 import { BreakReason, Pipeline } from "./kinds";
 import { EFFECT_FLOATS, SHADER_BLOCK_FLOATS, VERTEX_FLOATS, NO_EFFECT } from "./rowFields";
@@ -106,6 +107,8 @@ export interface DrawContext2D {
 	screenCursor: int32;
 	openingInstances: int32;
 	openingPass: int64;
+	skipsHidden: boolean;
+	covers: Vec<CoveringBox>;
 	savedView: Vec<ImageViewId>;
 	savedRun: Vec<float32>;
 	savedSize: Vec<float32>;
@@ -247,6 +250,8 @@ export function twin(this typeof DrawContext2D, id: int32): DrawContext2D {
 		screenCursor: 0,
 		openingInstances: 0,
 		openingPass: 0,
+		skipsHidden: false,
+		covers: [],
 		savedView: new Array(TARGET_DEPTH_RESERVED),
 		savedRun: new Array(TARGET_DEPTH_RESERVED * SAVED_RUN_FLOATS),
 		savedSize: new Array(TARGET_DEPTH_RESERVED * 4),

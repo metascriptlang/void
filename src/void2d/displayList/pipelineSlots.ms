@@ -19,9 +19,11 @@ export enum Program2D {
 
 export const PROGRAMS_2D: int32 = (Program2D.VertexProjective as int32) + 1;
 export const BLEND_MODES: int32 = (BlendMode.Min as int32) + 1;
-// A draw goes to the screen, to a render target, or to the screen at a node's depth.
-export const PIPELINE_TARGETS: int32 = 3;
+// A draw goes to the screen, to a render target, to the screen at a node's depth, or to a screen whose
+// covering boxes are drawn already.
+export const PIPELINE_TARGETS: int32 = 4;
 export const DEEP_SCREEN: int32 = 2;
+export const COVERED_SCREEN: int32 = 3;
 export const PIPELINE_SLOTS: int32 = PROGRAMS_2D * PIPELINE_TARGETS * BLEND_MODES;
 
 export let wantedPipelines: Vec<boolean> = zeroFlags(PIPELINE_SLOTS);

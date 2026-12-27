@@ -3,9 +3,9 @@ import { sqrtf } from "../math/mat4";
 import { fmax, fmin } from "./fillTessellator/geometry";
 
 // Chromium splits a quad only when it saves this many fragments (renderer_settings.h:45 @6b40ebe7b0f6).
-const LEAST_SAVED_PIXELS: float32 = 128.0 * 128.0;
+export const LEAST_SAVED_PIXELS: float32 = 128.0 * 128.0;
 // The coverage ramp reaches one pixel past an edge.
-const RAMP: float32 = 1.0;
+export const RAMP: float32 = 1.0;
 
 function arcInset(radius: float32, width: float32, along: float32): float32 {
 	return fmax(width, radius - (radius - width) * along);

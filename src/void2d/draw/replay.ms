@@ -1,12 +1,12 @@
 import {
 	void2dSetDpiScale, void2dReplay, void2dReplayTargets, void2dReplayList,
-	void2dFailPendingTargets, void2dRememberContext, void2dActivateContext,
+	void2dFailPendingTargets, listAt, void2dRememberContext, void2dActivateContext,
 } from "../batcher";
 import {
 	CommandKind, DrawCommand, DrawContext2D, currentContext, useContext,
 	isDefaultContext, uploaded, spriteInstanceCount, uiInstanceCount, commandCount,
 	targetCommandCount, effectCount, vertexCount, pointCount, resolveScopes, wantPipelineSlot,
-	wantJoinedSprites, commandPipelineSlot,
+	wantJoinedSprites, commandPipelineSlot, Program2D, COVERED_SCREEN, DEEP_SCREEN,
 } from "../displayList";
 import { Color } from "../types";
 import {
@@ -14,7 +14,8 @@ import {
 	beginScreenPassWith,
 } from "../../gpu/door";
 import { doorBeginColorPass, doorBlankScreenPass } from "../../gpu/doorGpu.ms";
-import { OpeningFill, openingFill } from "../openingFill";
+import { FrameSize, OpeningFill, openingFill } from "../openingFill";
+import { coveringBoxes } from "../coveringBoxes";
 import { RenderTarget } from "../../gpu/target";
 import { fbWidth, fbHeight } from "../../host/gpu";
 import { resolvePipelines } from "./pipelines";
@@ -53,7 +54,7 @@ export function flushTargets(): void {
 			ctx.uploadAll || ctx.dirtyVertices,
 			ctx.spriteInstances, spriteInstanceCount(), ctx.uploadAll || ctx.dirtySprites,
 			ctx.uiInstances, uiInstanceCount(),
-			ctx.dirtyUi, ctx.uploadAll ? -1 : ctx.dirtyUiTotal,
+			ctx.dirtyUi, ctx.uploadAll ? -1 : ctx.dirtyUiTotal, ctx.skipsHidden,
 		);
 	}
 	void2dRememberContext(ctx.id, ctx.frameLive);
@@ -108,15 +109,32 @@ export function clearsApart(sprites: int32): boolean {
 	}
 }
 
+function chooseCovers(ctx: DrawContext2D, folds: boolean, size: FrameSize, opening: int32): void {
+	ctx.covers.length = 0;
+	if (!ctx.skipsHidden || !folds || !ctx.frameLive) { return; }
+	coveringBoxes(
+		ctx.covers, listAt(ctx.id).boxes, ctx.commands, ctx.commandTotal, ctx.scopeValues,
+		ctx.scopeTotal, ctx.uiInstances, size, opening,
+	);
+	if (ctx.covers.length == 0) { return; }
+	for (const box of ctx.covers) {
+		wantPipelineSlot(
+			commandPipelineSlot(Program2D.Ui as int32, ctx.commands[box.command], DEEP_SCREEN),
+		);
+	}
+	wantPipelines(ctx, COVERED_SCREEN);
+}
+
 // Opens the screen pass over the prepared list, cleared to the colour its opening boxes would
 // cover it with; the first replay leaves them out if nothing else has drawn in the pass by then.
 export function beginScreen(this ctx: DrawContext2D, clear: Color, folds: boolean): void {
 	requirePrepared(ctx, "beginScreen");
+	const size: FrameSize = { width: fbWidth(), height: fbHeight(), dpi: ctx.frameDpi };
 	const fill: OpeningFill = openingFill(
 		ctx.commands, folds ? ctx.commandTotal : 0, ctx.scopeValues, ctx.scopeTotal,
-		ctx.uiInstances,
-		{ width: fbWidth(), height: fbHeight(), dpi: ctx.frameDpi }, clear,
+		ctx.uiInstances, size, clear,
 	);
+	chooseCovers(ctx, folds, size, fill.instances);
 	beginScreenPassWith(
 		fill.color.r, fill.color.g, fill.color.b, fill.color.a, clearsApart(ctx.spriteInstanceTotal),
 	);
@@ -168,19 +186,20 @@ function requireTargetDraw(ctx: DrawContext2D, target: RenderTarget): void {
 	requirePreparedSize(ctx, "drawTarget", target.width, target.height);
 }
 
-function wantTargetPipelines(ctx: DrawContext2D): void {
+// Makes the pipelines every run of the prepared list needs on `target`.
+function wantPipelines(ctx: DrawContext2D, target: int32): void {
 	for (let i: int32 = 0; i < ctx.commandTotal; i++) {
 		const cmd: DrawCommand = ctx.commands[i];
 		if (cmd.kind != CommandKind.Draw) { continue; }
-		wantPipelineSlot(commandPipelineSlot(cmd.pipeline as int32, cmd, 1));
+		wantPipelineSlot(commandPipelineSlot(cmd.pipeline as int32, cmd, target));
 	}
-	wantJoinedSprites(ctx.commands, ctx.commandTotal, 1);
+	wantJoinedSprites(ctx.commands, ctx.commandTotal, target);
+	resolvePipelines();
 }
 
 export function drawTarget(this ctx: DrawContext2D, target: RenderTarget, clear: Color): void {
 	requireTargetDraw(ctx, target);
-	wantTargetPipelines(ctx);
-	resolvePipelines();
+	wantPipelines(ctx, 1);
 	ctx.prepared = false;
 	useContext(ctx);
 	doorBeginColorPass(target.attachment,
@@ -211,5 +230,6 @@ function replayScreen(l: DrawContext2D, from: int32, to: int32): void {
 		l.scopeValues, l.scopeTotal,
 		l.points, l.indices, l.spriteInstances, l.uiInstances,
 		l.fbW, l.fbH, covered ? l.openingInstances : 0,
+		covered && to == l.commandTotal ? l.covers : [],
 	);
 }

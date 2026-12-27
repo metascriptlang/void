@@ -1,5 +1,5 @@
 import { DrawCommand, VERTEX_FLOATS } from "../displayList";
-import { MAX_BUFFER_BYTES } from "../coverage";
+import { CoveringBox, MAX_BUFFER_BYTES } from "../coverage";
 import { UI_STRIDE, SPRITE_STRIDE, REC_SPRITE_FLOATS, UI_WORDS } from "../instanceLayout";
 import { runningVulkan } from "../../webgpu/running.ms";
 import { frame } from "./frame";
@@ -10,8 +10,8 @@ import { uploadGlyphPages } from "./glyphPages";
 import { replay } from "./input";
 import { planFrame } from "./joins";
 import {
-	LIST_INDEX, LIST_VERTEX, LIST_SPRITE, LIST_UI, DisplayList, listAt, ensureListBuffer, writeListBuffer,
-	writeUiRanges, writeListSlots,
+	LIST_INDEX, LIST_VERTEX, LIST_SPRITE, LIST_UI, DisplayList, listAt, ensureListBuffer,
+	keepListBoxes, writeListBuffer, writeUiRanges, writeListSlots,
 } from "./lists";
 import { runCommands } from "./runs";
 import { BufferId } from "../../gpu/handles";
@@ -85,7 +85,7 @@ export function void2dReplayTargets(
 			targetCommands, targetCommandCount, replay.targetPlan, 0,
 			{
 				effects, effectCount, blocks, scopes, scopeCount, points, indices,
-				sprites: spriteInstances, ui: uiInstances,
+				sprites: spriteInstances, ui: uiInstances, covers: [],
 			},
 			0.0, 0.0, 0,
 		);
@@ -103,7 +103,7 @@ export function void2dReplayList(
 	vertexCount: int32, vertexDirtyNow: boolean,
 	spriteInstances: Readonly<Span<float32>>, spriteCount: int32, spriteDirtyNow: boolean,
 	uiInstances: Readonly<Span<uint32>>, uiCount: int32,
-	uiRanges: Readonly<Span<int32>>, uiRangeCountNow: int32,
+	uiRanges: Readonly<Span<int32>>, uiRangeCountNow: int32, skipsHidden: boolean,
 ): boolean {
 	const l: DisplayList = listAt(list);
 	let vertexDirty: boolean = vertexDirtyNow;
@@ -115,6 +115,7 @@ export function void2dReplayList(
 		uiRangeCount = -1;
 	}
 	const dirty: boolean = vertexDirty || spriteDirty || uiRangeCount != 0;
+	keepListBoxes(l, skipsHidden, uiInstances, uiCount, uiRanges, uiRangeCount);
 	if (dirty && l.updatedFrame == frame.serial) {
 		l.stale = true;
 		return void2dReplayTargets(
@@ -159,7 +160,7 @@ export function void2dReplayList(
 			targetCommands, targetCommandCount, replay.targetPlan, 0,
 			{
 				effects, effectCount, blocks, scopes, scopeCount, points, indices,
-				sprites: spriteInstances, ui: uiInstances,
+				sprites: spriteInstances, ui: uiInstances, covers: [],
 			},
 			0.0, 0.0, 0,
 		);
@@ -174,14 +175,14 @@ export function void2dReplay(
 	points: Readonly<Span<float32>>, indices: Readonly<Span<uint32>>,
 	spriteInstances: Readonly<Span<float32>>,
 	uiInstances: Readonly<Span<uint32>>,
-	fbW: float32, fbH: float32, opening: int32,
+	fbW: float32, fbH: float32, opening: int32, covers: Readonly<Span<CoveringBox>>,
 ): void {
 	if (commandCount <= 0 || !replay.uploaded) { return; }
 	runCommands(
 		commands, commandCount, replay.screenPlan, first,
 		{
 			effects, effectCount, blocks, scopes, scopeCount, points, indices,
-			sprites: spriteInstances, ui: uiInstances,
+			sprites: spriteInstances, ui: uiInstances, covers,
 		},
 		fbW, fbH, opening,
 	);

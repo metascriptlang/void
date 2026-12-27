@@ -70,7 +70,7 @@ export {
 	shaderRowView, shaderRowSampler, pushShaderBlock,
 } from "./displayList/shaderBlocks";
 export {
-	Program2D, PROGRAMS_2D, BLEND_MODES, PIPELINE_TARGETS, DEEP_SCREEN, commandTarget, PIPELINE_SLOTS, pipelineSlot, shaderPipelineSlot,
+	Program2D, PROGRAMS_2D, BLEND_MODES, PIPELINE_TARGETS, DEEP_SCREEN, COVERED_SCREEN, commandTarget, PIPELINE_SLOTS, pipelineSlot, shaderPipelineSlot,
 	commandPipelineSlot, wantedPipelineSlots, pipelineWanted, wantPipelineSlot, commandProgram,
 	commandProjective,
 } from "./displayList/pipelineSlots";
