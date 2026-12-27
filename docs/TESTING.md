@@ -445,6 +445,7 @@ Windows the first compile of the index is not stored, because `stageBlob` writes
 | `pictures` | `text/filteredDpi125`, one level off on d87's GPU | `.inbox/void/2026-11-08-filtered-text-off-by-one-on-amd.md` |
 | `goldens` on d87 | `text/sdfRotated`, `text/outlineSdfRotated`, `text/outlineSdfZoom4` | "Guardrail 9" below |
 | `columns3d` | lines over 100 columns | `.inbox/void/2026-12-22-gate3d-bindings-short-expects-an-old-length.md` |
+| `web` | `thrownInApp:VOID_THROW_IN=timer`: msc ends a wasm page at a throw out of a timer | `.inbox/compiler/2026-12-28-emcc-a-throw-out-of-a-timer-ends-the-page-where-js-goes-on.md` |
 | `stops3d` and `oracles3d` on Windows | ten programs do not link | `.inbox/void/2026-12-22-oracle-programs-do-not-link-on-windows.md` |
 
 `tests/integration/sceneTarget.ms` holds the caller-owned target boundary in a native process:
