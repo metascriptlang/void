@@ -276,7 +276,8 @@ second runtime per mount, which none of R3F, Three.js or Heaps does.
 - `setViewSampleCount(n)` holds on the web as on native. WebGPU renders into an `n`-sample
   texture per view and resolves it into the canvas texture, as sokol_app's own WebGPU swapchain
   does; WebGL2 asks the context for `antialias`, so the browser picks the sample count.
-- `setScreenDepth(true)` gives each view's screen a depth buffer, for `drawDepthToScreen` to fill. It
+- `setScreenDepth(true)` gives each view's screen a depth buffer, for `drawDepthToScreen` to fill or
+  for a 2D scene that skips what its boxes hide (`setSkipsHidden`, VOID2D.md). It
   is off as made because a screen pays for it in memory: at 1800x1080 a 32-bit depth is 7.8 MB.
   A Metal device of the Apple family holds it memoryless, so nothing outside the tile is stored.
   It is fixed before the device is made, since a screen pipeline is built for the pass's depth format.
