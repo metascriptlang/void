@@ -7408,8 +7408,13 @@ and 3.62 at 1000, 5.84, 5.88 and 5.92 at 10 000, and at 1.6 million cubes 4.74, 
 where Bevy sends one multi-draw over shared slabs (`bevy_render/src/slab_allocator.rs`). Not built: no app has asked
 for thousands of different meshes in one view, and D3D12 and WebGPU, whose draws cost more, are not measured.
 
-**many_foxes trails by 13% here and the GPU holds it**, not the CPU as on D3D12: `BENCH_FOXES_GPU=1` reads 4.32 ms of GPU
-a frame against cpuFrame 3.58. Letting frames overlap (no `mtlTakeTurn`) changes nothing: 4.60, 4.53 and 4.53 ms.
+**many_foxes trails by 13% here and one busy thread holds it**, as on D3D12. Sampled over 4 s, the main thread works for
+83% of its 4.5 ms frame and waits for a drawable for 13%: the scene's refresh 36% (skins 18, the tree's worlds 16),
+`prepareFrame` 27, `samplePose` 16. Under `tests/bench/bevyBase/probe.m` void takes 3.8 ms of CPU a frame over all its
+threads and Bevy 12.3, which it spreads, in frames of 4.45 and 3.9 ms; the GPU is busy 2.9 and 2.5 ms, so it holds neither. Tried and
+no help: frames that overlap (no `mtlTakeTurn`), 4.60, 4.53 and 4.53 ms; the drawable taken at the screen pass and not
+at the tick, 4.59, 4.54 and 4.51 against 4.63, 4.59 and 4.49. The GPU time of an almost empty frame says nothing: the
+clock falls, and one shadow pass reads 1.1 ms with one cube and 0.2 with 1000 foxes.
 
 ### M8 delta
 
