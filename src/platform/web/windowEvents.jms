@@ -61,7 +61,7 @@ extern function listAt(list: Js, index: int32): Js from "#[#]";
 extern function pointerLockActive(): boolean from "(!!document.pointerLockElement)";
 extern function requestPointerLock(
 	canvas: Js,
-): void from "((c)=>{if(c.requestPointerLock)c.requestPointerLock();})(#)";
+): boolean from "((c)=>{if(!c.requestPointerLock)return false;const p=c.requestPointerLock();if(p)p.catch(()=>{});return true;})(#)";
 extern function exitPointerLock(): void from "(()=>{if(document.exitPointerLock)document.exitPointerLock();})()";
 extern function setCursorStyle(
 	canvas: Js,
@@ -181,6 +181,7 @@ export class WindowEvents {
 
 	lockMouse(locked: boolean): void {
 		this.state.mouse.requestedLock = locked;
+		this.state.mouse.lockRefused = false;
 		if (!locked) {
 			exitPointerLock();
 		}
@@ -192,7 +193,7 @@ export class WindowEvents {
 			return;
 		}
 		mouse.requestedLock = false;
-		requestPointerLock(this.canvas);
+		mouse.lockRefused = !requestPointerLock(this.canvas);
 	}
 
 	askQuit(): void {
@@ -449,6 +450,7 @@ export class WindowEvents {
 		this.add(documentTarget(), "pointerlockerror", (event: Js): boolean => {
 			this.state.mouse.locked = false;
 			this.state.mouse.requestedLock = false;
+			this.state.mouse.lockRefused = true;
 			return true;
 		});
 		this.addKey("keydown", AppEventType.KeyDown);

@@ -43,6 +43,7 @@ export class AppWindowPlatform {
 	lockMouse(locked: boolean): void { this.absent("lockMouse"); }
 	mouseLocked(): boolean { return this.absent("mouseLocked"); }
 	toggleFullscreen(): void { this.absent("toggleFullscreen"); }
+	mouseLockRefused(): boolean { return this.absent("mouseLockRefused"); }
 	isFullscreen(): boolean { return this.absent("isFullscreen"); }
 	droppedCount(): int32 { return this.absent("droppedCount"); }
 	droppedPath(index: int32): string { return this.absent("droppedPath"); }
@@ -271,6 +272,11 @@ export class AppWindow {
 	}
 
 	setTextInput(on: boolean): void { this.platform.setTextInput(on); }
+	mouseLockRefused(): boolean {
+		this.needWindow("voidMouseLockRefused");
+		return this.platform.mouseLockRefused();
+	}
+
 
 	setImeRect(x: int32, y: int32, w: int32, h: int32): void { this.platform.setImeRect(x, y, w, h); }
 

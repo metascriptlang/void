@@ -51,6 +51,7 @@ extern function voidShowMouse(shown: int32): void;
 extern function voidMouseShown(): int32;
 extern function voidLockMouse(locked: int32): void;
 extern function voidMouseLocked(): int32;
+extern function voidMouseLockRefused(): int32;
 extern function voidToggleFullscreen(): void;
 extern function voidIsFullscreen(): int32;
 extern function voidDroppedFileCount(): int32;
@@ -198,6 +199,9 @@ export function lockMouse(locked: boolean): void {
 	voidLockMouse(locked ? 1 as int32 : 0 as int32);
 }
 export function mouseLocked(): boolean { return voidMouseLocked() !== 0; }
+// Whether a browser said no to the last lockMouse(true): outside a press, or within a second or so of the
+// user leaving a lock with Escape. False while it has not answered, and in every other window.
+export function mouseLockRefused(): boolean { return voidMouseLockRefused() !== 0; }
 
 export function toggleFullscreen(): void { voidToggleFullscreen(); }
 export function isFullscreen(): boolean { return voidIsFullscreen() !== 0; }

@@ -27,6 +27,7 @@ extern function voidAppPlatformShowMouse(shown: int32): void;
 extern function voidAppPlatformMouseShown(): int32;
 extern function voidAppPlatformLockMouse(locked: int32): void;
 extern function voidAppPlatformMouseLocked(): int32;
+extern function voidAppPlatformMouseLockRefused(): int32;
 extern function voidAppPlatformToggleFullscreen(): void;
 extern function voidAppPlatformIsFullscreen(): int32;
 extern function voidAppPlatformDroppedCount(): int32;
@@ -67,6 +68,7 @@ when ((android || ios) && !voidDummy) {
 	class MobilePlatform extends CPlatform {
 		modifiers(): uint32 { return voidAppPlatformModifiers(); }
 		scale(): float32 { return voidAppPlatformScale(); }
+	mouseLockRefused(): boolean { return voidAppPlatformMouseLockRefused() != 0; }
 		viewsCurrent(): int32 { return exportCurrentView(); }
 		viewsFbWidth(): int32 { return exportFbWidth(); }
 		viewsFbHeight(): int32 { return exportFbHeight(); }
@@ -273,6 +275,9 @@ export function exportDroppedFilePath(index: int32): string { return appWindow.d
 when ((android || ios) && !voidDummy) {
 	@exportName("voidKeyDown")
 	export function exportKeyDown(keycode: int32): int32 { return appWindow.keysHeld.isDown(keycode) ? 1 : 0; }
+
+@exportName("voidMouseLockRefused")
+export function exportMouseLockRefused(): int32 { return appWindow.mouseLockRefused() ? 1 : 0; }
 
 	@exportName("voidFbWidth")
 	export function exportFbWidthMobile(): int32 { return appWindow.fbWidth(); }

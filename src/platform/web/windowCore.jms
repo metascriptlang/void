@@ -14,6 +14,7 @@ export class WindowMouse {
 	shown: boolean = true;
 	locked: boolean = false;
 	requestedLock: boolean = false;
+	lockRefused: boolean = false;
 	cursor: int32 = 0;
 }
 

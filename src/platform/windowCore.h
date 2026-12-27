@@ -39,6 +39,7 @@ typedef struct {
 		bool shown;
 		bool locked;
 		bool requestedLock;
+		bool lockRefused;
 		int cursor;
 	} mouse;
 	VoidFrameTiming timing;
@@ -151,6 +152,7 @@ static inline double voidWindowFrameDuration(void) { return voidWindow.timing.sm
 static inline int voidWindowCursor(void) { return voidWindow.mouse.cursor; }
 static inline bool voidWindowMouseShown(void) { return voidWindow.mouse.shown; }
 static inline bool voidWindowMouseLocked(void) { return voidWindow.mouse.locked; }
+static inline bool voidWindowMouseLockRefused(void) { return voidWindow.mouse.lockRefused; }
 static inline bool voidWindowIsFullscreen(void) { return voidWindow.fullscreen; }
 static inline int voidWindowDroppedCount(void) { return voidWindow.droppedCount; }
 static inline const char *voidWindowDroppedPath(int i) { return voidWindow.droppedPaths[i]; }

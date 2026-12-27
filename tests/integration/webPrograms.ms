@@ -45,6 +45,7 @@ async function run(name: string): Promise<void> {
 		"meshInstances" => await import("./meshInstances"),
 		"meshLod" => await import("./meshLod"),
 		"mipFrame" => await import("./mipFrame"),
+		"mouseLockRefused" => await import("./mouseLockRefused"),
 		"movingMaterial" => await import("./movingMaterial"),
 		"mrtBlend" => await import("./mrtBlend"),
 		"nodeDepth" => await import("./nodeDepth"),

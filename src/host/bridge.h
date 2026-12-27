@@ -143,6 +143,7 @@ int voidMouseLocked(void);
 void voidToggleFullscreen(void);
 int voidIsFullscreen(void);
 
+int voidMouseLockRefused(void);
 // The files of the last FilesDropped event. The browser gives file names, not paths.
 int voidDroppedFileCount(void);
 

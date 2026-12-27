@@ -488,9 +488,12 @@ EM_JS(void, voidJsSetCursor, (int cursor, int shown), {
 	Module.voidWebTarget.style.cursor = shown === 0 ? 'none' : names[cursor];
 });
 
-EM_JS(void, voidJsRequestPointerLock, (void), {
+EM_JS(int, voidJsRequestPointerLock, (void), {
 	const canvas = Module.voidWebTarget;
-	if (canvas.requestPointerLock) canvas.requestPointerLock();
+	if (!canvas.requestPointerLock) return 0;
+	const asked = canvas.requestPointerLock();
+	if (asked) asked.catch(() => {});
+	return 1;
 });
 
 EM_JS(void, voidJsExitPointerLock, (void), {
@@ -569,7 +572,7 @@ EM_JS(void, voidJsRemoveDropListeners, (void), {
 static void updateMouseLockState(void) {
 	if (!voidWindow.mouse.requestedLock) return;
 	voidWindow.mouse.requestedLock = false;
-	voidJsRequestPointerLock();
+	voidWindow.mouse.lockRefused = !voidJsRequestPointerLock();
 }
 
 static bool pointerLockChange(int type, const EmscriptenPointerlockChangeEvent *e, void *userData) {
@@ -585,6 +588,7 @@ static bool pointerLockError(int type, const void *reserved, void *userData) {
 	(void)userData;
 	voidWindow.mouse.locked = false;
 	voidWindow.mouse.requestedLock = false;
+	voidWindow.mouse.lockRefused = true;
 	return true;
 }
 
@@ -886,6 +890,7 @@ void voidWindowShowMouse(bool shown) {
 
 void voidWindowLockMouse(bool locked) {
 	voidWindow.mouse.requestedLock = locked;
+	voidWindow.mouse.lockRefused = false;
 	if (!locked) voidJsExitPointerLock();
 }
 

@@ -145,6 +145,9 @@ class BrowserWindow extends AppWindowPlatform {
 	mouseLocked(): boolean {
 		return this.running("mouseLocked").state.mouse.locked;
 	}
+	mouseLockRefused(): boolean {
+		return this.running("mouseLockRefused").state.mouse.lockRefused;
+	}
 	toggleFullscreen(): void {
 		this.running("toggleFullscreen").toggleFullscreen();
 	}

@@ -49,6 +49,7 @@ static void PLATFORM(ShowMouse)(bool shown) { s_mouseShown = shown; }
 static bool PLATFORM(MouseShown)(void) { return s_mouseShown; }
 static void PLATFORM(LockMouse)(bool locked) { s_mouseLocked = locked; }
 static bool PLATFORM(MouseLocked)(void) { return s_mouseLocked; }
+static bool PLATFORM(MouseLockRefused)(void) { return false; }
 static void PLATFORM(ToggleFullscreen)(void) {}
 static bool PLATFORM(IsFullscreen)(void) { return false; }
 static int PLATFORM(DroppedCount)(void) { return 0; }
@@ -87,6 +88,7 @@ void voidAppPlatformShowMouse(int shown) { PLATFORM(ShowMouse)(shown != 0); }
 int voidAppPlatformMouseShown(void) { return PLATFORM(MouseShown)() ? 1 : 0; }
 void voidAppPlatformLockMouse(int locked) { PLATFORM(LockMouse)(locked != 0); }
 int voidAppPlatformMouseLocked(void) { return PLATFORM(MouseLocked)() ? 1 : 0; }
+int voidAppPlatformMouseLockRefused(void) { return PLATFORM(MouseLockRefused)() ? 1 : 0; }
 void voidAppPlatformToggleFullscreen(void) { PLATFORM(ToggleFullscreen)(); }
 int voidAppPlatformIsFullscreen(void) { return PLATFORM(IsFullscreen)() ? 1 : 0; }
 int voidAppPlatformDroppedCount(void) { return PLATFORM(DroppedCount)(); }

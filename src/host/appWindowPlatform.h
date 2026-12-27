@@ -22,6 +22,7 @@ void voidAppPlatformShowMouse(int shown);
 int voidAppPlatformMouseShown(void);
 void voidAppPlatformLockMouse(int locked);
 int voidAppPlatformMouseLocked(void);
+int voidAppPlatformMouseLockRefused(void);
 void voidAppPlatformToggleFullscreen(void);
 int voidAppPlatformIsFullscreen(void);
 int voidAppPlatformDroppedCount(void);

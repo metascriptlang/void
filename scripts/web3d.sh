@@ -36,7 +36,7 @@ VOID_LIGHT_SHADOW_CASE=1&VOID_LIGHT_SHADOW_PCF=1,VOID_LIGHT_SHADOW_SECOND=1,\
 VOID_LIGHT_SHADOW_CASE=1&VOID_LIGHT_SHADOW_SECOND=1
 	meshLod:VOID_MESH_LOD_INDEX32=1,VOID_MESH_LOD_OUTLINE=1,\
 VOID_MESH_LOD_INDEX32=1&VOID_MESH_LOD_OUTLINE=1
-	specularTexture forwardSpecular meshInstances skinJoints doorBlendModes pipelineCacheOwner sceneTarget storeIdentity pictureMask nodeDepth externalImageCopy imageLoad gltfLoad mipFrame anisotropy fxaaForward:VOID_FXAA_CASE=1,VOID_FXAA_CASE=2 appEffects:VOID_EFFECTS_HDR=1 blockFrame blockImage gltfBlocks gltfOffFrame pictureOffFrame pageMemory:VOID_SCREEN_DEPTH=1 physicalMaterials particleGpuTarget particleCapture"
+	specularTexture forwardSpecular meshInstances skinJoints doorBlendModes pipelineCacheOwner sceneTarget storeIdentity pictureMask nodeDepth externalImageCopy imageLoad gltfLoad mipFrame anisotropy fxaaForward:VOID_FXAA_CASE=1,VOID_FXAA_CASE=2 appEffects:VOID_EFFECTS_HDR=1 blockFrame blockImage gltfBlocks gltfOffFrame pictureOffFrame pageMemory:VOID_SCREEN_DEPTH=1 physicalMaterials particleGpuTarget particleCapture mouseLockRefused"
 WGPU_CHECKS="externalImageCopy imageLoad gltfLoad mipFrame blockFrame blockImage gltfBlocks gltfOffFrame skinJoints physicalMaterials particleGpuTarget askedPipelines pageMemory:VOID_SCREEN_DEPTH=1 screenDepth pbrEffects textureBudget reverseDepth nodeDepth
 	ssr:VOID_REVERSE_DEPTH=1 graphicsLine:VOID_REVERSE_DEPTH=1 movingMaterial:VOID_MOVING_PIXEL_ART=1
 	dirShadow:VOID_DIR_SHADOW_CASE=6,VOID_DIR_SHADOW_PCF5=1,\
