@@ -215,17 +215,18 @@ function pairProgram(
 	}
 	if (!context.keepsItsUniforms(id)) { return Result.err(RendererError.UniformsReplaced); }
 	if (!context.keepsItsTexture(id)) { return Result.err(RendererError.TextureReplaced); }
-	if (!blockFits(key, material.uniforms)) {
+	if (!blockFits(key, context.materials[id.index].uniforms)) {
 		return Result.err(RendererError.MaterialBlock);
 	}
+	const bound: Borrow<Material> = context.materials[id.index];
 	if (renderer.cameraPosition === null && fadesWithDistance(context, id.index, key)) {
 		return Result.err(RendererError.CameraPosition);
 	}
 	if (key.program == Program.SoftParticle) {
-		if (material.phase != Phase.Alpha && material.phase != Phase.Additive) {
+		if (bound.phase != Phase.Alpha && bound.phase != Phase.Additive) {
 			return Result.err(RendererError.SoftParticlePhase);
 		}
-		if (!key.premultiplied && material.pass.blendSource != Blend.SourceAlpha) {
+		if (!key.premultiplied && bound.pass.blendSource != Blend.SourceAlpha) {
 			return Result.err(RendererError.SoftParticleBlend);
 		}
 	}
@@ -234,7 +235,7 @@ function pairProgram(
 	if (drawsQuads(layout) && !context.meshes[mesh.index].isQuadShaped()) {
 		return Result.err(RendererError.QuadMesh);
 	}
-	if (!texturesFit(key, material)) { return Result.err(RendererError.MaterialTexture); }
+	if (!texturesFit(key, bound)) { return Result.err(RendererError.MaterialTexture); }
 	return Result.ok(key);
 }
 
