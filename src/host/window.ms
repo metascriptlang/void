@@ -145,8 +145,9 @@ export function onAppEvent(handler: (e: AppEvent) => void): void {
 }
 
 // Call it in the handler for an event the app took: in a browser, which would act on it too (Ctrl+S
-// saves the page, Cmd+[ leaves it), nothing more happens. A key-down taken types no text, so leave
-// typing alone. The browser keeps a few chords for itself (Ctrl+W, Ctrl+T, Ctrl+N).
+// saves the page, Cmd+[ leaves it), nothing more happens, nor on iOS for a key-down (Cmd+W closes the
+// app there). A key-down taken types no text, so leave typing alone. The browser keeps a few chords
+// for itself (Ctrl+W, Ctrl+T, Ctrl+N).
 export function consumeEvent(): void { voidConsumeEvent(); }
 
 export function setWindowTitle(title: string): void { voidSetWindowTitle(title); }

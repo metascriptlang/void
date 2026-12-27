@@ -296,7 +296,8 @@ static VoidAppView *s_view;
 	[self sendTouches:touches event:event type:VOID_EVENT_TOUCHES_CANCELLED];
 }
 
-- (void)sendPresses:(NSSet<UIPress *> *)presses event:(UIPressesEvent *)event down:(BOOL)down {
+- (NSSet<UIPress *> *)sendPresses:(NSSet<UIPress *> *)presses event:(UIPressesEvent *)event down:(BOOL)down {
+	NSMutableSet<UIPress *> *notTaken = [presses mutableCopy];
 	for (UIPress *press in presses) {
 		UIKey *key = press.key;
 		if (!key) continue;
@@ -316,12 +317,14 @@ static VoidAppView *s_view;
 			continue;
 		}
 		voidMobileKey(down ? VOID_EVENT_KEY_DOWN : VOID_EVENT_KEY_UP, code, false);
+		if (voidAppEventConsumed()) [notTaken removeObject:press];
 	}
+	return notTaken;
 }
 
 - (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
-	[self sendPresses:presses event:event down:YES];
-	[super pressesBegan:presses withEvent:event];
+	NSSet<UIPress *> *notTaken = [self sendPresses:presses event:event down:YES];
+	if (notTaken.count > 0) [super pressesBegan:notTaken withEvent:event];
 }
 - (void)pressesEnded:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
 	[self sendPresses:presses event:event down:NO];
