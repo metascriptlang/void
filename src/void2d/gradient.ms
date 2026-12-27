@@ -1,3 +1,4 @@
+import { linearToSrgb, srgbToLinear } from "../math/math3d/colorSpace";
 import { Color, rgba } from "./types";
 
 export enum GradientSpace {
@@ -15,16 +16,6 @@ function clamp01(v: float32): float32 {
 	if (v < 0.0) { return 0.0; }
 	if (v > 1.0) { return 1.0; }
 	return v;
-}
-
-function srgbToLinear(v: float32): float32 {
-	if (v <= 0.04045) { return (v / 12.92) as float32; }
-	return Math.pow((v + 0.055) / 1.055, 2.4) as float32;
-}
-
-function linearToSrgb(v: float32): float32 {
-	if (v <= 0.0031308) { return (12.92 * v) as float32; }
-	return (1.055 * (Math.pow(v, 1.0 / 2.4) as float32) - 0.055) as float32;
 }
 
 function cubeRoot(v: float32): float32 {

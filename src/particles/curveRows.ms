@@ -3,7 +3,8 @@
 // them from one source (ledger ~/metascript/.wt/traces/void-particles/gpu-executor.md R6: curves
 // as their exact segment table on the GPU, not Unity's baked texture, so the two targets agree).
 
-import { Vec3f, Vec4f, abs, max, pow, sign, vec3f } from "../shader/std";
+import { channelToLinear, channelToSrgb } from "../shader/colour";
+import { Vec3f, Vec4f, abs, pow, sign, vec3f } from "../shader/std";
 
 // A segment's kind, in row A's z.
 export const SEGMENT_CUBIC: float32 = 0.0;
@@ -42,16 +43,6 @@ export function segmentValue(a: Vec4f, b: Vec4f, c: Vec4f, t: float32): float32 
 		return bezier1(b.w, c.y, c.z, c.w, (low + high) * 0.5);
 	}
 	return cubicValue(b, s);
-}
-
-// The sRGB transfer of one channel (math3d.ms srgbToLinear and linearToSrgb); the pow operand is
-// clamped at 0 only so a branch the select discards stays defined.
-export function channelToLinear(v: float32): float32 {
-	return v <= 0.04045 ? v * 0.0773993808 : pow(max(v * 0.9478672986 + 0.0521327014, 0.0), 2.4);
-}
-
-export function channelToSrgb(v: float32): float32 {
-	return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(max(v, 0.0), 0.41666) - 0.055;
 }
 
 function toLinear(c: Vec3f): Vec3f {
