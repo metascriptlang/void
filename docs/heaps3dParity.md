@@ -108,8 +108,9 @@ shadow (`cascadeClamp`), and Bevy's `frag_depth` fallback is not ported: Heaps h
 built is wireframe (`Material.withWireframe`, Heaps' `mainPass.wireframe`, as
 `primitive.polygonMode = "line"` behind the native-only `polygon-mode-line`, as wgpu and Bevy's
 `wireframe.rs`; Metal, D3D12, Vulkan, desktop GL; refused by name on the web; `wireframeCheck`). Storage buffers,
-compute passes and indirect draws exist in the door; the GPU cull kernels are not wired into the
-renderer. Built
+compute passes and indirect draws exist in the door, and the forward renderer leaves out what stands
+behind something opaque with them, which Heaps does not ([VOID3D.md](VOID3D.md#occlusion-culling-as-built-2026-12-28)).
+Built
 since in serial lanes: `Object.cullingCollider` (`setCullingCollider`, `cullingColliderCheck`) and
 Heaps' `beforeTonemapping`, `afterTonemapping` and `overlay` passes
 ([VOID3D.md](VOID3D.md#tone-map-phases-as-built-2026-12-02), `tonePhaseCheck`, read back by

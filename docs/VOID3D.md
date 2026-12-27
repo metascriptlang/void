@@ -968,8 +968,8 @@ The control fails where the fire lights the ground and holds elsewhere, which is
   casters are culled by the same collider against each light frustum through
   `filterFrustumInto` (`h3d/pass/Shadows.hx:156-165`, `CascadeShadowMap.hx:259-266`). A row
   with a collider takes no cull sphere and is culled item by item in the batched walk. The
-  author keeps the collider in step with the node's motion, as in Heaps. `gpuWork.ms` and
-  `gpuCull.ms` still cull by mesh bounds (not wired into the renderer). Pinned by
+  author keeps the collider in step with the node's motion, as in Heaps. Occlusion culling
+  (`setOcclusionCulling`) tests the mesh bounds, collider or not. Pinned by
   `src/test/cullingColliderCheck.ms`: 7 of its 8 cases red with the collider line removed
   from `visibleIn`; the eighth pins that clearing restores bounds culling.
   Empty CPU bounds mean unavailable, so external GPU-only meshes, particle and billboard
@@ -6334,6 +6334,45 @@ drops most of the bits a small depth keeps, so they gain least.
 `reverseDepthCheck.ms` pins the parts; the programs that read the depth (`sao`, `ssr`, `decal`,
 `softParticle`, `screenDepth`, `particleScene`, `skyScreen`, `graphicsLine` and the outlines') run again with
 `VOID_REVERSE_DEPTH=1`.
+
+### Occlusion culling, as built (2026-12-28)
+
+`setOcclusionCulling(renderer, on)` lets a `ForwardRenderer` leave out what stands wholly behind something
+opaque, off as made. It is Bevy's two-phase culling (`crates/bevy_render/src/occlusion_culling/mod.rs:51-61`
+at `451aa55b1`); Heaps has none. The GPU draws the depth of what last frame's depth does not hide, reduces
+that depth to a pyramid, tests the rest against it and draws the depth of what comes into view, and the scene
+then draws both lists. So the first test only sorts the work, and a mesh is never missing in the frame it
+appears.
+
+**Where it leaves Bevy**, each for a limit met here:
+
+- Each pass has rows and an indirect record of its own. Bevy draws both by one record whose first instance the
+  GPU writes, which a vertex stage that reads `vertex_index` may not take here (`doorDrawCounted`), and every
+  lit one does, for morphs. The price is two draws a batch.
+- The pyramid is a storage buffer, not a texture's mips, so no limit on storage textures a stage applies and
+  the check on the CPU reads it.
+- No clamp to the near plane: a box that reaches past it counts as nearer than any depth, so nothing hides it.
+- The depth ahead of the scene is pushed away from the camera by 4 steps and a pixel of slope: another program
+  may round the same vertex to a nearer depth, which would turn down the surface itself.
+
+**Measured** with `tests/bench/benchCubes.ms` on Metal (m1m, load 4 to 7, 1920x1080, two rounds turned about,
+40 000 cubes of 768 triangles, `BENCH_CUBES_SPLIT=8`), ms a frame, off and on:
+
+| | off | on |
+|---|---|---|
+| dense, where the outer cubes hide the rest | 19.7 to 21.6 | 9.9 to 10.2 |
+| its passes on the GPU (`BENCH_CUBES_GPU=1`) | 35.7 | 10.5 |
+| sphere, where little hides anything | 5.2 to 5.9 | 6.4 to 7.4 |
+| sphere, without msc 61a12c89de8's copy of the draw list ahead of each call that reads it | 3.7 to 3.8 | 3.9 to 4.1 |
+
+Cubes of 12 triangles leave the GPU nothing to save, and the frame only gets longer. So turn it on where much is
+hidden and the GPU is what the frame waits for.
+
+**Not tested, so drawn as before:** skinned and morphed meshes (Bevy tests skins), a frame with the outline, and
+every mesh on a device without compute or vertex storage.
+
+`occlusionKernelsCheck.ms` holds the kernels against brute force; `tests/integration/occlusion.ms` holds the
+picture to the one drawn without, a wall and a camera that jumps past it included.
 
 ### Screen-space reflections, as built (2026-12-24)
 
