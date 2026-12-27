@@ -1292,23 +1292,20 @@ test "an explicit stencil mask of 0 survives, so a pipeline can test the stencil
 	assert stencilMask(resolved.depthStencil.stencilReadMask) == 0;
 	assert stencil8Mask(resolved.depthStencil.stencilWriteMask) == 0;
 }
-test "a descriptor member an author leaves out is null and reads as the WebGPU default" {
+test "a descriptor member an author leaves out is null" {
 	const canvas: GPUCanvasConfiguration = { format: "bgra8unorm", sampleCount: 1 };
 	assert canvas.depthFormat == null;
 	const primitive: GPUPrimitiveState = {};
 	assert primitive.topology == null && primitive.stripIndexFormat == null;
 	assert primitive.cullMode == null && primitive.frontFace == null;
-	assert (primitive.topology ?? DEFAULT_TOPOLOGY) == "triangle-list";
 	const depth: GPUDepthStencilState = { depthWriteEnabled: false, depthCompare: "always" };
 	assert depth.format == null && depth.stencilFront.compare == null;
-	assert (depth.stencilFront.compare ?? DEFAULT_COMPARE) == "always";
 	const sampler: GPUSamplerDescriptor = { label: null };
 	assert sampler.compare == null;
 	const layout: GPUVertexBufferLayout = { arrayStride: 8 };
 	assert layout.stepMode == null && layout.attributes[0].format == null;
 	const descriptor: GPURenderPipelineDescriptor = { label: null };
 	assert descriptor.fragment.targets[0].format == null;
-	assert (descriptor.fragment.targets[0].blend.color.srcFactor ?? DEFAULT_SOURCE_FACTOR) == "one";
 	const pass: GPURenderPassDescriptor = { label: null };
 	assert pass.depthStencilAttachment.stencilLoadOp == null && pass.depthStencilAttachment.stencilStoreOp == null;
 	assert pass.depthStencilAttachment.depthLoadOp == null && pass.depthStencilAttachment.depthStoreOp == null;
@@ -1316,4 +1313,11 @@ test "a descriptor member an author leaves out is null and reads as the WebGPU d
 	assert view.dimension == null && resolvedViewDimension(view.dimension, false, 6) == "2d-array";
 	const queries: GPUQuerySetDescriptor = { label: null, count: 1 };
 	assert queries.type == null;
+}
+
+test "a member that is null reads as the WebGPU default" {
+	const descriptor: GPURenderPipelineDescriptor = { label: null };
+	assert (descriptor.primitive.topology ?? DEFAULT_TOPOLOGY) == "triangle-list";
+	assert (descriptor.depthStencil.stencilFront.compare ?? DEFAULT_COMPARE) == "always";
+	assert (descriptor.fragment.targets[0].blend.color.srcFactor ?? DEFAULT_SOURCE_FACTOR) == "one";
 }

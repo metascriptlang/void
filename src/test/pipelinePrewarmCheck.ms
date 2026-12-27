@@ -297,7 +297,7 @@ when (voidDummy || (windows && !voidVulkan)) {
 		assert cache.keysOf().length == 3;
 		assert prewarm(cache, keys) == 3;
 		assert livePipelines() == 3;
-		for (let i = 0; i < 3; i++) { assert cache.entries[i].pipeline != 0; }
+		for (let i = 0; i < 3; i++) { assert cache.entries[i].pipeline != NO_PIPELINE; }
 		assert cache.keysOf().length == 3;
 		closePipelines(cache);
 		assert closeDoor() == 0;

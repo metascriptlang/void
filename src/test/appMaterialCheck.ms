@@ -249,6 +249,7 @@ test "a pbr row reads the block of an app's light and ambient" {
 when (voidDummy) {
 	import { doorSetup, doorShutdown } from "../gpu/doorGpu.ms";
 	import { livePipelines } from "../gpu/door";
+	import { NO_PIPELINE } from "../gpu/handles";
 	import { PipelineCache, empty, pipelineFor, closePipelines } from "../gpu/pipeline";
 	import { SWAPCHAIN_LAYOUT } from "../gpu/target";
 	import { VertexLayout, doorLayout, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH } from "../void3d/gpu3d";
@@ -312,7 +313,7 @@ when (voidDummy) {
 		const built: int32 = livePipelines();
 		const again = pipelineFor(cache, tintedFamily.programs[0], layout, true,
 			RenderState.defaults(), SWAPCHAIN_LAYOUT);
-		assert first != 0 && again == first && livePipelines() == built;
+		assert first != NO_PIPELINE && again == first && livePipelines() == built;
 		closePipelines(cache);
 		doorShutdown();
 	}
