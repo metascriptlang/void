@@ -50,7 +50,7 @@ export function resolve(
 		const at: int32 = items[i].material.index;
 		if (!draws(items[i], context.materials[at])) { continue; }
 		if (!programs.checked[at]) {
-			programs.keys[at] = try depthProgram(context, context.materials[at]);
+			programs.keys[at] = try depthProgram(context, at);
 			programs.checked[at] = true;
 		}
 		count = count + 1;
@@ -60,40 +60,42 @@ export function resolve(
 
 // A colour key drops texels of a material that cuts no alpha, whose block then holds 0 as its
 // threshold.
-function dropsKeyedTexels(context: DrawContext, material: Readonly<Material>): boolean {
-	const block: Readonly<UniformBlock> = material.uniforms;
-	if (!material.program.uvTransform || block.length == 0) { return false; }
-	const keyed: int32 = movingBase(material.program) + MOVING_COLOR_KEY + 3;
+function dropsKeyedTexels(context: DrawContext, program: ProgramKey, block: UniformBlock): boolean {
+	if (!program.uvTransform || block.length == 0) { return false; }
+	const keyed: int32 = movingBase(program) + MOVING_COLOR_KEY + 3;
 	return context.uniforms.values[block.offset + keyed] > 0.0;
 }
 
 export function depthProgram(
-	context: DrawContext, material: Readonly<Material>,
+	context: DrawContext, material: int32,
 ): Result<ProgramKey, ProgramError> {
-	const cuts: boolean = material.program.cutout || dropsKeyedTexels(context, material);
-	const cast: ProgramKey = try castIn({ ...material.program, cutout: cuts });
-	const family: int32 = material.appFamily;
+	const drawn: ProgramKey = context.materials[material].program;
+	const block: UniformBlock = context.materials[material].uniforms;
+	const family: int32 = context.materials[material].appFamily;
+	const cuts: boolean = drawn.cutout || dropsKeyedTexels(context, drawn, block);
+	const cast: ProgramKey = try castIn({ ...drawn, cutout: cuts });
 	const key: ProgramKey = cast.withStoredJoints(family);
 	if (family != 0 && familyOf(family).programFor(programRow(key)) < 0) {
 		return Result.err(ProgramError.AppMaterialRow);
 	}
-	const block: Readonly<UniformBlock> = material.uniforms;
 	if (block.length > 0 && block.length < uniformBlockLength(key, block.slot)) {
 		return Result.err(ProgramError.BlockShort);
 	}
 	return Result.ok(key);
 }
 
-export function keyFor(this programs: Readonly<DepthPrograms>, item: Readonly<DrawItem>): ProgramKey {
-	return drawnFor(programs.keys[item.material.index], false, item.morph !== null);
+// The key `item` casts with, `keys` being indexed like the context's materials.
+export function keyFor(keys: Readonly<Span<ProgramKey>>, item: Readonly<DrawItem>): ProgramKey {
+	return drawnFor(keys[item.material.index], false, item.morph !== null);
 }
 
-// The items of `order` into the open pass, neighbours that differ only in world as one draw.
+// The items of `order` into the open pass, neighbours that differ only in world as one draw, each
+// with its key of `keys` (keyFor).
 export function drawDepths(
 	context: DrawContext,
 	items: Readonly<Span<DrawItem>>,
 	order: Readonly<Span<int32>>,
-	programs: Readonly<DepthPrograms>,
+	keys: Readonly<Span<ProgramKey>>,
 	globals: Readonly<Span<UniformBlock>>,
 	stateOf: (material: Readonly<Material>) => RenderState,
 	targets: TargetLayout = DEPTH_LAYOUT,
@@ -102,7 +104,7 @@ export function drawDepths(
 	let i: int32 = 0;
 	for (let batch = 0; batch < (context.listCounts.length as int32); batch++) {
 		const first: int32 = order[i];
-		const program: ProgramKey = programs.keyFor(items[first]);
+		const program: ProgramKey = keyFor(keys, items[first]);
 		const state: RenderState = stateOf(context.materials[items[first].material.index]);
 		const end: int32 = i + context.listCounts[batch];
 		if (end - i == 1) {

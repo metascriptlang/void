@@ -78,7 +78,8 @@ export function draw(
 	pass.depth.reversed = core.reversedDepth;
 	beginPass(NO_COLORS, pass.depth.asDepth(LoadAction.Clear, FAR_DEPTH, StoreAction.Store),
 		"occlusion depth");
-	drawDepths(context, items, pass.order[0..pass.order.length], pass.programs, [core.cameraBlock],
+	drawDepths(context, items, pass.order[0..pass.order.length], pass.programs.keys,
+		[core.cameraBlock],
 		(material) => RenderState.defaults().withCulling(material.pass.culling),
 		{ ...DEPTH_LAYOUT, reversedDepth: core.reversedDepth });
 	endPass();

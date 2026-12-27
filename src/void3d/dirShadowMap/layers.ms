@@ -160,7 +160,7 @@ function drawCasters(shadow: DirShadowMap, items: Readonly<Span<DrawItem>>): voi
 	const clamp: boolean = castersClamp(shadow);
 	drawDepths(
 		shadow.context, items, shadow.layerCasters.indices[0..shadow.layerCasters.count],
-		shadow.cast, shadow.globals, (material) => material.casterState().withDepthClamp(clamp),
+		shadow.cast.keys, shadow.globals, (material) => material.casterState().withDepthClamp(clamp),
 	);
 }
 

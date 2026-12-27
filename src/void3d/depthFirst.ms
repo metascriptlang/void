@@ -61,8 +61,7 @@ function admits(pass: DepthFirst, context: DrawContext, material: int32): boolea
 	pass.programs.checked[material] = true;
 	pass.admitted[material] = false;
 	if (!covers(context.materials[material])) { return false; }
-	const key: Result<ProgramKey, ProgramError> =
-		depthProgram(context, context.materials[material]);
+	const key: Result<ProgramKey, ProgramError> = depthProgram(context, material);
 	if (!key.ok) { return false; }
 	pass.programs.keys[material] = key.value;
 	pass.admitted[material] = true;
@@ -108,7 +107,7 @@ function drawRuns(
 	for (let r: int32 = 0; r < (runs.leads.length as int32); r++) {
 		const lead: int32 = core.opaque.indices[runs.leads[r]];
 		drawRecordedBatch(context, items[lead], runs.recorded(r, late),
-			pass.programs.keyFor(items[lead]),
+			keyFor(pass.programs.keys, items[lead]),
 			depthState(context.materials[items[lead].material.index]), targets, [core.cameraBlock],
 			NO_SCENE_TEXTURE);
 	}
@@ -140,8 +139,8 @@ export function draw(
 		LoadAction.Clear, FAR_DEPTH, StoreAction.Store, core.depthStencil ? 0 : null,
 	), "depth first");
 	drawRuns(pass, core, runs, items, targets, false);
-	drawDepths(context, items, pass.order[0..pass.order.length], pass.programs, [core.cameraBlock],
-		depthState, targets);
+	drawDepths(context, items, pass.order[0..pass.order.length], pass.programs.keys,
+		[core.cameraBlock], depthState, targets);
 	endPass();
 	runs.chooseLate(core.resident.buffer, target.asTexture(), clipOf(core), sign);
 	beginPass(NO_COLORS, target.asDepth(LoadAction.Load, FAR_DEPTH, StoreAction.Store),

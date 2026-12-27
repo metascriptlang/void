@@ -377,7 +377,7 @@ test "a mesh the GPU morphs casts its morphed shape, not the one it rests in" {
 	const rigid: DrawItem = itemOf(context, castingMaterial(context, ProgramKey.of(Program.Lit), none));
 	const bent: DrawItem = { ...rigid, morph: { descriptor: 1, slab: 0, bounds: Bounds3D.empty() } };
 	assert map.value.castsAll([rigid, bent]).ok;
-	assert !map.value.cast.keyFor(rigid).morphed && map.value.cast.keyFor(bent).morphed;
+	assert !keyFor(map.value.cast.keys, rigid).morphed && keyFor(map.value.cast.keys, bent).morphed;
 }
 
 test "castsAll keys each material once, counts every caster, and rereads a changed material" {
@@ -420,10 +420,10 @@ test "a colour key cuts the shadow of a material that cuts no alpha" {
 	const items: Vec<DrawItem> = [itemOf(context, made)];
 	let values: Vec<float32> = movingDefaults(moving);
 	assert writeUniforms(context, block.value, values).ok && map.value.castsAll(items).ok;
-	assert map.value.cast.keyFor(items[0]) == castAs(moving) && !castAs(moving).cutout;
+	assert keyFor(map.value.cast.keys, items[0]) == castAs(moving) && !castAs(moving).cutout;
 	values[movingBase(moving) + MOVING_COLOR_KEY + 3] = 1.0;
 	assert writeUniforms(context, block.value, values).ok && map.value.castsAll(items).ok;
-	assert map.value.cast.keyFor(items[0]) == castAs(moving.withCutout());
+	assert keyFor(map.value.cast.keys, items[0]) == castAs(moving.withCutout());
 }
 
 test "a frame with a shadow map refuses a caster with no shadow output before it writes" {
