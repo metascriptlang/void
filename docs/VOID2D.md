@@ -220,13 +220,13 @@ pays: `setScreenDepth(true)` before `gfxSetup` for the buffer, and the scene for
 is that scene's for the pass: a scene with a node at a depth of its own (`setDepth`) skips nothing,
 and one drawn later in the same pass stops by name. Nothing is skipped in a render target, in a pass
 opened by hand, or around `drawScreenUntil`. Why a depth buffer and not Chromium's culler, on the two
-recorded frames of the Alloium editor: WebGL2 on m1m, 1.95 and 1.63 ms a frame before, 1.03 and
-1.03 drawn this way, 1.95 and 1.63 with the boxes cut on the CPU, since what hides is many boxes
-together. A buffer nobody uses costs 0.12 ms at most there. On Metal, m1m, the first of them built
-again as a scene (1728x1080, medians of three rounds): GPU busy 2.30 to 1.65 ms a frame, CPU 0.72 to
-0.77; the buffer alone, 2.37. The insides still run the whole UI
-program; GPUI has one of a flat colour, and a lab page with one takes 0.55 and 0.57
-(`traces/void2d-gpui/occlusion.md` R8, R10).
+recorded frames of the Alloium editor: a WebGL2 page of the same draws on m1m, 1.96 and 1.78 ms a
+frame before, 0.82 and 0.82 drawn this way; in another run of it, 1.95 and 1.63 before and 1.95 and
+1.63 with the boxes cut on the CPU, since what hides is many boxes together. As built, on Metal, m1m,
+the first of them as a scene (1728x1080, medians of three rounds, load 15): GPU busy 2.29 to 0.80 ms
+a frame, CPU 0.72 both ways; the buffer alone, 2.35. More than half is the insides' own program, which
+returns the fill and nothing else (`boxInsideFs`): with the UI program there it was 1.63. Not timed on
+an AMD GPU or a phone (`traces/void2d-gpui/occlusion.md` R8 to R12).
 
 **Each UI instance carries its own clip rect** (arc void2d-gpui, 2026-11). The recorder writes
 the active Mask's rect into the clip lane when the instance is recorded: snapped outward to device
