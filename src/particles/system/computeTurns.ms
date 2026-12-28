@@ -78,8 +78,7 @@ function recordWork(w: Borrow<GpuWork>, part: int32): void {
 		recordPart(plan, at, targets[w.sim].curves, w.update);
 		endComputePass();
 	} else if (module < (w.modules.length as int32)) {
-		const use: Borrow<ModuleUse> = w.modules[module];
-		runModuleGpu(w.state, use.module, use.values, w.dt, w.time);
+		runModuleGpu(w.state, w.modules[module].module, w.modules[module].values, w.dt, w.time);
 	} else {
 		recordTrailsGpu(gpuTrails[targets[w.sim].trails], w.state, w.dt, w.trailPlace);
 	}
