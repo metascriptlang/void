@@ -2541,6 +2541,9 @@ it without losing the contract means NaN tests that survive relaxed math in plac
 with `(as_type<uint>(x) & 0x7fffffffu) <= 0x7f800000u` returns 7 3 9 7 under all six settings (M3 Max only);
 not done.
 
+Out of date since the relaxed math and the shorter fragment paths of December: main is 31 to 60% below sokol on
+the GPU (docs/VOID2D.md "Beside the sokol tree, 2026-12-28").
+
 **The verdict, park as it lands** (safe math, rebased on main `c8f34a4b`, rig side `MF`; `mac-60hz-final1.log`,
 60 Hz, 8 rounds, quiet window, msc `f66a1b9997f` on every side), GPU us a frame, Ui: MA sokol 3470; main 4689
 (+35%); park with relaxed math on the older base 3777 (+9%); park as it lands 4099 (+18%, range 3891-4858);
