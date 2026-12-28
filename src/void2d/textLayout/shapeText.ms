@@ -145,6 +145,9 @@ function layGlyphs(
 	const count: int32 = cps.length as int32;
 	let pen: Pen = PARAGRAPH_PEN;
 	let paragraph: int32 = 0;
+	let at: int32 = 0;
+	glyphs.length = count + (extras.length as int32);
+	values.length = glyphs.length;
 	for (let i = 0; i < count; i++) {
 		const cp: Codepoint = cps[i];
 		const cell: Cell = cells.length > 0 ? cells[i] : UNSHAPED;
@@ -172,8 +175,9 @@ function layGlyphs(
 			offsetX: cell.offsetX,
 			offsetY: cell.offsetY,
 		};
-		glyphs.push(own);
-		values.push(cp.value);
+		glyphs[at] = own;
+		values[at] = cp.value;
+		at++;
 		if (cp.value == NEWLINE) {
 			pen = PARAGRAPH_PEN;
 			paragraph = paragraph + 1;
@@ -183,7 +187,7 @@ function layGlyphs(
 		for (let e = cell.extraFrom; e < cell.extraTo; e++) {
 			const extra: Extra = extras[e];
 			const spacing: float32 = spaced && e + 1 == cell.extraTo ? style.letterSpacing : 0.0;
-			glyphs.push({
+			glyphs[at] = {
 				...own,
 				glyph: extra.glyph,
 				x: pen.x,
@@ -192,11 +196,14 @@ function layGlyphs(
 				shapeStart: false,
 				offsetX: extra.offsetX,
 				offsetY: extra.offsetY,
-			});
-			values.push(cp.value);
+			};
+			values[at] = cp.value;
+			at++;
 			pen.x = pen.x + extra.advance + spacing;
 		}
 	}
+	glyphs.length = at;
+	values.length = at;
 }
 
 let shapeCalls: int32 = 0;

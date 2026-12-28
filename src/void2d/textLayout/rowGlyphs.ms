@@ -156,13 +156,16 @@ export function pushLine(
 	lineIndex: int32,
 	ref out: Vec<LaidGlyph>,
 ): void {
-	let delta: float32 = from < end ? -shaped.glyphs[from].x : 0.0;
+	if (from >= end) { return; }
+	let delta: float32 = -shaped.glyphs[from].x;
+	const first: int32 = out.length as int32;
+	out.length = first + end - from;
 	for (let k = from; k < end; k++) {
 		const g: LaidGlyph = shaped.glyphs[k];
 		const x: float32 = g.x + delta;
 		const advance: float32 = g.rowAdvance(x, shaped.tabStop);
 		delta = delta + advance - g.advance;
-		out.push({ ...g, x: x, advance: advance, line: lineIndex });
+		out[first + k - from] = { ...g, x: x, advance: advance, line: lineIndex };
 	}
 }
 
