@@ -10,22 +10,37 @@ import {
 import { KbScratch, kbFreeGlyph } from "../scratch";
 import { KB_DIRECTION_RTL } from "../shapeTables";
 
-function offsetMarksByParentAdvance(glyphs: KbGlyph[]): void {
-	let markAttachAdvanceX: int32 = 0;
-	let markAttachAdvanceY: int32 = 0;
-
-	let glyph = glyphs[KB_GLYPH_SENTINEL].next;
-	while (glyph != KB_GLYPH_SENTINEL) {
-		const attach = glyphs[glyph].attachGlyph;
-		if (attach != 0) {
-			if ((glyphs[attach].classValue as int32) != KB_GLYPH_CLASS_MARK) {
-				markAttachAdvanceX = glyphs[attach].advanceX;
-				markAttachAdvanceY = glyphs[attach].advanceY;
-			}
-			glyphs[glyph].offsetX += markAttachAdvanceX;
-			glyphs[glyph].offsetY += markAttachAdvanceY;
+function moveByAdvances(glyphs: KbGlyph[], mark: int32, from: int32, onePast: int32,
+	sign: int32, clearMarkAdvances: boolean): void {
+	let glyph = from;
+	while (glyph != onePast) {
+		if (!clearMarkAdvances || (glyphs[glyph].classValue as int32) != KB_GLYPH_CLASS_MARK) {
+			glyphs[mark].offsetX += sign * glyphs[glyph].advanceX;
+			glyphs[mark].offsetY += sign * glyphs[glyph].advanceY;
 		}
 		glyph = glyphs[glyph].next;
+	}
+}
+
+function placeAttachedMarks(
+	glyphs: KbGlyph[],
+	rightToLeft: boolean,
+	clearMarkAdvances: boolean,
+): void {
+	let glyph = glyphs[KB_GLYPH_SENTINEL].next;
+	while (glyph != KB_GLYPH_SENTINEL) {
+		const next = glyphs[glyph].next;
+		const parent = glyphs[glyph].attachGlyph;
+		if (parent != 0) {
+			glyphs[glyph].offsetX += glyphs[parent].offsetX;
+			glyphs[glyph].offsetY += glyphs[parent].offsetY;
+			if (rightToLeft) {
+				moveByAdvances(glyphs, glyph, glyphs[parent].next, next, 1, clearMarkAdvances);
+			} else {
+				moveByAdvances(glyphs, glyph, parent, glyph, -1, clearMarkAdvances);
+			}
+		}
+		glyph = next;
 	}
 }
 
@@ -34,8 +49,9 @@ export function kbPostGposFixup(s: KbScratch, config: KbShapeConfig): void {
 	const glyphs = storage.glyphs;
 	const clearMarkAdvances = kbShaperClearsMarkAdvancesInPostGposFixup(config.shaper);
 
-	if (s.runDirection == KB_DIRECTION_RTL) {
-		offsetMarksByParentAdvance(glyphs);
+	const rightToLeft = s.runDirection == KB_DIRECTION_RTL;
+	placeAttachedMarks(glyphs, rightToLeft, clearMarkAdvances);
+	if (rightToLeft) {
 		kbDllistReverseSublist(storage, KB_GLYPH_SENTINEL, KB_GLYPH_SENTINEL);
 	}
 

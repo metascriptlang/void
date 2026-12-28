@@ -5,7 +5,6 @@ import {
 	kbGetMarkInfo,
 } from "../access";
 import { kbBoundsFail, kbU16 } from "../blob";
-import { kbShaperClearsMarkAdvancesInPostGposFixup } from "../config";
 import {
 	KB_GLYPH_CLASS_BASE,
 	KB_GLYPH_CLASS_COMPONENT,
@@ -33,12 +32,6 @@ const BASE_CLASS_BITS: int32 =
 	(1 << KB_GLYPH_CLASS_LIGATURE) |
 	(1 << KB_GLYPH_CLASS_COMPONENT);
 
-struct KbMarkParent {
-	glyph: int32;
-	advanceSinceX: int32;
-	advanceSinceY: int32;
-}
-
 function classBit(classValue: int32): int32 {
 	if (classValue > 31) {
 		throw kbBoundsFail(
@@ -50,9 +43,6 @@ function classBit(classValue: int32): int32 {
 }
 
 function attachGlyph(glyphs: KbGlyph[], parent: int32, child: int32, x: int32, y: int32): void {
-	const deltaOffsetX = x - glyphs[child].offsetX;
-	const deltaOffsetY = y - glyphs[child].offsetY;
-
 	glyphs[child].offsetX = x;
 	glyphs[child].offsetY = y;
 	glyphs[child].flags |= KB_GLYPH_FLAG_USED_IN_GPOS | KB_GLYPH_FLAG_NO_BREAK;
@@ -65,20 +55,11 @@ function attachGlyph(glyphs: KbGlyph[], parent: int32, child: int32, x: int32, y
 		glyphs[middle].flags |= KB_GLYPH_FLAG_NO_BREAK;
 		middle = glyphs[middle].next;
 	}
-
-	let post = glyphs[child].next;
-	while (post != KB_GLYPH_SENTINEL) {
-		if (glyphs[post].attachGlyph == child) {
-			glyphs[post].offsetX += deltaOffsetX;
-			glyphs[post].offsetY += deltaOffsetY;
-		}
-		post = glyphs[post].next;
-	}
 }
 
 function attachAtAnchors(
 	s: KbScratch,
-	parent: KbMarkParent,
+	parent: int32,
 	mark: int32,
 	parentAnchorAt: int64,
 	markAnchorAt: int64,
@@ -88,10 +69,10 @@ function attachAtAnchors(
 	const markAnchor = kbResolveAnchorXy(s, markAnchorAt);
 	attachGlyph(
 		glyphs,
-		parent.glyph,
+		parent,
 		mark,
-		glyphs[parent.glyph].offsetX - parent.advanceSinceX + (parentAnchor.x - markAnchor.x),
-		glyphs[parent.glyph].offsetY - parent.advanceSinceY + (parentAnchor.y - markAnchor.y),
+		parentAnchor.x - markAnchor.x,
+		parentAnchor.y - markAnchor.y,
 	);
 }
 
@@ -110,21 +91,14 @@ function findMarkBase(
 	s: KbScratch,
 	m: Readonly<Span<uint8>>,
 	baseCoverage: int64,
-): KbMarkParent {
+): int32 {
 	const glyphs = s.storage.glyphs;
 	const toMark = step.lookup.type == 6;
 	const baseClasses = toMark ? MARK_CLASS_BITS : BASE_CLASS_BITS;
-	const countMarkAdvances = !kbShaperClearsMarkAdvancesInPostGposFixup(s.shaper);
-	let found: KbMarkParent = { glyph: KB_GLYPH_SENTINEL, advanceSinceX: 0, advanceSinceY: 0 };
 
 	let prevGlyph = glyphs[step.glyph].prev;
 	while (prevGlyph != KB_GLYPH_SENTINEL) {
 		const prevClass = glyphs[prevGlyph].classValue as int32;
-		if (countMarkAdvances || prevClass != KB_GLYPH_CLASS_MARK) {
-			found.advanceSinceX += glyphs[prevGlyph].advanceX;
-			found.advanceSinceY += glyphs[prevGlyph].advanceY;
-		}
-
 		if (!kbSkipGlyph(s, prevGlyph, step.lookup, step.regularSkipFlags)) {
 			if ((classBit(prevClass) & baseClasses) != 0) {
 				if (
@@ -132,8 +106,7 @@ function findMarkBase(
 					!continuesMultipleSubstitution(glyphs, prevGlyph) ||
 					kbCoverGlyph(m, baseCoverage, glyphs[prevGlyph].id as int32).valid
 				) {
-					found.glyph = prevGlyph;
-					break;
+					return prevGlyph;
 				}
 			} else if (toMark) {
 				break;
@@ -141,7 +114,7 @@ function findMarkBase(
 		}
 		prevGlyph = glyphs[prevGlyph].prev;
 	}
-	return found;
+	return KB_GLYPH_SENTINEL;
 }
 
 function marksSameComponent(glyphs: KbGlyph[], base: int32, mark: int32): boolean {
@@ -162,14 +135,14 @@ export function markToBaseAdjustment(
 	const base = step.base;
 	const baseCoverage = base + m.kbU16(base + 4);
 	const found = findMarkBase(step, s, m, baseCoverage);
-	if (found.glyph == KB_GLYPH_SENTINEL) {
+	if (found == KB_GLYPH_SENTINEL) {
 		return false;
 	}
-	if (step.lookup.type != 4 && !marksSameComponent(glyphs, found.glyph, step.glyph)) {
+	if (step.lookup.type != 4 && !marksSameComponent(glyphs, found, step.glyph)) {
 		return false;
 	}
 
-	const baseCover = kbCoverGlyph(m, baseCoverage, glyphs[found.glyph].id as int32);
+	const baseCover = kbCoverGlyph(m, baseCoverage, glyphs[found].id as int32);
 	if (!baseCover.valid) {
 		return false;
 	}
@@ -187,25 +160,19 @@ export function markToBaseAdjustment(
 	return true;
 }
 
-function findMarkLigature(step: Readonly<KbGposStep>, s: KbScratch): KbMarkParent {
+function findMarkLigature(step: Readonly<KbGposStep>, s: KbScratch): int32 {
 	const glyphs = s.storage.glyphs;
-	let found: KbMarkParent = { glyph: KB_GLYPH_SENTINEL, advanceSinceX: 0, advanceSinceY: 0 };
-
 	let prevGlyph = glyphs[step.glyph].prev;
 	while (prevGlyph != KB_GLYPH_SENTINEL) {
-		found.advanceSinceX += glyphs[prevGlyph].advanceX;
-		found.advanceSinceY += glyphs[prevGlyph].advanceY;
-
 		if (
 			!kbSkipGlyph(s, prevGlyph, step.lookup, step.regularSkipFlags) &&
 			(classBit(glyphs[prevGlyph].classValue as int32) & BASE_CLASS_BITS) != 0
 		) {
-			found.glyph = prevGlyph;
-			break;
+			return prevGlyph;
 		}
 		prevGlyph = glyphs[prevGlyph].prev;
 	}
-	return found;
+	return KB_GLYPH_SENTINEL;
 }
 
 export function markToLigatureAdjustment(
@@ -217,14 +184,14 @@ export function markToLigatureAdjustment(
 	const base = step.base;
 	const mark = step.glyph;
 	const found = findMarkLigature(step, s);
-	if (found.glyph == KB_GLYPH_SENTINEL) {
+	if (found == KB_GLYPH_SENTINEL) {
 		return false;
 	}
 
 	const ligatureCover = kbCoverGlyph(
 		m,
 		base + m.kbU16(base + 4),
-		glyphs[found.glyph].id as int32,
+		glyphs[found].id as int32,
 	);
 	if (!ligatureCover.valid) {
 		return false;
@@ -235,14 +202,11 @@ export function markToLigatureAdjustment(
 
 	const attachCount = m.kbU16(ligatureAttach) as int64;
 	const componentIndexPlusOne: int64 =
-		glyphs[mark].ligatureUid == glyphs[found.glyph].uid
+		glyphs[mark].ligatureUid == glyphs[found].uid
 			? (glyphs[mark].ligatureComponentIndexPlusOne as int64)
 			: attachCount;
-	if (componentIndexPlusOne > attachCount) {
+	if (attachCount == 0 || componentIndexPlusOne > attachCount) {
 		return false;
-	}
-	if (attachCount == 0) {
-		throw kbBoundsFail("mark to ligature attach with no components", ligatureAttach);
 	}
 	const anchorIndex = (componentIndexPlusOne != 0 ? componentIndexPlusOne : attachCount) - 1;
 
@@ -254,12 +218,12 @@ export function markToLigatureAdjustment(
 		anchorIndex,
 	);
 	if (ligatureAnchorAt == 0) {
-		throw kbBoundsFail("mark to ligature anchor offset is null", ligatureAttach);
+		return false;
 	}
 	attachAtAnchors(s, found, mark, ligatureAnchorAt, markInfo.anchor);
 
 	glyphs[mark].ligatureComponentIndexPlusOne = (componentIndexPlusOne & 0xFFFF) as uint16;
-	glyphs[mark].ligatureUid = glyphs[found.glyph].uid;
+	glyphs[mark].ligatureUid = glyphs[found].uid;
 	glyphs[mark].advanceX = 0;
 	glyphs[mark].advanceY = 0;
 	return true;
