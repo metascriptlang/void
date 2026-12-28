@@ -1958,7 +1958,45 @@ changes described above on today's compiler; the P4 web archive also takes its r
   inputs of `kbFontPins.ms` moved with it; `unicodeThenMacRoman.ttf` pins the case
   (`src/test/kbCmapUnicodeCheck.ms`).
 
-  **The full oracle, 2026-10-07** (`tests/oracle/shape.rows`, 75 rows, `docs/TESTING.md` "T3"):
+  **Diverges from upstream v2.28e: where HarfBuzz shapes real words otherwise** (2026-12-28). Every
+  word of the Universal Declaration of Human Rights in 19 languages, 11,947 words, went through the
+  port and through HarfBuzz 14.5.0 with the Noto faces of google/fonts `d50d12f1`. The C and the port
+  gave the same counts: wrong on 169 of 275 Tibetan words, 102 of 897 Burmese, 48 of 269 Lao, 74 of
+  843 Sinhala, 48 of 694 Bengali, 30 of 672 Korean, 25 of 795 Telugu, one Urdu word beside the digits
+  that BiDi orders, and stopped on a Khmer word. The port now gives HarfBuzz's glyphs, advances and
+  offsets on all of them. What it does that 2.28e does not, each with its row in
+  `tests/oracle/shape.rows` that fails without it:
+  - Hangul (`normalize/hangul.ms`): every precomposed syllable is one, not U+AC00 alone, which came
+    out as two jamo; a tone mark keeps its syllable, before it when the mark has a width.
+  - Burmese: the dot below, visarga, the Shan tones and the independent vowels take HarfBuzz's
+    classes (`MYANMAR_CLASSES` in `tests/oracle/kbTables.py`); what follows a vowel below stands
+    after it, and a kinzi stands after its base (`cluster/myanmar.ms`).
+  - Tibetan runs HarfBuzz's universal engine, so `dist` and `mark` apply (`SHAPER_BY_TAG` in
+    `tests/oracle/kbShapeTables.py`).
+  - A mark is placed from its base's final offset and the advances of the end of GPOS, so a kern of a
+    later lookup moves it (`ops/fixup.ms`, HarfBuzz `propagate_attachment_offsets`).
+  - A ligature without an anchor for a mark leaves the mark to the next subtable instead of stopping.
+  - A contextual positioning rule that matched ends its lookup, and a nested lookup its first subtable
+    that applies, so a kern is added once (upstream 2.34).
+  - A contextual rule may name a joiner its lookup skips (upstream 2.34).
+  - A joiner does not end a syllable of the universal engine, no reph forms before one, and one after
+    an Indic vowel sign is outside the syllable (the first two are upstream's 2.34).
+  - A character outside a script's syllable table ends the syllable, so a variation selector after a
+    Devanagari, Telugu or Khmer letter no longer stops the pass (upstream 2.34).
+  - A split vowel of the Indic, Khmer and universal engines stays split, and elsewhere a vowel sign of
+    combining class 0 composes with the letter before it, U+1025 U+102E into U+1026.
+  - An Arabic letter that joins nothing takes no `isol`.
+  - `kbFontIsValid` refuses a font whose blob was never placed.
+
+  Upstream 2.34a was not taken whole: over the same words it is right on 30 of 672 Korean ones, its
+  Tibetan, Lao, Burmese and Telugu counts are those of 2.28e, and it stops on the same Khmer word. The
+  digests of `src/test/kb*Pins.ms` and `shaperPortPins.ms` were recorded from the C and again from the
+  port after these changes; what says the shaping is right is the oracle, not they. Known and left:
+  HarfBuzz draws a dotted circle in a broken Burmese cluster, the port none; and in a build without
+  BiDi a precomposed syllable other than U+AC00 and a tone mark or jamo after it are two runs, because
+  the C's bidirectional classes hold only the first and last character of a range.
+
+  **The full oracle, 2026-10-07** (`tests/oracle/shape.rows`, 75 rows then, `docs/TESTING.md` "T3"):
   against HarfBuzz 14.5.0 the bridge agrees on every field in 55 rows and on glyph count, ids,
   advances, offsets and run direction in 72. The one real difference is `o` U+0302 U+0323 in
   Inter (HarfBuzz composes, kb keeps a base and a placed mark). Three rows added after review differ by design, not by defect: an explicit `ltr` on Arabic and
