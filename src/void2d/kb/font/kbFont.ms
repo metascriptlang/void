@@ -7,5 +7,5 @@ export class KbFont {
 }
 
 export function kbFontIsValid(font: KbFont): boolean {
-	return font.error == 0;
+	return font.hasBlob && font.error == 0;
 }

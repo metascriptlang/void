@@ -111,10 +111,8 @@ export function kbFontFromMemory(
 			KB_LOAD_FONT_ERROR_NEED_TO_CREATE_BLOB => {
 				kbPlaceBlob(font, state, data);
 			},
-			KB_LOAD_FONT_ERROR_OUT_OF_BOUNDS => {
-				font.error = error;
-			},
 			_ => {
+				font.error = error;
 			},
 		};
 	}
