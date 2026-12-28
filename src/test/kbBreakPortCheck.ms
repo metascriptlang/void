@@ -1,7 +1,7 @@
 import { KB_BREAK_NAMES, kbBreakDigest, kbRepresentatives } from "./kbBreakDigest";
 import { KB_BREAK_PINS } from "./kbBreakPins";
 
-test "the kb break port reproduces the digests recorded from the C" {
+test "the kb break port reproduces the recorded digests" {
 	assert KB_BREAK_PINS.length == KB_BREAK_NAMES.length;
 	const representatives = kbRepresentatives();
 	let bad: int32 = 0;

@@ -59,7 +59,7 @@ export const KB_FONT_PINS: string[] = [
 	"tests/fonts/notoSansKhmerMarksSubset.ttf 1248093838 337,338",
 	"tests/fonts/notoSansKrSubset.ttf 3252393025 -",
 	"tests/fonts/notoSansLaoSubset.ttf 2937622056 -",
-	"tests/fonts/notoSansMyanmarSubset.ttf 2638114565 -",
+	"tests/fonts/notoSansMyanmarSubset.ttf 215635416 297,298",
 	"tests/fonts/notoSansSinhalaSubset.ttf 2995462667 -",
 	"tests/fonts/notoSansTeluguSubset.ttf 1891788214 -",
 	"tests/fonts/notoSerifTibetanSubset.ttf 4099636617 -",

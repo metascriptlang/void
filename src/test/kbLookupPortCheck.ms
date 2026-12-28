@@ -3,7 +3,7 @@ import { kbLookupDigestOfBytes } from "./kbLookupDigest";
 import { kbLookupPinned } from "./kbLookupPins";
 import { hexBytes } from "./hexText";
 
-test "the kb lookup port reproduces the digest recorded from the C over the lookup fixture" {
+test "the kb lookup port reproduces the digest recorded over the lookup fixture" {
 	const got = kbLookupDigestOfBytes(hexBytes(KB_LOOKUP_FIXTURE_HEX), 0, KB_LOOKUP_WORDS, 9, 16);
 	assert `${got}` == kbLookupPinned("fixture");
 }
@@ -13,7 +13,7 @@ when (js) {
 	import { fontFileBytes } from "./fontFile";
 	import { KB_LOOKUP_PINS } from "./kbLookupPins";
 
-	test "the kb lookup port reproduces the digests recorded from the C over the repo fonts" {
+	test "the kb lookup port reproduces the digests recorded over the repo fonts" {
 		let bad: int32 = 0;
 		for (const pin of KB_LOOKUP_PINS) {
 			const path = pin.split(" ")[0];

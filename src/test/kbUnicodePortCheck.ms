@@ -1,7 +1,7 @@
 import { KB_UNICODE_NAMES, kbUnicodeDigest } from "./kbUnicodeDigest";
 import { KB_UNICODE_PINS } from "./kbUnicodePins";
 
-test "the kb unicode lookups reproduce the digests recorded from the C" {
+test "the kb unicode lookups reproduce the recorded digests" {
 	assert KB_UNICODE_PINS.length == KB_UNICODE_NAMES.length;
 	let bad: int32 = 0;
 	for (let family: int32 = 0; family < KB_UNICODE_NAMES.length; family++) {

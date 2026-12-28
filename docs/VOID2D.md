@@ -1987,14 +1987,16 @@ changes described above on today's compiler; the P4 web archive also takes its r
     combining class 0 composes with the letter before it, U+1025 U+102E into U+1026.
   - An Arabic letter that joins nothing takes no `isol`.
   - `kbFontIsValid` refuses a font whose blob was never placed.
+  - Every Han character, Hangul syllable and private-use icon below plane 16 is left to right. The C
+    classed only the first and last character of each range UnicodeData.txt abbreviates, so without
+    BiDi a syllable and the tone mark after it were two runs.
 
   Upstream 2.34a was not taken whole: over the same words it is right on 30 of 672 Korean ones, its
   Tibetan, Lao, Burmese and Telugu counts are those of 2.28e, and it stops on the same Khmer word. The
   digests of `src/test/kb*Pins.ms` and `shaperPortPins.ms` were recorded from the C and again from the
   port after these changes; what says the shaping is right is the oracle, not they. Known and left:
-  HarfBuzz draws a dotted circle in a broken Burmese cluster, the port none; and in a build without
-  BiDi a precomposed syllable other than U+AC00 and a tone mark or jamo after it are two runs, because
-  the C's bidirectional classes hold only the first and last character of a range.
+  HarfBuzz draws a dotted circle in a broken Burmese cluster, the port none; and U+0B92 U+0BD7, the
+  decomposed Tamil AU, stays two glyphs where HarfBuzz composes U+0B94, the one pair the C's tables omit.
 
   **The full oracle, 2026-10-07** (`tests/oracle/shape.rows`, 75 rows then, `docs/TESTING.md` "T3"):
   against HarfBuzz 14.5.0 the bridge agrees on every field in 55 rows and on glyph count, ids,
