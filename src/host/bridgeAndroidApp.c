@@ -36,7 +36,7 @@ const char *voidAndroidAssetDir(void) { return g_assetRoot; }
 
 static JavaVM *s_vm;
 static jobject s_loader, s_activity, s_view;
-static jmethodID s_setRunning, s_setTextInput, s_newIntent, s_postToApp, s_finishActivity;
+static jmethodID s_setRunning, s_setTextInput, s_setStatusBar, s_newIntent, s_postToApp, s_finishActivity;
 static ANativeWindow *s_window;
 static VoidViewId s_viewId;
 static int s_running;
@@ -47,6 +47,7 @@ static float s_scale = 1.0f;
 static float s_displayRate;
 static uint32_t s_modifiers;
 static int s_textInput;
+static int s_statusBarSet, s_statusBarHidden, s_statusBarStyle;
 static VoidFrameTiming s_timing;
 
 uint64_t voidAndroidFrameCount(void) { return s_frameCount; }
@@ -387,6 +388,7 @@ void voidAndroidAppStart(JNIEnv *e, jobject root) {
 	s_view = (*e)->NewGlobalRef(e, view);
 	s_setRunning = (*e)->GetMethodID(e, viewClass, "setRunning", "(Z)V");
 	s_setTextInput = (*e)->GetMethodID(e, viewClass, "setTextInput", "(Z)V");
+	s_setStatusBar = (*e)->GetMethodID(e, viewClass, "setStatusBar", "(ZZ)V");
 	s_newIntent = (*e)->GetMethodID(e, viewClass, "newIntent", "(Landroid/content/Intent;)V");
 	s_postToApp = (*e)->GetMethodID(e, viewClass, "postToApp", "(JJ)V");
 	s_finishActivity = (*e)->GetMethodID(e, viewClass, "finishActivity", "()V");
@@ -405,9 +407,16 @@ static void sendTextInput(JNIEnv *e, jobject view) {
 	check(e, "VoidAppView.setTextInput");
 }
 
+static void sendStatusBar(JNIEnv *e, jobject view) {
+	(*e)->CallVoidMethod(e, view, s_setStatusBar, s_statusBarHidden ? JNI_TRUE : JNI_FALSE,
+		s_statusBarStyle == 2 ? JNI_TRUE : JNI_FALSE);
+	check(e, "VoidAppView.setStatusBar");
+}
+
 JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeStart(JNIEnv *e, jobject self) {
 	if (s_running) {
 		sendTextInput(e, self);
+		if (s_statusBarSet) sendStatusBar(e, self);
 		return;
 	}
 	MsMain();
@@ -497,6 +506,14 @@ void voidSetTextInput(int on) {
 	s_textInput = on ? 1 : 0;
 	if (!s_view || was == s_textInput) return;
 	sendTextInput(voidAndroidEnv(), s_view);
+}
+
+void voidSetStatusBar(int hidden, int style) {
+	if (s_statusBarSet && s_statusBarHidden == hidden && s_statusBarStyle == style) return;
+	s_statusBarSet = 1;
+	s_statusBarHidden = hidden;
+	s_statusBarStyle = style;
+	if (s_view) sendStatusBar(voidAndroidEnv(), s_view);
 }
 
 void voidSetImeRect(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }

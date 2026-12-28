@@ -118,6 +118,8 @@ static void applyImeFocus(void) {
 	if (focus != -1) voidJsImeFocus(focus);
 }
 
+void voidSetStatusBar(int hidden, int style) { (void)hidden; (void)style; }
+
 void voidSetTextInput(int on) {
 	voidImeSetTextInput(on);
 	applyImeFocus();

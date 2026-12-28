@@ -32,6 +32,7 @@ void voidWindowDoorSetup(void) {
 // sokol_app's X11 backend has no input method: keys arrive through XLookupString as Char
 // (sokol_app.h :13803), so text input is always the OS default and there is no IME to place.
 void voidSetTextInput(int on) { (void)on; }
+void voidSetStatusBar(int hidden, int style) { (void)hidden; (void)style; }
 void voidSetImeRect(int x, int y, int w, int h) {
 	(void)x;
 	(void)y;

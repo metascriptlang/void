@@ -115,6 +115,7 @@ void voidRun(int w, int h, msClosure init, msClosure frame) {
 void voidWindowDoorSetup(void) { voidMetalDoorSetup(1); }
 
 void voidSetTextInput(int on) { voidMacosSetTextInput(on != 0); }
+void voidSetStatusBar(int hidden, int style) { (void)hidden; (void)style; }
 void voidSetImeRect(int x, int y, int w, int h) { voidMacosSetImeRect(x, y, w, h); }
 
 void voidDriverPresent(void) {

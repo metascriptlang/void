@@ -158,6 +158,9 @@ int voidDroppedFileCount(void);
 // result arrives as Char. The rect is the caret in framebuffer pixels; the candidate window
 // opens below it.
 void voidSetTextInput(int on);
+// The status bar of an iOS or Android app, with React Native's StatusBar meaning: style 0 default, 1 light
+// content, 2 dark content. Nothing elsewhere. Resized follows when the safe area changes.
+void voidSetStatusBar(int hidden, int style);
 void voidSetImeRect(int x, int y, int w, int h);
 
 void voidEmbedRegister(msClosure init, msClosure frame);

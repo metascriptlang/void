@@ -134,6 +134,8 @@ static void applyTextInput(HWND hwnd) {
 	if (s_textInput == 1 && GetFocus() == hwnd) imePlace(hwnd);
 }
 
+void voidSetStatusBar(int hidden, int style) { (void)hidden; (void)style; }
+
 void voidSetTextInput(int on) {
 	s_textInput = on != 0;
 	HWND hwnd = windowHwnd();

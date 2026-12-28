@@ -19,6 +19,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
@@ -114,6 +115,29 @@ public final class VoidAppView extends SurfaceView implements SurfaceHolder.Call
 	}
 
 	public void setTextInput(boolean on) { post(() -> showTextInput(on)); }
+
+	public void setStatusBar(boolean hidden, boolean darkIcons) {
+		post(() -> {
+			if (getContext() instanceof Activity) showStatusBar(((Activity) getContext()).getWindow(), !hidden, darkIcons);
+		});
+	}
+
+	private static void showStatusBar(Window window, boolean shown, boolean darkIcons) {
+		if (Build.VERSION.SDK_INT >= 30) {
+			final WindowInsetsController bars = window.getInsetsController();
+			final int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+			bars.setSystemBarsAppearance(darkIcons ? light : 0, light);
+			if (shown) bars.show(WindowInsets.Type.statusBars());
+			else bars.hide(WindowInsets.Type.statusBars());
+			return;
+		}
+		final View decor = window.getDecorView();
+		final int light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+		final int flags = decor.getSystemUiVisibility();
+		decor.setSystemUiVisibility(darkIcons ? flags | light : flags & ~light);
+		if (shown) window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+		else window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+	}
 
 	private void showTextInput(boolean on) {
 		if (textInput == on) return;

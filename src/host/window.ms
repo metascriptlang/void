@@ -27,6 +27,7 @@ extern function voidEventFramebufferHeight(): int32;
 extern function voidEventText(): string;
 extern function voidEventCursor(): int32;
 extern function voidSetTextInput(on: int32): void;
+extern function voidSetStatusBar(hidden: int32, style: int32): void;
 extern function voidSetImeRect(x: int32, y: int32, w: int32, h: int32): void;
 extern function voidSetWindowTitle(title: cstring): void;
 extern function voidSetPresentMode(mode: int32): void;
@@ -164,6 +165,19 @@ export function setPresentMode(mode: PresentMode): void { voidSetPresentMode(mod
 // caret `cursor` in UTF-16 units; an empty text ends it) and its result as one TextInput
 // event, never also as Char.
 export function setTextInput(on: boolean): void { voidSetTextInput(on ? 1 as int32 : 0 as int32); }
+
+// React Native's barStyle, ordinals as bridge.h voidSetStatusBar.
+export enum StatusBarStyle {
+	Default,
+	LightContent,
+	DarkContent,
+}
+
+// The status bar of an iOS or Android app; nothing elsewhere. A safe area it changes arrives as a
+// Resized event.
+export function setStatusBar(hidden: boolean, style: StatusBarStyle = StatusBarStyle.Default): void {
+	voidSetStatusBar(hidden ? 1 as int32 : 0 as int32, style as int32);
+}
 
 // The caret the candidate window opens below, in framebuffer pixels.
 export function setImeRect(x: int32, y: int32, w: int32, h: int32): void {

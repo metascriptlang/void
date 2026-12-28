@@ -493,6 +493,10 @@ static VoidAppView *s_view;
 @interface VoidAppController : UIViewController
 @end
 
+static BOOL s_statusBarSet;
+static BOOL s_statusBarHidden;
+static UIStatusBarStyle s_statusBarStyle;
+
 // Godot's display/window/ios/suppress_ui_gesture and hide_home_indicator, from the app's Info.plist.
 static UIRectEdge voidDeferredEdges(void) {
 	NSArray *names = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"VoidDeferredSystemGestureEdges"];
@@ -513,6 +517,8 @@ static UIRectEdge voidDeferredEdges(void) {
 	s_view = [[VoidAppView alloc] initWithFrame:[UIScreen mainScreen].bounds];
 	self.view = s_view;
 }
+- (BOOL)prefersStatusBarHidden { return s_statusBarSet ? s_statusBarHidden : [super prefersStatusBarHidden]; }
+- (UIStatusBarStyle)preferredStatusBarStyle { return s_statusBarStyle; }
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return voidDeferredEdges(); }
 - (BOOL)prefersHomeIndicatorAutoHidden {
 	return [[[NSBundle mainBundle] objectForInfoDictionaryKey:@"VoidHomeIndicatorAutoHidden"] boolValue];
@@ -602,6 +608,14 @@ void voidSetTextInput(int on) {
 	if (!s_textInput) [s_view unmarkText];
 	[s_view reloadInputViews];
 	[s_view becomeFirstResponder];
+}
+
+void voidSetStatusBar(int hidden, int style) {
+	s_statusBarSet = YES;
+	s_statusBarHidden = hidden != 0;
+	s_statusBarStyle = style == 1 ? UIStatusBarStyleLightContent :
+		style == 2 ? UIStatusBarStyleDarkContent : UIStatusBarStyleDefault;
+	[s_view.window.rootViewController setNeedsStatusBarAppearanceUpdate];
 }
 
 void voidSetImeRect(int x, int y, int w, int h) {

@@ -105,6 +105,7 @@ void voidWindowLockMouse(bool locked) { voidWindow.mouse.locked = locked; }
 void voidWindowToggleFullscreen(void) { voidWindow.fullscreen = !voidWindow.fullscreen; }
 
 void voidSetTextInput(int on) { (void)on; }
+void voidSetStatusBar(int hidden, int style) { (void)hidden; (void)style; }
 void voidSetImeRect(int x, int y, int w, int h) {
 	(void)x;
 	(void)y;
