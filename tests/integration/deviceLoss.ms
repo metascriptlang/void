@@ -27,13 +27,11 @@ const ICON_SOURCE: string = `<svg xmlns="http://www.w3.org/2000/svg" width="24" 
 
 const EMOJI: string = "\u{1F600}\u{1F680}";
 const DEVICE_REMOVED: boolean = voidCaptureEnvInt("VOID_DEVICE_LOSS_REMOVED", 0) != 0;
-const FRAMES_UNTIL_PRESENT_FAILS: int32 = 4;
 const CLEAR = rgba(0.05, 0.05, 0.1, 1.0);
 const s: Scene2D = Scene2D.create(CLEAR);
 let stage: int32 = 0;
 let firstGeneration: int32 = 0;
 let hookCalls: int32 = 0;
-let framesSinceRemoval: int32 = 0;
 let decoys: Vec<Texture> = [];
 
 function colourPagesBuilt(): boolean {
@@ -137,11 +135,6 @@ function frame(): void {
 			fail("this device cannot be removed");
 		}
 	} else if (stage == 1) {
-		if (DEVICE_REMOVED && contextGeneration() == firstGeneration && framesSinceRemoval < FRAMES_UNTIL_PRESENT_FAILS) {
-			framesSinceRemoval = framesSinceRemoval + 1;
-			s.present();
-			return;
-		}
 		if (contextGeneration() != firstGeneration + 1) {
 			fail(`the context generation is ${contextGeneration()}, not ${firstGeneration + 1}`);
 		}
