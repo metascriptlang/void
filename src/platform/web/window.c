@@ -222,9 +222,11 @@ static void uncapturedError(const WGPUDevice *device, WGPUErrorType type, WGPUSt
 	if (type != WGPUErrorType_NoError) printMessage("WebGPU error", message);
 }
 
-static void deviceReady(WGPURequestDeviceStatus status, WGPUDevice device, WGPUStringView message, void *userdata1, void *userdata2) {
-	(void)userdata1;
+static bool askedByThisWindow(const void *instance) { return s.wgpu.instance != NULL && instance == s.wgpu.instance; }
+
+static void deviceReady(WGPURequestDeviceStatus status, WGPUDevice device, WGPUStringView message, void *instance, void *userdata2) {
 	(void)userdata2;
+	if (!askedByThisWindow(instance)) return;
 	if (status != WGPURequestDeviceStatus_Success) {
 		printMessage("requestDevice", message);
 		fail("the WebGPU device request failed with status %d", (int)status);
@@ -273,14 +275,15 @@ static void requestDevice(void) {
 	desc.deviceLostCallbackInfo.callback = deviceLost;
 	desc.uncapturedErrorCallbackInfo.callback = uncapturedError;
 	WGPURequestDeviceCallbackInfo callback = {0};
-	callback.mode = WGPUCallbackMode_AllowProcessEvents;
+	callback.mode = WGPUCallbackMode_AllowSpontaneous;
 	callback.callback = deviceReady;
+	callback.userdata1 = s.wgpu.instance;
 	wgpuAdapterRequestDevice(s.wgpu.adapter, &desc, callback);
 }
 
-static void adapterReady(WGPURequestAdapterStatus status, WGPUAdapter adapter, WGPUStringView message, void *userdata1, void *userdata2) {
-	(void)userdata1;
+static void adapterReady(WGPURequestAdapterStatus status, WGPUAdapter adapter, WGPUStringView message, void *instance, void *userdata2) {
 	(void)userdata2;
+	if (!askedByThisWindow(instance)) return;
 	if (status != WGPURequestAdapterStatus_Success) {
 		printMessage("requestAdapter", message);
 		fail("the WebGPU adapter request failed with status %d", (int)status);
@@ -294,8 +297,9 @@ static void initGpu(void) {
 	s.wgpu.instance = wgpuCreateInstance(&desc);
 	if (s.wgpu.instance == NULL) fail("wgpuCreateInstance failed");
 	WGPURequestAdapterCallbackInfo callback = {0};
-	callback.mode = WGPUCallbackMode_AllowProcessEvents;
+	callback.mode = WGPUCallbackMode_AllowSpontaneous;
 	callback.callback = adapterReady;
+	callback.userdata1 = s.wgpu.instance;
 	wgpuInstanceRequestAdapter(s.wgpu.instance, NULL, callback);
 }
 
