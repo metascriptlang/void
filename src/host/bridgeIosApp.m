@@ -611,6 +611,10 @@ void voidSetTextInput(int on) {
 }
 
 void voidSetStatusBar(int hidden, int style) {
+	NSNumber *asksController = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"UIViewControllerBasedStatusBarAppearance"];
+	if (asksController != nil && !asksController.boolValue) {
+		voidFail("setStatusBar: Info.plist sets UIViewControllerBasedStatusBarAppearance to false, and iOS then ignores the call; remove the key");
+	}
 	s_statusBarSet = YES;
 	s_statusBarHidden = hidden != 0;
 	s_statusBarStyle = style == 1 ? UIStatusBarStyleLightContent :
