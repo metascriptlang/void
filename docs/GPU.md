@@ -397,11 +397,13 @@ Where it differs from Heaps, and why:
 - `dx12.cpp:886` passes `&data` to `CheckFeatureSupport`, so the caller's buffer is never
   written; the port passes `data`.
 - **Device removal.** Heaps treats every failed call as fatal (`dx12.cpp:57`) and Dawn loses the
-  device on any `DEVICE_REMOVED`. Void recovers only a removal that a submit reports after the
-  frame's fence signal was queued: the backend marks the device removed, the next Present
-  returns the code, and the host rebuilds through `deviceRemoved` in `host/bridgeWin.c` with the
-  action from `webgpu/dxgi/removal.ms`, as on D3D11. Any other removal stays fatal (`submitted`
-  in `d3d12/backend.ms`).
+  device on any `DEVICE_REMOVED`. Void recovers a removal found in two places. The host asks
+  `GetDeviceRemovedReason` after the wait for a frame and before the app draws it
+  (`windowDeviceRemoved` in `host/bridgeWin.c`), as GPUI's `device_monitor` does before each frame,
+  so no frame starts on a dead device. A removal in the middle of a frame is kept by the submit
+  that meets it, and the next Present returns the code. Both rebuild through `deviceRemoved` with the
+  action from `webgpu/dxgi/removal.ms`, as on D3D11. A creation or a readback that meets the removal
+  first, in the rest of the frame it happened in, stops the app by name.
 - **Swapchains.** The window chain is Heaps' FLIP_DISCARD; a composition chain (host views)
   keeps D3D11's FLIP_SEQUENTIAL with premultiplied alpha (`voidPlatformSurfaceCreate` in
   `host/bridgeWin.c`). Both have 2 buffers, as Heaps on desktop (`DX12Driver.hx:845`); there is
@@ -563,10 +565,9 @@ is empty and no item runs.
 - The first failed `Present` or `Signal` is kept by the submit thread and read at the next drain, where
   the backend marks the device removed; the host's next present then gets the code, the path
   `presentSurface` already had. O3DE's handler is once-only under a mutex because several threads
-  report (`Device_Windows.cpp` `OnDeviceRemoved`). The frame between the failure and that present is
-  recorded on a removed device, where a creation call stops the process, as a creation after a removal
-  always did. No pin removes a real device (the device-loss pins force a context loss), so this path
-  is read against the code, not run.
+  report (`Device_Windows.cpp` `OnDeviceRemoved`). The frame the device goes in is recorded to its end
+  on a removed device, where a creation call stops the process; the next frame starts on a new one. Pin:
+  `tests/integration/deviceLoss.ms` with `VOID_DEVICE_LOSS_REMOVED=1`, which removes the real device.
 - The failure also sets an event the host waits on beside the swapchain's latency waitable
   (`surfaceReady` and `voidWindowAwaitFrame` in `src/host/bridgeWin.c`). Without it the report depends
   on the latency waitable being released after a `Present` that failed, which nothing here measured.
