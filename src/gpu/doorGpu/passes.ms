@@ -27,6 +27,7 @@ import { stop } from "../stop";
 import { frameEncoder } from "./frame";
 import { timestampsOf } from "./gpuTimes";
 import {
+	NO_PASS_VIEWS,
 	PASS_VIEW_SLOTS,
 	PassState,
 	closeRenderPass,
@@ -104,7 +105,7 @@ function startPass(descriptor: GPURenderPassDescriptor): void {
 
 // A pass is as large as the first view it attaches, at that view's level.
 function startTargetPass(
-	descriptor: GPURenderPassDescriptor, views: uint32[PASS_VIEW_SLOTS],
+	descriptor: GPURenderPassDescriptor, views: ImageViewId[PASS_VIEW_SLOTS],
 ): void {
 	startPass(descriptor);
 	let passWidth: int32 = 0;
@@ -181,7 +182,7 @@ export function doorBeginPass(
 	}
 	stopOnOpenPass("beginPass");
 	let descriptor = { label: name } as GPURenderPassDescriptor;
-	let views: uint32[PASS_VIEW_SLOTS] = [0, 0, 0, 0, 0];
+	let views: ImageViewId[PASS_VIEW_SLOTS] = NO_PASS_VIEWS;
 	for (let i = 0; i < count; i++) {
 		if (colors[i].view == NO_VIEW) { continue; }
 		views[i] = colors[i].view;
@@ -210,7 +211,7 @@ export function doorBeginColorPass(
 	descriptor.colorAttachments[0] =
 		clearedTo({ id: view }, { r: red, g: green, b: blue, a: alpha });
 	descriptor.timestampWrites = timestampsOf("color");
-	startTargetPass(descriptor, [view, 0, 0, 0, 0]);
+	startTargetPass(descriptor, [view, NO_VIEW, NO_VIEW, NO_VIEW, NO_VIEW]);
 }
 
 // With `clearApart` the screen is cleared in a pass of its own and drawn in one that loads it, as Bevy's
@@ -218,7 +219,7 @@ export function doorBeginColorPass(
 export function openScreenPass(
 	swapchain: GPUNativeSwapchain, clear: GPUColor, clearApart: boolean = false,
 ): void {
-	openRenderPass(PassState.Screen, [0, 0, 0, 0, 0], swapchain.width, swapchain.height);
+	openRenderPass(PassState.Screen, NO_PASS_VIEWS, swapchain.width, swapchain.height);
 	if (screenDropped) { return; }
 	const screen = getCurrentTexture(swapchain).createView({ label: null });
 	const depth = getCurrentDepthTexture();

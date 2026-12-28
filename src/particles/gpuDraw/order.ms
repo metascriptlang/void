@@ -14,7 +14,7 @@ import {
 } from "../../gpu/doorCompute.ms";
 import { KeyParams, simKeysCs } from "./keys";
 import { SortParams, simMergeCs, simSortBlocksCs } from "./sort";
-import { BufferId } from "../../gpu/handles";
+import { BufferId, NO_BUFFER } from "../../gpu/handles";
 
 shaderCompute(simKeysProgram, simKeysCs, [64, 1, 1]);
 shaderCompute(simSortBlocksProgram, simSortBlocksCs, [128, 1, 1]);
@@ -23,14 +23,17 @@ shaderCompute(simMergeProgram, simMergeCs, [64, 1, 1]);
 // A drawn system's scratch: the keys and slots, and the other half a merge writes; 0 until a sort
 // first needs them, so an unsorted system holds none; and the list of what a camera sees.
 export struct GpuOrder {
-	keys: uint32[2];
-	slots: uint32[2];
+	keys: BufferId[2];
+	slots: BufferId[2];
 	capacity: int32;
 	seen: CullList;
 }
 
 export function none(this typeof GpuOrder): GpuOrder {
-	return { keys: [0, 0], slots: [0, 0], capacity: 0, seen: CullList.none() };
+	return {
+		keys: [NO_BUFFER, NO_BUFFER], slots: [NO_BUFFER, NO_BUFFER],
+		capacity: 0, seen: CullList.none(),
+	};
 }
 
 export function destroy(this ref order: GpuOrder): void {
@@ -42,10 +45,10 @@ export function destroy(this ref order: GpuOrder): void {
 
 function freeSort(ref order: GpuOrder): void {
 	for (let i = 0; i < 2; i++) {
-		if (order.keys[i] != 0) { doorDestroyBuffer(order.keys[i] as BufferId); }
-		if (order.slots[i] != 0) { doorDestroyBuffer(order.slots[i] as BufferId); }
-		order.keys[i] = 0;
-		order.slots[i] = 0;
+		if (order.keys[i] != NO_BUFFER) { doorDestroyBuffer(order.keys[i]); }
+		if (order.slots[i] != NO_BUFFER) { doorDestroyBuffer(order.slots[i]); }
+		order.keys[i] = NO_BUFFER;
+		order.slots[i] = NO_BUFFER;
 	}
 	order.capacity = 0;
 }
@@ -119,7 +122,7 @@ export function ordered(ref order: GpuOrder, sim: GpuSimState, view: DrawView): 
 	reserveSort(order, sim.capacity);
 	recordKeys(order, sim, view, shown);
 	const half = recordSort(order, sim, shown);
-	return { ...shown, slots: order.slots[half] as BufferId };
+	return { ...shown, slots: order.slots[half] };
 }
 
 // The slots of `sim`'s alive list in `view`'s order, in a pass of its own.

@@ -37,7 +37,10 @@ export let openPass: PassState = PassState.None;
 // A screen pass the window gave no image for: its draws are skipped, as sokol skips those of an
 // invalid swapchain (sokol_gfx.h:27247-27310 @2e75443d).
 export let screenDropped = false;
-let passViews: uint32[PASS_VIEW_SLOTS] = [0, 0, 0, 0, 0];
+export const NO_PASS_VIEWS: ImageViewId[PASS_VIEW_SLOTS] = [
+	NO_VIEW, NO_VIEW, NO_VIEW, NO_VIEW, NO_VIEW,
+];
+let passViews: ImageViewId[PASS_VIEW_SLOTS] = NO_PASS_VIEWS;
 export let passWidth: int32 = 0;
 export let passHeight: int32 = 0;
 
@@ -103,7 +106,7 @@ export function doorCloseComputePass(): void {
 }
 
 export function openRenderPass(
-	state: PassState, views: uint32[PASS_VIEW_SLOTS], width: int32, height: int32,
+	state: PassState, views: ImageViewId[PASS_VIEW_SLOTS], width: int32, height: int32,
 ): void {
 	openPass = state;
 	stencilReference = 0;
@@ -119,7 +122,7 @@ export function drawInto(encoder: GPURenderPassEncoder): void { pass = encoder; 
 export function closeRenderPass(): void {
 	screenDropped = false;
 	openPass = PassState.None;
-	passViews = [0, 0, 0, 0, 0];
+	passViews = NO_PASS_VIEWS;
 	currentPipeline = -1;
 }
 
