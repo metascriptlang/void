@@ -13,11 +13,11 @@ function digestOfBytes(bytes: uint8[]): uint32 {
 	return kbEngineDigestOf(font, PER_POOL);
 }
 
-test "the kb engine port reproduces the digest recorded from the C over the config fixture" {
+test "the kb engine port reproduces the digest recorded over the config fixture" {
 	assert `${digestOfBytes(hexBytes(KB_CONFIG_FIXTURE_HEX))}` == kbEnginePinned("configFixture");
 }
 
-test "the kb engine port reproduces the digest recorded from the C over the lookup fixture" {
+test "the kb engine port reproduces the digest recorded over the lookup fixture" {
 	assert `${digestOfBytes(hexBytes(KB_LOOKUP_FIXTURE_HEX))}` == kbEnginePinned("lookupFixture");
 }
 
@@ -26,7 +26,7 @@ when (js) {
 	import { fontFileBytes } from "./fontFile";
 	import { KB_ENGINE_PINS } from "./kbEnginePins";
 
-	test "the kb engine port reproduces the digests recorded from the C over the repo fonts" {
+	test "the kb engine port reproduces the digests recorded over the repo fonts" {
 		let bad: int32 = 0;
 		for (const pin of KB_ENGINE_PINS) {
 			const path = pin.split(" ")[0];

@@ -30,7 +30,7 @@ function check(count: Count, label: string, face: int32): void {
 	}
 }
 
-test "shaper.ms reproduces the digests recorded from shaper.c over every face the repo loads" {
+test "shaper.ms reproduces the digests recorded over every face the repo loads" {
 	const count = new Count();
 	let files: string[] = ["assets/font.ttf"];
 	for (const path of fontFilesIn("tests/fonts/")) { files.push(path); }

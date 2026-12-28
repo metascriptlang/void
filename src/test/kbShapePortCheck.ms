@@ -13,14 +13,14 @@ function digestOfBytes(bytes: uint8[], fallback: KbFont): uint32 {
 	return kbShapeDigestOf(font, fallback, PER_POOL);
 }
 
-test "the kb shape context port reproduces the digest recorded from the C over the config fixture" {
+test "the kb shape context port reproduces the digest recorded over the config fixture" {
 	const lookup = hexBytes(KB_LOOKUP_FIXTURE_HEX);
 	const got = digestOfBytes(hexBytes(KB_CONFIG_FIXTURE_HEX),
 		kbFontFromMemory(lookup[0..lookup.length], 0));
 	assert `${got}` == kbShapePinned("configFixture");
 }
 
-test "the kb shape context port reproduces the digest recorded from the C over the lookup fixture" {
+test "the kb shape context port reproduces the digest recorded over the lookup fixture" {
 	const config = hexBytes(KB_CONFIG_FIXTURE_HEX);
 	const got = digestOfBytes(hexBytes(KB_LOOKUP_FIXTURE_HEX),
 		kbFontFromMemory(config[0..config.length], 0));
@@ -32,7 +32,7 @@ when (js) {
 	import { fontFileBytes } from "./fontFile";
 	import { KB_SHAPE_PINS } from "./kbShapePins";
 
-	test "the kb shape context port reproduces the digests recorded from the C over the repo fonts" {
+	test "the kb shape context port reproduces the digests recorded over the repo fonts" {
 		const asset = fontFileBytes("assets/font.ttf");
 		const fallback = kbFontFromMemory(asset[0..asset.length], 0);
 		let bad: int32 = 0;

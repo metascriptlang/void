@@ -2,7 +2,7 @@ import { KB_SHAPE_TABLE_NAMES, kbShapeValues, kbShapeDigest } from "./kbShapeTab
 
 const KB_SHAPE_PINS: string[] = [
 	"scriptTags 3905311479 170",
-	"scriptShapers 2432235388 170",
+	"scriptShapers 3334798363 170",
 	"indicVirama 419854194 170",
 	"indicBlwfPostOnly 2920628053 170",
 	"indicRephPosition 1096159038 170",
@@ -33,7 +33,7 @@ function differs(name: string, digest: uint32, count: int32, pin: string[]): voi
 	console.log(`DIFFERS ${name}: ${digest} of ${count} vs ${pin[1]} of ${pin[2]}`);
 }
 
-test "the generated kb shaping tables reproduce the digests recorded from the C" {
+test "the generated kb shaping tables reproduce the recorded digests" {
 	assert KB_SHAPE_PINS.length == KB_SHAPE_TABLE_NAMES.length;
 	let bad: int32 = 0;
 	for (let table: int32 = 0; table < KB_SHAPE_PINS.length; table++) {

@@ -56,7 +56,7 @@ when (js) {
 		];
 	}
 
-	test "the kb font port reproduces the digests recorded from the C over the repo font files" {
+	test "the kb font port reproduces the digests recorded over the repo font files" {
 		let bad: int32 = 0;
 		for (const path of fontFiles()) {
 			const got = kbFontDigestOf(fontFileBytes(path), skipsOf(path));
