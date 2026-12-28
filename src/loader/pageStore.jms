@@ -34,6 +34,15 @@ let total = -1.0;
 let warned = false;
 let trimming = false;
 
+class Writing {
+	bytes: PageBytes;
+	done: Promise<void> | null = null;
+
+	constructor(bytes: PageBytes) { this.bytes = bytes; }
+}
+
+const writing: Map<string, Writing> = new Map();
+
 function warn(why: string): void {
 	if (!warned) { pageWarn(`useHttpFiles: files are not kept, ${why}`); }
 	warned = true;
@@ -53,6 +62,7 @@ export function keepPageFiles(name: string, maxBytes: float64): void {
 
 export async function clearPageFiles(): Promise<void> {
 	if (storeName == "") { return; }
+	writing.clear();
 	await pageForget(storeName);
 	await pageForget(used());
 	total = -1.0;
@@ -60,22 +70,45 @@ export async function clearPageFiles(): Promise<void> {
 
 export async function takePageFile(url: string): Promise<PageBytes | null> {
 	if (storeName == "") { return null; }
+	const coming = writing.get(url);
+	if (coming !== undefined) { return coming.bytes; }
 	try {
 		const found = await (await pageOpen(storeName)).match(url);
 		if (found == null) { return null; }
 		const bytes = await found.arrayBuffer();
-		await (await pageOpen(used())).put(url, pageNote(bytes.byteLength));
+		noteUse(url, bytes.byteLength);
 		return bytes;
 	} catch (e) {
 		return null;
 	}
 }
 
-export async function keepPageFile(url: string, bytes: PageBytes): Promise<void> {
+async function noteUse(url: string, size: float64): Promise<void> {
+	try { await (await pageOpen(used())).put(url, pageNote(size)); } catch (e) {}
+}
+
+export function keepPageFile(url: string, bytes: PageBytes): void {
 	if (storeName == "") { return; }
+	const before = writing.get(url);
+	const entry = new Writing(bytes);
+	writing.set(url, entry);
+	entry.done = write(url, entry, before === undefined ? null : before.done);
+}
+
+async function write(url: string, entry: Writing, before: Promise<void> | null): Promise<void> {
+	if (before !== null) { await before; }
+	await put(url, entry);
+	if (writing.get(url) === entry) { writing.delete(url); }
+}
+
+async function put(url: string, entry: Writing): Promise<void> {
+	if (writing.get(url) !== entry) { return; }
+	const bytes = entry.bytes;
 	try {
 		await (await pageOpen(used())).put(url, pageNote(bytes.byteLength));
-		await (await pageOpen(storeName)).put(url, pageCopy(bytes));
+		const kept = await pageOpen(storeName);
+		if (writing.get(url) !== entry) { return; }
+		await kept.put(url, pageCopy(bytes));
 		const counted = total >= 0.0;
 		total += bytes.byteLength;
 		if (keepAtMost > 0.0 && (!counted || total > keepAtMost) && !trimming) {

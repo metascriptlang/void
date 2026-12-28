@@ -31,10 +31,19 @@ after(async () => {
 	await chrome?.close();
 });
 
+const SLOW_PUTS = {
+	never: "Cache.prototype.put = () => new Promise(() => {});",
+	firstLate: `const put = Cache.prototype.put; let late = 500;
+		Cache.prototype.put = async function (url, entry) {
+			if (entry.body) { const wait = late; late = 0; await new Promise((then) => setTimeout(then, wait)); }
+			return put.call(this, url, entry);
+		};`,
+};
+
 // A page of its own origin, and a second server for the files, so a file may be asked for by a full
 // URL and beside the page, and the file server may go away while the page can still open.
 async function serving(build, use) {
-	const state = { version: 1, fault: 0, gone: false, asked: [], quota: 0 };
+	const state = { version: 1, fault: 0, gone: false, asked: [], quota: 0, puts: "", counts: false };
 	const files = (request, response) => {
 		const name = request.url.slice(1);
 		state.asked.push(name);
@@ -56,6 +65,7 @@ async function serving(build, use) {
 			if (name.startsWith("stalled")) response.write("half");
 			return;
 		}
+		if (state.counts) state.version++;
 		if (state.fault) { response.statusCode = state.fault; response.end("fault"); return; }
 		response.end(name.startsWith("big") ? Buffer.alloc(8 << 20, "x") : `${name}-${state.version}`);
 	};
@@ -65,7 +75,7 @@ async function serving(build, use) {
 		if (path === "/page") {
 			const env = JSON.stringify(state.env);
 			response.setHeader("content-type", "text/html");
-			response.end(`<script>var process = { env: ${env} }; var Module = { preRun: [() => Object.assign(ENV, ${env})] };</script><script src="/fileStore.js"></script>`);
+			response.end(`<script>${state.puts}</script><script>var process = { env: ${env} }; var Module = { preRun: [() => Object.assign(ENV, ${env})] };</script><script src="/fileStore.js"></script>`);
 		} else if (path === "/fileStore.js") {
 			response.end(readFileSync(script));
 		} else if (path === "/fileStore.wasm") {
@@ -82,8 +92,9 @@ async function serving(build, use) {
 	for (const server of [page, other]) await new Promise((listening) => server.listen(0, "127.0.0.1", listening));
 	const origin = `http://127.0.0.1:${page.address().port}`;
 	const far = `http://127.0.0.1:${other.address().port}/`;
-	const visit = async (words, { maxBytes = 0, beside = false } = {}) => {
+	const visit = async (words, { maxBytes = 0, beside = false, puts = "", after = 150 } = {}) => {
 		state.asked = [];
+		state.puts = puts;
 		state.env = { VOID_FILES_URL: beside ? "" : far, VOID_FILES_KEPT: "store", VOID_FILES_ASK: words, VOID_FILES_MAX: String(maxBytes) };
 		const { logs: lines, send, close } = await chrome.newPage(lineOf);
 		await send("Runtime.enable");
@@ -92,7 +103,7 @@ async function serving(build, use) {
 		const wanted = words.split(" ").filter((word) => word !== "clear").length;
 		const said = () => lines.filter((line) => !line.startsWith("useHttpFiles"));
 		for (let waited = 0; said().length < wanted && waited < 15000; waited += 20) await sleep(20);
-		await sleep(150);
+		await sleep(after);
 		await close();
 		return { said: said(), warned: lines.filter((line) => line.startsWith("useHttpFiles")) };
 	};
@@ -110,6 +121,26 @@ for (const build of Object.keys(builds)) {
 			state.version = 2;
 			assert.deepEqual((await visit("a !a a")).said, ["a a-1", "!a a-2", "a a-2"]);
 			assert.deepEqual(state.asked, ["a"]);
+		});
+	});
+
+	test(`${build}: a load does not wait for the store, nor read what is being replaced there`, async () => {
+		await serving(build, async ({ state, visit }) => {
+			await visit("a");
+			state.version = 2;
+			assert.deepEqual((await visit("a !a a", { puts: SLOW_PUTS.never })).said, ["a a-1", "!a a-2", "a a-2"]);
+			assert.deepEqual(state.asked, ["a"]);
+			assert.deepEqual((await visit("b clear b", { puts: SLOW_PUTS.never })).said, ["b b-2", "b b-2"]);
+			assert.deepEqual(state.asked, ["b", "b"]);
+		});
+	});
+
+	test(`${build}: the last of two writes of a file is the one kept`, async () => {
+		await serving(build, async ({ state, visit }) => {
+			state.counts = true;
+			assert.deepEqual((await visit("a !a", { puts: SLOW_PUTS.firstLate, after: 900 })).said, ["a a-2", "!a a-3"]);
+			assert.deepEqual((await visit("a")).said, ["a a-3"]);
+			assert.deepEqual(state.asked, []);
 		});
 	});
 

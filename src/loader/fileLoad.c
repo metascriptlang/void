@@ -113,6 +113,7 @@ EM_JS(void, voidFilesStore, (const char *namePointer, double maxBytes), {
 	let opened = open();
 	let total = -1;
 	let trimming = Promise.resolve();
+	const writing = new Map();
 	const note = (used, url, size) => used.put(url, new Response(null, { headers: { 'x-file-size': String(size) } }));
 	const sizeOf = (entry) => Number(entry.headers.get('x-file-size'));
 	const trim = async (kept, used) => {
@@ -126,8 +127,30 @@ EM_JS(void, voidFilesStore, (const char *namePointer, double maxBytes), {
 			total -= sizes[i];
 		}
 	};
+	const write = async (url, entry, before) => {
+		if (before) await before.done;
+		const both = await opened;
+		if (!both || writing.get(url) !== entry) return;
+		const [kept, used] = both;
+		const { bytes, type } = entry;
+		try {
+			await note(used, url, bytes.byteLength);
+			await kept.put(url, new Response(bytes, { headers: { 'content-type': type } }));
+			if (maxBytes <= 0) return;
+			total += bytes.byteLength;
+			if (total < bytes.byteLength || total > maxBytes) {
+				trimming = trimming.then(() => trim(kept, used));
+				await trimming;
+			}
+		} catch (error) {
+			warn(error.name + ': ' + error.message);
+			await Promise.allSettled([kept.delete(url), used.delete(url)]);
+		}
+	};
 	files.store = {
 		async take(url) {
+			const coming = writing.get(url);
+			if (coming) return coming;
 			try {
 				const both = await opened;
 				const found = both && await both[0].match(url);
@@ -137,25 +160,14 @@ EM_JS(void, voidFilesStore, (const char *namePointer, double maxBytes), {
 				return { bytes, type: found.headers.get('content-type') || "" };
 			} catch (error) { return null; }
 		},
-		async keep(url, type, bytes) {
-			const both = await opened;
-			if (!both) return;
-			const [kept, used] = both;
-			try {
-				await note(used, url, bytes.byteLength);
-				await kept.put(url, new Response(bytes, { headers: { 'content-type': type } }));
-				if (maxBytes <= 0) return;
-				total += bytes.byteLength;
-				if (total < bytes.byteLength || total > maxBytes) {
-					trimming = trimming.then(() => trim(kept, used));
-					await trimming;
-				}
-			} catch (error) {
-				warn(error.name + ': ' + error.message);
-				await Promise.allSettled([kept.delete(url), used.delete(url)]);
-			}
+		keep(url, type, bytes) {
+			const before = writing.get(url);
+			const entry = { type, bytes, done: null };
+			writing.set(url, entry);
+			entry.done = write(url, entry, before).finally(() => { if (writing.get(url) === entry) writing.delete(url); });
 		},
 		async clear() {
+			writing.clear();
 			await Promise.allSettled([caches.delete(name), caches.delete(useName)]);
 			opened = open();
 			total = -1;
