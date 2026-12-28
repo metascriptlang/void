@@ -1,9 +1,15 @@
-import { kbBoundsFail } from "../blob";
 import { KB_GLYPH_SENTINEL, KbGlyph } from "../glyph";
-import { KB_INDIC_SYLLABIC_CLASS_OTHER } from "../shapeTables";
+import {
+	KB_INDIC_SYLLABIC_CLASS_OTHER,
+	KB_UNICODE_FLAG_DEFAULT_IGNORABLE,
+	KB_UNICODE_FLAG_NON_SPACING_MARK,
+} from "../shapeTables";
+
+const ZERO_WIDTH_JOINER: uint32 = 0x200D;
+const IGNORABLE_MARK: uint8 =
+	KB_UNICODE_FLAG_DEFAULT_IGNORABLE | KB_UNICODE_FLAG_NON_SPACING_MARK;
 
 export struct KbSyllableMachine {
-	name: string;
 	classCount: uint8;
 	stateCount: int64;
 	readsUseClass: boolean;
@@ -21,6 +27,13 @@ export function kbSkipNonCluster(glyphs: KbGlyph[], start: int32, classCount: ui
 	return glyph;
 }
 
+function staysInUseSyllable(glyphs: KbGlyph[], glyph: int32): boolean {
+	return (
+		glyphs[glyph].codepoint == ZERO_WIDTH_JOINER ||
+		(glyphs[glyph].unicodeFlags & IGNORABLE_MARK) == IGNORABLE_MARK
+	);
+}
+
 export function endOfSyllable(
 	machine: Readonly<KbSyllableMachine>,
 	transitions: uint8[],
@@ -34,13 +47,12 @@ export function endOfSyllable(
 			? glyphs[glyph].useClass
 			: glyphs[glyph].syllabicClass;
 		if (classValue >= machine.classCount) {
-			throw kbBoundsFail(
-				`${machine.name} class outside the transition table`,
-				classValue as int64,
-			);
+			break;
 		}
-		const row = (classValue as int64) * machine.stateCount;
-		state = ((transitions[(row + state) as int32] as int64) - 1) & 0xFF;
+		if (!machine.readsUseClass || !staysInUseSyllable(glyphs, glyph)) {
+			const row = (classValue as int64) * machine.stateCount;
+			state = ((transitions[(row + state) as int32] as int64) - 1) & 0xFF;
+		}
 		glyph = glyphs[glyph].next;
 	}
 	return state >= machine.stateCount ? glyphs[glyph].prev : glyph;

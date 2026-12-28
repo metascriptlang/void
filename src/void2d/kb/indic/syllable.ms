@@ -1,5 +1,5 @@
 import { kbBoundsFail } from "../blob";
-import { KB_GLYPH_SENTINEL, KB_NO_GLYPH } from "../glyph";
+import { KB_GLYPH_SENTINEL, KB_NO_GLYPH, KbGlyph } from "../glyph";
 import { kbInSet32, kbSet32 } from "../inset";
 import { KbScratch } from "../scratch";
 import {
@@ -7,6 +7,8 @@ import {
 	KB_INDIC_SYLLABIC_CLASS_CONSONANT,
 	KB_INDIC_SYLLABIC_CLASS_COUNT,
 	KB_INDIC_SYLLABIC_CLASS_DOTTED_CIRCLE,
+	KB_INDIC_SYLLABIC_CLASS_MATRA,
+	KB_INDIC_SYLLABIC_CLASS_MATRA_POST,
 	KB_INDIC_SYLLABIC_CLASS_PLACEHOLDER,
 	KB_INDIC_SYLLABIC_CLASS_RA,
 	KB_INDIC_SYLLABIC_CLASS_SYMBOL,
@@ -15,7 +17,12 @@ import {
 	KB_INDIC_TRANSITION,
 	KB_SYLLABIC_POSITION_SYLLABLE_BASE,
 } from "../shapeTables";
+import { JOINER_CLASSES } from "./classes";
 
+const MATRA_CLASSES: uint32 = kbSet32([
+	KB_INDIC_SYLLABIC_CLASS_MATRA,
+	KB_INDIC_SYLLABIC_CLASS_MATRA_POST,
+]);
 const BROKEN_CLEARING_CLASSES: uint32 = kbSet32([
 	KB_INDIC_SYLLABIC_CLASS_RA,
 	KB_INDIC_SYLLABIC_CLASS_CONSONANT,
@@ -40,11 +47,18 @@ export struct KbSyllable {
 }
 
 function indicTransition(classValue: int64, state: int64): int64 {
-	if (classValue >= (KB_INDIC_SYLLABIC_CLASS_COUNT as int64)) {
-		throw kbBoundsFail("Indic syllabic class outside the transition table", classValue);
-	}
 	const row = classValue * (KB_INDIC_SYLLABIC_STATE_COUNT as int64);
 	return KB_INDIC_TRANSITION[(row + state) as int32] as int64;
+}
+
+function joinersAfterMatra(g: KbGlyph[], onePastLast: int32, glyphCount: int64): int64 {
+	let count: int64 = 0;
+	let glyph = g[onePastLast].prev;
+	while (count < glyphCount && kbInSet32(g[glyph].syllabicClass, JOINER_CLASSES)) {
+		count += 1;
+		glyph = g[glyph].prev;
+	}
+	return count < glyphCount && kbInSet32(g[glyph].syllabicClass, MATRA_CLASSES) ? count : 0;
 }
 
 export function scanSyllable(s: KbScratch, start: int32): KbSyllable {
@@ -60,6 +74,9 @@ export function scanSyllable(s: KbScratch, start: int32): KbSyllable {
 
 	while (glyph != KB_GLYPH_SENTINEL && state < stateCount) {
 		const classValue = g[glyph].syllabicClass as int64;
+		if (classValue >= (KB_INDIC_SYLLABIC_CLASS_COUNT as int64)) {
+			break;
+		}
 
 		if (kbInSet32(classValue, BROKEN_CLEARING_CLASSES)) {
 			broken = 0;
@@ -95,10 +112,20 @@ export function scanSyllable(s: KbScratch, start: int32): KbSyllable {
 		}
 	}
 
+	const joiners = joinersAfterMatra(g, glyph, glyphCount);
+	glyphCount -= joiners;
+	brokenState = brokenState >> (joiners as uint64);
+	for (let step: int64 = 0; step < joiners; step++) {
+		glyph = g[glyph].prev;
+	}
+
+	const loneJoiner = glyphCount == 1 &&
+		kbInSet32(g[firstGlyphs[0]].syllabicClass, JOINER_CLASSES);
+
 	return {
 		firstGlyphs,
 		glyphCount,
-		broken: (brokenState & 1) != 0,
+		broken: !loneJoiner && (brokenState & 1) != 0,
 		oneBefore: g[firstGlyphs[0]].prev,
 		onePastLast: glyph,
 		rephFlags: KB_GLYPH_FLAG_RPHF,

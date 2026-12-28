@@ -83,7 +83,6 @@ const USE_PRE_BASE_CLASSES: uint64 = kbSet64([
 const USE_PRE_BASE_VOWEL_CAPACITY: int32 = 16;
 
 const USE_MACHINE: KbSyllableMachine = {
-	name: "USE",
 	classCount: KB_USE_SYLLABIC_CLASS_COUNT,
 	stateCount: KB_USE_STATE_s0 as int64,
 	readsUseClass: true,

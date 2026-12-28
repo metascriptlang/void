@@ -89,8 +89,9 @@ function findReph(
 		},
 		KB_REPH_ENCODING_IMPLICIT => {
 			if (
-				syllable.glyphCount >= 2 &&
-				g[second].syllabicClass == KB_INDIC_SYLLABIC_CLASS_HALANT
+				syllable.glyphCount >= 3 &&
+				g[second].syllabicClass == KB_INDIC_SYLLABIC_CLASS_HALANT &&
+				!kbInSet32(g[third].syllabicClass, JOINER_CLASSES)
 			) {
 				const scratch: KbGlyph[] = [g[first], g[second]];
 				if (kbWouldSubstitute(s, lookupList, config.rphf, 0, scratch, 0, 2)) {

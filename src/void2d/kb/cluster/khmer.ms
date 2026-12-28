@@ -33,7 +33,6 @@ const KHMER_CLUSTER_START_CLASSES: uint64 = kbSet64([
 const KHMER_PRE_BASE_GLYPH_CAPACITY: int32 = 3;
 
 const KHMER_MACHINE: KbSyllableMachine = {
-	name: "Khmer syllabic",
 	classCount: KB_KHMER_SYLLABIC_CLASS_COUNT,
 	stateCount: KB_KHMER_SYLLABIC_STATE_COUNT as int64,
 	readsUseClass: false,
