@@ -532,6 +532,16 @@ EM_JS(void, voidJsToggleFullscreen, (void), {
 	}
 });
 
+EM_JS(void, voidJsAddPointerListener, (void), {
+	const canvas = Module.voidWebTarget;
+	Module.voidHoldPointer = (event) => { if (!document.pointerLockElement) canvas.setPointerCapture(event.pointerId); };
+	canvas.addEventListener('pointerdown', Module.voidHoldPointer);
+});
+
+EM_JS(void, voidJsRemovePointerListener, (void), {
+	Module.voidWebTarget.removeEventListener('pointerdown', Module.voidHoldPointer);
+});
+
 EM_JS(void, voidJsAddDropListeners, (void), {
 	const stop = (event) => {
 		event.stopPropagation();
@@ -771,10 +781,12 @@ static void setEventHandlers(bool on) {
 	emscripten_set_fullscreenchange_callback(CANVAS, 0, true, on ? fullscreenChange : NULL);
 	if (on) {
 		voidJsAddClipboardListener();
+		voidJsAddPointerListener();
 		voidJsAddDropListeners();
 		voidJsAddFocusListeners();
 	} else {
 		voidJsRemoveClipboardListener();
+		voidJsRemovePointerListener();
 		voidJsRemoveDropListeners();
 		voidJsRemoveFocusListeners();
 	}

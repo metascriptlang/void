@@ -305,6 +305,64 @@ async function typing(backend) {
 	}
 }
 
+// tests/web/textFocus.ms again, its canvas 200 wide at 8,8 of a page 640 x 480: a button that went down
+// on it is heard until it is let go, wherever that is, and a mouse it does not hold is not.
+async function dragging(backend) {
+	const s = await chrome.newPage(lineOf);
+	await s.send('Runtime.enable');
+	const mouse = async (type, x, y, button = 'left', buttons = type === 'mouseReleased' ? 0 : 1) => {
+		await s.send('Input.dispatchMouseEvent', { type, x, y, button, buttons, clickCount: type === 'mouseMoved' ? 0 : 1 });
+	};
+	const heard = async (what, wanted, act) => {
+		const from = s.logs.length;
+		await act();
+		await sleep(150);
+		const found = s.logs.slice(from).filter((line) => /^(mouse:|EXCEPTION)/.test(line)).map((line) => line.replace('mouse: ', '')).join(', ');
+		if (found === wanted) console.log(`PASS ${backend} ${what}`);
+		else { console.log(`FAIL ${backend} ${what}: ${found}`); process.exitCode = 1; }
+	};
+	try {
+		await s.send('Page.navigate', { url: `${baseUrl}/${backend}/textFocus.html` });
+		for (let waited = 0; waited < 30000 && !s.logs.includes('typing: ready'); waited += 100) await sleep(100);
+		await mouse('mouseMoved', 108, 108, 'none', 0);
+		await sleep(150);
+		await heard('a drag goes on outside the canvas and the window, and ends where the button is let go',
+			'down 100 100, move 292 100, move 100 592, up 100 592, leave', async () => {
+				await mouse('mousePressed', 108, 108);
+				await mouse('mouseMoved', 300, 108);
+				await mouse('mouseMoved', 108, 600);
+				await mouse('mouseReleased', 108, 600);
+			});
+		await heard('a mouse that holds nothing is not heard outside', '', async () => {
+			await mouse('mouseMoved', 300, 108, 'none', 0);
+			await mouse('mousePressed', 400, 108);
+			await mouse('mouseReleased', 400, 108);
+		});
+		await heard('a drag that comes back leaves nothing', 'enter, move 100 100, down 100 100, move 292 100, move 90 90, up 90 90', async () => {
+			await mouse('mouseMoved', 108, 108, 'none', 0);
+			await mouse('mousePressed', 108, 108);
+			await mouse('mouseMoved', 300, 108);
+			await mouse('mouseMoved', 98, 98);
+			await mouse('mouseReleased', 98, 98);
+		});
+		await mouse('mousePressed', 108, 108, 'right', 2);
+		await mouse('mouseReleased', 108, 108, 'right', 0);
+		await sleep(300);
+		const locked = await evaluate(s, `document.pointerLockElement?.id ?? 'nothing'`);
+		if (locked === 'canvas') console.log(`PASS ${backend} a press may still lock the mouse`);
+		else { console.log(`FAIL ${backend} a press that locks the mouse locked ${locked}`); process.exitCode = 1; }
+		const pressed = s.logs.length;
+		await mouse('mousePressed', 108, 108);
+		await mouse('mouseReleased', 108, 108);
+		await sleep(150);
+		const under = s.logs.slice(pressed).filter((line) => /^(mouse: (down|up)|EXCEPTION)/.test(line)).map((line) => line.split(' ').slice(0, 2).join(' ')).join(', ');
+		if (under === 'mouse: down, mouse: up') console.log(`PASS ${backend} a locked mouse still presses`);
+		else { console.log(`FAIL ${backend} a press with the mouse locked: ${under}`); process.exitCode = 1; }
+	} finally {
+		await s.close();
+	}
+}
+
 // Headless Chrome on macOS hands out neither WebGL2 nor a WebGPU adapter on the GPU; both
 // come up on SwiftShader.
 const chrome = await openChrome('views', [
@@ -314,6 +372,7 @@ const chrome = await openChrome('views', [
 try {
 	for (const backend of backends) await run(backend);
 	for (const backend of backends) await typing(backend);
+	for (const backend of backends) await dragging(backend);
 	for (const backend of backends.filter((b) => api(b) === 'wgpu')) await refused(backend);
 } catch (error) {
 	console.log(`FAIL webViews: ${error.message}`);
