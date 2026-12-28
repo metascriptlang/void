@@ -6,11 +6,13 @@ import {
 	kbU32,
 	kbUn16,
 } from "../blob";
+import { KbLoadBudget } from "../swap";
 
 export const KB_CLASSES_INCLUDED_WORDS: int32 = 32;
 const KB_CLASSES_INCLUDED_LENGTH: int64 = 1024;
 
 export struct KbMatrixRow {
+	budget: KbLoadBudget;
 	matrix: int64;
 	row: int64;
 	glyphCount: int64;
@@ -34,6 +36,7 @@ export function markMatrixCoverage(
 		1 => {
 			const glyphIds = coverage + 4;
 			const glyphIdCount = m.kbUn16(coverage + 2);
+			row.budget.spend(glyphIdCount);
 			for (let glyphIndex: int64 = 0; glyphIndex < glyphIdCount; glyphIndex++) {
 				const glyphId = m.kbUn16(glyphIds + glyphIndex * 2);
 				if (glyphId < row.glyphCount) {
@@ -46,8 +49,10 @@ export function markMatrixCoverage(
 			const rangeCount = m.kbUn16(coverage + 2);
 			for (let rangeIndex: int64 = 0; rangeIndex < rangeCount; rangeIndex++) {
 				const range = ranges + rangeIndex * 6;
+				const firstGlyphId = m.kbUn16(range);
 				const onePastLastGlyphId = m.kbUn16(range + 2) + 1;
-				for (let glyphId = m.kbUn16(range); glyphId < onePastLastGlyphId; glyphId++) {
+				row.budget.spend(Math.max(onePastLastGlyphId - firstGlyphId, 0));
+				for (let glyphId = firstGlyphId; glyphId < onePastLastGlyphId; glyphId++) {
 					if (glyphId < row.glyphCount) {
 						row.setMatrixBit(m, glyphId);
 					}
@@ -73,11 +78,13 @@ function includeClass(classesIncluded: int32[], classId: int64): void {
 }
 
 export function includeClasses(
+	this row: KbMatrixRow,
 	classesIncluded: int32[],
 	m: Span<uint8>,
 	classIds: int64,
 	count: int64,
 ): void {
+	row.budget.spend(count);
 	for (let classIndex: int64 = 0; classIndex < count; classIndex++) {
 		includeClass(classesIncluded, m.kbUn16(classIds + classIndex * 2));
 	}
@@ -97,6 +104,7 @@ export function markMatrixClassDef(
 			const firstGlyphId = m.kbUn16(classDefBase + 2);
 			const glyphClassCount = m.kbUn16(classDefBase + 4);
 			const glyphClasses = classDefBase + 6;
+			row.budget.spend(glyphClassCount);
 			for (let glyphIndex: int64 = 0; glyphIndex < glyphClassCount; glyphIndex++) {
 				const glyphId = firstGlyphId + glyphIndex;
 				const glyphClass = m.kbUn16(glyphClasses + glyphIndex * 2);
@@ -120,8 +128,10 @@ export function markMatrixClassDef(
 					rangeClass >= KB_CLASSES_INCLUDED_LENGTH ||
 					classIncluded(classesIncluded, rangeClass)
 				) {
+					const firstGlyphId = m.kbUn16(range);
 					const onePastLastGlyphId = Math.min(m.kbUn16(range + 2) + 1, row.glyphCount);
-					for (let glyphId = m.kbUn16(range); glyphId < onePastLastGlyphId; glyphId++) {
+					row.budget.spend(Math.max(onePastLastGlyphId - firstGlyphId, 0));
+					for (let glyphId = firstGlyphId; glyphId < onePastLastGlyphId; glyphId++) {
 						row.setMatrixBit(m, glyphId);
 					}
 				}
@@ -138,6 +148,7 @@ export function markMatrixGlyphIds(
 	glyphIds: int64,
 	count: int64,
 ): void {
+	row.budget.spend(count);
 	for (let glyphIndex: int64 = 0; glyphIndex < count; glyphIndex++) {
 		row.setMatrixBit(m, m.kbUn16(glyphIds + glyphIndex * 2));
 	}
@@ -150,6 +161,7 @@ export function markMatrixCoverages(
 	coverageOffsets: int64,
 	count: int64,
 ): void {
+	row.budget.spend(count);
 	for (let coverageIndex: int64 = 0; coverageIndex < count; coverageIndex++) {
 		row.markMatrixCoverage(m, base + m.kbUn16(coverageOffsets + coverageIndex * 2));
 	}

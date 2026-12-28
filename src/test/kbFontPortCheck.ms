@@ -1,37 +1,16 @@
 import { FIXTURE_NAMES, FIXTURE_HEX } from "./sfntPortFixtures";
 import { COLOUR_FIXTURE_NAMES, COLOUR_FIXTURE_HEX } from "./colourFaceFixtures";
 import { kbFontDigestOf } from "./kbFontDigest";
-import { KB_FONT_PINS } from "./kbFontPins";
+import { KB_FONT_PINS, kbFontPinned } from "./kbFontPins";
 import { hexBytes } from "./hexText";
-
-function pinOf(name: string): string[] {
-	for (const pin of KB_FONT_PINS) {
-		const parts = pin.split(" ");
-		if (parts[0] == name) { return parts; }
-	}
-	return [name, "unpinned", "-"];
-}
-
-function pinned(name: string): string {
-	return pinOf(name)[1];
-}
-
-function skipsOf(name: string): int32[] {
-	let skips: int32[] = [];
-	const list = pinOf(name)[2];
-	if (list != "-") {
-		for (const part of list.split(",")) { skips.push(parseInt(part) as int32); }
-	}
-	return skips;
-}
 
 function check(names: string[], hexes: string[]): int32 {
 	let bad: int32 = 0;
 	for (let f: int32 = 0; f < (hexes.length as int32); f++) {
-		const got = kbFontDigestOf(hexBytes(hexes[f]), skipsOf(names[f]));
-		if (`${got}` != pinned(names[f])) {
+		const got = kbFontDigestOf(hexBytes(hexes[f]));
+		if (`${got}` != kbFontPinned(names[f])) {
 			bad++;
-			console.log(`DIFFERS ${names[f]}: ${got} vs ${pinned(names[f])}`);
+			console.log(`DIFFERS ${names[f]}: ${got} vs ${kbFontPinned(names[f])}`);
 		}
 	}
 	return bad;
@@ -59,10 +38,10 @@ when (js) {
 	test "the kb font port reproduces the digests recorded over the repo font files" {
 		let bad: int32 = 0;
 		for (const path of fontFiles()) {
-			const got = kbFontDigestOf(fontFileBytes(path), skipsOf(path));
-			if (`${got}` != pinned(path)) {
+			const got = kbFontDigestOf(fontFileBytes(path));
+			if (`${got}` != kbFontPinned(path)) {
 				bad++;
-				console.log(`DIFFERS ${path}: ${got} vs ${pinned(path)}`);
+				console.log(`DIFFERS ${path}: ${got} vs ${kbFontPinned(path)}`);
 			}
 		}
 		assert bad == 0;

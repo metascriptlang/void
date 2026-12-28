@@ -75,11 +75,10 @@ export function kbFontInputs(bytes: uint8[]): uint8[][] {
 	return inputs;
 }
 
-export function kbFontDigestOf(bytes: uint8[], skips: int32[]): uint32 {
+export function kbFontDigestOf(bytes: uint8[]): uint32 {
 	let h: uint32 = 2166136261;
 	const inputs = kbFontInputs(bytes);
 	for (let i: int32 = 0; i < inputs.length; i++) {
-		if (skips.includes(i)) { continue; }
 		const font = kbFontFromMemory(inputs[i], 0);
 		h = kbFontFold(h, kbFontFacts(font, kbFontCodepoints(i > 0)));
 	}

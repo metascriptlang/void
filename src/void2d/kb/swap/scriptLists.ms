@@ -38,7 +38,9 @@ function swapFeature(m: Span<uint8>, c: KbSwapContext, feature: int64): void {
 	const lookupIndices = feature + KB_SIZE_FEATURE;
 	kbSwapArray16Context(m, c, feature, 2);
 	kbSwapArray16Context(m, c, lookupIndices, m.kbUn16(feature + 2));
-	sortLookupIndices(m, lookupIndices, m.kbUn16(feature + 2));
+	const lookupCount = m.kbUn16(feature + 2);
+	c.budget.spend(lookupCount * lookupCount);
+	sortLookupIndices(m, lookupIndices, lookupCount);
 }
 
 function swapConditionSet(m: Span<uint8>, c: KbSwapContext, set: int64): void {

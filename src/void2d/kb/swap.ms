@@ -1,4 +1,5 @@
 export {
+	KbLoadBudget,
 	KbSwapContext,
 	kbNewSwapContext,
 	kbSwapArray16Context,

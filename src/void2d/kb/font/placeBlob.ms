@@ -18,7 +18,7 @@ import {
 	kbSetU32,
 	kbBlobTableLength,
 } from "../blob";
-import { kbNewSwapContext } from "../swap";
+import { KbLoadBudget, kbNewSwapContext } from "../swap";
 import { KbFont } from "./kbFont";
 import { KbLoadFontState, kbNewLoadFontState, kbLoadFont } from "./loadFont";
 import { swapHeadAndTables, swapGdefDefinitions, swapLookupLists } from "./swapTables";
@@ -66,7 +66,10 @@ function placeBlobUnchecked(
 	const bump = copyTables(m, state, data);
 
 	let valid = swapHeadAndTables(m, font);
-	const c = kbNewSwapContext(state.totalSize, state.scratchSize / 4);
+	let tableBytes: int64 = 0;
+	for (const length of state.tableLengths) { tableBytes += length; }
+	const budget = new KbLoadBudget(tableBytes);
+	const c = kbNewSwapContext(state.totalSize, state.scratchSize / 4, budget);
 	valid = swapVariationTables(m, c) && valid;
 	swapGdefDefinitions(m, c);
 	swapLookupLists(m, c);
@@ -75,7 +78,7 @@ function placeBlobUnchecked(
 	}
 
 	if (m.kbBlobTableLength(KB_BLOB_TABLE_ID_MAXP) != 0) {
-		bakeMatrices(m, state, bump);
+		bakeMatrices(m, state, bump, budget);
 	}
 	return KB_LOAD_FONT_ERROR_NONE;
 }

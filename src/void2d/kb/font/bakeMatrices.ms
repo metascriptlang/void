@@ -35,6 +35,7 @@ import {
 	kbUnpackLookup,
 	kbUnpackReverseChainSubstitution,
 } from "../access";
+import { KbLoadBudget } from "../swap";
 import { KbLoadFontState } from "./loadFont";
 import {
 	KB_CLASSES_INCLUDED_WORDS,
@@ -89,7 +90,7 @@ function bakeSequenceContext(this row: KbMatrixRow, m: Span<uint8>, base: int64)
 					const ruleCount = m.kbUn16(set);
 					for (let ruleIndex: int64 = 0; ruleIndex < ruleCount; ruleIndex++) {
 						const rule = kbGetClassSequenceRule(m, set, ruleIndex);
-						includeClasses(classesIncluded, m, rule + 4, m.kbUn16(rule) - 1);
+						row.includeClasses(classesIncluded, m, rule + 4, m.kbUn16(rule) - 1);
 					}
 				}
 			}
@@ -148,19 +149,19 @@ function bakeChainedClassRuleSets(this row: KbMatrixRow, m: Span<uint8>, base: i
 				const rule = kbGetChainedSequenceRule(m, set, ruleIndex);
 				const unpacked = kbUnpackChainedSequenceRule(m, rule, false);
 
-				includeClasses(
+				row.includeClasses(
 					backtrackClassesIncluded,
 					m,
 					unpacked.backtrack,
 					unpacked.backtrackCount as int64,
 				);
-				includeClasses(
+				row.includeClasses(
 					inputClassesIncluded,
 					m,
 					unpacked.input,
 					(unpacked.inputCount as int64) - 1,
 				);
-				includeClasses(
+				row.includeClasses(
 					lookaheadClassesIncluded,
 					m,
 					unpacked.lookahead,
@@ -294,6 +295,7 @@ export function bakeMatrices(
 	m: Span<uint8>,
 	state: KbLoadFontState,
 	bumpAfterTables: int64,
+	budget: KbLoadBudget,
 ): void {
 	const glyphCount = m.kbU32(KB_BLOB_HEADER_GLYPH_COUNT);
 
@@ -327,6 +329,7 @@ export function bakeMatrices(
 			const packedLookup = kbGetLookup(m, lookupList, lookupIndex);
 			const lookup = kbUnpackLookup(m, gdef, packedLookup);
 			const lookupRow: KbMatrixRow = {
+				budget,
 				matrix: glyphLookupMatrix,
 				row: runningLookupIndex,
 				glyphCount,
@@ -344,6 +347,7 @@ export function bakeMatrices(
 					base: packedLookup + m.kbUn16(lookup.subtableOffsets + subtableIndex * 2),
 				});
 				const subtableRow: KbMatrixRow = {
+					budget,
 					matrix: glyphLookupSubtableMatrix,
 					row: runningSubtableIndex,
 					glyphCount,

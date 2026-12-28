@@ -1987,6 +1987,9 @@ changes described above on today's compiler; the P4 web archive also takes its r
     combining class 0 composes with the letter before it, U+1025 U+102E into U+1026.
   - An Arabic letter that joins nothing takes no `isol`.
   - `kbFontIsValid` refuses a font whose blob was never placed.
+  - A load may spend 64 operations a byte of the tables it reads, HarfBuzz's bound, and refuses the font
+    past it: one wrong byte in a 10 kB file kept the C, and the port, busy for over an hour. The most a
+    sound font asks for is 6.2 (569 font files, this Mac's and the repo's, 2026-12-28).
   - Every Han character, Hangul syllable and private-use icon below plane 16 is left to right. The C
     classed only the first and last character of each range UnicodeData.txt abbreviates, so without
     BiDi a syllable and the tone mark after it were two runs.
