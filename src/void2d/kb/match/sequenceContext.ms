@@ -10,13 +10,15 @@ import {
 	KbSequenceLookupResult,
 	KbSequenceQuery,
 	MAX_SEQUENCE_ARRAY,
+	acceptNamedRule,
 	acceptRule,
 	arrayMatches,
 	comparedValue,
 	emptyResult,
-	nextInputGlyph,
+	matchNamedSequence,
+	nextScanned,
 	pushChecked,
-	scanInputAfter,
+	scanFrom,
 } from "./sequenceRules";
 import { kbMatchCoverageSequence } from "./skip";
 
@@ -32,13 +34,14 @@ function matchRuleSet(
 		return result;
 	}
 
-	let scan = scanInputAfter(s, query.atGlyph);
+	let scan = scanFrom(s, query.atGlyph, false);
 	const values: int32[] = [];
 	const ruleCount = m.kbU16(set);
 	for (let ruleIndex = 0; ruleIndex < ruleCount; ruleIndex++) {
 		const rule = kbGetSequenceRule(m, set, ruleIndex);
 		const glyphCount = m.kbU16(rule);
 		const inputSequence = rule + 4;
+		const records = inputSequence + (glyphCount - 1) * 2;
 		if (glyphCount == 0) {
 			throw kbBoundsFail("sequence rule with no glyphs", rule);
 		}
@@ -47,7 +50,7 @@ function matchRuleSet(
 		}
 
 		while (values.length + 1 < glyphCount) {
-			const glyph = scan.nextInputGlyph(s, query);
+			const glyph = scan.nextScanned(s, query);
 			if (glyph == KB_GLYPH_SENTINEL) {
 				break;
 			}
@@ -58,9 +61,16 @@ function matchRuleSet(
 			values.length + 1 >= glyphCount &&
 			arrayMatches(m, values, 0, inputSequence, glyphCount - 1)
 		) {
-			const records = inputSequence + (glyphCount - 1) * 2;
 			result.acceptRule(s, scan, glyphCount, records, m.kbU16(rule + 2));
 			break;
+		}
+		if (scan.skippedMatchable) {
+			const input = matchNamedSequence(s, m, query, inputSequence, glyphCount - 1,
+				classDefinition, s.storage.glyphs[query.atGlyph].next, false);
+			if (input.matchCount == glyphCount - 1) {
+				result.acceptNamedRule(input, records, m.kbU16(rule + 2));
+				break;
+			}
 		}
 	}
 	return result;

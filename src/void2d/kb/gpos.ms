@@ -70,7 +70,7 @@ function applyRecord(
 	const nested = nestedGlyphAt(step, s, sequenceSkipFlags, m.kbU16(record));
 
 	for (let subtableIndex: int64 = 0; subtableIndex < lookup.subtableCount; subtableIndex++) {
-		kbDoSingleAdjustment(
+		const applied = kbDoSingleAdjustment(
 			s,
 			step.lookupList,
 			lookupListIndex as int64,
@@ -81,6 +81,9 @@ function applyRecord(
 			step.startIndex + nested.index,
 			step.requestedSkipFlags,
 		);
+		if (applied) {
+			break;
+		}
 	}
 }
 
@@ -98,7 +101,7 @@ function contextualAdjustment(
 		step.glyph,
 		sequenceSkipFlags,
 	);
-	if (found.recordCount == 0) {
+	if (!found.matched) {
 		return false;
 	}
 

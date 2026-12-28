@@ -138,17 +138,11 @@ export function kbMatchCoverageSequence(
 	while (atGlyph != KB_GLYPH_SENTINEL && coverageIndex < coverageCount) {
 		const coverage = base + m.kbU16(coverageOffsets + coverageIndex * 2);
 
-		if (!kbSkipGlyph(s, atGlyph, lookup, skipFlags)) {
-			const cover = kbCoverGlyph(
-				m,
-				coverage,
-				s.storage.glyphs[atGlyph].id as int32,
-			);
-			if (cover.valid) {
-				coverageIndex += 1;
-			} else {
-				break;
-			}
+		const covered = kbCoverGlyph(m, coverage, s.storage.glyphs[atGlyph].id as int32).valid;
+		if (covered && kbGlyphPassesLookupFilter(s, atGlyph, lookup)) {
+			coverageIndex += 1;
+		} else if (!kbSkipGlyph(s, atGlyph, lookup, skipFlags)) {
+			break;
 		}
 
 		atGlyph = backward

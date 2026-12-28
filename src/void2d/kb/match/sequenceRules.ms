@@ -2,7 +2,7 @@ import { KbUnpackedLookup, kbGlyphClassFromTable } from "../access";
 import { kbBoundsFail, kbU16 } from "../blob";
 import { KB_GLYPH_SENTINEL } from "../glyph";
 import { KbScratch } from "../scratch";
-import { kbSkipGlyph } from "./skip";
+import { KbSequenceMatch, kbGlyphPassesLookupFilter, kbSkipGlyph } from "./skip";
 
 export struct KbSequenceQuery {
 	lookup: KbUnpackedLookup;
@@ -20,9 +20,11 @@ export struct KbSequenceLookupResult {
 	inputSequenceCountIncludingSkippedGlyphs: int32;
 }
 
-export struct KbInputScan {
+export struct KbGlyphScan {
 	cursor: int32;
+	backward: boolean;
 	traversed: int32;
+	skippedMatchable: boolean;
 	glyphs: int32[];
 	offsets: int32[];
 }
@@ -36,25 +38,37 @@ export function pushChecked(array: int32[], value: int32): void {
 	array.push(value);
 }
 
-export function scanInputAfter(s: KbScratch, atGlyph: int32): KbInputScan {
-	return { cursor: s.storage.glyphs[atGlyph].next, traversed: 1, glyphs: [], offsets: [] };
+function neighbour(s: KbScratch, glyph: int32, backward: boolean): int32 {
+	return backward ? s.storage.glyphs[glyph].prev : s.storage.glyphs[glyph].next;
 }
 
-export function nextInputGlyph(
-	this ref scan: KbInputScan,
+export function scanFrom(s: KbScratch, atGlyph: int32, backward: boolean): KbGlyphScan {
+	return {
+		cursor: neighbour(s, atGlyph, backward),
+		backward,
+		traversed: 1,
+		skippedMatchable: false,
+		glyphs: [],
+		offsets: [],
+	};
+}
+
+export function nextScanned(
+	this ref scan: KbGlyphScan,
 	s: KbScratch,
 	query: Readonly<KbSequenceQuery>,
 ): int32 {
 	while (scan.cursor != KB_GLYPH_SENTINEL) {
 		const glyph = scan.cursor;
 		const offset = scan.traversed & 0xFFFF;
-		scan.cursor = s.storage.glyphs[glyph].next;
+		scan.cursor = neighbour(s, glyph, scan.backward);
 		scan.traversed += 1;
 		if (!kbSkipGlyph(s, glyph, query.lookup, query.skipFlags)) {
 			pushChecked(scan.glyphs, glyph);
 			pushChecked(scan.offsets, offset);
 			return glyph;
 		}
+		scan.skippedMatchable ||= kbGlyphPassesLookupFilter(s, glyph, query.lookup);
 	}
 	return KB_GLYPH_SENTINEL;
 }
@@ -89,6 +103,38 @@ export function arrayMatches(
 	return difference == 0;
 }
 
+export function matchNamedSequence(
+	s: KbScratch,
+	m: Readonly<Span<uint8>>,
+	query: Readonly<KbSequenceQuery>,
+	at: int64,
+	count: int64,
+	classDefinition: int64 | null,
+	from: int32,
+	backward: boolean,
+): KbSequenceMatch {
+	let glyph = from;
+	let matched: int64 = 0;
+	let traversed: int32 = 0;
+	while (glyph != KB_GLYPH_SENTINEL && matched < count) {
+		if (
+			comparedValue(s, m, glyph, classDefinition) == m.kbU16(at + matched * 2) &&
+			kbGlyphPassesLookupFilter(s, glyph, query.lookup)
+		) {
+			matched += 1;
+		} else if (!kbSkipGlyph(s, glyph, query.lookup, query.skipFlags)) {
+			break;
+		}
+		glyph = neighbour(s, glyph, backward);
+		traversed += 1;
+	}
+	return {
+		onePastMatchGlyph: glyph,
+		matchCount: matched as int32,
+		matchOrSkipCount: traversed,
+	};
+}
+
 export function emptyResult(s: KbScratch, atGlyph: int32): KbSequenceLookupResult {
 	return {
 		records: 0,
@@ -102,7 +148,7 @@ export function emptyResult(s: KbScratch, atGlyph: int32): KbSequenceLookupResul
 export function acceptRule(
 	this ref result: KbSequenceLookupResult,
 	s: KbScratch,
-	scan: Readonly<KbInputScan>,
+	scan: Readonly<KbGlyphScan>,
 	inputCount: int32,
 	records: int64,
 	recordCount: int32,
@@ -115,5 +161,18 @@ export function acceptRule(
 		result.inputSequenceCountIncludingSkippedGlyphs = scan.offsets[last] + 1;
 		result.onePastLastGlyphMatched = s.storage.glyphs[scan.glyphs[last]].next;
 	}
+	result.matched = true;
+}
+
+export function acceptNamedRule(
+	this ref result: KbSequenceLookupResult,
+	input: KbSequenceMatch,
+	records: int64,
+	recordCount: int32,
+): void {
+	result.records = records;
+	result.recordCount = recordCount;
+	result.inputSequenceCountIncludingSkippedGlyphs = 1 + input.matchOrSkipCount;
+	result.onePastLastGlyphMatched = input.onePastMatchGlyph;
 	result.matched = true;
 }

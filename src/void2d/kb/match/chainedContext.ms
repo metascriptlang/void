@@ -1,4 +1,5 @@
 import {
+	KbUnpackedChainedSequenceRule,
 	kbCoverGlyph,
 	kbGetChainedClassSequenceRuleSet,
 	kbGetChainedSequenceRule,
@@ -12,20 +13,48 @@ import { KbScratch } from "../scratch";
 import {
 	KbSequenceLookupResult,
 	KbSequenceQuery,
+	acceptNamedRule,
 	acceptRule,
 	arrayMatches,
 	comparedValue,
 	emptyResult,
-	nextInputGlyph,
+	matchNamedSequence,
+	nextScanned,
 	pushChecked,
-	scanInputAfter,
+	scanFrom,
 } from "./sequenceRules";
-import { kbMatchCoverageSequence, kbNextGlyph } from "./skip";
+import { KbSequenceMatch, kbMatchCoverageSequence } from "./skip";
 
 struct KbChainedClassDefinitions {
 	backtrack: int64 | null;
 	input: int64 | null;
 	lookahead: int64 | null;
+}
+
+function matchNamedChain(
+	s: KbScratch,
+	m: Readonly<Span<uint8>>,
+	query: Readonly<KbSequenceQuery>,
+	rule: Readonly<KbUnpackedChainedSequenceRule>,
+	classes: Readonly<KbChainedClassDefinitions>,
+): KbSequenceMatch | null {
+	const at = s.storage.glyphs[query.atGlyph];
+	const inputCount = rule.inputCount - 1;
+	const backtrack = matchNamedSequence(
+		s, m, query, rule.backtrack, rule.backtrackCount, classes.backtrack, at.prev, true,
+	);
+	const input = matchNamedSequence(
+		s, m, query, rule.input, inputCount, classes.input, at.next, false,
+	);
+	const lookahead = matchNamedSequence(
+		s, m, query, rule.lookahead, rule.lookaheadCount,
+		classes.lookahead ?? classes.input, input.onePastMatchGlyph, false,
+	);
+	const matched =
+		backtrack.matchCount == rule.backtrackCount &&
+		input.matchCount == inputCount &&
+		lookahead.matchCount == rule.lookaheadCount;
+	return matched ? input : null;
 }
 
 function matchChainedRuleSet(
@@ -40,8 +69,8 @@ function matchChainedRuleSet(
 		return result;
 	}
 
-	let scan = scanInputAfter(s, query.atGlyph);
-	let backtrackGlyph = s.storage.glyphs[query.atGlyph].prev;
+	let scan = scanFrom(s, query.atGlyph, false);
+	let backtrackScan = scanFrom(s, query.atGlyph, true);
 	const backtrackValues: int32[] = [];
 	const inputValues: int32[] = [];
 	const lookaheadValues: int32[] = [];
@@ -55,7 +84,7 @@ function matchChainedRuleSet(
 		}
 
 		while (backtrackValues.length < unpacked.backtrackCount) {
-			backtrackGlyph = kbNextGlyph(s, query.lookup, backtrackGlyph, query.skipFlags, true);
+			const backtrackGlyph = backtrackScan.nextScanned(s, query);
 			if (backtrackGlyph == KB_GLYPH_SENTINEL) {
 				break;
 			}
@@ -63,13 +92,12 @@ function matchChainedRuleSet(
 				backtrackValues,
 				comparedValue(s, m, backtrackGlyph, classes.backtrack),
 			);
-			backtrackGlyph = s.storage.glyphs[backtrackGlyph].prev;
 		}
 
 		const lookaheadFrom = unpacked.inputCount - 1;
 		const inputCountRequired = lookaheadFrom + unpacked.lookaheadCount;
 		while (inputValues.length < inputCountRequired) {
-			const glyph = scan.nextInputGlyph(s, query);
+			const glyph = scan.nextScanned(s, query);
 			if (glyph == KB_GLYPH_SENTINEL) {
 				break;
 			}
@@ -100,6 +128,13 @@ function matchChainedRuleSet(
 				unpacked.recordCount,
 			);
 			break;
+		}
+		if (scan.skippedMatchable || backtrackScan.skippedMatchable) {
+			const input = matchNamedChain(s, m, query, unpacked, classes);
+			if (input != null) {
+				result.acceptNamedRule(input, unpacked.records, unpacked.recordCount);
+				break;
+			}
 		}
 	}
 	return result;
