@@ -67,7 +67,7 @@ function shiftCursiveCluster(glyphs: KbGlyph[], from: int32, dy: int32, backward
 			break;
 		} else if ((glyphs[glyph].flags & KB_GLYPH_FLAG_CURSIVE) != 0) {
 			glyphs[glyph].offsetY += dy;
-		} else if ((glyphs[glyph].classValue as int32) != KB_GLYPH_CLASS_MARK) {
+		} else if (((glyphs[glyph].classValue as int32) & KB_GLYPH_CLASS_MARK) == 0) {
 			break;
 		}
 		glyph = backward ? glyphs[glyph].prev : glyphs[glyph].next;
