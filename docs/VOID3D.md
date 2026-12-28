@@ -7030,8 +7030,8 @@ before `prepareFrame` in the emitted bench; 24-28 ms of a 33-40 ms prepareFrame 
 the callee makes to the items land in the copy on C and not on JS. Compiler card
 `~/metascript/.inbox/compiler/2026-11-25-a-span-whose-source-the-callee-grows-loses-the-write-on-c.md`
 (second sighting); `src/examples/campfireScene/frame.ms` passes its module-level `sceneItems` the same
-way. That copy went when `prepareFrame` took `items` by `ref`; the ones it makes itself, before each call that reads
-the list, are in "Beside Bevy on Metal" below.
+way. That copy went when `prepareFrame` took `items` by `ref`; the ones it made itself, before each call that read
+the list, went on 2026-12-28 ("Beside Bevy on Metal" below).
 
 **many_lights and many_foxes, void3d side alone (2026-11-30).** Both are ported as benches:
 `tests/bench/benchLights.ms` (rows 6, `many_lights.rs:50-140`: 100k point lights of range 0.3 on
@@ -7430,22 +7430,26 @@ the tone map, the dither, the nine-tap shadow filter). Bevy's own picture, one r
 | Workload | void | Bevy | Bevy's commit |
 |---|---|---|---|
 | one cube, what the display takes | 3.40, 3.42, 3.41 ms | 5.66, 3.51, 3.57 ms | `2bddbdfd7` |
-| `many_cubes`, 160 000 | 17.35, 17.42, 17.42 ms | 3.69, 3.69, 3.69 ms | `451aa55b1` |
-| the same of 1000 meshes | 18.09, 18.10, 18.04 ms | 3.70, 3.71, 3.71 ms | `451aa55b1` |
-| the same of 10 000 meshes | 22.69, 22.66, 22.97 ms | 4.13, 4.02, 4.02 ms | `451aa55b1` |
+| `many_cubes`, 160 000, on 28 December | 3.56, 3.81, 3.69 ms | 3.72, 3.64, 3.68 ms | `451aa55b1` |
+| the same of 1000 meshes | 3.64, 3.65, 3.66 ms | 3.65, 3.69, 3.75 ms | `451aa55b1` |
+| the same of 10 000 meshes | 6.12, 6.35, 6.34 ms | 3.99, 4.01, 4.04 ms | `451aa55b1` |
 | `many_lights`, 100 000 | 10.55, 10.55, 10.56 ms | 17.82, 17.84, 17.73 ms | `451aa55b1` |
 | `many_materials --grid-size 60` | 5.46, 5.45, 5.46 ms | 77.79, 79.25, 78.10 ms | `2bddbdfd7` |
 | `many_foxes`, 1000, on 28 December | 3.60, 3.69, 3.57 ms | 4.05, 4.38, 4.39 ms | `2bddbdfd7` |
 | `many_morph_targets`, 1024 | 3.70, 3.67, 3.69 ms | 3.59, 3.61, 3.61 ms | `451aa55b1` |
 
-**The cubes are not the renderer's time.** The emitted C of `prepareFrame` copies the whole item list before each call
-that reads it (`beginFrame`, `drawShadowPass`, `drawFrame`): of 17.1 ms at 160 000 items the named steps hold 0.7. The
-same objects linked with those copies read in place, in the same window: 3.55, 3.68 and 3.69 ms at one mesh, 3.67, 3.70
-and 3.62 at 1000, 5.84, 5.88 and 5.92 at 10 000, and at 1.6 million cubes 4.74, 4.71 and 4.69 ms beside Bevy's 14.29,
-14.25 and 14.24. About 19 ns an item and copy, so 1000 items pay about 0.1 ms a frame. The compiler's:
-`~/metascript/.inbox/compiler/2026-12-20-a-callee-that-writes-any-array-element-makes-the-caller-copy-a-by-value-argument.md`.
+**The cubes are level since the frame reads its list in place.** On 27 December they took 17.35 to 17.42 ms at one mesh.
+Each pass took the items as a `Readonly<Span<DrawItem>>` under a call that also runs a function value (a shader source, a
+hook), which might write the list, so msc lent it a copy of the whole list, about 19 ns an item. The passes take
+`Borrow<Vec<DrawItem>>` now, which reads the live list and refuses a write; `ref Readonly<Vec<…>>` cannot be handed on a
+second time. The same tree with and without the change, turned about on m1m at load 17 to 34: 18.2 and 33.0 ms before, 3.9
+and 4.1 after, and at 1.6 million cubes 311.8 and 11.8. The rows above are tree `a7d53d35b216`, msc `9b74032e7bb`, in a window
+of its own whose load read 17 to 24; Bevy reads there what it read on the 27th. `tools/allocation3d.ms` fails when a
+copy of the list comes back. An element held in a `Borrow` local across a function value is not safe
+(`~/metascript/.inbox/compiler/2026-12-24-a-view-local-held-across-a-callback-the-body-did-not-write-reads-freed-memory.md`):
+index the list again after the call.
 
-**A draw for each mesh** costs nothing the display shows at 1000 meshes and 1.8 ms against Bevy at 10 000 (7862 draws),
+**A draw for each mesh** costs nothing the display shows at 1000 meshes and 2.1 to 2.3 ms against Bevy at 10 000 (7862 draws),
 where Bevy sends one multi-draw over shared slabs (`bevy_render/src/slab_allocator.rs`). Not built: no app has asked
 for thousands of different meshes in one view, and D3D12 and WebGPU, whose draws cost more, are not measured.
 
