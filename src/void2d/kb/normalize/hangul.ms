@@ -7,8 +7,8 @@ import {
 	KbGlyphStorage,
 	kbCodepointToGlyph,
 	kbInsertGlyphBefore,
-	kbZeroGlyph,
 } from "../glyph";
+import { kbHasNoWidth } from "../ops/metrics";
 import { KbScratch } from "../scratch";
 import {
 	KB_GLYPH_FLAG_LJMO,
@@ -16,10 +16,14 @@ import {
 	KB_GLYPH_FLAG_VJMO,
 	KB_HANGUL_SYLLABLE_TYPE_L,
 	KB_HANGUL_SYLLABLE_TYPE_LV,
+	KB_HANGUL_SYLLABLE_TYPE_LVT,
 	KB_HANGUL_SYLLABLE_TYPE_NONE,
 	KB_HANGUL_SYLLABLE_TYPE_T,
 	KB_HANGUL_SYLLABLE_TYPE_V,
 } from "../shapeTables";
+
+const FIRST_SYLLABLE: uint32 = 0xAC00;
+const LAST_SYLLABLE: uint32 = 0xD7A3;
 
 struct KbHangulInfo {
 	codepoint: uint32;
@@ -31,8 +35,6 @@ function inRange(codepoint: uint32, first: uint32, last: uint32): boolean {
 	return codepoint >= first && codepoint <= last;
 }
 
-// The C tests (Codepoint == 0xAC00) && (Codepoint <= 0xD7A3), so only the first precomposed
-// syllable is classified; every other precomposed syllable is NONE.
 function hangulSyllableInfo(codepoint: uint32): KbHangulInfo {
 	let syllableType = KB_HANGUL_SYLLABLE_TYPE_NONE;
 	let composable = false;
@@ -47,8 +49,11 @@ function hangulSyllableInfo(codepoint: uint32): KbHangulInfo {
 		composable = codepoint < 0x11C3;
 	} else if (inRange(codepoint, 0xA960, 0xA97C)) {
 		syllableType = KB_HANGUL_SYLLABLE_TYPE_L;
-	} else if (codepoint == 0xAC00) {
-		syllableType = KB_HANGUL_SYLLABLE_TYPE_LV;
+	} else if (inRange(codepoint, FIRST_SYLLABLE, LAST_SYLLABLE)) {
+		syllableType = (codepoint - FIRST_SYLLABLE) % 28 == 0
+			? KB_HANGUL_SYLLABLE_TYPE_LV
+			: KB_HANGUL_SYLLABLE_TYPE_LVT;
+		composable = true;
 	} else if (inRange(codepoint, 0xD7B0, 0xD7C6)) {
 		syllableType = KB_HANGUL_SYLLABLE_TYPE_V;
 	} else if (inRange(codepoint, 0xD7CB, 0xD7FB)) {
@@ -58,12 +63,12 @@ function hangulSyllableInfo(codepoint: uint32): KbHangulInfo {
 }
 
 struct KbSyllableJamo {
+	precomposed: uint32;
 	l: int64;
 	v: int64;
 	t: int64;
 	toneMark: uint32;
-	lvComposable: boolean;
-	lvtComposable: boolean;
+	composable: boolean;
 	next: int32;
 }
 
@@ -95,19 +100,21 @@ function takeToneMark(this ref jamo: KbSyllableJamo, glyphs: KbGlyph[]): void {
 
 function readSyllable(glyphs: KbGlyph[], glyph: int32): KbSyllableJamo {
 	let jamo: KbSyllableJamo = {
+		precomposed: 0,
 		l: 0,
 		v: 0,
 		t: 0,
 		toneMark: 0,
-		lvComposable: false,
-		lvtComposable: false,
+		composable: false,
 		next: glyphs[glyph].next,
 	};
 
 	const lInfo = hangulSyllableInfo(glyphs[glyph].codepoint);
 	if (lInfo.syllableType >= KB_HANGUL_SYLLABLE_TYPE_LV) {
-		const sIndex = (lInfo.codepoint - 0xAC00) as int64;
+		const sIndex = (lInfo.codepoint - FIRST_SYLLABLE) as int64;
 		const tIndex = sIndex % 28;
+		jamo.precomposed = lInfo.codepoint;
+		jamo.composable = true;
 		jamo.l = 0x1100 + sIndex / 588;
 		jamo.v = 0x1161 + (sIndex % 588) / 28;
 		jamo.t = tIndex != 0 ? 0x11A7 + tIndex : 0;
@@ -116,7 +123,7 @@ function readSyllable(glyphs: KbGlyph[], glyph: int32): KbSyllableJamo {
 		const vInfo = jamo.takeJamo(glyphs, KB_HANGUL_SYLLABLE_TYPE_V);
 		if (vInfo != null) {
 			jamo.v = vInfo.codepoint as int64;
-			jamo.lvComposable = lInfo.composable && vInfo.composable;
+			jamo.composable = lInfo.composable && vInfo.composable;
 		}
 	}
 	if (jamo.v == 0) {
@@ -127,11 +134,47 @@ function readSyllable(glyphs: KbGlyph[], glyph: int32): KbSyllableJamo {
 		const tInfo = jamo.takeJamo(glyphs, KB_HANGUL_SYLLABLE_TYPE_T);
 		if (tInfo != null) {
 			jamo.t = tInfo.codepoint as int64;
-			jamo.lvtComposable = jamo.lvComposable && tInfo.composable;
+			jamo.composable &&= tInfo.composable;
 		}
 	}
 	jamo.takeToneMark(glyphs);
 	return jamo;
+}
+
+function syllableGlyphs(
+	jamo: Readonly<KbSyllableJamo>,
+	font: KbFont,
+	configPlusOne: int32,
+	userId: int32,
+): KbGlyph[] {
+	if (jamo.composable) {
+		const lv = (FIRST_SYLLABLE as int64) + (jamo.l - 0x1100) * 588 + (jamo.v - 0x1161) * 28;
+		const codepoint = jamo.t == 0 ? lv : lv + (jamo.t - 0x11A7);
+		const whole = kbCodepointToGlyph(font, codepoint as int32, configPlusOne, userId);
+		if (whole.id != 0) {
+			return [whole];
+		}
+	}
+
+	let l = kbCodepointToGlyph(font, jamo.l as int32, configPlusOne, userId);
+	l.flags |= KB_GLYPH_FLAG_LJMO;
+	let v = kbCodepointToGlyph(font, jamo.v as int32, configPlusOne, userId);
+	v.flags |= KB_GLYPH_FLAG_VJMO;
+	const parts = [l, v];
+	if (jamo.t != 0) {
+		let t = kbCodepointToGlyph(font, jamo.t as int32, configPlusOne, userId);
+		t.flags |= KB_GLYPH_FLAG_TJMO;
+		parts.push(t);
+	}
+	if (jamo.precomposed == 0 || !parts.some(part => part.id == 0)) {
+		return parts;
+	}
+	const kept = [kbCodepointToGlyph(font, jamo.precomposed as int32, configPlusOne, userId)];
+	const info = hangulSyllableInfo(jamo.precomposed);
+	if (jamo.t != 0 && info.syllableType == KB_HANGUL_SYLLABLE_TYPE_LV) {
+		kept.push(parts[2]);
+	}
+	return kept;
 }
 
 function composeSyllable(
@@ -140,47 +183,16 @@ function composeSyllable(
 	configPlusOne: int32,
 	userId: int32,
 ): KbGlyph[] {
-	const composed: KbGlyph[] = [];
 	if (jamo.v == 0) {
-		return composed;
+		return [];
 	}
-	const lvCodepoint = 0xAC00 + (jamo.l - 0x1100) * 588 + (jamo.v - 0x1161) * 28;
-
-	if (jamo.toneMark != 0) {
-		composed.push(
-			kbCodepointToGlyph(font, jamo.toneMark as int32, configPlusOne, userId),
-		);
+	const syllable = syllableGlyphs(jamo, font, configPlusOne, userId);
+	if (jamo.toneMark == 0) {
+		return syllable;
 	}
-	if (jamo.lvtComposable) {
-		const lvtCodepoint = lvCodepoint + (jamo.t - 0x11A7);
-		const lvt = kbCodepointToGlyph(font, lvtCodepoint as int32, configPlusOne, userId);
-		if (lvt.id != 0) {
-			composed.push(lvt);
-		}
-	}
-	if (composed.length != 0) {
-		return composed;
-	}
-
-	const lv = jamo.lvComposable
-		? kbCodepointToGlyph(font, lvCodepoint as int32, configPlusOne, userId)
-		: kbZeroGlyph();
-	if (lv.id != 0) {
-		composed.push(lv);
-	} else {
-		let l = kbCodepointToGlyph(font, jamo.l as int32, configPlusOne, userId);
-		l.flags |= KB_GLYPH_FLAG_LJMO;
-		composed.push(l);
-		let v = kbCodepointToGlyph(font, jamo.v as int32, configPlusOne, userId);
-		v.flags |= KB_GLYPH_FLAG_VJMO;
-		composed.push(v);
-	}
-	if (jamo.t != 0) {
-		let t = kbCodepointToGlyph(font, jamo.t as int32, configPlusOne, userId);
-		t.flags |= KB_GLYPH_FLAG_TJMO;
-		composed.push(t);
-	}
-	return composed;
+	const tone = kbCodepointToGlyph(font, jamo.toneMark as int32, configPlusOne, userId);
+	const overstrikes = kbHasNoWidth(font.blob[0 .. font.blob.length], tone.id as int64);
+	return overstrikes ? [...syllable, tone] : [tone, ...syllable];
 }
 
 function replaceGlyphs(

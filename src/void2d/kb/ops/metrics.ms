@@ -42,6 +42,14 @@ function readLongMetrics(m: Readonly<Span<uint8>>): KbLongMetrics {
 	};
 }
 
+function longAdvance(
+	metrics: Readonly<KbLongMetrics>,
+	m: Readonly<Span<uint8>>,
+	id: int64,
+): int32 {
+	return m.kbU16(metrics.hmtx + (id < metrics.count ? id : metrics.count - 1) * 4);
+}
+
 function advanceOf(
 	metrics: Readonly<KbLongMetrics>,
 	m: Readonly<Span<uint8>>,
@@ -54,8 +62,12 @@ function advanceOf(
 	if (kbIsDefaultIgnorable(glyphs, glyph)) {
 		return 0;
 	}
-	const id = glyphs[glyph].id as int64;
-	return m.kbU16(metrics.hmtx + (id < metrics.count ? id : metrics.count - 1) * 4);
+	return longAdvance(metrics, m, glyphs[glyph].id as int64);
+}
+
+export function kbHasNoWidth(m: Readonly<Span<uint8>>, id: int64): boolean {
+	const metrics = readLongMetrics(m);
+	return id != 0 && metrics.hmtx != 0 && longAdvance(metrics, m, id) == 0;
 }
 
 function advanceVariationIndex(
