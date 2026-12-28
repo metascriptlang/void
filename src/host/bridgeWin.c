@@ -29,6 +29,9 @@ enum { REMOVAL_NONE, REMOVAL_RECOVER, REMOVAL_FATAL };
 int32_t voidDxgiRemovalAction(int32_t hr);
 
 static void setupViewsGfx(void);
+#if defined(VOID_D3D12)
+static bool windowDeviceRemoved(void);
+#endif
 
 
 static void restoreDoor(void) {
@@ -163,6 +166,9 @@ static void _frame(void) {
 	if (!voidWindowAwaitFrame()) return;
 #else
 	if (!s_sizeMove && !voidWindowAwaitFrame()) return;
+#endif
+#if defined(VOID_D3D12)
+	if (windowDeviceRemoved()) return;
 #endif
 	s_committed = false;
 	const int64_t started = voidFrameWorkStart();
@@ -343,6 +349,14 @@ static void closeWindowSurface(void) {
 	s_window.admit[ADMIT_LATENCY] = NULL;
 	s_window.admit[ADMIT_SUBMIT_FAILED] = NULL;
 	s_window.admitted = false;
+}
+
+static bool windowDeviceRemoved(void) {
+	if (s_window.surface == 0) return false;
+	HRESULT reason = (HRESULT)voidD3d12RemovedReason();
+	if (reason == S_OK) return false;
+	deviceRemoved("the wait for the next frame", reason);
+	return true;
 }
 
 void voidWindowDoorSetup(void) {

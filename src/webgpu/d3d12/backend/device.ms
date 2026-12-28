@@ -40,7 +40,7 @@ export function opened(call: string): void {
 	match (error) {
 		NativeError.DeviceRemoved => stop(
 			`${call} lost the device, removed for 0x${(removedReason() as uint32).toString(16)}; ` +
-				"only a removal that Present reports recovers",
+				"only a removal found by a submit, a present or the wait between frames recovers",
 		),
 		NativeError.OutOfMemory => stop(`${call} ran out of memory`),
 	};
@@ -54,6 +54,7 @@ export function removedReason(): int32 {
 	opened("removedReason");
 	let reason: int32 = 0;
 	commanded(dx12RemovedReason(device, reason));
+	if (reason != 0) { noteRemoved(); }
 	return reason;
 }
 
