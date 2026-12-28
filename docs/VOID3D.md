@@ -6372,8 +6372,8 @@ hidden and the GPU is what the frame waits for.
 every mesh on a device without compute or vertex storage.
 
 `occlusionKernelsCheck.ms` holds the kernels against brute force; `tests/integration/occlusion.ms` holds the
-picture to the one drawn without, a wall and a camera that jumps past it included, and on Metal and desktop GL
-reads from the GPU how many instances each pass drew. In a browser it holds the picture alone: on WebGPU by the
+picture to the one drawn without, a wall and a camera that jumps past it included, and on Metal, D3D12 and
+desktop GL reads from the GPU how many instances each pass drew. In a browser it holds the picture alone: on WebGPU by the
 GPU's choice, on WebGL2 drawn as before.
 
 ### Screen-space reflections, as built (2026-12-24)
@@ -7419,6 +7419,12 @@ before the shared mesh 5.36, 5.34 and 5.34; Bevy 4.61, 4.76 and 4.80. So many_fo
 mesh is worth 5 to 6%. A run's seconds stay within 0.3 ms. The CPU still holds it: cpuFrame 5.23 ms, samplePose 1.78,
 prepareFrame 1.23, skinSync 1.01 and syncWorld 0.87. The rows of `many_materials` were not taken again; their margin of
 four to five times is past that noise.
+
+On 28 December both are ahead, in a quiet window, three rounds turned about, void `20110285a` on D3D12, Bevy `2bddbdfd7`
+(`many_foxes` with the scope's `stress-test` profile and an even camera, `many_materials` as it is, `--release`):
+`many_foxes` 4.07, 4.02 and 4.09 ms against 4.65 and 4.60, Bevy's second round lost to a file the script read twice;
+`many_materials --grid-size 60` 7.52, 7.57 and 7.52 ms against 38.29, 38.34 and 37.82. The foxes' 23 to 26 ms of the
+27th were the card's, minutes before the machine stopped.
 
 ### Beside Bevy on Metal (2026-12-27)
 
