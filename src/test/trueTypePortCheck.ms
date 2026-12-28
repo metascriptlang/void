@@ -15,14 +15,14 @@ function pinnedBytes(): uint32 {
 	}
 }
 
-// Except tests/fonts/cmap/unicodeThenMacRoman.ttf and tests/fonts/lineShapesFallback.ttf: their
-// part of these digests is the port's own output, recorded with no stb_truetype run, until a dump
+// Except tests/fonts/cmap/unicodeThenMacRoman.ttf, lineShapesFallback.ttf and the shaper's ten later
+// fonts (without those ten, 4001994633 with voidCff and 2438139097 without): their part of these digests is the port's own output, recorded with no stb_truetype run, until a dump
 // from the C reference replaces it.
 function pinnedFiles(): uint32 {
 	when (voidCff) {
-		return 4001994633;
+		return 3007327675;
 	} else {
-		return 2438139097;
+		return 1500986635;
 	}
 }
 

@@ -37,7 +37,7 @@ function check(names: string[], hexes: string[]): int32 {
 	return bad;
 }
 
-test "the kb font port reproduces the digests recorded from the C over the byte fixtures" {
+test "the kb font port reproduces the digests recorded over the byte fixtures" {
 	assert FIXTURE_NAMES.length == FIXTURE_HEX.length;
 	assert COLOUR_FIXTURE_NAMES.length == COLOUR_FIXTURE_HEX.length;
 	assert KB_FONT_PINS.length >= FIXTURE_NAMES.length + COLOUR_FIXTURE_NAMES.length;
