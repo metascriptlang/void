@@ -65,6 +65,7 @@ async function run(name: string): Promise<void> {
 		"sceneTarget" => await import("./sceneTarget"),
 		"screenColour" => await import("./screenColour"),
 		"screenDepth" => await import("./screenDepth"),
+		"screenRect" => await import("./screenRect"),
 		"skinJoints" => await import("./skinJoints"),
 		"sortLayer" => await import("./sortLayer"),
 		"specularTexture" => await import("./specularTexture"),

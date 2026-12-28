@@ -89,6 +89,7 @@ async function run(name: string): Promise<void> {
 		"screenColour" => await import("./screenColour"),
 		"screenDepth" => await import("./screenDepth"),
 		"screenOver" => await import("./screenOver"),
+		"screenRect" => await import("./screenRect"),
 		"shadowFlags" => await import("./shadowFlags"),
 		"skinJoints" => await import("./skinJoints"),
 		"skyScreen" => await import("./skyScreen"),

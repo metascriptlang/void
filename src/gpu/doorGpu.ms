@@ -274,14 +274,16 @@ export function doorBeginScreenPass(
 
 // The screen pass's color target as of the last frame that drew it: the whole swapchain buffer.
 export function doorReadScreen(out: Span<uint8>): int32 {
-	return readTexture(
-		getCurrentTexture(currentSwapchain()),
-		0,
-		0,
-		voidSwapchainWidth(),
-		voidSwapchainHeight(),
-		out,
-	);
+	return doorReadScreenRect(0, 0, voidSwapchainWidth(), voidSwapchainHeight(), out);
+}
+
+// 0 for a rectangle not wholly inside the screen, or an `out` that is not width * height * 4 bytes.
+export function doorReadScreenRect(
+	x: int32, y: int32, width: int32, height: int32, out: Span<uint8>,
+): int32 {
+	const swapchain = currentSwapchain();
+	if (x < 0 || y < 0 || x > swapchain.width - width || y > swapchain.height - height) { return 0; }
+	return readTexture(getCurrentTexture(swapchain), x, y, width, height, out);
 }
 
 // The frame's end as the door's contract has it: submit, then the registered hooks and the present.
