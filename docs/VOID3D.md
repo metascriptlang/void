@@ -7426,6 +7426,12 @@ On 28 December both are ahead, in a quiet window, three rounds turned about, voi
 `many_materials --grid-size 60` 7.52, 7.57 and 7.52 ms against 38.29, 38.34 and 37.82. The foxes' 23 to 26 ms of the
 27th were the card's, minutes before the machine stopped.
 
+The same day in a second window, Bevy `451aa55b1` on Vulkan with the `stress-test` profile and an even camera:
+`many_lights`, 100 000, 4.81, 4.80 and 4.75 ms against 7.26, 7.22 and 7.18; `many_morph_targets`, 1024, 1.24, 1.20 and
+1.20 ms against 2.08, one round. The GPU's watchdog reset the card three times in that window, and Bevy's other two
+rounds of the morphs stood at a second a frame. The last round of both came after the last reset. Not measured there:
+the cubes and the hierarchy.
+
 ### Beside Bevy on Metal (2026-12-27)
 
 m1m (Apple M1 Pro, 1800x1080 of the 1920x1080 both ask for, no vsync) in a quiet window, three rounds turned about,
