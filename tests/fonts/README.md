@@ -157,6 +157,22 @@ default instance.
 python tests/fonts/complexScripts.py DIR   # DIR holds devanagari.ttf, thai.ttf, arabic.ttf, khmer.ttf
 ```
 
+The same script cuts nine more faces for the rows where `kb_text_shape` shaped real words otherwise
+than HarfBuzz does (docs/VOID2D.md "Shaper module"): `notoSansKrSubset.ttf`,
+`notoSansMyanmarSubset.ttf`, `notoSansSinhalaSubset.ttf`, `notoSansBengaliSubset.ttf`,
+`notoSansTeluguSubset.ttf`, `notoSansLaoSubset.ttf`, `notoSansKhmerMarksSubset.ttf`,
+`notoSerifTibetanSubset.ttf` and `notoNastaliqUrduSubset.ttf`, from google/fonts `d50d12f1`, pinned
+as above (same licence; the `-OFL.txt` beside them). A face carries the characters a shaper may
+decompose to, or its row cannot fail: the two halves of U+0C48 for Telugu, U+1025 and U+102E for
+U+1026.
+
+```sh
+python tests/fonts/complexScripts.py DIR korean myanmar sinhala bengali telugu lao tibetan khmerMarks urdu
+```
+
+`skippedGlyphs.ttf` (1,256 B) is synthetic (`skippedGlyphs.py`): contextual rules of formats 1 and 2
+that name a joiner their lookup skips, and a cursive chain over a base its lookup skips.
+
 `notoSansHebrewSubset.ttf` (18,456 B) is the Hebrew face of the BiDi layout tests and goldens
 (docs/VOID2D.md P7): the alef-bet with its final forms, a few points, the Latin letters and digits
 and the punctuation the tests lay out beside them, so a mixed-direction line needs no fallback
