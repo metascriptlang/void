@@ -3793,7 +3793,7 @@ item (`pickMeshLods`) before `beginFrame`, from the camera block it is given: th
 block's otherwise unused w slots, projection `_11`, `_22` and the near plane
 (`CAMERA_PROJECTION_X/Y`, `CAMERA_NEAR`). The pick writes the level's range into the item's
 `range` and a culled pick sets `lodCulled`, so `prepareFrame` and `renderFrame` take the items as a
-writable `Span<DrawItem>` (a list held in a `const` is refused), while the pick itself stays
+`ref Vec<DrawItem>` (a list held in a `const` is refused), while the pick itself stays
 the scene's and is only read: `Readonly` is deep, so a frame that wrote the result into the shared
 `MeshLodPick` through its read-only items did not compile (2026-10-28).
 A culled pick leaves the pass lists through `filterFrustum`, and the shadow casters run the same
