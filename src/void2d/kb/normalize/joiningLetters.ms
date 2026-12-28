@@ -12,6 +12,7 @@ import {
 	KB_UNICODE_JOINING_TYPE_DUAL,
 	KB_UNICODE_JOINING_TYPE_FORCE,
 	KB_UNICODE_JOINING_TYPE_LEFT,
+	KB_UNICODE_JOINING_TYPE_NONE,
 	KB_UNICODE_JOINING_TYPE_RIGHT,
 	KB_UNICODE_JOINING_TYPE_TRANSPARENT,
 } from "../shapeTables";
@@ -68,7 +69,7 @@ export function kbFlagJoiningLetters(s: KbScratch): void {
 			) {
 				setJoiningFeature(glyphs, previous, whenNextJoins(glyphs[previous].joiningFeature));
 				setJoiningFeature(glyphs, glyph, KB_JOINING_FEATURE_FINA);
-			} else {
+			} else if (joiningType != KB_UNICODE_JOINING_TYPE_NONE) {
 				setJoiningFeature(glyphs, glyph, KB_JOINING_FEATURE_ISOL);
 			}
 			previous = glyph;
