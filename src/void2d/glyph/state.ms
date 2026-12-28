@@ -1,6 +1,7 @@
 import { FontInfo, newBuf } from "../trueType";
 import { FontLayout, fontOver, layoutOf } from "../trueType/fontInfo";
 import { PlatformHandle } from "./platformHandle";
+import { RecentGlyphs, emptyRecentGlyphs } from "./recentGlyphs";
 import { ImageId, NO_IMAGE } from "../../gpu/handles";
 
 export const FACE_UNREADABLE: int32 = -1;
@@ -64,6 +65,7 @@ export class GlyphFace {
 	layout: FontLayout;
 	kernLookups: int32[] = [];
 	kernUnits: Map<uint64, int32> = new Map<uint64, int32>();
+	recentGlyphs: RecentGlyphs = emptyRecentGlyphs();
 	glyphIndices: Map<int32, int32> = new Map<int32, int32>();
 	advanceUnits: Map<int32, int32> = new Map<int32, int32>();
 	unitsPerEm: int32 = -1;

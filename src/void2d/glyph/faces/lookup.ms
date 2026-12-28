@@ -10,6 +10,7 @@ import {
 import { FaceBytes, GlyphFace, faceAt, state } from "../state";
 import { gposKern } from "../gpos";
 import { applySynthetic } from "../outline";
+import { NOT_RECENT, glyphOf, keep } from "../recentGlyphs";
 import { needSlots } from "../spans";
 
 when (voidColourEmoji) {
@@ -97,6 +98,16 @@ export function findGlyph(face: GlyphFace, codepoint: int32): int32 {
 			);
 		}
 	}
+	const recent = face.recentGlyphs.glyphOf(codepoint);
+	if (recent != NOT_RECENT) {
+		return recent;
+	}
+	const glyph = mappedGlyph(face, codepoint);
+	face.recentGlyphs.keep(codepoint, glyph);
+	return glyph;
+}
+
+function mappedGlyph(face: GlyphFace, codepoint: int32): int32 {
 	const hit = face.glyphIndices.get(codepoint);
 	if (hit != null) {
 		return hit;
