@@ -1,6 +1,6 @@
 import { ShaderModule } from "../ir";
 import { robust } from "../robust";
-import { ShaderTarget, bindingSlots } from "../layout";
+import { BindingSlot, ShaderTarget, bindingSlots } from "../layout";
 import { GlslTarget, printGlsl } from "../printGlsl";
 import { printHlsl } from "../printHlsl";
 import { printMsl } from "../printMsl";
@@ -18,10 +18,8 @@ function programEntries(m: ShaderModule): int32[] {
 	return out;
 }
 
-export function stageSource(source: ShaderModule, entry: int32, target: ShaderTarget):
+function stageText(m: ShaderModule, entry: int32, target: ShaderTarget, slots: BindingSlot[]):
 	Result<string, string> {
-	const slots = try bindingSlots(source, programEntries(source), target);
-	const m = robust(source);
 	return match (target) {
 		ShaderTarget.Hlsl5 => printHlsl(m, entry, slots),
 		ShaderTarget.Wgsl => printWgsl(m, entry, slots),
@@ -30,6 +28,12 @@ export function stageSource(source: ShaderModule, entry: int32, target: ShaderTa
 		ShaderTarget.Msl => printMsl(m, entry, slots),
 		ShaderTarget.Spirv => Result.err("a SPIR-V stage is words, not text; use stageWords"),
 	};
+}
+
+export function stageSource(m: ShaderModule, entry: int32, target: ShaderTarget):
+	Result<string, string> {
+	const slots = try bindingSlots(m, programEntries(m), target);
+	return stageText(robust(m), entry, target, slots);
 }
 
 export function stageWords(m: ShaderModule, entry: int32): Result<uint32[], string> {
@@ -54,12 +58,12 @@ struct ProgramStage {
 	words: uint32[];
 }
 
-function programStage(m: ShaderModule, entry: int32, target: ShaderTarget):
+function programStage(m: ShaderModule, entry: int32, target: ShaderTarget, slots: BindingSlot[]):
 	Result<ProgramStage, string> {
 	if (target == ShaderTarget.Spirv) {
-		return Result.ok({ code: "", words: try stageWords(m, entry) });
+		return Result.ok({ code: "", words: try printSpirv(m, entry, slots) });
 	}
-	return Result.ok({ code: try stageSource(m, entry, target), words: [] });
+	return Result.ok({ code: try stageText(m, entry, target, slots), words: [] });
 }
 
 function stageAt(stages: ProgramStage[], i: int32): ProgramStage {
@@ -71,10 +75,12 @@ export function programSource(m: ShaderModule, target: ShaderTarget):
 	const compute = m.entries.length == 1;
 	const reflection = compute ? try reflectCompute(m, 0, target) :
 		try reflectProgram(m, 0, 1, target);
+	const slots = try bindingSlots(m, programEntries(m), target);
+	const clamped = robust(m);
 	let stages: ProgramStage[] = [];
 	let refusal = "";
 	for (let i = 0; i < (compute ? 1 : 2) && refusal == ""; i++) {
-		const stage = programStage(m, i, target);
+		const stage = programStage(clamped, i, target, slots);
 		if (stage.ok) { stages.push(stage.value); } else { refusal = stage.error; }
 	}
 	if (refusal != "") { stages = []; }
