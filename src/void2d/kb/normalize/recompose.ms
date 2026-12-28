@@ -16,9 +16,13 @@ import {
 	KB_GLYPH_FLAG_FRAC,
 	KB_GLYPH_FLAG_NUMR,
 	KB_INDIC_SYLLABIC_CLASS_MATRA,
+	KB_INDIC_SYLLABIC_CLASS_VOWEL_ABOVE,
+	KB_INDIC_SYLLABIC_CLASS_VOWEL_PRE,
 	KB_MAXIMUM_RECOMPOSITION_PARENTS,
 	KB_SHAPER_ARABIC,
 	KB_SHAPER_HEBREW,
+	KB_SHAPER_INDIC,
+	KB_SHAPER_KHMER,
 	KB_SHAPER_USE,
 	KB_UNICODE_FLAG_DECIMAL_DIGIT,
 	KB_UNICODE_FLAG_MIRRORED,
@@ -179,6 +183,20 @@ function mirrorGlyph(storage: KbGlyphStorage, font: KbFont, glyph: int32): void 
 	}
 }
 
+function headsSplitMatra(glyph: Readonly<KbGlyph>): boolean {
+	return (
+		glyph.syllabicClass == KB_INDIC_SYLLABIC_CLASS_MATRA ||
+		glyph.syllabicClass == KB_INDIC_SYLLABIC_CLASS_VOWEL_PRE
+	);
+}
+
+function isVowelSign(glyph: Readonly<KbGlyph>): boolean {
+	return (
+		glyph.syllabicClass == KB_INDIC_SYLLABIC_CLASS_MATRA ||
+		glyph.syllabicClass == KB_INDIC_SYLLABIC_CLASS_VOWEL_ABOVE
+	);
+}
+
 export function recompose(s: KbScratch, config: KbShapeConfig): void {
 	const storage = s.storage;
 	const glyphs = storage.glyphs;
@@ -186,6 +204,8 @@ export function recompose(s: KbScratch, config: KbShapeConfig): void {
 	const shouldFlip = s.runDirection == KB_DIRECTION_RTL;
 	let base: KbLastBase = { glyph: KB_NO_GLYPH, parents: [], parentsPending: false };
 	let fraction = emptyFractionRun(config.shaper);
+	const keepsSplitMatras = config.shaper == KB_SHAPER_USE ||
+		config.shaper == KB_SHAPER_INDIC || config.shaper == KB_SHAPER_KHMER;
 
 	let glyph = glyphs[KB_GLYPH_SENTINEL].next;
 	while (glyph != KB_GLYPH_SENTINEL) {
@@ -196,17 +216,17 @@ export function recompose(s: KbScratch, config: KbShapeConfig): void {
 
 		const next = glyphs[glyph].next;
 		let recomposed = false;
-		if (glyphs[glyph].combiningClass == 0) {
+		const heads = glyphs[glyph].combiningClass == 0;
+		if (!heads || (glyphs[glyph].prev == base.glyph && isVowelSign(glyphs[glyph]))) {
+			base.loadPendingParents(glyphs);
+			recomposed = base.absorbMark(s, font, glyph);
+		}
+		if (heads && !recomposed) {
 			base = {
 				glyph,
 				parents: [],
-				parentsPending:
-					config.shaper != KB_SHAPER_USE ||
-					glyphs[glyph].syllabicClass != KB_INDIC_SYLLABIC_CLASS_MATRA,
+				parentsPending: !keepsSplitMatras || !headsSplitMatra(glyphs[glyph]),
 			};
-		} else {
-			base.loadPendingParents(glyphs);
-			recomposed = base.absorbMark(s, font, glyph);
 		}
 
 		fraction.visitGlyph(glyphs, recomposed ? next : glyph);
