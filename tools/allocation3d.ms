@@ -175,10 +175,8 @@ const PARKED: [string, int32][] = [
 	["draw/streams:uploadKeptRows", 1],
 	["forwardOutline:drawNormalsApart", 1],
 	["forwardRenderer/frame:drawFrame", 2],
-	["forwardRenderer/frame:prepareFrame", 6],
 	["forwardRenderer/tail:drawEffects", 1],
 	["mirrorSurfaces:draw", 1],
-	["pixelArtRenderer/frame:prepareFrame", 3],
 	["renderer/passes:drawDecals", 4],
 	["renderer/passes:drawPhase", 6],
 	["renderer/passes:drawScreen", 1],
@@ -321,7 +319,7 @@ function check(dir: string): void {
 			if (copies.length != owed) {
 				fail(
 					`${place} copies ${copies.length} (${copies.join(", ")}), ${owed} parked; index ` +
-						"the field or take a Span, or move the parked count when msc changed",
+						"the field or take a Borrow, or move the parked count when msc changed",
 				);
 			}
 		}

@@ -39,7 +39,7 @@ export function reserve(this typeof MirrorSurfaces): MirrorSurfaces {
 
 export function refusal(
 	context: DrawContext,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 ): ProgramError | null {
 	for (let i = 0; i < items.length; i++) {
 		if (!context.hasMaterial(items[i].material)) {
@@ -59,7 +59,7 @@ const NOTHING: Vec4 = { x: 0.5, y: 0.5, z: 0.5, w: 0.0 };
 export function draw(
 	this surfaces: MirrorSurfaces,
 	core: Renderer,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	depth: DepthAttachment,
 	width: int32,
 	height: int32,

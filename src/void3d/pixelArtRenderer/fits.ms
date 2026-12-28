@@ -27,7 +27,7 @@ function billboardLevels(context: DrawContext, block: UniformBlock): boolean {
 
 export function phasesFitTargets(
 	context: DrawContext,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	depthTexture: boolean,
 ): Result<void, PixelArtError> {
 	for (const item of items) {
@@ -48,7 +48,7 @@ export function rampsHaveLevels(
 	preset: Preset,
 	shadowed: boolean,
 	context: DrawContext,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 ): boolean {
 	for (const item of items) {
 		if (!context.hasMaterial(item.material)) { continue; }

@@ -69,7 +69,7 @@ function admits(pass: DepthFirst, context: DrawContext, material: int32): boolea
 }
 
 function cutRuns(
-	pass: DepthFirst, core: Renderer, items: Readonly<Span<DrawItem>>,
+	pass: DepthFirst, core: Renderer, items: Borrow<Vec<DrawItem>>,
 ): OcclusionRuns | null {
 	const runs: OcclusionRuns = pass.runs;
 	const culls: ItemCulls | null = core.frameCulls;
@@ -100,7 +100,7 @@ function depthState(material: Readonly<Material>): RenderState {
 }
 
 function drawRuns(
-	pass: DepthFirst, core: Renderer, runs: OcclusionRuns, items: Readonly<Span<DrawItem>>,
+	pass: DepthFirst, core: Renderer, runs: OcclusionRuns, items: Borrow<Vec<DrawItem>>,
 	targets: TargetLayout, late: boolean,
 ): void {
 	const context: DrawContext = core.context;
@@ -118,7 +118,7 @@ function drawRuns(
 // batches with a run draw only the instances nothing hides, and leave the scene pass their records.
 // False, with nothing drawn, for a frame whose device or items leave the GPU nothing to choose.
 export function draw(
-	this pass: DepthFirst, core: Renderer, items: Readonly<Span<DrawItem>>, target: RenderTarget,
+	this pass: DepthFirst, core: Renderer, items: Borrow<Vec<DrawItem>>, target: RenderTarget,
 ): boolean {
 	const context: DrawContext = core.context;
 	admit(pass, context);

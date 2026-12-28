@@ -11,7 +11,7 @@ import { everyLayer, drawLayers } from "./layers";
 // drawn into it this frame.
 export function drawOverCached(
 	shadow: DirShadowMap,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	bases: Readonly<Span<CameraBasis>>,
 	clips: Readonly<Span<Mat4>>,
 	cached: int32,
@@ -54,7 +54,7 @@ function sameView(a: Mat4, b: Mat4): boolean {
 // static casters into the stale layers alone (Heaps' updateStatic draws all of a light's map).
 export function drawLocalLayers(
 	shadow: DirShadowMap,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	bases: Readonly<Span<CameraBasis>>,
 	clips: Readonly<Span<Mat4>>,
 	lit: boolean,

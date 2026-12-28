@@ -52,7 +52,7 @@ function sharedItem(context: DrawContext): DrawItem {
 	};
 }
 
-function casterIndices(items: Readonly<Span<DrawItem>>, context: DrawContext): Vec<int32> {
+function casterIndices(items: Borrow<Vec<DrawItem>>, context: DrawContext): Vec<int32> {
 	let list: PassList = PassList.forPhase(Phase.Opaque);
 	collectCasters(list, items, context.materials);
 	let indices: Vec<int32> = [];
@@ -73,7 +73,8 @@ test "one node of several that share a material stops casting; the others still 
 test "a node that casts cannot make a material that does not cast draw in the shadow pass" {
 	const context: DrawContext = sharedContext();
 	context.materials[0].castShadows = ShadowCasting.Off;
-	assert casterIndices([sharedItem(context)], context).length == 0;
+	const one: Vec<DrawItem> = [sharedItem(context)];
+	assert casterIndices(one, context).length == 0;
 }
 
 test "the sun, spot and cube maps count only the nodes that cast" {
@@ -89,8 +90,9 @@ test "the sun, spot and cube maps count only the nodes that cast" {
 		if (!map.ok) { unreachable; }
 		const counted: Result<int32, ProgramError> = map.value.castsAll(items);
 		assert counted.ok && counted.value == 2;
-		const control: Result<int32, ProgramError> =
-			map.value.castsAll([sharedItem(context), sharedItem(context), sharedItem(context)]);
+		const all: Vec<DrawItem> =
+			[sharedItem(context), sharedItem(context), sharedItem(context)];
+		const control: Result<int32, ProgramError> = map.value.castsAll(all);
 		assert control.ok && control.value == 3;
 	}
 }

@@ -10,7 +10,7 @@
 // renderPass) and drawScreen in its own order, between openPrepare,
 // closePrepare and openScreen, which hold its two halves to one sokol frame.
 //
-// It takes a Span<DrawItem> and the camera block, never a scene (docs/VOID3D.md, Porting
+// It takes the list of items and the camera block, never a scene (docs/VOID3D.md, Porting
 // rules); the items' meshes and materials live in the DrawContext it was made on. It draws each
 // material's program key in its preset: the core's, or the one a preset makes it with.
 

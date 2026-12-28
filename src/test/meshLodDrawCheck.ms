@@ -91,7 +91,8 @@ test "LOD invalid range refuses actual renderer before frame publication" {
 	const camera: Vec<float32> = new Array(VERTEX_UNIFORM_LENGTH);
 	const lights: Vec<float32> = new Array(LIGHT_UNIFORM_LENGTH);
 	const before: int32 = renderer.generation;
-	const refused = beginFrame(renderer, [item], camera, lights);
+	const items: Vec<DrawItem> = [item];
+	const refused = beginFrame(renderer, items, camera, lights);
 	assert !refused.ok;
 	assert refused.error == RendererError.DrawRange;
 	assert renderer.generation == before;

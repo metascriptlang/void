@@ -29,7 +29,7 @@ const FORWARD_HDR_DECAL_LAYOUT: TargetLayout = { ...FORWARD_HDR_LAYOUT, depth: P
 function drawSceneDecals(
 	renderer: ForwardRenderer,
 	phase: Phase,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	frame: FrameColours,
 	depthView: ImageViewId,
 ): void {
@@ -86,7 +86,7 @@ export function tailStageAt(hdr: boolean, at: int32): TailStage {
 // normals and depth the scene lists filled.
 export function drawTail(
 	renderer: ForwardRenderer,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	depth: DepthAttachment,
 	depthView: ImageViewId,
 	outline: ForwardOutlinePass | null,
@@ -182,7 +182,7 @@ function drawEffects(
 function drawToneMapPhase(
 	renderer: ForwardRenderer,
 	phase: Phase,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	frame: FrameColours,
 	depth: DepthAttachment,
 ): void {

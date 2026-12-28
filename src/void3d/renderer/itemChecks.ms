@@ -94,7 +94,7 @@ function stopOnCullRows(rows: int32, items: int32): void {
 
 export function checkItems(
 	renderer: Renderer,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	culls: ItemCulls | null,
 ): Result<ItemsChecked, RendererError> {
 	const context: DrawContext = renderer.context;
@@ -170,7 +170,7 @@ export function checkItems(
 
 function castRefusal(
 	shadow: DirShadowMap | null,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 ): RendererError | null {
 	if (shadow === null) { return null; }
 	const cast: Result<int32, ProgramError> = shadow.castsAll(items);
@@ -179,7 +179,7 @@ function castRefusal(
 
 export function castersRefusal(
 	renderer: Renderer,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 ): RendererError | null {
 	return castRefusal(renderer.shadow, items) ?? castRefusal(renderer.spotShadow, items) ??
 		castRefusal(renderer.cubeShadow, items);

@@ -129,7 +129,7 @@ function depthOf(item: Readonly<DrawItem>, camera: Readonly<Span<float32>>): flo
 // farthest first; items at the same layer, order and depth keep their order.
 export function sortBackToFront(
 	ref list: PassList,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	camera: Readonly<Span<float32>>,
 ): void {
 	reserve(list, list.count);
@@ -158,7 +158,7 @@ export function sortByLayer(ref list: PassList): void {
 
 // The shadow casters, grouped by material, mesh and range with nothing else ordering them: depth
 // writes commute, so only the batches matter.
-export function sortCasters(ref list: PassList, items: Readonly<Span<DrawItem>>): void {
+export function sortCasters(ref list: PassList, items: Borrow<Vec<DrawItem>>): void {
 	reserve(list, list.count);
 	for (let i = 0; i < list.count; i++) {
 		list.highs[i] = 0;
@@ -177,7 +177,7 @@ export function sortCasters(ref list: PassList, items: Readonly<Span<DrawItem>>)
 // `drawn` is indexed like `materials`.
 export function sortByMaterial(
 	ref list: PassList,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	drawn: Readonly<Span<ProgramKey>>,
 	materials: Readonly<Span<Material>>,
 ): void {

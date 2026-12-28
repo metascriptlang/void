@@ -251,7 +251,7 @@ function writeScreenBlocks(renderer: PixelArtRenderer, view: LowResView): boolea
 	return post.ok && blit.ok && over.ok;
 }
 
-function drawStages(renderer: PixelArtRenderer, items: Readonly<Span<DrawItem>>): void {
+function drawStages(renderer: PixelArtRenderer, items: Borrow<Vec<DrawItem>>): void {
 	for (const stage of renderer.stages) {
 		match (stage) {
 			Stage.Scene => { drawScene(renderer, items); },

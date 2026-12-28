@@ -46,7 +46,7 @@ export struct SunLayers {
 
 function casterBounds(
 	shadow: DirShadowMap,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	basis: CameraBasis,
 ): Bounds3D {
 	const context: DrawContext = shadow.context;
@@ -69,7 +69,7 @@ function casterBounds(
 }
 
 // The map's range for this frame; the casters' world y span is read only for autoHeightPlanes.
-function rangeOf(shadow: DirShadowMap, items: Readonly<Span<DrawItem>>, eye: Vec3): ShadowRange {
+function rangeOf(shadow: DirShadowMap, items: Borrow<Vec<DrawItem>>, eye: Vec3): ShadowRange {
 	if (Number.isNaN(shadow.minDist) || Number.isNaN(shadow.maxDist) ||
 		shadow.minDist == Infinity || shadow.maxDist == Infinity) {
 		stop(`a sun map with minDist ${shadow.minDist} and maxDist ` +
@@ -101,7 +101,7 @@ function rangeOf(shadow: DirShadowMap, items: Readonly<Span<DrawItem>>, eye: Vec
 
 export function drawSunShadows(
 	shadow: DirShadowMap,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	camera: Readonly<Span<float32>>,
 	lights: Readonly<Span<float32>>,
 ): int32 {
@@ -148,7 +148,7 @@ function fitClip(shadow: DirShadowMap, basis: CameraBasis, bounds: Bounds3D): Ma
 
 function drawCachedSun(
 	shadow: DirShadowMap,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	basis: CameraBasis,
 	forward: Vec3,
 ): int32 {

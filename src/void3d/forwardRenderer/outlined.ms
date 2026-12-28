@@ -21,7 +21,7 @@ import { ImageViewId, NO_SAMPLER, NO_VIEW } from "../../gpu/handles";
 
 export function outlinePhases(
 	context: DrawContext,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 ): ForwardError | null {
 	for (const item of items) {
 		if (!context.hasMaterial(item.material)) { continue; }
@@ -43,7 +43,7 @@ export function outlinePhases(
 export function drawOutlined(
 	renderer: ForwardRenderer,
 	outline: ForwardOutlinePass,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	width: int32,
 	height: int32,
 ): void {

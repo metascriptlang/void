@@ -47,7 +47,7 @@ function hides(material: Readonly<Material>): boolean {
 
 // Finds the depth program of every material the pass may draw, or the reason one has none.
 export function resolvePrograms(
-	this pass: AmbientOcclusion, context: DrawContext, items: Readonly<Span<DrawItem>>,
+	this pass: AmbientOcclusion, context: DrawContext, items: Borrow<Vec<DrawItem>>,
 ): Result<int32, ProgramError> {
 	return pass.programs.resolve(context, items, (_item, material) => hides(material));
 }
@@ -62,7 +62,7 @@ export function adoptContext(this pass: AmbientOcclusion): void {
 export function draw(
 	this pass: AmbientOcclusion,
 	core: Renderer,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	view: CameraView,
 	width: int32,
 	height: int32,

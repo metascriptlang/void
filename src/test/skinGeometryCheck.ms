@@ -195,7 +195,8 @@ test "skin draw validation and frustum filtering use published world bounds with
 	assert item.validSkin(program);
 	let list = PassList.forPhase(Phase.Opaque);
 	list.indices = [0]; list.layers = [0]; list.orders = [0]; list.count = 1;
-	assert filterFrustum(list, [item], [triangle()], Frustum3D.fromMatrix(identity())) == 0;
+	const alone: Vec<DrawItem> = [item];
+	assert filterFrustum(list, alone, [triangle()], Frustum3D.fromMatrix(identity())) == 0;
 	assert list.count == 1;
 	item.skin = pose.value;
 	assert !item.validSkin(program);
@@ -210,7 +211,8 @@ test "skin draw validation and frustum filtering use published world bounds with
 	list.orders = [0, 0];
 	list.count = 2;
 	const camera: Vec<float32> = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-	sortBackToFront(list, [item, other], camera);
+	const both: Vec<DrawItem> = [item, other];
+	sortBackToFront(list, both, camera);
 	assert list.indices[0] == 0 && list.depths[0] == 10;
 }
 

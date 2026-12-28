@@ -1,7 +1,7 @@
 // Port of h3d.pass.PassList: the draw items one renderer pass draws, in drawing order.
 //
 // Heaps links PassObjects into a list that `filter` splits and `sort` reorders in place. Here
-// a list holds indices into the frame's Span<DrawItem>: `collectVisible` keeps the items whose
+// a list holds indices into the frame's list of items: `collectVisible` keeps the items whose
 // material is in the list's phase, in item order, `sortByMaterial` orders them as SortByMaterial
 // does, by Pass.layer, then the item's render order, then its pipeline and texture, then its
 // material, mesh and range, and `sortBackToFront` reorders them the way Renderer.depthSort does

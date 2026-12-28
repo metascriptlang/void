@@ -104,7 +104,7 @@ function viewProjOf(camera: Readonly<Span<float32>>): Mat4 {
 
 function collectItems(
 	renderer: Renderer,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	frustum: Frustum3D,
 	culls: ItemCulls | null,
 ): int32 {
@@ -124,7 +124,7 @@ function collectItems(
 	);
 }
 
-function drawsSoft(renderer: Renderer, list: PassList, items: Readonly<Span<DrawItem>>): boolean {
+function drawsSoft(renderer: Renderer, list: PassList, items: Borrow<Vec<DrawItem>>): boolean {
 	for (let i = 0; i < list.count; i++) {
 		const item: Borrow<DrawItem> = items[list.indices[i]];
 		if (renderer.drawn[item.material.index].program == Program.SoftParticle &&
@@ -137,7 +137,7 @@ function drawsSoft(renderer: Renderer, list: PassList, items: Readonly<Span<Draw
 
 function sortOpaque(
 	renderer: Renderer,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	culls: ItemCulls | null,
 ): void {
 	const context: DrawContext = renderer.context;
@@ -150,7 +150,7 @@ function sortOpaque(
 
 function sortOthers(
 	renderer: Renderer,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	camera: Readonly<Span<float32>>,
 ): void {
 	const context: DrawContext = renderer.context;
@@ -178,7 +178,7 @@ function sortOthers(
 // A frame refused after the switch answers true on the next one accepted.
 export function beginFrame(
 	renderer: Renderer,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	camera: Readonly<Span<float32>>,
 	lights: Readonly<Span<float32>>,
 	culls: ItemCulls | null = null,

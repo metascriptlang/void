@@ -1,4 +1,4 @@
-// Draw items and the tables they index. The renderer consumes a flat Span<DrawItem>, not the
+// Draw items and the tables they index. The renderer consumes a flat list of DrawItem, not the
 // scene tree (docs/VOID3D.md, Porting rules): a scene flattens into items when its structure
 // changes, and every frame only rewrites their world matrices.
 //

@@ -28,7 +28,7 @@ function takes(set: CasterSet, isStatic: boolean): boolean {
 // The "shadow" pass list: the items whose material casts, in item order.
 export function collectCasters(
 	ref list: PassList,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	materials: Readonly<Span<Material>>,
 	set: CasterSet = CasterSet.All,
 ): void {
@@ -63,7 +63,7 @@ function visibleIn(
 
 export function filterFrustum(
 	ref list: PassList,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	meshes: Readonly<Span<MeshData>>,
 	frustum: Frustum3D,
 ): int32 {
@@ -87,7 +87,7 @@ export function filterFrustum(
 export function filterFrustumInto(
 	ref list: PassList,
 	from: PassList,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	meshes: Readonly<Span<MeshData>>,
 	frustum: Frustum3D,
 ): int32 {
@@ -140,7 +140,7 @@ export function collectVisible(
 	ref beforeToneMap: PassList,
 	ref afterToneMap: PassList,
 	ref overlay: PassList,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	materials: Readonly<Span<Material>>,
 	meshes: Readonly<Span<MeshData>>,
 	frustum: Frustum3D,
@@ -197,7 +197,7 @@ export function collectVisibleCulled(
 	ref beforeToneMap: PassList,
 	ref afterToneMap: PassList,
 	ref overlay: PassList,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	materials: Readonly<Span<Material>>,
 	meshes: Readonly<Span<MeshData>>,
 	frustum: Frustum3D,

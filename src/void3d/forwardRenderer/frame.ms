@@ -285,7 +285,7 @@ function effectsReadDepth(renderer: ForwardRenderer): boolean {
 function drawFrame(
 	renderer: ForwardRenderer,
 	outline: ForwardOutlinePass | null,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	width: int32,
 	height: int32,
 ): void {

@@ -25,7 +25,7 @@ import { drawLocalLayers } from "./cached";
 // when no light of the light block casts the cube map.
 export function drawCubeShadows(
 	shadow: DirShadowMap,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	lights: Readonly<Span<float32>>,
 ): int32 {
 	const casters: Result<Vec<int32>, CubeShadowError> = cubeCasters(lights);

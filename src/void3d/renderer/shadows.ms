@@ -95,7 +95,7 @@ function refreshGlobals(renderer: Renderer): void {
 
 export function drawShadowPass(
 	renderer: Renderer,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	camera: Readonly<Span<float32>>,
 	lights: Readonly<Span<float32>>,
 ): int32 {

@@ -21,7 +21,7 @@ import { NO_BUFFER } from "../../gpu/handles";
 // (Bevy's one MeshUniform buffer per phase, each batch reading its range). endListRows ends it.
 export function stageListRows(
 	context: DrawContext,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	order: Readonly<Span<int32>>,
 ): void {
 	cutListRows(context, items, order);
@@ -30,7 +30,7 @@ export function stageListRows(
 
 export function cutListRows(
 	context: DrawContext,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	order: Readonly<Span<int32>>,
 ): void {
 	context.requireNoList("stageListRows");

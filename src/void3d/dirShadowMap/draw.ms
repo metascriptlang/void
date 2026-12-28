@@ -15,7 +15,7 @@ function stopOnPassOpen(): void {
 // when no spot of the light block casts.
 export function drawShadows(
 	shadow: DirShadowMap,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	camera: Readonly<Span<float32>>,
 	lights: Readonly<Span<float32>>,
 ): int32 {

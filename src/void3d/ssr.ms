@@ -282,7 +282,7 @@ function drawBlurs(pass: SsrPass, sampler: SamplerId, triangle: BufferId): void 
 export function draw(
 	this pass: SsrPass,
 	core: Renderer,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	frame: FrameColours,
 	depth: DepthAttachment,
 	depthView: ImageViewId,
@@ -394,11 +394,11 @@ export function setSsr(renderer: ForwardRenderer, settings: SsrSettings | null):
 	}
 	const pass: SsrPass = SsrPass.reserve(settings);
 	renderer.reflections = {
-		refusal: (core: Renderer, items: Readonly<Span<DrawItem>>): ProgramError | null =>
+		refusal: (core: Renderer, items: Borrow<Vec<DrawItem>>): ProgramError | null =>
 			refusal(core.context, items),
 		draw: (
 			core: Renderer,
-			items: Readonly<Span<DrawItem>>,
+			items: Borrow<Vec<DrawItem>>,
 			frame: FrameColours,
 			depth: DepthAttachment,
 			depthView: ImageViewId,

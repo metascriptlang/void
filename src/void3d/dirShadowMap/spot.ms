@@ -11,7 +11,7 @@ import { drawLocalLayers } from "./cached";
 
 export function drawSpotShadows(
 	shadow: DirShadowMap,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	lights: Readonly<Span<float32>>,
 ): int32 {
 	const casters: Result<Vec<int32>, SpotShadowError> = spotCasters(lights);

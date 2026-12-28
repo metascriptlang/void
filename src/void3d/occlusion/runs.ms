@@ -83,7 +83,7 @@ export function cut(
 	order: Readonly<Span<int32>>,
 	bins: Readonly<Span<int32>>,
 	culls: ItemCulls,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	takes: (material: int32) => boolean,
 ): void {
 	set.items.shrink(0);

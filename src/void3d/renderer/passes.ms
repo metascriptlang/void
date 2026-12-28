@@ -91,7 +91,7 @@ function shadowTextureOf(renderer: Renderer): SceneTexture {
 // the program beginFrame resolved for it: `items` must be the span that beginFrame accepted.
 export function drawPassLists(
 	renderer: Renderer,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	targets: TargetLayout,
 ): void {
 	if (renderer.closed) { stopOnClosed("drawPassLists"); }
@@ -120,7 +120,7 @@ function stopOnColourSpace(renderer: Renderer, targets: TargetLayout): void {
 export function drawPhase(
 	renderer: Renderer,
 	phase: Phase,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	targets: TargetLayout,
 	depthView: ImageViewId = NO_VIEW,
 	part: ListPart | null = null,
@@ -198,7 +198,7 @@ function stopOnEncodedDecals(targets: TargetLayout): void {
 export function drawDecals(
 	renderer: Renderer,
 	phase: Phase,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	targets: TargetLayout,
 	depthView: ImageViewId,
 	depthSampler: SamplerId,
@@ -236,7 +236,7 @@ export function phaseCount(this renderer: Renderer, phase: Phase): int32 {
 
 // Whether one of them has a material whose family reads `texture`.
 export function phaseReads(
-	this renderer: Renderer, phase: Phase, items: Readonly<Span<DrawItem>>, texture: TextureId,
+	this renderer: Renderer, phase: Phase, items: Borrow<Vec<DrawItem>>, texture: TextureId,
 ): boolean {
 	const count: int32 = renderer.phaseCount(phase);
 	for (let i = 0; i < count; i++) {

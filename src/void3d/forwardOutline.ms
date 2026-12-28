@@ -158,7 +158,7 @@ const NORMAL_CLEAR: Vec4 = { x: 0.5, y: 0.5, z: 0.5, w: 0.0 };
 
 // Reached only through `reserve`, so an app that never turns the outline on links none of it.
 export interface ApartNormals {
-	draw: (core: Renderer, items: Readonly<Span<DrawItem>>, part: ListPart) => void;
+	draw: (core: Renderer, items: Borrow<Vec<DrawItem>>, part: ListPart) => void;
 }
 
 export interface ForwardOutlinePass {
@@ -189,7 +189,7 @@ export interface ForwardOutlinePass {
 // A pbr program would write its normal in twice its rows, so its items draw theirs once more, as
 // Heaps' NormalPass does those of every material (h3d/scene/fwd/Renderer.hx).
 function drawNormalsApart(
-	core: Renderer, items: Readonly<Span<DrawItem>>, part: ListPart,
+	core: Renderer, items: Borrow<Vec<DrawItem>>, part: ListPart,
 ): void {
 	drawNormals(core.context, items, part.order[0..part.order.length],
 		{ ...OUTLINE_NORMALS_LAYOUT, reversedDepth: core.reversedDepth },
@@ -253,7 +253,7 @@ export function resize(
 
 // Splits the opaque list beginFrame left in `core` by where its normals are drawn.
 export function splitOpaque(
-	this pass: ForwardOutlinePass, core: Renderer, items: Readonly<Span<DrawItem>>,
+	this pass: ForwardOutlinePass, core: Renderer, items: Borrow<Vec<DrawItem>>,
 ): void {
 	for (const part of [pass.together, pass.apart]) {
 		part.order.shrink(0);

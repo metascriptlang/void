@@ -15,7 +15,7 @@ function storeWhen(read: boolean): StoreAction {
 	return read ? StoreAction.Store : StoreAction.DontCare;
 }
 
-export function drawScene(renderer: PixelArtRenderer, items: Readonly<Span<DrawItem>>): void {
+export function drawScene(renderer: PixelArtRenderer, items: Borrow<Vec<DrawItem>>): void {
 	const core: Renderer = renderer.core;
 	const translucent: boolean =
 		core.phaseCount(Phase.Alpha) + core.phaseCount(Phase.Additive) > 0;

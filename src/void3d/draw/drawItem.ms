@@ -145,7 +145,7 @@ export function drawItemWith(
 // which prove it, so the items past the first are not read.
 export function drawBatchWith(
 	context: DrawContext,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	batch: Readonly<Span<int32>>,
 	program: ProgramKey,
 	state: RenderState,

@@ -148,7 +148,7 @@ const DEPTH_NUDGE: int32 = -4;
 // The items at `order` into the current pass, whose depth is what the scene left.
 export function drawNormals(
 	context: DrawContext,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	order: Readonly<Span<int32>>,
 	targets: TargetLayout,
 	globals: Readonly<Span<UniformBlock>>,

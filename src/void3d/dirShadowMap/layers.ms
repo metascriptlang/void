@@ -41,7 +41,7 @@ const NO_COLORS: Vec<ColorAttachment> = [];
 
 export function castsAll(
 	this shadow: DirShadowMap,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 ): Result<int32, ProgramError> {
 	if (shadow.closed) { stopOnClosed("castsAll"); }
 	return shadow.cast.resolve(shadow.context, items, (item, material) =>
@@ -69,7 +69,7 @@ function fitted(target: ArrayTarget, size: int32, layers: int32): ArrayTarget {
 // it as it is drawn.
 export function drawLayers(
 	shadow: DirShadowMap,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	bases: Readonly<Span<CameraBasis>>,
 	clips: Readonly<Span<Mat4>>,
 	drawnLayers: Readonly<Span<int32>>,
@@ -156,7 +156,7 @@ export function casterState(this material: Readonly<Material>): RenderState {
 	return RenderState.defaults().withCulling(material.shadowFace());
 }
 
-function drawCasters(shadow: DirShadowMap, items: Readonly<Span<DrawItem>>): void {
+function drawCasters(shadow: DirShadowMap, items: Borrow<Vec<DrawItem>>): void {
 	const clamp: boolean = castersClamp(shadow);
 	drawDepths(
 		shadow.context, items, shadow.layerCasters.indices[0..shadow.layerCasters.count],

@@ -36,7 +36,7 @@ export function none(this typeof DepthPrograms): DepthPrograms { return { keys: 
 export function resolve(
 	this ref programs: DepthPrograms,
 	context: DrawContext,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	draws: (item: Readonly<DrawItem>, material: Readonly<Material>) => boolean,
 ): Result<int32, ProgramError> {
 	const materials: int32 = context.materials.length as int32;
@@ -93,7 +93,7 @@ export function keyFor(keys: Readonly<Span<ProgramKey>>, item: Readonly<DrawItem
 // with its key of `keys` (keyFor).
 export function drawDepths(
 	context: DrawContext,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	order: Readonly<Span<int32>>,
 	keys: Readonly<Span<ProgramKey>>,
 	globals: Readonly<Span<UniformBlock>>,

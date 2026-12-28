@@ -25,7 +25,7 @@ const SOFT_DEPTH_LAYOUT: TargetLayout = { ...FORWARD_LAYOUT, color0: PixelFormat
 // attaches; `behind` is the colour the first one drew, which is copied there too (sceneCopy.ms).
 export function drawSceneLists(
 	renderer: ForwardRenderer,
-	items: Readonly<Span<DrawItem>>,
+	items: Borrow<Vec<DrawItem>>,
 	colors: Readonly<Span<ColorAttachment>>,
 	behind: RenderTarget | null,
 ): void {
@@ -55,7 +55,7 @@ export function copySoftDepth(renderer: ForwardRenderer, depth: RenderTarget): I
 	return renderer.softDepth.asTexture();
 }
 
-export function looksThrough(core: Renderer, items: Readonly<Span<DrawItem>>): boolean {
+export function looksThrough(core: Renderer, items: Borrow<Vec<DrawItem>>): boolean {
 	const copier = sceneCopier();
 	const copied: TextureId | null = copier === null ? null : copier.texture(core.context);
 	return copied !== null && core.phaseReads(Phase.Alpha, items, copied);

@@ -376,7 +376,8 @@ test "a mesh the GPU morphs casts its morphed shape, not the one it rests in" {
 	const none: UniformBlock = { store: 0, slot: 0, offset: 0, length: 0, generation: 0 };
 	const rigid: DrawItem = itemOf(context, castingMaterial(context, ProgramKey.of(Program.Lit), none));
 	const bent: DrawItem = { ...rigid, morph: { descriptor: 1, slab: 0, bounds: Bounds3D.empty() } };
-	assert map.value.castsAll([rigid, bent]).ok;
+	const items: Vec<DrawItem> = [rigid, bent];
+	assert map.value.castsAll(items).ok;
 	assert !keyFor(map.value.cast.keys, rigid).morphed && keyFor(map.value.cast.keys, bent).morphed;
 }
 

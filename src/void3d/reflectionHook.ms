@@ -9,11 +9,11 @@ import { BufferId, ImageViewId } from "../gpu/handles";
 
 export interface FrameReflections {
 	// Before anything of the frame changes: why an item cannot be drawn into the mirrors, or null.
-	refusal: (core: Renderer, items: Readonly<Span<DrawItem>>) => ProgramError | null;
+	refusal: (core: Renderer, items: Borrow<Vec<DrawItem>>) => ProgramError | null;
 	// Over what `frame` holds, from the depth `depth` attaches and `depthView` reads.
 	draw: (
 		core: Renderer,
-		items: Readonly<Span<DrawItem>>,
+		items: Borrow<Vec<DrawItem>>,
 		frame: FrameColours,
 		depth: DepthAttachment,
 		depthView: ImageViewId,
