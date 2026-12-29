@@ -225,8 +225,12 @@ frame before, 0.82 and 0.82 drawn this way; in another run of it, 1.95 and 1.63 
 1.63 with the boxes cut on the CPU, since what hides is many boxes together. As built, on Metal, m1m,
 the first of them as a scene (1728x1080, medians of three rounds, load 15): GPU busy 2.29 to 0.80 ms
 a frame, CPU 0.72 both ways; the buffer alone, 2.35. More than half is the insides' own program, which
-returns the fill and nothing else (`boxInsideFs`): with the UI program there it was 1.63. Not timed on
-an AMD GPU or a phone (`traces/void2d-gpui/occlusion.md` R8 to R12).
+returns the fill and nothing else (`boxInsideFs`): with the UI program there it was 1.63. On a phone
+(Seeker, Mali-G615, 2026-12-29) the same page in Chrome, still at the editor's 2560x1600: 17.6 and
+14.2 ms a frame before, 3.2 and 3.2 drawn this way; a screen of text alone 5.34 and 5.43, 300 cards
+side by side 4.85 and 4.84. With the UI program for the insides it saved nothing there (16.6 and
+15.9). No app was timed on the phone, and nothing on an AMD GPU (`traces/void2d-gpui/occlusion.md`
+R8 to R13).
 
 **Each UI instance carries its own clip rect** (arc void2d-gpui, 2026-11). The recorder writes
 the active Mask's rect into the clip lane when the instance is recorded: snapped outward to device
