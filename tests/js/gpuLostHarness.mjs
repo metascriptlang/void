@@ -160,8 +160,8 @@ function startRun() {
 }
 let stop = windowMode ? quit : globalThis.voidStart(canvas, onError);
 await settle();
-step();
-check("the first frame runs", frames(), 1);
+if (!windowMode) step();
+check(windowMode ? "the first frame runs before any animation frame" : "the first frame runs", frames(), 1);
 const NO_DEPTH = 0;
 const screenDepth = () => `${globalThis.__doorDepth !== NO_DEPTH} ${backend === "gl" ? contextDepth : "webgpu"}`;
 check("the screen has no depth buffer unasked", screenDepth(), `false ${backend === "gl" ? "false" : "webgpu"}`);
