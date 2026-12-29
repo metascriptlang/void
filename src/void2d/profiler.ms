@@ -54,7 +54,7 @@ export function ringAt(this r: DurationRing, i: int32): int64 {
 export function ringSorted(this r: DurationRing): float64[] {
 	const sorted: float64[] = new Array(0);
 	for (const sample of r.samples) { sorted.push(sample as float64); }
-	sorted.sort();
+	sorted.sort((a, b) => a - b);
 	return sorted;
 }
 

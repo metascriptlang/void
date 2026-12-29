@@ -171,7 +171,7 @@ when (!voidDummy && (voidVulkan || windows || (macos && !voidGlCore))) {
 	}
 
 	export function percentile(q: float64): float64 {
-		differences.sort();
+		differences.sort((a, b) => a - b);
 		return differences.length == 0 ? 0.0 : differences[Math.floor(q * ((differences.length - 1) as float64)) as int32];
 	}
 

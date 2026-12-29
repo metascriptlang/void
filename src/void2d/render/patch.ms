@@ -176,7 +176,7 @@ export function patchOrder(this s: Scene2D, vw: float32, vh: float32): boolean {
 			const slot: int32 = s.slots[s.dirty[k]];
 			if (slot != NO_SLOT) { s.dirtySlots.push(slot as float64); }
 		}
-		s.dirtySlots.sort();
+		s.dirtySlots.sort((a, b) => a - b);
 		for (let k: int32 = 0; k < (s.dirtySlots.length as int32); k++) {
 			descend(s, s.order[s.dirtySlots[k] as int32], true, vw, vh);
 		}
