@@ -5,6 +5,8 @@ import { beginScreenPassWith, commit, endPass } from "../../src/gpu/door";
 import { gfxSetup } from "../../src/host/gpu";
 import "../../src/host/gpuWindow";
 import { AppEventType, MouseButton } from "../../src/platform/appEvent";
+// The first frame of the emcc build waits for this file.
+import "../../src/void2d/font/defaultFile";
 
 when (js) {
 	import { appWindow, browserWindow } from "../../src/host/appWindowBrowser";

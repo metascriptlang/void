@@ -363,6 +363,49 @@ async function dragging(backend) {
 	}
 }
 
+// A page the browser gives no animation frame: the window of tests/web/textFocus.ms still runs its init
+// and draws its first frame, and a view still starts, once the default font and the device are there.
+async function starting(backend) {
+	const says = (what, right, found) => {
+		if (right) console.log(`PASS ${backend} ${what}`);
+		else { console.log(`FAIL ${backend} ${what}: ${found}`); process.exitCode = 1; }
+	};
+	const open = async (page) => {
+		const s = await chrome.newPage(lineOf);
+		await s.send('Runtime.enable');
+		await s.send('Page.enable');
+		await s.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.requestAnimationFrame = () => 1; window.contexts = 0;
+			const { getContext } = HTMLCanvasElement.prototype;
+			HTMLCanvasElement.prototype.getContext = function (...asked) { window.contexts++; return getContext.apply(this, asked); };` });
+		await s.send('Page.navigate', { url: `${baseUrl}/${backend}/${page}` });
+		return s;
+	};
+	const until = async (done) => {
+		for (let waited = 0; waited < 30000 && !(await done()); waited += 100) await sleep(100);
+	};
+	const window = await open('textFocus.html');
+	try {
+		const inits = () => window.logs.filter((line) => line === 'typing: ready').length;
+		await until(() => inits() > 0);
+		await sleep(300);
+		says('a window runs its init once before any animation frame', inits() === 1, `${inits()} times; ${window.logs.join('; ')}`);
+		const pixel = inits() > 0 ? await centre(window, 8) : [];
+		says('a window draws its first frame before any animation frame', cleared(pixel), pixel);
+	} finally {
+		await window.close();
+	}
+	const view = await open('views.html');
+	try {
+		await until(() => evaluate(view, 'window.voidReady === true'));
+		await evaluate(view, `voidStart(place('early', 0)); true`);
+		await until(() => evaluate(view, 'window.contexts > 0'));
+		const contexts = await evaluate(view, 'window.contexts');
+		says('a view starts before any animation frame', contexts > 0, view.logs.join('; '));
+	} finally {
+		await view.close();
+	}
+}
+
 // Headless Chrome on macOS hands out neither WebGL2 nor a WebGPU adapter on the GPU; both
 // come up on SwiftShader.
 const chrome = await openChrome('views', [
@@ -371,6 +414,7 @@ const chrome = await openChrome('views', [
 ]);
 try {
 	for (const backend of backends) await run(backend);
+	for (const backend of backends) await starting(backend);
 	for (const backend of backends) await typing(backend);
 	for (const backend of backends) await dragging(backend);
 	for (const backend of backends.filter((b) => api(b) === 'wgpu')) await refused(backend);
