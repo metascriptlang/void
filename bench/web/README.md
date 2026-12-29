@@ -100,6 +100,8 @@ timer.
 - **first scene ms**: from navigation start to the first frame whose canvas shows the scene, because a page that waits
   for its picture or its pipelines clears the canvas until then. The paired scenes have it. `driver.js`
   reads a region of the canvas after each frame until it holds two colours, and leaves its own reading time out.
+  It looks in animation frames alone, so a page that draws before one, as Void does since `c8544b9a7`, reads up to
+  one display frame late.
 - **CPU/frame ms**: time spent inside the animation-frame callbacks of one frame, median and p95 over 600
   frames after 120 warm-up frames (`--frames` sets the first number, and a fifth of it warms up). This is main-thread JS and wasm work only. The GPU, and the browser's
   own compositing work, are not in it.
