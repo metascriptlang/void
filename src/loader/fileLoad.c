@@ -79,7 +79,7 @@ EM_JS(void, voidFilesOpen, (void), {
 		load(file)
 			.then((bytes) => { file.bytes = bytes; file.progress = 1; file.state = 1; file.arrived(file); },
 				(error) => { file.state = 2; file.refused(error); })
-			.finally(() => { files.running--; files.pump(); });
+			.finally(() => { files.running--; files.pump(); if (Module.voidFileSettled) Module.voidFileSettled(); });
 	};
 	files.pump = () => {
 		while (files.waiting.length && files.running < files.inFlight) files.run(files.waiting.shift());

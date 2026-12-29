@@ -21,6 +21,7 @@
 static struct {
 	VoidWebDesc desc;
 	uint16_t mouseButtons;
+	bool started;
 	bool focusInPage;
 	bool copying;
 #if defined(VOID_WGPU)
@@ -234,6 +235,7 @@ static void deviceReady(WGPURequestDeviceStatus status, WGPUDevice device, WGPUS
 	s.wgpu.device = device;
 	createSwapchain(false);
 	s.wgpu.initDone = true;
+	voidWebStartSoon();
 	if (s.wgpu.recovering) {
 		s.wgpu.recovering = false;
 		voidWindowAppEvent(VOID_EVENT_RESUMED);
@@ -807,14 +809,42 @@ static void setEventHandlers(bool on) {
 
 static void frameUnlessHeld(void) {
 	const bool first = !voidWindow.initCalled;
-	if (first && !voidWebFirstFrameReady()) return;
+	const bool initStopped = first && s.started;
+	if (initStopped || (first && !voidWebFirstFrameReady())) return;
 #if defined(VOID_GLES3)
 	const EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context = emscripten_webgl_get_current_context();
 	if (context && emscripten_is_webgl_context_lost(context)) return;
 #endif
+	s.started = true;
 	voidWindowFrame();
 	if (first) voidWebFollowFocus();
 }
+
+static void drawFrame(void) {
+#if defined(VOID_WGPU)
+	if (!s.wgpu.initDone) return;
+	frameUnlessHeld();
+	if (s.wgpu.swapchainView) {
+		wgpuTextureViewRelease(s.wgpu.swapchainView);
+		s.wgpu.swapchainView = NULL;
+	}
+#else
+	frameUnlessHeld();
+#endif
+}
+
+static void startUnlessStarted(void *userData) {
+	(void)userData;
+	if (voidWindow.valid && !voidWindow.initCalled) drawFrame();
+}
+
+// The first frame does not wait for an animation frame, as in Heaps (hxd/App.hx:164-173 @61ac399b) and
+// Godot (web_main.cpp:176-179 @e7cfa294); its own task lets the code behind voidRun run before init.
+EMSCRIPTEN_KEEPALIVE void voidWebStartSoon(void) { emscripten_async_call(startUnlessStarted, NULL, 0); }
+
+EM_JS(void, voidJsStartOnFiles, (void), {
+	Module.voidFileSettled = () => _voidWebStartSoon();
+});
 
 static bool animationFrame(double time, void *userData) {
 	(void)userData;
@@ -827,16 +857,8 @@ static bool animationFrame(double time, void *userData) {
 		discardGpu();
 		initGpu();
 	}
-	if (s.wgpu.initDone) {
-		frameUnlessHeld();
-		if (s.wgpu.swapchainView) {
-			wgpuTextureViewRelease(s.wgpu.swapchainView);
-			s.wgpu.swapchainView = NULL;
-		}
-	}
-#else
-	frameUnlessHeld();
 #endif
+	drawFrame();
 	if (voidWindow.quitRequested) voidWindowAskQuit();
 	if (!voidWindow.quitOrdered) return true;
 	setEventHandlers(false);
@@ -870,6 +892,8 @@ void voidWebRun(const VoidWebDesc *desc) {
 	voidWindow.valid = true;
 	setEventHandlers(true);
 	emscripten_request_animation_frame_loop(animationFrame, NULL);
+	voidJsStartOnFiles();
+	voidWebStartSoon();
 }
 
 int voidWebSampleCount(void) { return s.desc.sampleCount; }

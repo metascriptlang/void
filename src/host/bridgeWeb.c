@@ -218,6 +218,13 @@ EM_JS(void, voidWebInstallStart, (int needsDevice), {
 	var live = new Map();
 	var nextId = 1;
 	var pending = 0;
+	var held = [];
+	function beginHeld() {
+		var waiting = held;
+		held = [];
+		waiting.forEach(function(start) { setTimeout(start, 0); });
+	}
+	Module.voidFileSettled = beginHeld;
 	function measure(canvas) {
 		var dpr = window.devicePixelRatio || 1;
 		return {
@@ -242,7 +249,8 @@ EM_JS(void, voidWebInstallStart, (int needsDevice), {
 	function begin(id, canvas, isStopped) {
 		if (isStopped()) return;
 		if (!_voidWebMayStart()) {
-			requestAnimationFrame(function() { begin(id, canvas, isStopped); });
+			held.push(function() { begin(id, canvas, isStopped); });
+			if (held.length == 1) requestAnimationFrame(beginHeld);
 			return;
 		}
 		var key = '#void-view-' + id;

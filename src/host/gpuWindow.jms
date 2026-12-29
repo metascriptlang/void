@@ -77,6 +77,23 @@ class WindowRun extends Start {
 
 	tick(time: float64): void {
 		browserWindow.beginFrame(time);
+		this.draw();
+	}
+
+	// As voidWebStartSoon (platform/web/window.c).
+	startSoon(): void {
+		setTimeout((): void => {
+			if (this.stopped || this.inited) { return; }
+			try {
+				this.draw();
+			} catch (error) {
+				leave(this.canvas);
+				throw error;
+			}
+		}, 0);
+	}
+
+	draw(): void {
 		let ran = false;
 		if (!(gpuState.lost && framesStopWhenLost())) {
 			if (!this.inited) {
@@ -147,6 +164,7 @@ async function beginWindow(canvas: CanvasView, run: WindowRun): Promise<void> {
 			run.tick(time);
 		},
 	);
+	run.startSoon();
 }
 
 function fatal(message: string): void {
