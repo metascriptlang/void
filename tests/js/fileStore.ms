@@ -21,7 +21,7 @@ when (!js && !emcc) {
 	import { finishLoad } from "../../src/loader/file";
 }
 
-useHttpFiles(kept, { maxBytes: parseInt(most) });
+useHttpFiles(kept, { maxBytes: parseInt(most) as int64 });
 requestFilesWith((url: string): FileRequest => {
 	if (url.includes("private")) { return { headers: { authorization: "Bearer token ", "x-app": "void" }, credentials: "include" }; }
 	return url.includes("silent") || url.includes("stalled") ? { timeout: 300 } : {};
