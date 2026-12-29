@@ -23,6 +23,13 @@ struct ModelLibrary {
 	file: FileEntry;
 }
 
+// The entry of `embedded` that `uri` names, -1 for a path: a file may spell a path that only starts
+// like one.
+function embeddedAt(uri: string, count: int32): int32 {
+	for (let i = 0; i < count; i++) { if (uri == EMBEDDED + `${i}`) { return i; } }
+	return -1;
+}
+
 // An image of the model and the path to try when it is not there, "" for none.
 struct ModelImage {
 	entry: ImageEntry;
@@ -191,11 +198,7 @@ export class ModelEntry extends LoadEntry {
 		return this.queued ? prefetchImages([url])[0] : loadImage(url);
 	}
 
-	private openEmbedded(
-		file: FileEntry, uri: string, embedded: Readonly<Span<EmbeddedImage>>,
-	): ImageEntry {
-		const index = parseInt(uri.substring(EMBEDDED.length as int32)) as int32;
-		const image = embedded[index];
+	private openEmbedded(file: FileEntry, index: int32, image: EmbeddedImage): ImageEntry {
 		return loadImageIn(
 			file, `${this.url}#Image${index}`, image.offset, image.length, image.mime,
 		);
@@ -210,12 +213,12 @@ export class ModelEntry extends LoadEntry {
 			if (image === null) { this.imageOf.push(-1); continue; }
 			const known = places.get(image.index);
 			if (known !== null) { this.imageOf.push(known); continue; }
-			const inside = image.uri.startsWith(EMBEDDED);
+			const inside = embeddedAt(image.uri, done.embedded.length as int32);
 			const place = this.opened.length as int32;
 			this.opened.push({
-				entry: inside
-					? this.openEmbedded(file, image.uri, done.embedded) : this.open(image.uri),
-				instead: inside ? "" : elsewhere(image.uri),
+				entry: inside >= 0
+					? this.openEmbedded(file, inside, done.embedded[inside]) : this.open(image.uri),
+				instead: inside >= 0 ? "" : elsewhere(image.uri),
 			});
 			places.set(image.index, place);
 			this.imageOf.push(place);

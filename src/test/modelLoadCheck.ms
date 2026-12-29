@@ -61,6 +61,13 @@ test "a missing library or image is named, and the model is drawn without it" {
 	plain.releaseModel();
 }
 
+test "an image whose path starts like an embedded one's name is still a path" {
+	assert writeFile(`${SCRATCH}/inside.mtl`, "newmtl a\nmap_Kd embedded:none\n").ok;
+	const entry = await written("inside.obj", "mtllib inside.mtl\n" + TRIANGLE);
+	assert entry.loadState() == LoadState.Failed && entry.error.includes("embedded:none") && entry.data !== null;
+	entry.releaseModel();
+}
+
 test "an image written on another machine's path is found beside the model" {
 	const read = readFileBytes("tests/fixtures/png/alpha2x2.png");
 	assert read.ok;
