@@ -434,8 +434,9 @@ What the parts of `gate3d` hold:
 defines of its own, or for one system only, is built alone. `tests/bench/benches.ms` does the same for `budgets`.
 Alone, a program still runs as `msc run tests/integration/<name>.ms`.
 
-Each of these cost a run. Choose tests at run time (`--shard`, `--module`) and not at compile time: an index
-compiled for a part of the files broke the compiler's data segment (`DATA_BYTES`). Give each compile a `--cache-dir` of its own. Declare
+Each of these cost a run. Choose tests at run time (`--shard`, `--module`) and not at compile time: a sixth of
+the index compiled alone took 106 s, its C compiled anew, and the whole index 61 s with its C objects kept
+(rtx under load, msc d121aa77bd7, tree of 6f4f77fcf). Give each compile a `--cache-dir` of its own. Declare
 every directory a step reads: since msc 1ce402e2a047 a missing input fails and names the path, before that it passed in silence. On
 Windows the first compile of the index is not stored, because `stageBlob` writes `out/shaders/dxbc` while it runs.
 
