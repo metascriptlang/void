@@ -42,6 +42,15 @@ Eight 392x54 cards of radius 16 at 416x496, p50 of 40 frames, `--danger --lto=th
 - The loops by hand are within 1 level of the D3D12 goldens on `prim/perCornerRadii` and `text/code13Dpi100`. Text needs `-d:voidShaper`, as the goldens were made: without it `=` sits a pixel lower.
 - **Not measured:** a watch, showing the buffer, scrolling, and the macro's real output, which also carries clips, effects and the other modes.
 
+## On the watch simulator
+
+`scripts/watch-sim.sh` builds a program into the SwiftUI shell of `src/platform/watchos` and runs it on a Mac's simulator; with `input` it taps, drags and turns the crown through XCTest. `scripts/watch-neon-tree.sh` lays a Neon worktree beside this one first. `-d:voidWatch` makes `voidRun` leave its closures for the shell (`src/host/bridgeDummy.c`).
+
+- **No watchOS target is needed in msc.** `--os=ios --app=staticlib` with Xcode's clang and a `watchsimulator` triple compiles and links. So `when (ios)` holds on a watch, and code that reaches UIKit has to exclude `voidWatch`.
+- **A frame takes 61 ms** (p50 of 211, 62 at most) at 416x496 for `src/examples/watchList.ms`, `--release`, simulator on an M1 Pro shared with other work, 2026-12-31, tree of eac87af3d with the shell. An unchanged frame costs the same: it is drawn, then compared. In a sample the time goes to `fillTriangle`, then `factorOf` and `blendTexel`.
+- **The crown:** an unbounded `digitalCrownRotation` crashes watchOS, so the shell uses a wide range that wraps. A Void scroll event counts wheel notches of 120 points.
+- **Not wired:** the safe area (the system clock covers the top right corner), text input, a pause of the frame clock when nothing changes. **Not proven:** a physical watch, a cancelled touch, a lowered wrist, other sizes.
+
 ## What a GPU does that a pixel loop must repeat
 
 Each was found as a wrong golden.
