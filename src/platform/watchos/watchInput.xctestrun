@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>__xctestrun_metadata__</key><dict><key>FormatVersion</key><integer>1</integer></dict>
+<key>watchInput</key><dict>
+<key>TestBundlePath</key><string>__TESTHOST__/PlugIns/watchInput.xctest</string>
+<key>TestHostPath</key><string>__TESTROOT__/watchInput-Runner.app</string>
+<key>TestHostBundleIdentifier</key><string>dev.void.watch.input.runner</string>
+<key>UITargetAppPath</key><string>__TESTROOT__/../VoidWatch.app</string>
+<key>IsUITestBundle</key><true/>
+<key>IsXCTRunnerHostedTestBundle</key><true/>
+<key>TestingEnvironmentVariables</key><dict>
+<key>DYLD_FRAMEWORK_PATH</key><string>__PLATFORMS__/WatchSimulator.platform/Developer/Library/Frameworks:__PLATFORMS__/WatchSimulator.platform/Developer/Library/PrivateFrameworks</string>
+<key>DYLD_LIBRARY_PATH</key><string>__PLATFORMS__/WatchSimulator.platform/Developer/usr/lib</string>
+</dict></dict></dict></plist>
