@@ -409,6 +409,7 @@ import "./shaderHlslCheck";
 import "./shaderBytecodeCheck";
 import "./shaderBytecodeDeviceCheck";
 import "./shaderMacroPrintCheck";
+import "./shaderCpuPrintCheck";
 import "./shaderSegmentCheck";
 import "./shaderLinkCheck";
 import "./shaderMaterialProgramCheck";
