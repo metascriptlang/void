@@ -1000,7 +1000,7 @@ export const records = step({
 
 export const budgets = step({
 	description:
-		"what void2d costs: bench counters, allocations, modules left out, web and JS sizes",
+		"what void2d costs: bench counters, allocations, modules left out and the wasm record",
 	inputs: [
 		...benchCounters(evidence, screen),
 		...allocations(evidence),
@@ -1010,6 +1010,12 @@ export const budgets = step({
 			"the recorded wasm budgets are well formed; scripts/experiment-modulesWeb.sh measures them",
 			[path("scripts"), path("tests/bench")],
 		),
+	],
+});
+
+export const jsSizes = step({
+	description: "the size of the JavaScript bundles, against tests/bench/jsBudget.txt",
+	inputs: [
 		command(
 			["sh", path("scripts/jsBudget.sh")],
 			"the JS bundles stay inside tests/bench/jsBudget.txt",
@@ -1168,6 +1174,7 @@ export const gate2d = step({
 		validators,
 		records,
 		budgets,
+		jsSizes,
 		goldens,
 	],
 });
