@@ -1,6 +1,6 @@
 # Drawing void2d on the CPU
 
-For a device whose SDK declares no Metal (Apple Watch) and for image tests on a machine without a GPU. Not built yet: `-d:voidCpu` only refuses an app shader (`src/void2d/appShader.ms` `shader2d`). This file holds what was decided, measured and rejected.
+For a device whose SDK declares no Metal (Apple Watch) and for image tests on a machine without a GPU. It draws no shape yet: `-d:voidCpu` gives a device that keeps, clears and copies texels (`src/webgpu/cpu/`) and stops at a draw, and refuses an app shader (`src/void2d/appShader.ms` `shader2d`) and void3d (`src/void3d/refuseCpuBuild.ms`). This file holds what was decided, measured and rejected.
 
 ## Where the CPU takes over
 
