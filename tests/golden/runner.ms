@@ -27,6 +27,7 @@ import {
 	sceneRenderTargetCounts,
 	backendDirectory,
 	sceneExclusion,
+	drawsOn,
 } from "./table";
 import { SceneBuilder, sceneBuilders } from "./scenes";
 import { Scene2D } from "../../src/void2d/node";
@@ -140,10 +141,13 @@ function finish(): void {
 	}
 	const draws: int32 = drawCallCount();
 	const targets: int32 = renderTargetsAlive();
-	if (draws != expectedDraws[index] || targets != expectedRenderTargets[index]) {
+	const wantedDraws: int32 = drawsOn(
+		backendDirectory(voidCaptureBackend()), row.name, expectedDraws[index],
+	);
+	if (draws != wantedDraws || targets != expectedRenderTargets[index]) {
 		console.log(
 			`FAIL ${row.name} counters are draws ${draws}, renderTargets ${targets};`
-			+ ` expected ${expectedDraws[index]}, ${expectedRenderTargets[index]}`,
+			+ ` expected ${wantedDraws}, ${expectedRenderTargets[index]}`,
 		);
 		voidCaptureExit(EXIT_FAILED);
 	}
