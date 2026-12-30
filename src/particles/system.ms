@@ -21,7 +21,7 @@ export { DRAW_LIGHT } from "./system/draws";
 export {
 	openGpuTarget, gpuTargetFor, closeGpuTarget, leaveGpuTarget, freeGpuTarget,
 } from "./system/gpuTarget";
-when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
+when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || voidCpu || raiser)) {
 	export { recordWaiting } from "./system/computeTurns";
 	export { GpuStep, runGpuStep, advanceForGpu, emitWithinGpu } from "./system/computeStep";
 	export {

@@ -326,7 +326,7 @@ function baseMade(
 	return made;
 }
 
-when (emcc && !voidDummy) {
+when (emcc && !voidDummy && !voidCpu) {
 	import { makeExternalImage } from "./door";
 
 	export function copyExternal(

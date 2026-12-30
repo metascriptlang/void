@@ -246,7 +246,7 @@ export {
 	doorSubmitFrame,
 } from "./doorGpu/frame";
 
-when (emcc && !voidDummy) {
+when (emcc && !voidDummy && !voidCpu) {
 	export { doorMakeExternalImage } from "./doorGpu/uploadedImages";
 }
 

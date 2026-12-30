@@ -11,7 +11,7 @@ export function renewGpuTarget(ref effect: EffectInstance, s: int32): void {
 	effect.systems[s].gpuSim = gpuTargetFor(effect.systems[s]);
 }
 
-when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
+when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || voidCpu || raiser)) {
 	import { stop } from "../stop";
 	import { GpuLink, gpuLink, gpuLinkGap } from "../gpuEvents";
 	import { advanceForGpu, emitWithinGpu, runGpuStep } from "../system";

@@ -187,7 +187,7 @@ function extentOf(context: DrawContext, mesh: MeshId): Vec3 {
 	return bounds.isEmpty() ? vec3(0.0, 0.0, 0.0) : bounds.max - bounds.min;
 }
 
-when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
+when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || voidCpu || raiser)) {
 	import { MeshStream } from "../particles/gpuDraw";
 	import { writeGpuTargetMeshes } from "../particles/system";
 

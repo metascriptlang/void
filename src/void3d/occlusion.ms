@@ -8,7 +8,7 @@ import { OcclusionRuns } from "./occlusion/runs";
 
 export { OcclusionRuns, create, cut, recorded } from "./occlusion/runs";
 
-when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
+when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || voidCpu || raiser)) {
 	import { Feature, hasFeature } from "../gpu/feature";
 
 	export { chooseEarly, chooseLate, releaseRuns } from "./occlusion/choice";

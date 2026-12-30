@@ -136,7 +136,7 @@ export type GPUFeatureName =
 	| "shader-f16"
 	| "dual-source-blending"
 	| "polygon-mode-line";
-export type GPUBackend = "d3d12" | "metal" | "vulkan" | "glcore" | "gles3" | "webgpu" | "dummy";
+export type GPUBackend = "d3d12" | "metal" | "vulkan" | "glcore" | "gles3" | "webgpu" | "cpu" | "dummy";
 
 // A shader module carries one stage's source per entry, compiled for the backend this build
 // targets, and the reflection that maps a WebGPU binding to the backend's register or name.

@@ -7,7 +7,7 @@ when (c) {
 	import "../gpu/doorExports";
 }
 
-when (macos && !voidDummy) {
+when (macos && !voidDummy && !voidCpu) {
 	@passL("-framework Cocoa");
 	@passL("-framework QuartzCore");
 	@passL("-framework Metal");
@@ -18,21 +18,21 @@ when (macos && !voidDummy) {
 	@compile("./metalSurface.m", "-fobjc-arc");
 }
 
-when (windows && voidVulkan && !voidDummy) {
+when (windows && voidVulkan && !voidDummy && !voidCpu) {
 	@passC("-DVOID_VULKAN");
 	@compile("./bridgeWin.c");
 	@compile("./windowVulkan.c");
 	import "../webgpu/vulkan/window";
-} else when (windows && voidGlCore && !voidDummy) {
+} else when (windows && voidGlCore && !voidDummy && !voidCpu) {
 	@passC("-DVOID_GLCORE");
 	@compile("./bridgeWin.c");
-} else when (windows && !voidDummy) {
+} else when (windows && !voidDummy && !voidCpu) {
 	@passC("-DVOID_D3D12");
 	@compile("./bridgeWin.c");
 	import "../webgpu/d3d12/window";
 }
 
-when (windows && !voidDummy) {
+when (windows && !voidDummy && !voidCpu) {
 	@compile("../platform/win32/window.c");
 	@passL("-ldxgi");
 	@passL("-ldxguid");
@@ -44,34 +44,34 @@ when (windows && !voidDummy) {
 	@passL("-lshell32");
 }
 
-when (windows && voidGlCore && !voidDummy) {
+when (windows && voidGlCore && !voidDummy && !voidCpu) {
 	@compile("./windowGl.c");
 	@passL("-lopengl32");
 }
 
-when (android && voidVulkan && !voidDummy) {
+when (android && voidVulkan && !voidDummy && !voidCpu) {
 	@compile("./bridgeAndroidVulkan.c");
 	import "../webgpu/vulkan/window";
-} else when (android && !voidGles3 && !voidDummy) {
+} else when (android && !voidGles3 && !voidDummy && !voidCpu) {
 	@compile("./bridgeAndroidVulkan.c", "-DVOID_ANDROID_SIDE=voidAndroidVk");
 	@compile("./bridgeAndroid.c", "-DVOID_ANDROID_SIDE=voidAndroidGles");
 	import "./androidBackendChoice";
 	import "../webgpu/vulkan/window";
 	@passL("-lEGL");
 	@passL("-lGLESv3");
-} else when (android && !voidDummy) {
+} else when (android && !voidDummy && !voidCpu) {
 	@compile("./bridgeAndroid.c");
 	@passL("-lEGL");
 	@passL("-lGLESv3");
 }
 
-when (android && !voidDummy) {
+when (android && !voidDummy && !voidCpu) {
 	@compile("./bridgeAndroidApp.c");
 	@passL("-landroid");
 	@passL("-llog");
 }
 
-when (ios && !voidDummy) {
+when (ios && !voidDummy && !voidCpu) {
 	@compile("./bridgeIos.m");
 	@compile("./metalSurface.m", "-fobjc-arc");
 	@compile("./presentGate.m", "-fobjc-arc");
@@ -83,7 +83,7 @@ when (ios && !voidDummy) {
 	@passL("-framework Foundation");
 }
 
-when (linux && !voidDummy) {
+when (linux && !voidDummy && !voidCpu) {
 	@compile("../platform/linux/window.c");
 	@compile("./bridgeLinux.c");
 	@passL("-lX11");
@@ -91,35 +91,35 @@ when (linux && !voidDummy) {
 	@passL("-lm");
 }
 
-when (linux && voidGles3 && !voidDummy) {
+when (linux && voidGles3 && !voidDummy && !voidCpu) {
 	@passC("-DVOID_GLES3");
 	@passL("-lEGL");
 	@passL("-lGLESv2");
-} else when (linux && voidGlx && !voidDummy) {
+} else when (linux && voidGlx && !voidDummy && !voidCpu) {
 	@passC("-DVOID_GLCORE");
 	@passL("-lGL");
-} else when (linux && !voidDummy) {
+} else when (linux && !voidDummy && !voidCpu) {
 	@passC("-DVOID_GLCORE");
 	@passC("-DVOID_FORCE_EGL");
 	@passL("-lEGL");
 	@passL("-lGL");
 }
 
-when ((macos || windows || linux || ios || android) && !voidDummy) {
+when ((macos || windows || linux || ios || android) && !voidDummy && !voidCpu) {
 	@compile("./appWindowPlatform.c");
 	import "./appWindowExports";
 	import "./viewsExports";
 	@compile("./bridge.c");
 }
 
-when (voidDummy) {
+when (voidDummy || voidCpu) {
 	@compile("./bridgeDummy.c");
 	@compile("./appWindowPlatform.c", "-DVOID_DUMMY");
 	import "./appWindowExports";
 	@compile("./bridge.c", "-DVOID_DUMMY");
 }
 
-when ((macos || (windows && !voidGlCore) || linux || ios || android) && !voidDummy) {
+when ((macos || (windows && !voidGlCore) || linux || ios || android) && !voidDummy && !voidCpu) {
 	import {
 		exportCurrentView,
 		exportDeviceEnsure,

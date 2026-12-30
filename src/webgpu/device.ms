@@ -95,6 +95,6 @@ export {
 } from "./device/computePass";
 export { has } from "./types/deviceInfo.ms";
 
-when (emcc && !voidDummy) {
+when (emcc && !voidDummy && !voidCpu) {
 	export { copyExternalImageToTexture } from "./device/queue";
 }

@@ -4,7 +4,7 @@ import { ParticleSystem } from "./state";
 
 // A build whose deviceCompute is constantly false (simTarget.ms, the same condition) carries
 // nothing of the first.
-when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
+when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || voidCpu || raiser)) {
 	import { gpuTargetFor } from "./computeTarget";
 	import { freeGpuTarget } from "./computeTurns";
 	export { gpuTargetFor } from "./computeTarget";

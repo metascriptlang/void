@@ -21,7 +21,9 @@ import {
 	MAX_STAGE_STORAGE_TEXTURES,
 	MAX_STAGE_TEXTURES,
 } from "./shader";
-import { stopOnMember } from "./stop";
+import { BACKEND, stopOnMember } from "./stop";
+
+export { BACKEND } from "./stop";
 
 const UNIFORM_OFFSET_ALIGNMENT = 256;
 const STORAGE_OFFSET_ALIGNMENT = 256;
@@ -34,7 +36,6 @@ const MAX_WORKGROUP_SIZE_XY = 256;
 const MAX_WORKGROUP_SIZE_Z = 64;
 const MAX_WORKGROUP_INVOCATIONS = 256;
 const MAX_DISPATCH_GROUPS = 65535;
-export const BACKEND = "dummy";
 
 export function beginUse(): void {}
 export function endUse(): void {}
@@ -55,7 +56,7 @@ export function shutdown(): void {}
 
 export function adapterInfo(): GPUAdapterInfo {
 	return {
-		backend: "dummy",
+		backend: BACKEND,
 		originTopLeft: true,
 		device: "",
 		isFallbackAdapter: false,

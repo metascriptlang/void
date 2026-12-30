@@ -11,7 +11,7 @@ export function planesOf(view: Frustum3D | null): Vec<Vec4> {
 	];
 }
 
-when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
+when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || voidCpu || raiser)) {
 	import {
 		gpuTrailSegments, writeGpuTargetPoints, writeGpuTargetTrails, writeGpuTargetVisuals,
 	} from "../../particles/system";

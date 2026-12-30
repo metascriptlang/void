@@ -66,7 +66,7 @@ export struct ModuleParams {
 	d: Vec4f;
 }
 
-when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser)) {
+when (!(webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || voidCpu || raiser)) {
 	import { ALIVE_ARGS_OFFSET, COUNT_ALIVE, GpuSimState, SimInput, cell } from "./gpuExecutor";
 	import { bindKernel } from "./gpuKernel";
 	import { Counter } from "./stepBindings";

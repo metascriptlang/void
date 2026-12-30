@@ -58,7 +58,7 @@ import { useDevice } from "./deviceThread";
 	backend.writeTexture(destination, data, dataLayout, size);
 }
 
-when (emcc && !voidDummy) {
+when (emcc && !voidDummy && !voidCpu) {
 	import {
 		voidExternalImageLive,
 		voidExternalImageWidth,

@@ -138,7 +138,7 @@ function calls(t: Borrow<TriggerModule>): boolean {
 // compute.
 when (
 	((macos && !voidGlCore) || ios || windows || (linux && voidVulkan) || webgl2 || webgpu)
-		&& !js && !voidDummy
+		&& !js && !voidDummy && !voidCpu
 ) {
 	export const AUTO_GPU_BACKEND: boolean = true;
 } else {
@@ -179,7 +179,7 @@ when (webgl2 && !js) {
 		}
 		return "";
 	}
-} else when (webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || raiser) {
+} else when (webgl2 || (android && !voidVulkan) || (linux && voidGles3) || voidDummy || voidCpu || raiser) {
 	export function deviceCompute(): boolean { return false; }
 	export function deviceSimulates(): boolean { return false; }
 	export function autoGpu(): boolean { return false; }

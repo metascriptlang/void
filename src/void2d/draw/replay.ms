@@ -104,7 +104,7 @@ const CLEAR_APART_SPRITES: int32 = 8192;
 // overlap costs 4 to 10% less in a pass that loads, and every frame 0.01 to 0.03 ms for the pass more
 // (m1m, 2026-12-25).
 export function clearsApart(sprites: int32): boolean {
-	when ((macos || ios) && !voidDummy && !voidGlCore && !voidVulkan) {
+	when ((macos || ios) && !voidDummy && !voidCpu && !voidGlCore && !voidVulkan) {
 		return sprites >= CLEAR_APART_SPRITES;
 	} else {
 		return false;

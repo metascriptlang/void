@@ -41,7 +41,7 @@ export class ImageTexture {
 	}
 }
 
-when (emcc && !voidDummy) {
+when (emcc && !voidDummy && !voidCpu) {
 	import { copyExternal } from "../gpu/texture";
 	import { voidImageDrop, voidImageShrunk } from "./imageLoad.h";
 

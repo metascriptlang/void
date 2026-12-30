@@ -18,7 +18,7 @@ import { allocate, free, querySetRecords, store } from "../pool.ms";
 import { useDevice } from "./deviceThread";
 
 when (
-	!voidDummy &&
+	!voidDummy && !voidCpu &&
 	!js &&
 	(voidVulkan || (android && !voidGles3) || (windows && !voidGlCore))
 ) {
@@ -70,7 +70,7 @@ when (
 	markBufferUsed(destination.id);
 	backend.resolveQuerySet(querySet, firstQuery, queryCount, destination, destinationOffset);
 	when (
-		!voidDummy &&
+		!voidDummy && !voidCpu &&
 		!js &&
 		(voidVulkan || (android && !voidGles3) || (windows && !voidGlCore))
 	) {

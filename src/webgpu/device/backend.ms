@@ -1,4 +1,7 @@
-when (voidDummy) {
+when (voidCpu) {
+	export * from "../cpu/backend.ms";
+	export * from "../blockingMap.ms";
+} else when (voidDummy) {
 	export * from "../dummy/backend.ms";
 	export * from "../blockingMap.ms";
 } else when (js && webgl2) {

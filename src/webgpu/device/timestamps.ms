@@ -7,7 +7,7 @@ import "./queue";
 import "./shader";
 
 when (
-	!voidDummy &&
+	!voidDummy && !voidCpu &&
 	!js &&
 	(voidVulkan || (android && !voidGles3) || (windows && !voidGlCore))
 ) {
@@ -45,7 +45,7 @@ export function convertTimestamps(
 	destinationOffset: int64,
 ): void {
 	when (
-		!voidDummy &&
+		!voidDummy && !voidCpu &&
 		!js &&
 		(voidVulkan || (android && !voidGles3) || (windows && !voidGlCore))
 	) {

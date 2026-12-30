@@ -59,7 +59,7 @@ export function doorMakeHalfImage(
 	}, halves);
 }
 
-when (emcc && !voidDummy) {
+when (emcc && !voidDummy && !voidCpu) {
 	import { copyExternalImageToTexture } from "../../webgpu/device.ms";
 
 	export function doorMakeExternalImage(

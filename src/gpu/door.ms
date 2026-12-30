@@ -88,7 +88,7 @@ export {
 } from "./doorGpu/resident";
 import { ImageId, ImageViewId, SamplerId } from "./handles";
 
-when (emcc && !voidDummy) {
+when (emcc && !voidDummy && !voidCpu) {
 	export { doorMakeExternalImage as makeExternalImage } from "./doorGpu/uploadedImages";
 }
 
