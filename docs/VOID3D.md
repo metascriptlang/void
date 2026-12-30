@@ -7461,6 +7461,13 @@ copy of the list comes back. An element held in a `Borrow` local across a functi
 (`~/metascript/.inbox/compiler/2026-12-24-a-view-local-held-across-a-callback-the-body-did-not-write-reads-freed-memory.md`):
 index the list again after the call.
 
+**In a browser a draw costs more, and Bevy has no fewer of them (2026-12-30).** `benchCubes` for the web on m1m, headless
+Chrome without a frame limit, 160 000 cubes at 960x540, void `00fdc4d6a`, two rounds: 1.28 ms at one mesh, 2.8 to 2.9 at
+1000 and 14.0 at 10 000 on WebGPU; 1.6, 3.2 and 27.6 on WebGL2. Bevy puts many meshes in one multi-draw only where the
+device has immediates (`gpu_preprocessing.rs:1563`), which no browser gives wgpu, so there it draws mesh by mesh as void
+does; its web build was not timed. Setting an attribute's divisor only when it changes, as Heaps does, takes 7 GL calls off
+each draw and no measured time off the frame, because the browser's GPU process sets the pace.
+
 **A draw for each mesh** costs nothing the display shows at 1000 meshes and 2.1 to 2.3 ms against Bevy at 10 000 (7862 draws),
 where Bevy sends one multi-draw over shared slabs (`bevy_render/src/slab_allocator.rs`). Not built: no app has asked
 for thousands of different meshes in one view, and D3D12 and WebGPU, whose draws cost more, are not measured.
