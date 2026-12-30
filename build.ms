@@ -773,6 +773,11 @@ function onDevice(name: string, define: string): BuildNode {
 	return run;
 }
 
+export const cpu = step({
+	description: "the device of a CPU build, on any system",
+	inputs: [onDevice("webgpuCpuCheck", "-d:voidCpu")],
+});
+
 const DEVICE_TESTS: string[][] =
 	hostOs == "windows"
 		? [
@@ -1206,6 +1211,7 @@ const gateChecks = [
 	elsewhere,
 	tests,
 	dummy,
+	cpu,
 	shaders,
 	backends,
 	js,

@@ -511,6 +511,7 @@ import "./deviceLossCheck";
 import "./frameEndCheck";
 import "./void2dFrameEndCheck";
 import "./appMaterialCheck";
+import "./webgpuCpuCheck";
 import "./webgpuDummyBytesCheck";
 // Last: it sets up void2d on a device, and no teardown gives the next file a fresh void2d.
 import "./worldLabelInboxCheck";

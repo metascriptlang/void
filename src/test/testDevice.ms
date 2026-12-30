@@ -1,7 +1,7 @@
 import { GPUDevice } from "../webgpu/types.ms";
 import { requestDevice } from "../webgpu/device.ms";
 
-when (voidVulkan && !voidDummy) {
+when (voidVulkan && !voidDummy && !voidCpu) {
 	import {
 		vulkanAdapterSelect,
 		vulkanDeviceCreate,
@@ -13,13 +13,13 @@ when (voidVulkan && !voidDummy) {
 
 const VULKAN_POWER_HIGH: int32 = 2;
 
-when (macos && !voidDummy) {
+when (macos && !voidDummy && !voidCpu) {
 	import { metalSystemDevice } from "./metalDevice.h";
 	@compile("./metalDevice.m");
 }
 
 export function openTestDevice(): GPUDevice {
-	when (voidDummy) {
+	when (voidDummy || voidCpu) {
 		return requestDevice({
 			device: null,
 			context: null,
@@ -39,7 +39,7 @@ export function openTestDevice(): GPUDevice {
 			depthFormat: "depth32float",
 			sampleCount: 1,
 		});
-	} else when (windows && !voidDummy && !voidVulkan && !voidGlCore) {
+	} else when (windows && !voidDummy && !voidCpu && !voidVulkan && !voidGlCore) {
 		return requestDevice({
 			device: null,
 			context: null,
