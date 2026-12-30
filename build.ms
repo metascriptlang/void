@@ -714,14 +714,15 @@ export const stops2d = step({
 	inputs: [stopsAnswers(), ...stopsOf("tests/aborts/cases/*.ms")],
 });
 
-// The first line of a file holds `// expect: <line>:<column> <message>`, or `ok`.
+// The first line of a file holds `// expect: <line>:<column> <message>`, or `ok`. A place in another file
+// starts with that file's path.
 const REFUSES =
 	'source=$1 name=$2 define=$3; want=$(sed -n "1s#^// expect: ##p" "$source" | tr -d "\\r"); ' +
 	'[ -n "$want" ] || { echo "$name expects nothing"; exit 1; }; ' +
 	'log=$("$MSC" check --colors=off $define "$source" 2>&1); code=$?; ' +
-	'if [ "$want" = ok ]; then [ $code -eq 0 ] || { grep "^error: " <<< "$log"; exit 1; }; exit 0; fi; ' +
+	'place=${want%% *}; [[ $place == *.ms:* ]] || place=$name:$place; if [ "$want" = ok ]; then [ $code -eq 0 ] || { grep "^error: " <<< "$log"; exit 1; }; exit 0; fi; ' +
 	'at=$(grep -A1 "^error: " <<< "$log" | grep -A1 -m1 -F -- "${want#* }" | sed -n "s/.*--> //p" | tr "\\\\" /); ' +
-	'[ $code -ne 0 ] && [[ $at == *"$name:${want%% *}" ]] || ' +
+	'[ $code -ne 0 ] && [[ $at == *"$place" ]] || ' +
 	'{ echo "$name was not refused at $want, exit $code, got: $at"; grep -A1 "^error: " <<< "$log"; exit 1; }';
 
 function refusedByCheck(file: LazyPath, define: string): BuildNode {
