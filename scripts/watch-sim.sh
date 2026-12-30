@@ -38,19 +38,33 @@ build=$out/$name
 app=$build/VoidWatch.app
 mkdir -p "$app"
 
+# The watchOS SDK declares no Metal, though the system has it. With -d:voidWatchMetal a program draws
+# with it: headers and link stub come from the iPhone simulator's SDK, retargeted.
+metalC=
+metalLink=
+useMetal() {
+	local phone from=$PWD/$out/frameworks
+	phone=$(xcrun -sdk iphonesimulator --show-sdk-path)/System/Library/Frameworks
+	mkdir -p "$from"
+	rsync -a "$phone/Metal.framework" "$phone/IOSurface.framework" "$from/"
+	sed 's/-ios-simulator/-watchos-simulator/g' "$phone/Metal.framework/Metal.tbd" > "$from/Metal.framework/Metal.tbd"
+	metalC=" -F$from"
+	metalLink="-F $from -framework Metal -framework QuartzCore"
+}
+
 buildProducer() {
 	if [ "$entry" = pattern ]; then
 		xcrun -sdk watchsimulator clang -target $target -O2 -Wall -Wextra -c $shell/patternProducer.c -o "$build/program.a"
 		return
 	fi
 	msc build "$entry" --release --lto=off --os=ios --cpu=arm64 --app=staticlib "$@" "--cc=$(xcrun --find clang)" \
-		"--passC=-target $target -isysroot \"$sdk\"" "--output=$build/program.a" "--depfile=$PWD/$build/program.d" \
+		"--passC=-target $target -isysroot \"$sdk\"$metalC" "--output=$build/program.a" "--depfile=$PWD/$build/program.d" \
 		> "$build/build.log" 2>&1 || die "$entry does not build, see $build/build.log"
 }
 
 buildApp() {
 	xcrun -sdk watchsimulator swiftc -target $target -O -parse-as-library -import-objc-header $shell/watchProducer.h \
-		$shell/watchApp.swift "$build/program.a" -framework CoreText -lc++ -o "$app/VoidWatch"
+		$shell/watchApp.swift "$build/program.a" -framework CoreText $metalLink -lc++ -o "$app/VoidWatch"
 	cp $shell/Info.plist "$app/"
 	if [ "$entry" != pattern ]; then
 		msc run --release src/loader/shipAssets.ms -- "$build/program.d" "$app/VoidWatch" "$build/shipped" >> "$build/build.log" 2>&1 \
@@ -84,6 +98,7 @@ buildRunner() {
 	cp $shell/watchInput.xctestrun $out/runner/
 }
 
+case "$*" in *voidWatchMetal*) useMetal ;; esac
 buildProducer "$@"
 buildApp
 [ "$input" = 0 ] || buildRunner
