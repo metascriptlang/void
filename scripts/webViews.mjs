@@ -310,6 +310,8 @@ async function typing(backend) {
 async function dragging(backend) {
 	const s = await chrome.newPage(lineOf);
 	await s.send('Runtime.enable');
+	// Chrome on macOS locks the mouse for the tab in front alone, and answers another with WrongDocumentError.
+	await s.send('Page.bringToFront');
 	const mouse = async (type, x, y, button = 'left', buttons = type === 'mouseReleased' ? 0 : 1) => {
 		await s.send('Input.dispatchMouseEvent', { type, x, y, button, buttons, clickCount: type === 'mouseMoved' ? 0 : 1 });
 	};
