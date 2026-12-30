@@ -8,7 +8,8 @@ import { loadFont, releaseFont } from "../void2d/fontLoad";
 import { textLayout } from "../void2d/render";
 import { LoadGroup, LoadState } from "../loader/load";
 import { rgba } from "../void2d/types";
-import { isFile, readFileBytes, remove, writeFileBytes } from "std/fs";
+import { readFileBytes, removeAll, writeFileBytes } from "std/fs";
+import { claimScratch } from "../shader/cacheScratch";
 import { settled } from "./loadHelpers";
 
 const OTHER: string = "tests/fonts/cascadiaSubset.ttf";
@@ -62,8 +63,9 @@ test "a loaded font's URL is the path its family is registered under" {
 }
 
 test "a missing font fails its group by name, keeps the default font, and a later load fills the same id" {
-	const url = "tests/fonts/fontLoadCheck.tmp.ttf";
-	if (isFile(url)) { assert remove(url).ok; }
+	const scratch = claimScratch("out/fontLoadCheck", "font");
+	assert scratch != "";
+	const url = `${scratch}/late.ttf`;
 	const group = new LoadGroup("fonts");
 	const missing = loadFont(url);
 	group.add(missing);
@@ -79,7 +81,7 @@ test "a missing font fails its group by name, keeps the default font, and a late
 	assert fontFace(again.font) != fontFace(DEFAULT_FONT);
 	releaseFont(again);
 	group.letGo();
-	assert remove(url).ok;
+	assert removeAll(scratch).ok;
 }
 
 test "a file that is no font is a named failure" {

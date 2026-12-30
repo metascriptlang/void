@@ -4,7 +4,8 @@ import { imageTexture, release, ImageTextureError } from "../assets/imageTexture
 
 import { Buffer } from "std/core/buffer";
 import { sleepAsync } from "std/core/promise";
-import { copyFile, mkdir, remove } from "std/fs";
+import { copyFile, remove, removeAll } from "std/fs";
+import { claimScratch } from "../shader/cacheScratch";
 import { createObjectURL, fileCache, loadFile, releaseFile, revokeObjectURL } from "../loader/file";
 import { shrunk, within } from "../assets/shrink";
 import { settled } from "./loadHelpers";
@@ -372,8 +373,9 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		openAlone();
 		defer closeAlone();
 		const lasting = loadImage(FIXTURE);
-		const path = "out/test/lostWithTheDevice.png";
-		const _made = mkdir("out/test");
+		const scratch = claimScratch("out/imageLoadCheck", "device");
+		assert scratch != "";
+		const path = `${scratch}/lost.png`;
 		assert copyFile(FIXTURE, path).ok;
 		const leaving = loadImage(path);
 		await settled(lasting);
@@ -384,7 +386,7 @@ when (voidDummy || (macos && !voidVulkan && !voidGlCore) || (windows && !voidVul
 		const gone = addImageTexture(context, leaving, FilterMode.Nearest, Wrap.Clamp);
 		assert flat.ok && deep.ok && gone.ok;
 		if (!flat.ok || !deep.ok || !gone.ok) { return; }
-		assert remove(path).ok;
+		assert remove(path).ok && removeAll(scratch).ok;
 		closeTestDevice();
 		openTestDevice();
 		assert rebuildTextures(context) == 0 && !context.textureReady(deep.value.index);

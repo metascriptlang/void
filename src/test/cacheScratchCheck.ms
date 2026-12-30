@@ -1,8 +1,8 @@
 import { exists, readFile, removeAll, writeFile } from "std/fs";
-import { ExecFileResult } from "std/process";
+import { ExecFileResult, pid } from "std/process";
 import { claimScratch, howItFailed, keepRefused, publish } from "../shader/cacheScratch";
 
-const FRESH: string = "out/cacheScratchCheck";
+const FRESH: string = `out/cacheScratchCheck/${pid}`;
 
 test "two builds of one key write in directories of their own, and the first to publish is kept" {
 	assert removeAll(FRESH).ok;

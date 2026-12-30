@@ -1,4 +1,5 @@
-import { mkdir, readFileBytes, writeFile, writeFileBytes } from "std/fs";
+import { ensureDir, readFileBytes, removeAll, writeFile, writeFileBytes } from "std/fs";
+import { pid } from "std/process";
 import { Buffer } from "std/core/buffer";
 import { imageCache } from "../assets/imageLoad";
 import { LoadState } from "../loader/load";
@@ -10,11 +11,11 @@ import { settled } from "./loadHelpers";
 
 const CRATE = "tests/fixtures/obj/crate.obj";
 const EMBEDDED = "tests/fixtures/fbx/blender_293_embedded_textures_7400_binary.fbx";
-const SCRATCH = "out/modelLoadCheck";
+const SCRATCH = `out/modelLoadCheck/${pid}`;
 const TRIANGLE = "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nusemtl a\nf 1/1 2/2 3/3\n";
 
 async function written(name: string, text: string): Promise<ModelEntry> {
-	const _made = mkdir(SCRATCH);
+	const _made = ensureDir(SCRATCH);
 	const _wrote = writeFile(`${SCRATCH}/${name}`, text);
 	const entry = loadModelFile(`${SCRATCH}/${name}`);
 	await settled(entry);
@@ -55,6 +56,7 @@ test "a missing library or image is named, and the model is drawn without it" {
 	assert bare.data !== null && bare.data?.meshes.length == 1;
 	bare.releaseModel();
 
+	assert ensureDir(SCRATCH).ok;
 	assert writeFile(`${SCRATCH}/a.mtl`, "newmtl a\nmap_Kd none.png\n").ok;
 	const plain = await written("plain.obj", "mtllib a.mtl\n" + TRIANGLE);
 	assert plain.loadState() == LoadState.Failed && plain.error.includes(`${SCRATCH}/none.png`) && plain.data !== null;
@@ -62,6 +64,7 @@ test "a missing library or image is named, and the model is drawn without it" {
 }
 
 test "an image whose path starts like an embedded one's name is still a path" {
+	assert ensureDir(SCRATCH).ok;
 	assert writeFile(`${SCRATCH}/inside.mtl`, "newmtl a\nmap_Kd embedded:none\n").ok;
 	const entry = await written("inside.obj", "mtllib inside.mtl\n" + TRIANGLE);
 	assert entry.loadState() == LoadState.Failed && entry.error.includes("embedded:none") && entry.data !== null;
@@ -72,7 +75,7 @@ test "an image written on another machine's path is found beside the model" {
 	const read = readFileBytes("tests/fixtures/png/alpha2x2.png");
 	assert read.ok;
 	if (!read.ok) { return; }
-	const _made = mkdir(SCRATCH);
+	assert ensureDir(SCRATCH).ok;
 	assert writeFileBytes(`${SCRATCH}/near.png`, Buffer.from([...read.value])).ok;
 	assert writeFile(`${SCRATCH}/far.mtl`, "newmtl a\nmap_Kd ..\\..\\artist\\work\\near.png\n").ok;
 	const entry = await written("far.obj", "mtllib far.mtl\n" + TRIANGLE);
@@ -88,6 +91,7 @@ test "a broken model fails by its URL and its reason" {
 	assert entry.loadState() == LoadState.Failed && entry.data === null;
 	assert entry.error.includes("broken.obj") && entry.error.includes("line 2: a face names vertex 2 of 1");
 	entry.releaseModel();
+	assert removeAll(SCRATCH).ok;
 }
 
 test "an FBX asks for useFbx, and then its images are entries inside the file" {
