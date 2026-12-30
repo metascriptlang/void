@@ -36,7 +36,7 @@ export function regimeOf(world: Transform2D): TextRegime {
 	return isPixelExact(world) ? TextRegime.PixelExact : TextRegime.Bitmap;
 }
 
-function fraction(value: float32): float32 {
+export function fraction(value: float32): float32 {
 	return value - (Math.floor(value) as float32);
 }
 

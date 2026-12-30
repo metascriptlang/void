@@ -37,18 +37,17 @@ export function runDecorations(this entry: LabelText): Vec<Decoration> {
 	if (!decorated(entry.runs)) { return out; }
 	for (let li = 0; li < (entry.layout.lines.length as int32); li++) {
 		const segments: Vec<RunSegment> = entry.layout.runSegments(li);
-		const line: LineBox = entry.layout.lines[li];
-		entry.lineDecorations(line, segments, RunSlot.Background, out);
-		entry.lineDecorations(line, segments, RunSlot.Underline, out);
-		entry.lineDecorations(line, segments, RunSlot.Strikethrough, out);
-		entry.lineDecorations(line, segments, RunSlot.Overline, out);
+		entry.lineDecorations(li as int32, segments, RunSlot.Background, out);
+		entry.lineDecorations(li as int32, segments, RunSlot.Underline, out);
+		entry.lineDecorations(li as int32, segments, RunSlot.Strikethrough, out);
+		entry.lineDecorations(li as int32, segments, RunSlot.Overline, out);
 	}
 	return out;
 }
 
 function lineDecorations(
 	this entry: LabelText,
-	line: LineBox,
+	line: int32,
 	segments: Readonly<Span<RunSegment>>,
 	slot: RunSlot,
 	ref out: Vec<Decoration>,
@@ -76,7 +75,7 @@ function continues(this a: Decoration, b: Decoration): boolean {
 
 function decorationOf(
 	this entry: LabelText,
-	line: LineBox,
+	li: int32,
 	segment: RunSegment,
 	slot: RunSlot,
 ): Decoration | null {
@@ -84,6 +83,7 @@ function decorationOf(
 	const run: TextRun = entry.runs[segment.run];
 	const color: Color = run.slotColor(slot);
 	if (!(color.a > 0.0)) { return null; }
+	const line: LineBox = entry.layout.lines[li];
 	const band: Band = match (slot) {
 		RunSlot.Background => backgroundBand(line),
 		RunSlot.Underline => entry.underlineBand(line, run),
@@ -92,6 +92,7 @@ function decorationOf(
 	};
 	return {
 		kind: band.kind,
+		line: li,
 		x: segment.x0,
 		y: band.y,
 		w: segment.right - segment.x0,

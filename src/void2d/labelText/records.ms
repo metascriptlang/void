@@ -100,6 +100,7 @@ export enum DecorationKind {
 
 export struct Decoration {
 	kind: DecorationKind;
+	line: int32;
 	x: float32;
 	y: float32;
 	w: float32;

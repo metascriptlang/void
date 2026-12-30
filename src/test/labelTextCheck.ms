@@ -10,6 +10,7 @@ import {
 when (voidSprites) {
 	import { spriteCellFor } from "../void2d/font";
 	import { isSpriteFace } from "../void2d/face";
+	import { baselineShift } from "../void2d/render/marks";
 }
 
 import {
@@ -876,12 +877,14 @@ when (voidSprites) {
 	const SEAM_ROWS: int32 = 3;
 	const SEAM_COLUMNS: int32 = 7;
 
-	function seamLabel(text: string, forceWidth: float32, lineSpacing: float32): int32 {
+	function seamLabel(
+		text: string, forceWidth: float32, lineSpacing: float32, size: float32 = 14.0,
+	): int32 {
 		const index = allocateLabelText();
 		setLabelLines(index, { ...labelLines(index), forceWidth: forceWidth });
 		shapeLabel(index, text, {
 			font: DEFAULT_FONT,
-			size: 14.0,
+			size: size,
 			letterSpacing: 0.0,
 			lineSpacing: lineSpacing,
 			maxWidth: 0.0,
@@ -924,6 +927,29 @@ when (voidSprites) {
 			}
 			releaseLabelText(index);
 		}
+	}
+
+	test "a letter, a sprite and an underline of a grid stand on one baseline, and the sprite fills its row" {
+		const scales: float32[] = [1.0, 1.25, 1.5, 2.0];
+		let apart: int32 = 0;
+		for (const dpl of scales) {
+			for (let size: float32 = 9.0; size <= 24.0; size = size + 1.0) {
+				const cell = spriteCellFor(DEFAULT_FONT, size * dpl);
+				const index = seamLabel("H\u{2588}", (cell.width as float32) / dpl, 0.0, size);
+				const world: Transform2D = trs2d(8.0, 8.3, 0.0, 1.0, 1.0);
+				const text = placeLabel(index, world, dpl);
+				const top: float32 = snapBaseline(fracOf(world.ty * dpl)) as float32;
+				assert text.placed[1].y == top && text.placed[1].h == (cell.height as float32);
+				const letter = text.placed[0].y - (glyphAtlas.tile(text.placed[0].tile).top as float32);
+				assert letter == top + (cell.topToBaseline as float32);
+				const own: float32 = fracOf(world.ty * dpl) + text.layout.lines[0].baseline * dpl;
+				const shift: float32 = baselineShift(text, 0, world, dpl) * dpl;
+				assert Math.abs(own + shift - letter) < 0.001;
+				if ((snapBaseline(own) as float32) != letter) { apart++; }
+				releaseLabelText(index);
+			}
+		}
+		assert apart > 0;
 	}
 
 	test "a sprite takes its cell even when its advance is within a pixel of the grid" {

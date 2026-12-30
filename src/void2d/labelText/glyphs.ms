@@ -12,6 +12,7 @@ import {
 } from "../glyphAtlas";
 import { LaidGlyph, NO_GLYPH } from "../textLayout";
 import { LabelText, PlacedGlyph, TextRegime } from "./records";
+import { baselineOn } from "./gridBaseline";
 
 when (voidSdfText) {
 	import { acquireSdf } from "../glyphAtlas";
@@ -64,10 +65,17 @@ export function placeGlyphs(
 	until: int32,
 	ref placing: Placing,
 ): void {
+	let line: int32 = -1;
+	let baseline: float32 = 0.0;
 	for (let gi: int32 = from; gi < until; gi++) {
 		const g: LaidGlyph = entry.layout.glyphs[gi];
 		if (g.glyph == NO_GLYPH) { continue; }
-		const baseline: float32 = entry.layout.lines[g.line].baseline;
+		if (g.line != line) {
+			line = g.line;
+			baseline = entry.baselineOn(
+				entry.layout.lines[line], placing.regime, placing.fracY, placing.devicePerLocal,
+			);
+		}
 		when (voidColourEmoji || emcc || js) {
 			if (placing.devicePerLocal > 0.0 && drawsInColour(g.face) &&
 				entry.placeColour(atlas, g, baseline, placing)) {

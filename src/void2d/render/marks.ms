@@ -1,6 +1,8 @@
 import { drawUiInstance, currentRenderScale } from "../draw";
 import { InstanceMode, uiInstance } from "../instance";
-import { LabelText, HighlightSpan, Decoration, DecorationKind } from "../labelText";
+import {
+	LabelText, HighlightSpan, Decoration, DecorationKind, baselineOn, fraction, regimeOf,
+} from "../labelText";
 import { LineBox } from "../textLayout";
 import { Color, Transform2D, vec2 } from "../types";
 import { BlendMode } from "../../gpu/state";
@@ -81,6 +83,12 @@ function linePattern(kind: DecorationKind): float32 {
 	};
 }
 
+// How far the baseline a decoration was measured from moves when its line is drawn.
+export function baselineShift(text: LabelText, li: int32, world: Transform2D, scale: float32): float32 {
+	const line: LineBox = text.layout.lines[li];
+	return text.baselineOn(line, regimeOf(world), fraction(world.ty * scale), world.d * scale) - line.baseline;
+}
+
 export function emitDecorations(
 	blend: BlendMode,
 	text: LabelText,
@@ -93,15 +101,16 @@ export function emitDecorations(
 		const d: Decoration = text.decorations[i];
 		const background: boolean = d.kind == DecorationKind.Background;
 		if (background != backgrounds) { continue; }
+		const y: float32 = background ? d.y : d.y + baselineShift(text, d.line, world, scale);
 		if (d.kind == DecorationKind.DoubleUnderline) {
 			const bar: float32 = d.h / 3.0;
-			const upper = segmentBox(d.x, d.x + d.w, d.y, bar, true, world, scale);
-			const lower = segmentBox(d.x, d.x + d.w, d.y + 2.0 * bar, bar, true, world, scale);
+			const upper = segmentBox(d.x, d.x + d.w, y, bar, true, world, scale);
+			const lower = segmentBox(d.x, d.x + d.w, y + 2.0 * bar, bar, true, world, scale);
 			emitRunLine(blend, world, upper, LINE_SOLID, 0.0, d.color.faded(na));
 			emitRunLine(blend, world, lower, LINE_SOLID, 0.0, d.color.faded(na));
 			continue;
 		}
-		const box = segmentBox(d.x, d.x + d.w, d.y, d.h, !background, world, scale);
+		const box = segmentBox(d.x, d.x + d.w, y, d.h, !background, world, scale);
 		if (background) {
 			emitRunBox(blend, world, box, d.color.faded(na));
 		} else {

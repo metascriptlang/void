@@ -32,6 +32,7 @@ export {
 	releaseLabelGlyphs,
 	releaseLabelText,
 } from "./labelText/table";
+export { baselineOn } from "./labelText/gridBaseline";
 export { fontsChanged, shapeLabel } from "./labelText/shaping";
 export {
 	setLabelRuns,
@@ -63,6 +64,7 @@ export {
 } from "./labelText/caret";
 export { uvRect } from "./labelText/glyphs";
 export {
+	fraction,
 	isPixelExact,
 	setSdfRegime,
 	translationOnly,
