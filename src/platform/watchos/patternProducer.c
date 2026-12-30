@@ -77,6 +77,13 @@ void voidWatchPointer(VoidWatchPointerPhase phase, float xPx, float yPx) {
 	changed = true;
 }
 
+void voidWatchSafeArea(float topPx, float leftPx, float bottomPx, float rightPx) {
+	(void)topPx;
+	(void)leftPx;
+	(void)bottomPx;
+	(void)rightPx;
+}
+
 void voidWatchCrown(float delta) {
 	crownTurned += delta;
 	changed = true;

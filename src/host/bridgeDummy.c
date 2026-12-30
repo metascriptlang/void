@@ -220,6 +220,10 @@ void voidWatchPointer(VoidWatchPointerPhase phase, float xPx, float yPx) {
 	voidWindowCallEvent();
 }
 
+void voidWatchSafeArea(float topPx, float leftPx, float bottomPx, float rightPx) {
+	voidAppSetSafeArea(topPx, leftPx, bottomPx, rightPx);
+}
+
 void voidWatchCrown(float delta) {
 	if (!voidWindowEventsEnabled()) return;
 	voidWindowInitEvent(VOID_EVENT_MOUSE_SCROLL);

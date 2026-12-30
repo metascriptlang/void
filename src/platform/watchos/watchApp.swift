@@ -75,6 +75,13 @@ final class WatchHost {
 		crown = value
 	}
 
+	func covered(by insets: EdgeInsets) {
+		voidWatchSafeArea(
+			Float(insets.top * scale), Float(insets.leading * scale),
+			Float(insets.bottom * scale), Float(insets.trailing * scale)
+		)
+	}
+
 	private func send(_ phase: VoidWatchPointerPhase, _ point: CGPoint) {
 		voidWatchPointer(phase, Float(point.x * scale), Float(point.y * scale))
 	}
@@ -109,7 +116,18 @@ struct WatchScreen: View {
 			)
 			.digitalCrownAccessory(.hidden)
 			.onAppear { crownFocused = true }
+			.frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
 			.ignoresSafeArea()
+			// The insets read right only here: zero inside ignoresSafeArea, and 17 px for 106 around a
+			// view that cannot shrink to the safe area.
+			.overlay {
+				GeometryReader { proxy in
+					Color.clear
+						.onAppear { host.covered(by: proxy.safeAreaInsets) }
+						.onChange(of: proxy.safeAreaInsets) { _, insets in host.covered(by: insets) }
+				}
+				.allowsHitTesting(false)
+			}
 	}
 }
 

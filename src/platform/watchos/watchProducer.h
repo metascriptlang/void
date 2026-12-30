@@ -31,6 +31,9 @@ typedef enum {
 
 void voidWatchPointer(VoidWatchPointerPhase phase, float xPx, float yPx);
 
+// What the system clock and the screen's corners cover, in pixels from each edge.
+void voidWatchSafeArea(float topPx, float leftPx, float bottomPx, float rightPx);
+
 // Positive scrolls towards the top. A turn adds up to 160 to 260 by its speed, as measured on the
 // 46mm simulator, whose screen is 248 points high.
 void voidWatchCrown(float delta);
