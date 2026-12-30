@@ -18,6 +18,7 @@ import { readAttributes, readUniforms, vertexAt } from "./vertices";
 
 when (voidSceneKit) {
 	import { drawToScene } from "../scenekit/draw";
+	import { voidSceneClip } from "../scenekit/scene.h";
 }
 
 struct Area {
@@ -122,6 +123,13 @@ export function drawTriangles(
 ): void {
 	when (voidSceneKit) {
 		if (isScreen(viewRecords.slots[viewRecords.slotIndex(view)].texture)) {
+			if (bounds.x1 <= bounds.x0 || bounds.y1 <= bounds.y0) { return; }
+			voidSceneClip(
+				(bounds.x0 as float32) / area.width * 2.0 - 1.0,
+				1.0 - (bounds.y1 as float32) / area.height * 2.0,
+				(bounds.x1 as float32) / area.width * 2.0 - 1.0,
+				1.0 - (bounds.y0 as float32) / area.height * 2.0,
+			);
 			drawToScene(indexed, count, instanceCount, first, baseVertex, firstInstance);
 			return;
 		}

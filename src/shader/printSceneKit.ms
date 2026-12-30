@@ -23,8 +23,12 @@ const SWIZZLES = [".x", ".xy", ".xyz", ""];
 
 function varyingName(location: int32): string { return "voidVarying" + String(location); }
 
+// SceneKit sets no scissor: the vertex snippet hands on its position, and the fragment snippet drops
+// what lies outside voidClip (left, bottom, right, top, in clip space).
+const PLACE = "voidPlace";
+
 function varyings(values: MslValue[]): string {
-	return "#pragma varyings\n" + values.filter((v) => v.builtin == Builtin.None)
+	return "#pragma varyings\nfloat3 " + PLACE + ";\n" + values.filter((v) => v.builtin == Builtin.None)
 		.map((v) => v.type + " " + varyingName(v.location) + ";\n").join("");
 }
 
@@ -96,15 +100,17 @@ function vertexText(body: MslBody): Result<string, string> {
 	if (place == "") { return Result.err("the vertex stage sets no position"); }
 	// SceneKit multiplies by its camera after the snippet, so the snippet undoes that camera.
 	return Result.ok(text + "{\nthread auto& in = vin;\nthread auto& out = vout;\n" + locals +
-		"voidVertex::" + body.call + "\n}\n" + out +
+		"voidVertex::" + body.call + "\n}\n" + out + "out." + PLACE + " = vout." + place + ".xyw;\n" +
 		"_geometry.position = scn_node.inverseModelViewProjectionTransform * float4(vout." + place +
 		".xy, 0.5 * vout." + place + ".w, vout." + place + ".w);\n");
 }
 
 function fragmentText(body: MslBody): Result<string, string> {
 	const locals = try localsOf(body, "Fragment");
-	let text = "#pragma arguments\n" + uniformArguments(body, "Fragment") + varyings(body.inputs) +
-		declarations(body, "Fragment") + BLEND + "\n#pragma body\nvoidFragment::main0_out fout = {};\n" +
+	let text = "#pragma arguments\nfloat4 voidClip;\n" + uniformArguments(body, "Fragment") + varyings(body.inputs) +
+		declarations(body, "Fragment") + BLEND + "\n#pragma body\nfloat2 voidAt = in." + PLACE + ".xy / in." + PLACE + ".z;\n" +
+		"if (any(voidAt < voidClip.xy) || any(voidAt > voidClip.zw)) { discard_fragment(); }\n" +
+		"voidFragment::main0_out fout = {};\n" +
 		"voidFragment::main0_in fin;\n";
 	for (const v of body.inputs) {
 		if (v.builtin != Builtin.None) {

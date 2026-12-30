@@ -9,6 +9,9 @@ void voidSceneOpen(void);
 void voidSceneClear(float r, float g, float b, float a);
 void voidSceneProgram(uint32_t pipeline, const char *vertex, const char *fragment);
 
+// The rectangle that later draws keep to, in clip space.
+void voidSceneClip(float left, float bottom, float right, float top);
+
 // `vertices` holds one instance's vertex ids; `rows` instances of them, at most `room`, are drawn.
 void voidSceneDraw(uint32_t pipeline, const int32_t *vertices, int32_t count, int32_t rows, int32_t room);
 // The bytes of a uniform struct of `size` bytes, of which the first `length` are given.

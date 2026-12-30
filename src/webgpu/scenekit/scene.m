@@ -17,6 +17,7 @@ typedef NSDictionary<SCNShaderModifierEntryPoint, NSString *> Snippets;
 @property uint32_t pipeline;
 @property NSData *vertices;
 @property int room;
+@property SCNVector4 clip;
 @property NSMutableDictionary<NSString *, NSData *> *bytes;
 @property NSMutableDictionary<NSNumber *, NSString *> *images;
 @end
@@ -31,6 +32,7 @@ static NSMutableArray<VoidSceneDraw *> *s_draws;
 static NSUInteger s_used;
 static VoidSceneDraw *s_draw;
 static CGColorRef s_clear;
+static SCNVector4 s_clip;
 
 static void make(void) {
 	if (s_scene) return;
@@ -79,6 +81,10 @@ void voidSceneProgram(uint32_t pipeline, const char *vertex, const char *fragmen
 	};
 }
 
+void voidSceneClip(float left, float bottom, float right, float top) {
+	s_clip = SCNVector4Make(left, bottom, right, top);
+}
+
 static SCNMaterial *materialOf(Snippets *snippets) {
 	SCNMaterial *material = [SCNMaterial material];
 	material.lightingModelName = SCNLightingModelConstant;
@@ -86,6 +92,7 @@ static SCNMaterial *materialOf(Snippets *snippets) {
 	material.writesToDepthBuffer = NO;
 	material.readsFromDepthBuffer = NO;
 	material.shaderModifiers = snippets;
+	[material setValue:[NSValue valueWithSCNVector4:s_clip] forKey:@"voidClip"];
 	return material;
 }
 
@@ -129,6 +136,7 @@ void voidSceneDraw(uint32_t pipeline, const int32_t *vertices, int32_t count, in
 	if (!s_draw.material || s_draw.pipeline != pipeline) {
 		s_draw.pipeline = pipeline;
 		s_draw.material = materialOf(snippets);
+		s_draw.clip = s_clip;
 		s_draw.bytes = [NSMutableDictionary dictionary];
 		s_draw.images = [NSMutableDictionary dictionary];
 		s_draw.node.geometry.materials = @[s_draw.material];
@@ -138,6 +146,10 @@ void voidSceneDraw(uint32_t pipeline, const int32_t *vertices, int32_t count, in
 		s_draw.room = room;
 		s_draw.node.geometry = geometryOf(vertices, count, room);
 		s_draw.node.geometry.materials = @[s_draw.material];
+	}
+	if (!SCNVector4EqualToVector4(s_draw.clip, s_clip)) {
+		s_draw.clip = s_clip;
+		[s_draw.material setValue:[NSValue valueWithSCNVector4:s_clip] forKey:@"voidClip"];
 	}
 	const NSRange range = NSMakeRange(0, (NSUInteger)(count / 3 * rows));
 	SCNGeometryElement *element = s_draw.node.geometry.geometryElements[0];
