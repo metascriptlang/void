@@ -166,8 +166,8 @@ static CGImageRef imageOf(const uint8_t *texels, int width, int height, int chan
 	} else {
 		memcpy(to, texels, count * 4);
 	}
-	// A linear space: SceneKit then hands the shader the bytes as they are.
-	CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceLinearSRGB);
+	// sRGB: under SCNDisableLinearSpaceRendering the shader then gets the bytes as they are.
+	CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
 	const CGBitmapInfo info = channels == -4 ?
 		(CGBitmapInfo)kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little :
 		(CGBitmapInfo)kCGImageAlphaPremultipliedLast;
@@ -195,6 +195,7 @@ void voidSceneImage(
 	SCNMaterialProperty *property = slot == 0 ? s_draw.material.diffuse : s_draw.material.emission;
 	property.contents = held[1];
 	property.mipFilter = SCNFilterModeNone;
+	property.maxAnisotropy = 1;
 	property.minificationFilter = property.magnificationFilter = nearest ? SCNFilterModeNearest : SCNFilterModeLinear;
 	property.wrapS = repeatU ? SCNWrapModeRepeat : SCNWrapModeClamp;
 	property.wrapT = repeatV ? SCNWrapModeRepeat : SCNWrapModeClamp;
