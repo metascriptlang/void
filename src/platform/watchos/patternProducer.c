@@ -65,6 +65,8 @@ bool voidWatchFrame(double timeSeconds) {
 
 const uint8_t *voidWatchPixels(void) { return (const uint8_t *)pixels; }
 int32_t voidWatchStrideBytes(void) { return width * 4; }
+void *voidWatchScene(void) { return NULL; }
+void *voidWatchSceneEye(void) { return NULL; }
 
 void voidWatchPointer(VoidWatchPointerPhase phase, float xPx, float yPx) {
 	pointerHeld = phase == VOID_WATCH_POINTER_DOWN || phase == VOID_WATCH_POINTER_MOVE;

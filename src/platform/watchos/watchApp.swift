@@ -1,3 +1,4 @@
+import SceneKit
 import SwiftUI
 import WatchKit
 
@@ -19,6 +20,8 @@ final class WatchHost {
 	private let heightPx: Int
 	private let start = Date.now
 	private var image: CGImage?
+	let scene: SCNScene?
+	let eye: SCNNode?
 	private var pointerIsDown = false
 	private(set) var crown = 0.0
 
@@ -27,7 +30,11 @@ final class WatchHost {
 		heightPx = Int((size.height * scale).rounded())
 		MsMain()
 		voidWatchInit(Int32(widthPx), Int32(heightPx), Float(scale))
+		scene = voidWatchScene().map { Unmanaged<SCNScene>.fromOpaque($0).takeUnretainedValue() }
+		eye = voidWatchSceneEye().map { Unmanaged<SCNNode>.fromOpaque($0).takeUnretainedValue() }
 	}
+
+	func step(at date: Date) { _ = voidWatchFrame(date.timeIntervalSince(start)) }
 
 	func image(at date: Date) -> CGImage? {
 		if voidWatchFrame(date.timeIntervalSince(start)) || image == nil { image = copyPixels() }
@@ -110,10 +117,30 @@ struct FrameClock: View {
 	let host: WatchHost
 
 	var body: some View {
+		if let scene = host.scene {
+			SceneView(scene: scene, pointOfView: host.eye, antialiasingMode: .none)
+				.background { SceneClock(host: host) }
+		} else {
+			pixels
+		}
+	}
+
+	private var pixels: some View {
 		TimelineView(.animation) { context in
 			if let image = host.image(at: context.date) {
 				Frame(image: image, scale: host.scale).equatable()
 			}
+		}
+	}
+}
+
+struct SceneClock: View {
+	let host: WatchHost
+
+	var body: some View {
+		TimelineView(.animation) { context in
+			let _ = host.step(at: context.date)
+			Color.clear
 		}
 	}
 }

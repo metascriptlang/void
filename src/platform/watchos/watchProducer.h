@@ -17,6 +17,11 @@ bool voidWatchFrame(double timeSeconds);
 const uint8_t *voidWatchPixels(void);
 int32_t voidWatchStrideBytes(void);
 
+// The SCNScene that shows the frame and the SCNNode of its camera, for a program that draws with
+// SceneKit; NULL for one that leaves pixels.
+void *voidWatchScene(void);
+void *voidWatchSceneEye(void);
+
 typedef enum {
 	VOID_WATCH_POINTER_DOWN,
 	VOID_WATCH_POINTER_MOVE,

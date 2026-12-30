@@ -21,6 +21,9 @@
 #if defined(VOID_WATCH_METAL)
 #include "../platform/watchos/metalScreen.h"
 #endif
+#if defined(VOID_SCENEKIT)
+#include "../webgpu/scenekit/scene.h"
+#endif
 
 VoidWindow voidWindow;
 
@@ -181,13 +184,26 @@ bool voidWatchFrame(double timeSeconds) {
 	voidTurnLoop();
 	voidCallClosure(s_frame);
 	voidWindow.frameCount++;
+#if defined(VOID_SCENEKIT)
+	voidSceneClose();
+	return true;
+#else
 	if (doorReadScreen(s_drawn, (int64_t)screenBytes()) == 0) voidFail("voidWatchFrame: the screen cannot be read");
 	if (memcmp(s_drawn, s_shown, screenBytes()) == 0) return false;
 	uint8_t *last = s_shown;
 	s_shown = s_drawn;
 	s_drawn = last;
 	return true;
+#endif
 }
+
+#if defined(VOID_SCENEKIT)
+void *voidWatchScene(void) { return voidSceneObject(); }
+void *voidWatchSceneEye(void) { return voidSceneEye(); }
+#else
+void *voidWatchScene(void) { return NULL; }
+void *voidWatchSceneEye(void) { return NULL; }
+#endif
 
 const uint8_t *voidWatchPixels(void) { return s_shown; }
 int32_t voidWatchStrideBytes(void) { return s_reqW * 4; }
