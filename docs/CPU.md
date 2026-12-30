@@ -57,7 +57,25 @@ Eight 392x54 cards of radius 16 at 416x496, p50 of 40 frames, `--danger --lto=th
 
 - **Measured** on the same simulator, one after the other, `watchList`, `--release`, 2026-12-31: Metal 3.1 ms a frame (60 a second), of which 2.8 ms is the wait for the GPU and the read back; the CPU 56 ms (15 a second). The images after start, a tap and a drag are equal below the system clock. The simulator draws with the Mac's GPU, so neither number is a watch's.
 - **Metal is not a public framework on watchOS** (an Apple engineer in WebKit pull request 36538), and App Review Guideline 2.5.1 and section 3.3.1 of the developer agreement allow public ones only. Two games by the author of flutter-watchos, whose default renderer is Metal, are on the App Store (`6781305815`, `6824624773`, looked up 2026-12-31). The upload scan refuses `UIScreen` and `UIApplication` on a watch (SDWebImage issue 3863); no report of it refusing Metal was found. Electron's private calls passed for years until 2019, so an approval does not bind the next one.
-- **What public API reaches:** Bloom Engine draws 2D with SwiftUI's `Canvas` and 3D with SceneKit, and gives up its own shaders (`native/watchos`, `docs/watchos-target.md` there). SpriteKit's `SKShader` runs an app's shader on watchOS; whether it can run Void's is not tried.
+
+## Through SceneKit on the watch
+
+The person chose this for the watch on 2026-12-31, and no Neon component on SwiftUI. `-d:voidSceneKit` on top of `-d:voidCpu` sends each draw that reaches the screen to a SceneKit node (`src/webgpu/scenekit/draw.ms`); a draw into a texture stays on the CPU, and its texels reach SceneKit as an image. The thin SwiftUI shell stays, because watchOS opens an app and shows a scene through it.
+
+- **Why it is public:** the watchOS 3 release notes name shader modifiers as the way to a custom shader there, in place of `SCNProgram` and `SCNTechnique` (quoted by a SceneKit engineer, Stack Overflow 38889264). `SCNShadable.h` documents the snippets' arguments, a struct as `NSData`, and varyings.
+- **Measured** on an M3 Max, offscreen, 2026-12-31: `uiPlainVs` and `uiPlainFs` as `printMsl` prints them, 416x496, one draw. None of 825344 values differs from the same list on Metal at 84, 304 and 414 instances. GPU time is equal (0.12 to 0.15 ms); the CPU takes 0.2 to 0.6 ms a frame against 0.1 to 0.2.
+- **On the watch simulator**, 2026-12-31, `watchListApp`: the pictures at the start, after a tap and after a drag equal Metal's in every value below the system clock; the crown reaches it. The time of a frame is not measured, and no physical watch was tried.
+- **Its risk:** SceneKit is deprecated since the 26.0 systems and gets critical fixes only, with no removal planned (WWDC25 session 288). The CPU is the way out.
+- **Rejected:** SpriteKit, whose `SKShader` has no vertex stage and which has no controls to give Neon; SwiftUI's `Canvas`, which runs no shader of ours, though Bloom Engine ships on it (`docs/watchos-target.md` there).
+
+What SceneKit does without a message, each found as a wrong or empty picture:
+
+- A struct argument given fewer bytes than it has draws nothing, so a stream is always sent whole.
+- A texture given as a custom `SCNMaterialProperty` draws nothing (macOS 26). The material's own slots work: `u_diffuseTexture` with `u_diffuseTextureSampler`, and `u_emissionTexture`.
+- `SCNDisableLinearSpaceRendering` in the shell's `Info.plist` is what keeps the colours: without it SceneKit encodes them to sRGB once more and the picture is washed out.
+- A grey `CGImage` becomes `R8Unorm_sRGB`, which the simulator's GPU lacks, and the app aborts; glyph pages go up with four lanes.
+- `SKTexture` as a slot's contents draws nothing; a `CGImage` in a linear colour space gives the shader its bytes unchanged.
+- Without a run loop, changes wait for `SCNTransaction flush`.
 
 ## What a GPU does that a pixel loop must repeat
 
