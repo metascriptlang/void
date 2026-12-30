@@ -5,11 +5,6 @@
 // attribute locations shader2dModules.ms reflects.
 import { DoorAttribute, doorLayout, doorRegisterLayouts, doorRegisterPrograms } from "../gpu/doorGpu.ms";
 import {
-	blurShaderModule, boxInsideShaderModule, spriteMultiPlainShaderModule, spriteMultiShaderModule, spritePlainShaderModule,
-	spriteShaderModule, uiPlainShaderModule, uiShaderModule, void2dPlainShaderModule,
-	void2dProjectiveShaderModule, void2dShaderModule,
-} from "./shader2dModules.ms";
-import {
 	INSTANCE_CORNER_LOCATION, SPRITE_FORMATS, SPRITE_LOCATIONS, UI_FORMATS, UI_LOCATIONS,
 } from "./instanceLayout.ms";
 import { GPUShaderBinding, GPUShaderModuleDescriptor, GPUVertexFormat } from "../webgpu/types.ms";
@@ -18,6 +13,20 @@ import {
 	refuseSpriteJoin,
 } from "./displayList";
 import { stop, stopIn } from "./stop";
+
+when (voidCpu) {
+	import {
+		blurShaderModule, boxInsideShaderModule, spriteMultiPlainShaderModule, spriteMultiShaderModule, spritePlainShaderModule,
+		spriteShaderModule, uiPlainShaderModule, uiShaderModule, void2dPlainShaderModule,
+		void2dProjectiveShaderModule, void2dShaderModule,
+	} from "./cpuModules.ms";
+} else {
+	import {
+		blurShaderModule, boxInsideShaderModule, spriteMultiPlainShaderModule, spriteMultiShaderModule, spritePlainShaderModule,
+		spriteShaderModule, uiPlainShaderModule, uiShaderModule, void2dPlainShaderModule,
+		void2dProjectiveShaderModule, void2dShaderModule,
+	} from "./shader2dModules.ms";
+}
 
 const VERTEX: DoorAttribute[3] = [
 	{ location: 0, format: "float32x2", buffer: 0 },
