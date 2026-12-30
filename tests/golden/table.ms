@@ -622,11 +622,8 @@ export function sceneExclusion(directory: string, name: string): string {
 	if (directory != "cpu") { return ""; }
 	if (name.startsWith("shader/")) { return "a CPU build runs no app shader"; }
 	if (name.startsWith("mixed/")) { return "a CPU build has no void3d"; }
-	return CPU_SCENES.includes(name) ? "" : "not drawn on the CPU yet";
+	return "";
 }
-
-// The rows the CPU draws (docs/CPU.md).
-const CPU_SCENES: string[] = [];
 
 export function backendDirectory(backend: int32): string {
 	if (backend == 2) { return "gles3"; }

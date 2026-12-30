@@ -60,7 +60,8 @@ those of `golden3d:`, and only the last two columns of either. Everything else o
 ## Image budgets
 
 On D3D11 none: every scene in `tests/golden/table.ms` is byte-identical to its golden, across
-runs and across processes. The `@metal` rows hold Metal captures judged against the D3D11 set
+runs and across processes. The `@cpu` rows hold the CPU device (`sh scripts/golden.sh --backend cpu`) to
+its own few levels. The `@metal` rows hold Metal captures judged against the D3D11 set
 (`scripts/golden.sh --backend metal`) at exactly the pixels and delta measured, so any change
 to those scenes on the Apple GPU shows. The `@gl430` rows hold GL core as the llvmpipe of Mesa 26.2.4 draws it on rtx (`msc build goldens`); another Mesa may draw otherwise. The `golden3d:` rows hold Metal's frames of void3d (`msc build captures3d`). The `@webgl2` and `@webgpu` rows do the same for the WebGL2 and WebGPU captures
 of `scripts/golden-web.sh` (`--wgpu`) in Chrome on the Apple GPU.
@@ -74,6 +75,13 @@ of `scripts/golden-web.sh` (`--wgpu`) in Chrome on the Apple GPU.
 | golden:demo/frame200@metal | T2 | the Apple GPU rasterizes and filters a few levels off the D3D11 golden; sokol Metal at `6d577fd` captured it byte-identical to this backend (2026-10-22) | declared, D3D11 stays the authored set | 2026-10-23 | 37281 | 3 |
 | golden:text/sdfZoom4@metal | T2 | the Apple GPU rasterizes and filters a few levels off the D3D11 golden; sokol Metal at `6d577fd` captured it byte-identical to this backend (2026-10-22) | declared, D3D11 stays the authored set | 2026-10-23 | 1244 | 4 |
 | golden:text/outlineSdfZoom4@metal | T2 | the Apple GPU rasterizes and filters a few levels off the D3D11 golden; sokol Metal at `6d577fd` captured it byte-identical to this backend (2026-10-22) | declared, D3D11 stays the authored set | 2026-10-23 | 2365 | 4 |
+| golden:filter/glow@cpu | T2 | the CPU device filters and interpolates up to 2 levels off the D3D12 golden, on rtx (x86_64); Metal needs a wider row for the same scene | declared, D3D12 stays the authored set | 2026-12-30 | 1431 | 2 |
+| golden:demo/frame001@cpu | T2 | the CPU device filters and interpolates up to 2 levels off the D3D12 golden, on rtx (x86_64); Metal needs a wider row for the same scene | declared, D3D12 stays the authored set | 2026-12-30 | 24857 | 2 |
+| golden:demo/frame030@cpu | T2 | the CPU device filters and interpolates up to 2 levels off the D3D12 golden, on rtx (x86_64); Metal needs a wider row for the same scene | declared, D3D12 stays the authored set | 2026-12-30 | 25008 | 2 |
+| golden:demo/frame090@cpu | T2 | the CPU device filters and interpolates up to 2 levels off the D3D12 golden, on rtx (x86_64); Metal needs a wider row for the same scene | declared, D3D12 stays the authored set | 2026-12-30 | 25316 | 2 |
+| golden:demo/frame200@cpu | T2 | the CPU device filters and interpolates up to 2 levels off the D3D12 golden, on rtx (x86_64); Metal needs a wider row for the same scene | declared, D3D12 stays the authored set | 2026-12-30 | 24981 | 2 |
+| golden:text/sdfZoom4@cpu | T2 | the CPU device filters and interpolates up to 3 levels off the D3D12 golden, on rtx (x86_64); Metal needs a wider row for the same scene | declared, D3D12 stays the authored set | 2026-12-30 | 443 | 3 |
+| golden:text/outlineSdfZoom4@cpu | T2 | the CPU device filters and interpolates up to 4 levels off the D3D12 golden, on rtx (x86_64); Metal needs a wider row for the same scene | declared, D3D12 stays the authored set | 2026-12-30 | 530 | 4 |
 | golden3d:before_1@metal | T2 | a blade or an outline lands on the next art texel on the Apple GPU, and many pixels round one level off; measured on an M3 Max with msc 1ce402e2a047, an M1 Pro reads up to 44 px less | declared, D3D12 stays the authored set | 2026-12-23 | 109088 | 210 |
 | golden3d:before_6@metal | T2 | a blade or an outline lands on the next art texel on the Apple GPU, and many pixels round one level off; measured on an M3 Max with msc 1ce402e2a047, an M1 Pro reads up to 44 px less | declared, D3D12 stays the authored set | 2026-12-23 | 109108 | 210 |
 | golden3d:before_11@metal | T2 | a blade or an outline lands on the next art texel on the Apple GPU, and many pixels round one level off; measured on an M3 Max with msc 1ce402e2a047, an M1 Pro reads up to 44 px less | declared, D3D12 stays the authored set | 2026-12-23 | 108932 | 210 |
