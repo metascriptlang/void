@@ -4,7 +4,7 @@
 // program is built by its own function when it is read, as void2dModule builds void2d's: eight
 // descriptors held at once in module init overflowed the 1 MB wasm stack (src/host/gpu.wms).
 import {
-	DeclKind, Node, NodeKind, bindSym, createNodeAt, getType, getTypeImpl, sameType,
+	DeclKind, Node, NodeKind, bindSym, createNodeAt, define, getType, getTypeImpl, sameType,
 } from "std/meta";
 import { glslIr, glslLinkedIr, glslSegmentIr } from "../shader/emit";
 import { shaderBuild } from "../shader/program";
@@ -51,7 +51,11 @@ export macro shader2d(name: Node, segment: Node): Node {
 	if (name.kind != NodeKind.Identifier) {
 		error("shader2d: the first argument names the shader it declares", name);
 	}
-	
+	if (define("voidCpu") != "") {
+		error("shader2d: '" + name.name +
+			"' is an app shader, which a CPU build (-d:voidCpu) does not run", name);
+	}
+
 	const build = bindSym("shaderBuild");
 	const ir = bindSym("glslIr");
 	const linkedIr = bindSym("glslLinkedIr");
