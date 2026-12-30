@@ -64,7 +64,18 @@ The person chose this for the watch on 2026-12-31, and no Neon component on Swif
 
 - **Why it is public:** the watchOS 3 release notes name shader modifiers as the way to a custom shader there, in place of `SCNProgram` and `SCNTechnique` (quoted by a SceneKit engineer, Stack Overflow 38889264). `SCNShadable.h` documents the snippets' arguments, a struct as `NSData`, and varyings.
 - **Measured** on an M3 Max, offscreen, 2026-12-31: `uiPlainVs` and `uiPlainFs` as `printMsl` prints them, 416x496, one draw. None of 825344 values differs from the same list on Metal at 84, 304 and 414 instances. GPU time is equal (0.12 to 0.15 ms); the CPU takes 0.2 to 0.6 ms a frame against 0.1 to 0.2.
-- **On the watch simulator**, 2026-12-31, `watchListApp`: the pictures at the start, after a tap and after a drag equal Metal's in every value below the system clock; the crown reaches it. The time of a frame is not measured, and no physical watch was tried.
+- **On the watch simulator**, 2026-12-31, `watchListApp`: the pictures at the start, after a tap and after a drag equal Metal's in every value below the system clock; the crown reaches it. Neon's `examples/watch/app.ms` takes a tap, a drag and the crown too. No physical watch was tried.
+- **Time**, the same simulator on an M1 Pro at load 23 to 70, `watchListApp`, `--release`, 2026-12-31, CPU time of the thread, p50 (`~/metascript/.wt/traces/void-watch/timing.patch` holds the clocks):
+
+| | SceneKit | Metal and read back | CPU |
+|---|---|---|---|
+| a scrolling frame, the app's step | 0.42 ms | 2.0 ms (3.7 ms with the wait for the GPU) | 57 ms |
+| and SceneKit's render thread | 0.42 ms | | |
+| the process, scrolling | 10.5% of a core | 18.0% | 86.6% (15 frames a second) |
+| the process, still | 3.7%, no frame rendered | 12.9% | 78.6% |
+| first picture | 151 ms after init | not measured | not measured |
+
+- **Judged on a Mac** by `sh scripts/golden.sh --backend scenekit`, about 40 s: SceneKit draws every 2D golden without a window (`voidSceneRead`), each within the bound or budget Metal has. A draw it cannot make stops by name, so a new program or blend without a SceneKit form is red there.
 - **Its risk:** SceneKit is deprecated since the 26.0 systems and gets critical fixes only, with no removal planned (WWDC25 session 288). The CPU is the way out.
 - **Rejected:** SpriteKit, whose `SKShader` has no vertex stage and which has no controls to give Neon; SwiftUI's `Canvas`, which runs no shader of ours, though Bloom Engine ships on it (`docs/watchos-target.md` there).
 
@@ -73,8 +84,13 @@ What SceneKit does without a message, each found as a wrong or empty picture:
 - A struct argument given fewer bytes than it has draws nothing, so a stream is always sent whole.
 - A texture given as a custom `SCNMaterialProperty` draws nothing (macOS 26). The material's own slots work: `u_diffuseTexture` with `u_diffuseTextureSampler`, and `u_emissionTexture`.
 - `SCNDisableLinearSpaceRendering` in the shell's `Info.plist` is what keeps the colours: without it SceneKit encodes them to sRGB once more and the picture is washed out.
+- An image tagged linear is encoded to sRGB on its way to the shader and comes out pale; one tagged sRGB arrives unchanged. White glyph pages hide it.
+- Anisotropic filtering is on until `maxAnisotropy` is 1.
+- There is no scissor: the fragment snippet drops what lies outside `voidClip`.
+- Two or more textures of a joined sprite run find no slot, so a SceneKit build joins none (`src/void2d/batcher/joins.ms`).
+- It blends "over" alone as the pipelines mean it. Add and erase are written as "over" with no alpha or no colour, which holds while the screen is opaque; the other modes stop.
 - A grey `CGImage` becomes `R8Unorm_sRGB`, which the simulator's GPU lacks, and the app aborts; glyph pages go up with four lanes.
-- `SKTexture` as a slot's contents draws nothing; a `CGImage` in a linear colour space gives the shader its bytes unchanged.
+- `SKTexture` as a slot's contents draws nothing.
 - Without a run loop, changes wait for `SCNTransaction flush`.
 
 ## What a GPU does that a pixel loop must repeat
