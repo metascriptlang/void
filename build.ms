@@ -733,6 +733,7 @@ function refusedByCheck(file: LazyPath, define: string): BuildNode {
 
 const REFUSALS = "tests/refusals/*.ms";
 const REFUSALS_ES3 = "tests/refusals/webgl2/*.ms";
+const REFUSALS_CPU = "tests/refusals/cpu/*.ms";
 export const refusals = step({
 	description: "shaders the macros refuse, at the line and with the message each file names",
 	inputs: [
@@ -741,6 +742,11 @@ export const refusals = step({
 			REFUSALS_ES3,
 			glob(REFUSALS_ES3),
 			(file: LazyPath): BuildNode => refusedByCheck(file, "-d:webgl2"),
+		),
+		...each(
+			REFUSALS_CPU,
+			glob(REFUSALS_CPU),
+			(file: LazyPath): BuildNode => refusedByCheck(file, "-d:voidCpu"),
 		),
 	],
 });
