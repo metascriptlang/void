@@ -86,6 +86,11 @@ function sameSpace(a: ShaderResource, b: ShaderResource): boolean {
 	return a.kind == b.kind || isView(a.kind) && isView(b.kind);
 }
 
+// The binding a bind group names a resource by: samplers sit past the views of their group.
+export function deviceBinding(r: ShaderResource): int32 {
+	return r.kind == ResourceKind.Sampler ? SAMPLER_BINDING_BASE + r.binding : r.binding;
+}
+
 function slotOf(m: ShaderModule, u: Used, target: ShaderTarget): BindingSlot {
 	const r = m.resources[u.resource];
 	const native = target == ShaderTarget.Hlsl5 || target == ShaderTarget.Msl;
@@ -95,7 +100,7 @@ function slotOf(m: ShaderModule, u: Used, target: ShaderTarget): BindingSlot {
 		texture: -1,
 		stage: u.stage,
 		group: uniform ? 0 : 1,
-		binding: r.kind == ResourceKind.Sampler ? SAMPLER_BINDING_BASE + r.binding : r.binding,
+		binding: deviceBinding(r),
 		nativeSlot: native && (uniform || r.kind == ResourceKind.Sampler) ? r.binding : -1,
 		nativeName: uniform && isGl(target) ? r.name : "",
 		textureBinding: -1,

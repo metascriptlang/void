@@ -163,7 +163,7 @@ export macro shaderBuild(
 			bytecode.vertex = bytecodeOf("vertex", s.vertexCode, s.vertexWords);
 			bytecode.fragment = bytecodeOf("fragment", s.fragmentCode, s.fragmentWords);
 		}
-		return descriptorNode(base, s, bytecode, arm.language == "metal_ios", name);
+		return descriptorNode(base, s, bytecode, arm.language == "metal_ios", null, name);
 	}
 	const printed: Node[] = twoBackends ?
 		[descriptorOf(armIndex), descriptorOf(armOfLanguage("glsl300es"))] :

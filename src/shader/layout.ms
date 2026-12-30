@@ -15,5 +15,6 @@ export {
 	MAX_UNIFORM_SLOTS,
 	MAX_VIEW_SLOTS,
 	bindingSlots,
+	deviceBinding,
 	slotLimit,
 } from "./layout/bindingSlots";

@@ -51,6 +51,7 @@ export function descriptorNode(
 	s: ProgramSource,
 	bytecode: StageBytecode,
 	keepText: boolean,
+	cpu: Node | null,
 	at: Node,
 ): Node {
 	const compute = isComputeSource(s);
@@ -76,6 +77,7 @@ export function descriptorNode(
 	}
 	bytecodeField(fields, "vertex", bytecode.vertex);
 	bytecodeField(fields, "fragment", bytecode.fragment);
+	if (cpu != null) { addField(fields, "cpu", cpu); }
 	if (s.reflection.readsVertexIndex) { addField(fields, "readsVertexIndex", trueNode(at)); }
 	if (s.reflection.readsInstanceIndex) { addField(fields, "readsInstanceIndex", trueNode(at)); }
 	return objectNode(fields, at);
