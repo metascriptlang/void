@@ -1,16 +1,17 @@
 # Drawing void2d on the CPU
 
-For a device whose SDK declares no Metal (Apple Watch) and for image tests on a machine without a GPU. It draws no shape yet: `-d:voidCpu` gives a device that keeps, clears and copies texels (`src/webgpu/cpu/`) and stops at a draw, and refuses an app shader (`src/void2d/appShader.ms` `shader2d`) and void3d (`src/void3d/refuseCpuBuild.ms`). This file holds what was decided, measured and rejected.
+For a device whose SDK declares no Metal (Apple Watch) and for image tests on a machine without a GPU. `-d:voidCpu` draws every void2d program, a pixel at a time (`src/webgpu/cpu/raster.ms`), and refuses an app shader (`src/void2d/appShader.ms` `shader2d`) and void3d (`src/void3d/refuseCpuBuild.ms`). `sh scripts/golden.sh --backend cpu` judges it. This file holds what was decided, measured and rejected.
 
 ## Where the CPU takes over
 
-At the device's draw call, `src/webgpu/cpu/pass.ms`. The CPU is one more target of the shader build, beside WGSL and MSL: where another target's module holds text, this one holds MetaScript functions a macro makes from the same linked IR. The node tree, display list, batcher, door, clips, targets and validation serve both. The macro is not written yet; what it has to make was written by hand for `ui` and measured (below).
+At the device's draw call, `src/webgpu/cpu/raster.ms` `drawTriangles`. The CPU is one more target of the shader build, beside WGSL and MSL: where another target's module holds text, this one holds MetaScript functions a macro makes from the same linked IR. The node tree, display list, batcher, door, clips, targets and validation serve both. The macro is `cpuShaderModule` (`src/shader/program/cpuModule.ms`), over the printer `src/shader/printCpu.ms`, which writes every vector as its scalars and every helper where it is called. It makes the slow form, one function a vertex and one a pixel; the rows and the axis test below are written by hand and measured, not yet made.
 
 - **Rejected: replaying the display list with loops of its own**, this file's first decision. It was chosen because a shader module carries text and no function, and because a box cannot be told from a glyph at the device. The macro ends the first, and the shader's own `mode` branch answers the second. Its box, glyph and shadow loops each repeat in other words what `uiColor` says, and blur, meshes and app shaders would each need another.
+- **Rejected: a macro statement that declares module functions.** It expands before the stages have types, so it is handed the calls that lower them and not their IR. An expression macro gets the IR, and a function it returns takes its parameter's type from the field it fills.
 - **By hand, once, because no shader states them:** which pixels a quad or triangle covers, blending, texel reads, and the cache of finished cards.
 - **Still refused:** void3d, which needs depth, clipping and perspective.
 
-## What the macro makes
+## What the macro has to make next
 
 For each program: the attributes read from instance bytes, a part evaluated once an instance, a row of pixels, and a test that says which axes the colour depends on over a rectangle. The test is the same IR over intervals. A walk halves the quad until the test answers:
 
@@ -40,6 +41,14 @@ Eight 392x54 cards of radius 16 at 416x496, p50 of 40 frames, `--danger --lto=th
 - The made form is within 1 level of `uiColor`, on at most 46 of 206336 pixels. For the eight boxes it shades 8128 pixels of about 176000 and runs 1208 tests.
 - The loops by hand are within 1 level of the D3D12 goldens on `prim/perCornerRadii` and `text/code13Dpi100`. Text needs `-d:voidShaper`, as the goldens were made: without it `=` sits a pixel lower.
 - **Not measured:** a watch, showing the buffer, scrolling, and the macro's real output, which also carries clips, effects and the other modes.
+
+## What a GPU does that a pixel loop must repeat
+
+Each was found as a wrong golden.
+
+- Corners snap to 1/256 of a pixel and edges are tested in integers. In floats, two triangles of one quad both miss a pixel on their diagonal.
+- A colour is clamped to 0..1 before blending. A hard mask's shader returns 255.
+- A linear filter weighs texels by fractions of 8 bits.
 
 ## Rules for a pixel loop
 
