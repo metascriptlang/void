@@ -80,7 +80,7 @@ class CPlatform extends AppWindowPlatform {
 	droppedPath(index: int32): string { return voidAppPlatformDroppedPath(index) as string; }
 }
 
-when ((android || ios) && !voidDummy && !voidCpu) {
+when ((android || (ios && !voidWatch)) && !voidDummy && !voidCpu) {
 	import { exportCurrentView, exportDpiScale, exportFbHeight, exportFbWidth } from "./viewsExports";
 
 
@@ -296,7 +296,7 @@ export function exportDroppedFileCount(): int32 { return appWindow.droppedFileCo
 @exportName("voidDroppedFilePath")
 export function exportDroppedFilePath(index: int32): string { return appWindow.droppedFilePath(index); }
 
-when ((android || ios) && !voidDummy && !voidCpu) {
+when ((android || (ios && !voidWatch)) && !voidDummy && !voidCpu) {
 	@exportName("voidKeyDown")
 	export function exportKeyDown(keycode: int32): int32 { return appWindow.keysHeld.isDown(keycode) ? 1 : 0; }
 

@@ -18,6 +18,9 @@
 #include "appWindow.h"
 #include "../platform/watchos/watchProducer.h"
 #endif
+#if defined(VOID_WATCH_METAL)
+#include "../platform/watchos/metalScreen.h"
+#endif
 
 VoidWindow voidWindow;
 
@@ -38,8 +41,12 @@ static int frameCount(void) {
 }
 
 void voidWindowDoorSetup(void) {
+#if defined(VOID_WATCH_METAL)
+	voidWatchMetalSetup(s_reqW, s_reqH);
+#else
 	doorSetup(NULL, NULL, DOOR_PIXEL_FORMAT_RGBA8, DOOR_PIXEL_FORMAT_DEPTH, s_sampleCount);
 	if (!doorValid()) voidFail("doorSetup on the dummy backend failed");
+#endif
 }
 
 #if defined(VOID_WATCH)
@@ -106,9 +113,11 @@ int32_t voidSwapchainHeight(void) {
 }
 
 int32_t voidSwapchainSampleCount(void) { return s_sampleCount; }
+#if !defined(VOID_WATCH_METAL)
 void *voidSwapchainRenderView(void) { return NULL; }
 void *voidSwapchainResolveView(void) { return NULL; }
 void *voidSwapchainDepthStencilView(void) { return NULL; }
+#endif
 
 void voidDriverPresent(void) {}
 

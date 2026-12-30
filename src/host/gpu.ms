@@ -71,7 +71,7 @@ when (android && !voidDummy && !voidCpu) {
 	@passL("-llog");
 }
 
-when (ios && !voidDummy && !voidCpu) {
+when (ios && !voidWatch && !voidDummy && !voidCpu) {
 	@compile("./bridgeIos.m");
 	@compile("./metalSurface.m", "-fobjc-arc");
 	@compile("./presentGate.m", "-fobjc-arc");
@@ -105,15 +105,21 @@ when (linux && voidGles3 && !voidDummy && !voidCpu) {
 	@passL("-lGL");
 }
 
-when ((macos || windows || linux || ios || android) && !voidDummy && !voidCpu) {
+when ((macos || windows || linux || (ios && !voidWatch) || android) && !voidDummy && !voidCpu) {
 	@compile("./appWindowPlatform.c");
 	import "./appWindowExports";
 	import "./viewsExports";
 	@compile("./bridge.c");
 }
 
-when (voidDummy || voidCpu) {
-	when (voidWatch) {
+when (voidDummy || voidCpu || voidWatch) {
+	when (voidWatch && !voidDummy && !voidCpu && !voidWatchMetal) {
+		import { refuseWatchBuild } from "./refuseWatchBuild";
+		refuseWatchBuild();
+	} else when (voidWatch && !voidDummy && !voidCpu) {
+		@compile("./bridgeDummy.c", "-DVOID_WATCH -DVOID_WATCH_METAL");
+		@compile("../platform/watchos/metalScreen.m", "-fobjc-arc");
+	} else when (voidWatch) {
 		@compile("./bridgeDummy.c", "-DVOID_WATCH");
 	} else {
 		@compile("./bridgeDummy.c");
@@ -123,7 +129,7 @@ when (voidDummy || voidCpu) {
 	@compile("./bridge.c", "-DVOID_DUMMY");
 }
 
-when ((macos || (windows && !voidGlCore) || linux || ios || android) && !voidDummy && !voidCpu) {
+when ((macos || (windows && !voidGlCore) || linux || (ios && !voidWatch) || android) && !voidDummy && !voidCpu) {
 	import {
 		exportCurrentView,
 		exportDeviceEnsure,
