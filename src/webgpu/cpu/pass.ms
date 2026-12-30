@@ -15,12 +15,7 @@ import {
 } from "../dummy/pass";
 import { stop } from "../dummy/stop";
 import { drawTriangles, openTarget } from "./raster";
-import { isScreen } from "./surface";
-import { clearLayer, texelOffset, texelSlot, textures, touch } from "./texture";
-
-when (voidSceneKit) {
-	import { voidSceneClear } from "../scenekit/scene.h";
-}
+import { clearLayer, texelOffset, texelSlot, textures } from "./texture";
 
 struct Resolve {
 	from: uint32;
@@ -40,13 +35,6 @@ export function beginRenderPass(
 		resolves[i] = { from: attachment.view.id, to: attachment.resolveTarget.id };
 		if (attachment.view.id == 0 || attachment.loadOp != "clear") { continue; }
 		const view = viewRecords.slots[viewRecords.slotIndex(attachment.view.id)];
-		when (voidSceneKit) {
-			if (isScreen(view.texture)) {
-				const c = attachment.clearValue;
-				voidSceneClear(c.r as float32, c.g as float32, c.b as float32, c.a as float32);
-				continue;
-			}
-		}
 		clearLayer(view.texture, view.baseMip, view.baseLayer, attachment.clearValue);
 	}
 	openTarget(descriptor.colorAttachments[0].view.id, encoder.width, encoder.height);
@@ -66,7 +54,6 @@ function copyView(resolve: Resolve): void {
 	const source = texelSlot("a resolve", from.texture);
 	const target = texelSlot("a resolve", to.texture);
 	const texture = textureRecords.slots[source];
-	touch(target);
 	const start = texelOffset(texture, from.baseMip, 0, 0, from.baseLayer);
 	copyBytes(
 		textures[target].levels[to.baseMip],

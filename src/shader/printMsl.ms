@@ -1,8 +1,5 @@
 import {
 	AssignOp,
-	Builtin,
-	IoDirection,
-	ResourceKind,
 	ScalarKind,
 	ShaderCase,
 	ShaderEntry,
@@ -17,7 +14,7 @@ import {
 	structType,
 } from "./ir";
 import { BindingSlot } from "./layout";
-import { functionOrder, hasCallOrEffect, ioLocation, structOrder } from "./irWalk";
+import { functionOrder, hasCallOrEffect, structOrder } from "./irWalk";
 import { splitHelperName, splitStructName } from "./spelling";
 import { Reads, printableEntry } from "./specialize";
 import { GPU_MSL_LENGTHS_SLOT } from "../webgpu/types.ms";
@@ -28,7 +25,7 @@ import { MslPrinter, Threaded, THREADGROUP_BARRIER } from "./printMsl/mslPrinter
 import { hostLayouts } from "./printMsl/hostLayout";
 import { resourceParam, threadedArgs, threadedOf, threadedParams } from "./printMsl/threads";
 import { expressionText, placeText } from "./printMsl/expressions";
-import { StageInterface, bindingAttribute, stageInterface, stageKeyword } from "./printMsl/stageInterface";
+import { bindingAttribute, stageInterface, stageKeyword } from "./printMsl/stageInterface";
 
 class EntryPrinter extends MslPrinter {
 	expr(e: ShaderExpr): string { return this.expressionText(e); }
@@ -159,24 +156,10 @@ function mainText(
 		(writes ? "  main0_out out = {};\n" + call + "  return out;\n" : call) + "}";
 }
 
-class PreparedEntry {
-	printer: EntryPrinter;
-	entry: ShaderEntry;
-	reads: Reads;
-	declarations: string[] = [];
-	stage: StageInterface;
-
-	constructor(printer: EntryPrinter, entry: ShaderEntry, reads: Reads, stage: StageInterface) {
-		this.printer = printer;
-		this.entry = entry;
-		this.reads = reads;
-		this.stage = stage;
-	}
-}
-
-// Everything of an entry's MSL but the entry function itself.
-function preparedEntry(m: ShaderModule, entry: int32, bindings: BindingSlot[]):
-	Result<PreparedEntry, string> {
+// The workgroup size of a compute entry is no MSL attribute: the host passes it to
+// dispatchThreadgroups, from the reflection's workgroupSize.
+export function printMsl(m: ShaderModule, entry: int32, bindings: BindingSlot[]):
+	Result<string, string> {
 	const printable = printableEntry(m, entry);
 	if (!printable.ok) { return Result.err("printMsl: " + printable.error); }
 	const reads = printable.value;
@@ -204,9 +187,14 @@ function preparedEntry(m: ShaderModule, entry: int32, bindings: BindingSlot[]):
 	let order: int32[] = [];
 	functionOrder(m, e.functionIndex, [], order);
 	const functions = order.map((i) => p.functionText(i));
-	const prepared = new PreparedEntry(p, e, reads, p.stageInterface());
-	const stage = prepared.stage;
-	let decls = prepared.declarations;
+	const stage = p.stageInterface();
+	const stageIn: string[] = stage.inputs.length > 0 ? ["main0_in in [[stage_in]]"] : [];
+	const lengths: string[] = p.threaded[e.functionIndex].lengths ?
+		["constant uint* " + p.lengths + " [[buffer(" + String(GPU_MSL_LENGTHS_SLOT) + ")]]"] : [];
+	const params = stageIn.concat(stage.params).concat(p.resourceParams(reads, bindings))
+		.concat(lengths);
+
+	let decls = ["#include <metal_stdlib>\n\nusing namespace metal;"];
 	for (const i of p.structsInOrder(reads)) {
 		decls.push(p.structDeclaration(i, layouts.value.aligns[i]));
 	}
@@ -222,94 +210,7 @@ function preparedEntry(m: ShaderModule, entry: int32, bindings: BindingSlot[]):
 		decls.push(splitText(t, half, other));
 	}
 	for (const text of functions) { decls.push(text); }
-	return Result.ok(prepared);
-}
-
-// The workgroup size of a compute entry is no MSL attribute: the host passes it to
-// dispatchThreadgroups, from the reflection's workgroupSize.
-export function printMsl(m: ShaderModule, entry: int32, bindings: BindingSlot[]):
-	Result<string, string> {
-	const made = preparedEntry(m, entry, bindings);
-	if (!made.ok) { return Result.err(made.error); }
-	const prepared = made.value;
-	const p = prepared.printer;
-	const e = prepared.entry;
-	const stage = prepared.stage;
-	const stageIn: string[] = stage.inputs.length > 0 ? ["main0_in in [[stage_in]]"] : [];
-	const lengths: string[] = p.threaded[e.functionIndex].lengths ?
-		["constant uint* " + p.lengths + " [[buffer(" + String(GPU_MSL_LENGTHS_SLOT) + ")]]"] : [];
-	const params = stageIn.concat(stage.params).concat(p.resourceParams(prepared.reads, bindings))
-		.concat(lengths);
-	const decls = ["#include <metal_stdlib>\n\nusing namespace metal;"]
-		.concat(prepared.declarations)
-		.concat([p.mainText(e, params, stage.outputs.length > 0, prepared.reads)]);
+	decls.push(p.mainText(e, params, stage.outputs.length > 0, reads));
 	if (p.error != "") { return Result.err(p.error); }
 	return Result.ok(decls.join("\n\n") + "\n");
-}
-
-export struct MslValue {
-	name: string;
-	type: string;
-	// The first of its shader's locations it fills, or -1 for a builtin.
-	location: int32;
-	builtin: Builtin;
-	rows: int32;
-}
-
-export struct MslResource {
-	name: string;
-	type: string;
-	kind: ResourceKind;
-	binding: int32;
-}
-
-// An entry for a host that owns the stage function and calls into it: `call` runs the entry over a
-// `main0_in in`, a `main0_out out` and its resources under their own names.
-export struct MslBody {
-	declarations: string;
-	call: string;
-	inputs: MslValue[];
-	outputs: MslValue[];
-	resources: MslResource[];
-}
-
-export function printMslBody(m: ShaderModule, entry: int32, bindings: BindingSlot[]):
-	Result<MslBody, string> {
-	const made = preparedEntry(m, entry, bindings);
-	if (!made.ok) { return Result.err(made.error); }
-	const prepared = made.value;
-	const p = prepared.printer;
-	const e = prepared.entry;
-	let body: MslBody = {
-		declarations: prepared.declarations.join("\n\n"),
-		call: p.functionNames[e.functionIndex] + "(" +
-			p.threadedArgs(e.functionIndex).join(", ") + ");",
-		inputs: [],
-		outputs: [],
-		resources: [],
-	};
-	let ordinals = [0, 0];
-	for (let i = 0; i < m.ios.length; i++) {
-		const io = m.ios[i];
-		if (io.stage != p.stage) { continue; }
-		const side = io.direction == IoDirection.In ? 0 : 1;
-		const value: MslValue = {
-			name: p.ioNames[i],
-			type: p.typeName(io.type),
-			location: io.builtin == Builtin.None ? ioLocation(io, ordinals[side]) : -1,
-			builtin: io.builtin,
-			rows: io.type.kind == ShaderTypeKind.Vector ? io.type.rows : 1,
-		};
-		if (io.builtin == Builtin.None) { ordinals[side] += 1; }
-		if (side == 0) { body.inputs.push(value); } else { body.outputs.push(value); }
-	}
-	for (const index of prepared.reads.resources) {
-		const r = m.resources[index];
-		body.resources.push({
-			name: p.resourceNames[index], type: p.typeName(r.type), kind: r.kind, binding: r.binding,
-		});
-	}
-	body.resources.sort((a, b) => a.binding - b.binding);
-	if (p.error != "") { return Result.err(p.error); }
-	return Result.ok(body);
 }

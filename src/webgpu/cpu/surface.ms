@@ -17,8 +17,6 @@ export function adoptSwapchain(colorTexture: uint32, depthTexture: uint32): void
 	height = 0;
 }
 
-export function isScreen(texture: uint32): boolean { return texture == color; }
-
 // The screen keeps its texels from frame to frame while its size stands.
 export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	checkSwapchain(swapchain);

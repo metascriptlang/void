@@ -619,17 +619,10 @@ export const HARNESS_RECT_H: int32 = 24;
 // Why a row cannot be captured on a backend, or "" when it can. The runner prints it and the
 // comparator leaves the row out of the pass rate, so an excluded row is named and never missing.
 export function sceneExclusion(directory: string, name: string): string {
-	if (directory != "cpu" && directory != "scenekit") { return ""; }
+	if (directory != "cpu") { return ""; }
 	if (name.startsWith("shader/")) { return "a CPU build runs no app shader"; }
 	if (name.startsWith("mixed/")) { return "a CPU build has no void3d"; }
 	return "";
-}
-
-// SceneKit draws each run of a joined sprite batch by itself.
-export function drawsOn(directory: string, name: string, joined: int32): int32 {
-	if (directory != "scenekit") { return joined; }
-	if (name == "image/tileGroup") { return 5; }
-	return name.startsWith("demo/") ? joined + 1 : joined;
 }
 
 export function backendDirectory(backend: int32): string {
@@ -641,6 +634,5 @@ export function backendDirectory(backend: int32): string {
 	if (backend == 7) { return "d3d12"; }
 	if (backend == 8) { return "webgpu"; }
 	if (backend == 9) { return "cpu"; }
-	if (backend == 10) { return "scenekit"; }
 	return "none";
 }

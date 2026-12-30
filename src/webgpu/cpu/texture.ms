@@ -23,14 +23,6 @@ struct TextureSlot {
 }
 
 export let textures: Vec<TextureSlot> = [{}];
-// A number that differs whenever a texture's texels do.
-export let changes: Vec<uint32> = [0];
-let lastChange: uint32 = 0;
-
-export function touch(slot: int32): void {
-	lastChange += 1;
-	changes[slot] = lastChange;
-}
 
 export function isClearable(format: GPUTextureFormat): boolean {
 	return format == "rgba8unorm" || format == "bgra8unorm";
@@ -55,14 +47,9 @@ export function allocateTexels(texture: TextureRecord): void {
 		}
 	}
 	put(textures, texture.id, slot);
-	put(changes, texture.id, 0);
-	touch(textureRecords.slotIndex(texture.id));
 }
 
-export function destroyTexture(texture: GPUTexture): void {
-	vacate(textures, texture.id);
-	vacate(changes, texture.id);
-}
+export function destroyTexture(texture: GPUTexture): void { vacate(textures, texture.id); }
 
 // The slot whose texels a copy or a clear reaches.
 export function texelSlot(call: string, id: uint32): int32 {
@@ -102,7 +89,6 @@ export function writeTexture<T>(
 	const rowBytes = (size.width as int64) * (texel as int64);
 	const level = destination.mipLevel;
 	const origin = destination.origin;
-	touch(index);
 	for (let image = 0; image < size.depthOrArrayLayers; image++) {
 		for (let y = 0; y < size.height; y++) {
 			const row = (image as int64) * (layout.rowsPerImage as int64) + (y as int64);
@@ -128,7 +114,6 @@ export function clearLayer(id: uint32, level: int32, layer: int32, color: GPUCol
 		stop(`a clear of GPUTexture ${id}, which is ${texture.format}: the CPU device clears ` +
 			"rgba8unorm and bgra8unorm");
 	}
-	touch(index);
 	const red = unorm(color.r);
 	const blue = unorm(color.b);
 	const blueFirst = texture.format == "bgra8unorm";

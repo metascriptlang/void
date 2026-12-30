@@ -119,8 +119,6 @@ when (voidDummy || voidCpu || voidWatch) {
 	} else when (voidWatch && !voidDummy && !voidCpu) {
 		@compile("./bridgeDummy.c", "-DVOID_WATCH -DVOID_WATCH_METAL");
 		@compile("../platform/watchos/metalScreen.m", "-fobjc-arc");
-	} else when (voidWatch && voidSceneKit) {
-		@compile("./bridgeDummy.c", "-DVOID_WATCH -DVOID_SCENEKIT");
 	} else when (voidWatch) {
 		@compile("./bridgeDummy.c", "-DVOID_WATCH");
 	} else {

@@ -11,7 +11,6 @@
 #   sh scripts/golden.sh --backend metal the macOS Metal window, judged the same way
 #   sh scripts/golden.sh --backend vulkan the Windows Vulkan window, judged the same way
 #   sh scripts/golden.sh --backend cpu   the CPU build, no window and no GPU, judged the same way
-#   sh scripts/golden.sh --backend scenekit  the draws an Apple Watch build makes, on a Mac
 #   sh scripts/golden.sh prim/ snap/x    only the rows whose name starts with one of these
 #
 # --update is never automatic. A golden changes only inside a commit that says why, and the
@@ -71,14 +70,7 @@ case "$backend" in
 		BACKEND_FLAGS="-d:voidCpu --passC=-DVOID_CPU"
 		export VOID_DUMMY_FRAMES=3
 		;;
-	scenekit)
-		BACKEND_DIR=scenekit
-		RUNNER=out/goldenRunnerSceneKit.exe
-		# SceneKit reads this key once, from the program's own Info.plist.
-		BACKEND_FLAGS="-d:voidCpu -d:voidSceneKit --passC=-DVOID_CPU --passC=-DVOID_SCENEKIT --passL=-Wl,-sectcreate,__TEXT,__info_plist,$PWD/src/webgpu/scenekit/Info.plist"
-		export VOID_DUMMY_FRAMES=3
-		;;
-	*) echo "golden.sh: --backend is d3d12, gl, metal, vulkan, cpu or scenekit, not '$backend'" >&2; exit 2 ;;
+	*) echo "golden.sh: --backend is d3d12, gl, metal, vulkan or cpu, not '$backend'" >&2; exit 2 ;;
 esac
 # The D3D12 set is the one authored golden set; another backend is only judged against it.
 if [ "$mode" = update ] && [ "$backend" != d3d12 ]; then

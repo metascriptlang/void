@@ -8,13 +8,7 @@ import {
 import { bufferRecords, slotIndex, textureRecords } from "../pool.ms";
 import { buffers } from "../dummy/buffer";
 import { copyBytes } from "../dummy/bytes.ms";
-import { stop } from "../dummy/stop";
-import { isScreen } from "./surface";
-import { texelOffset, texelSlot, textures, touch } from "./texture";
-
-when (voidSceneKit && !voidWatch) {
-	import { voidSceneRead } from "../scenekit/scene.h";
-}
+import { texelOffset, texelSlot, textures } from "./texture";
 
 export { copyBufferToBuffer } from "../dummy/copy";
 
@@ -46,27 +40,12 @@ function rowOf(slot: int32, copy: GPUTexelCopyTextureInfo, image: int32, y: int3
 	);
 }
 
-// A SceneKit build's screen has no texels until something reads it.
-function readScene(texture: uint32, slot: int32): void {
-	when (voidSceneKit) {
-		if (!isScreen(texture)) { return; }
-		when (voidWatch) {
-			stop("a read of the screen, which SceneKit does not give back on a watch");
-		} else {
-			const record = textureRecords.slots[slot];
-			if (record.format != "rgba8unorm") { stop(`a read of a screen that is ${record.format}`); }
-			voidSceneRead(textures[slot].levels[0][0], record.width, record.height);
-		}
-	}
-}
-
 export function copyTextureToBuffer(
 	source: GPUTexelCopyTextureInfo,
 	destination: GPUTexelCopyBufferInfo,
 	size: GPUExtent3D,
 ): void {
 	const from = texelSlot("copyTextureToBuffer", source.texture.id);
-	readScene(source.texture.id, from);
 	const texel = textureFormatFacts(textureRecords.slots[from].format).blockBytes;
 	const rows = bufferRows("copyTextureToBuffer destination", destination, texel, size);
 	const rowBytes = (size.width as int64) * (texel as int64);
@@ -91,7 +70,6 @@ export function copyBufferToTexture(
 	const rowBytes = (size.width as int64) * (texel as int64);
 	for (let image = 0; image < size.depthOrArrayLayers; image++) {
 		for (let y = 0; y < size.height; y++) {
-			touch(to);
 			copyBytes(
 				textures[to].levels[destination.mipLevel], rowOf(to, destination, image, y),
 				buffers[rows.slot].bytes, at(rows, image, y), rowBytes,
@@ -106,13 +84,11 @@ export function copyTextureToTexture(
 	size: GPUExtent3D,
 ): void {
 	const from = texelSlot("copyTextureToTexture source", source.texture.id);
-	readScene(source.texture.id, from);
 	const to = texelSlot("copyTextureToTexture destination", destination.texture.id);
 	const rowBytes = (size.width as int64) *
 		(textureFormatFacts(textureRecords.slots[from].format).blockBytes as int64);
 	for (let image = 0; image < size.depthOrArrayLayers; image++) {
 		for (let y = 0; y < size.height; y++) {
-			touch(to);
 			copyBytes(
 				textures[to].levels[destination.mipLevel], rowOf(to, destination, image, y),
 				textures[from].levels[source.mipLevel], rowOf(from, source, image, y), rowBytes,

@@ -79,9 +79,7 @@ static uint8_t *slotResize(int slot, int width, int height) {
 }
 
 int voidCaptureBackend(void) {
-#if defined(VOID_CAPTURE_CPU) && defined(VOID_SCENEKIT)
-	return 10;
-#elif defined(VOID_CAPTURE_CPU)
+#if defined(VOID_CAPTURE_CPU)
 	return 9;
 #elif defined(VOID_CAPTURE_CANVAS)
 	return 8;

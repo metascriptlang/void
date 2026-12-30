@@ -16,15 +16,8 @@ function slotIn(views: Readonly<Span<ImageViewId>>, from: int32, view: ImageView
 	return -1;
 }
 
-// A SceneKit material has no slots for the textures of a joined run.
-when (voidSceneKit) {
-	const JOINS = false;
-} else {
-	const JOINS = true;
-}
-
 function isSpriteDraw(cmd: DrawCommand): boolean {
-	return JOINS && cmd.kind == CommandKind.Draw && cmd.pipeline == Pipeline.Sprite;
+	return cmd.kind == CommandKind.Draw && cmd.pipeline == Pipeline.Sprite;
 }
 
 // Fills `plan` for `count` commands and writes each joined instance's slot into replay.slots,

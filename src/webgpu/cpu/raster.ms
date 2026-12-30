@@ -12,14 +12,8 @@ import { blendTexel } from "./blend";
 import { descriptors } from "./pipeline";
 import { bindImages, heightOf, sample, widthOf } from "./sample";
 import { programs } from "./shader";
-import { isScreen } from "./surface";
-import { levelSide, texelOffset, texelSlot, textures, touch } from "./texture";
+import { levelSide, texelOffset, texelSlot, textures } from "./texture";
 import { readAttributes, readUniforms, vertexAt } from "./vertices";
-
-when (voidSceneKit) {
-	import { drawToScene } from "../scenekit/draw";
-	import { voidSceneClip } from "../scenekit/scene.h";
-}
 
 struct Area {
 	left: float32;
@@ -121,19 +115,6 @@ export function drawTriangles(
 	baseVertex: int32,
 	firstInstance: int32,
 ): void {
-	when (voidSceneKit) {
-		if (isScreen(viewRecords.slots[viewRecords.slotIndex(view)].texture)) {
-			if (bounds.x1 <= bounds.x0 || bounds.y1 <= bounds.y0) { return; }
-			voidSceneClip(
-				(bounds.x0 as float32) / area.width * 2.0 - 1.0,
-				1.0 - (bounds.y1 as float32) / area.height * 2.0,
-				(bounds.x1 as float32) / area.width * 2.0 - 1.0,
-				1.0 - (bounds.y0 as float32) / area.height * 2.0,
-			);
-			drawToScene(indexed, count, instanceCount, first, baseVertex, firstInstance);
-			return;
-		}
-	}
 	const p = pipelineRecords.slotIndex(boundFacts.pipeline);
 	const s = shaderRecords.slotIndex(pipelineRecords.slots[p].shader);
 	const program = programs[s];
@@ -144,7 +125,6 @@ export function drawTriangles(
 	}
 	refuseUnported(descriptors[p]);
 	const target = targetOf();
-	touch(target.slot);
 	readUniforms(stage, program);
 	bindImages(shaders[s]);
 	while (values.length < program.varyings * 3) {
