@@ -12,8 +12,13 @@ import { blendTexel } from "./blend";
 import { descriptors } from "./pipeline";
 import { bindImages, heightOf, sample, widthOf } from "./sample";
 import { programs } from "./shader";
-import { levelSide, texelOffset, texelSlot, textures } from "./texture";
+import { isScreen } from "./surface";
+import { levelSide, texelOffset, texelSlot, textures, touch } from "./texture";
 import { readAttributes, readUniforms, vertexAt } from "./vertices";
+
+when (voidSceneKit) {
+	import { drawToScene } from "../scenekit/draw";
+}
 
 struct Area {
 	left: float32;
@@ -115,6 +120,12 @@ export function drawTriangles(
 	baseVertex: int32,
 	firstInstance: int32,
 ): void {
+	when (voidSceneKit) {
+		if (isScreen(viewRecords.slots[viewRecords.slotIndex(view)].texture)) {
+			drawToScene(indexed, count, instanceCount, first, baseVertex, firstInstance);
+			return;
+		}
+	}
 	const p = pipelineRecords.slotIndex(boundFacts.pipeline);
 	const s = shaderRecords.slotIndex(pipelineRecords.slots[p].shader);
 	const program = programs[s];
@@ -125,6 +136,7 @@ export function drawTriangles(
 	}
 	refuseUnported(descriptors[p]);
 	const target = targetOf();
+	touch(target.slot);
 	readUniforms(stage, program);
 	bindImages(shaders[s]);
 	while (values.length < program.varyings * 3) {

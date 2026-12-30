@@ -8,7 +8,7 @@ import {
 import { bufferRecords, slotIndex, textureRecords } from "../pool.ms";
 import { buffers } from "../dummy/buffer";
 import { copyBytes } from "../dummy/bytes.ms";
-import { texelOffset, texelSlot, textures } from "./texture";
+import { texelOffset, texelSlot, textures, touch } from "./texture";
 
 export { copyBufferToBuffer } from "../dummy/copy";
 
@@ -70,6 +70,7 @@ export function copyBufferToTexture(
 	const rowBytes = (size.width as int64) * (texel as int64);
 	for (let image = 0; image < size.depthOrArrayLayers; image++) {
 		for (let y = 0; y < size.height; y++) {
+			touch(to);
 			copyBytes(
 				textures[to].levels[destination.mipLevel], rowOf(to, destination, image, y),
 				buffers[rows.slot].bytes, at(rows, image, y), rowBytes,
@@ -89,6 +90,7 @@ export function copyTextureToTexture(
 		(textureFormatFacts(textureRecords.slots[from].format).blockBytes as int64);
 	for (let image = 0; image < size.depthOrArrayLayers; image++) {
 		for (let y = 0; y < size.height; y++) {
+			touch(to);
 			copyBytes(
 				textures[to].levels[destination.mipLevel], rowOf(to, destination, image, y),
 				textures[from].levels[source.mipLevel], rowOf(from, source, image, y), rowBytes,
