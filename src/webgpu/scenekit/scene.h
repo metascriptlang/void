@@ -2,10 +2,10 @@
 #include <stdint.h>
 
 // One SceneKit scene that shows a frame's draws in order, a node each. Only calls the watchOS SDK
-// declares. A frame is voidSceneOpen, then for each draw voidSceneDraw and what it reads, then
+// declares. A frame is voidSceneClear, then for each draw voidSceneDraw and what it reads, then
 // voidSceneClose. Every call comes on the main thread.
 
-void voidSceneOpen(void);
+// Drops every draw before it.
 void voidSceneClear(float r, float g, float b, float a);
 void voidSceneProgram(uint32_t pipeline, const char *vertex, const char *fragment);
 
@@ -21,6 +21,10 @@ void voidSceneImage(
 	int32_t slot, uint32_t texture, uint32_t change, const uint8_t *texels, int32_t width, int32_t height,
 	int32_t channels, int32_t nearest, int32_t repeatU, int32_t repeatV);
 void voidSceneClose(void);
+
+// Not on a watch: draws the scene with SCNRenderer and leaves its pixels in `out`, R G B A, top row
+// first.
+void voidSceneRead(uint8_t *out, int32_t width, int32_t height);
 
 // The SCNScene and the SCNNode of its camera, for the shell.
 void *voidSceneObject(void);

@@ -1,5 +1,9 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <SceneKit/SceneKit.h>
+#import <TargetConditionals.h>
+#if !TARGET_OS_WATCH
+#import <Metal/Metal.h>
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,13 +57,9 @@ static void make(void) {
 void *voidSceneObject(void) { make(); return (__bridge void *)s_scene; }
 void *voidSceneEye(void) { make(); return (__bridge void *)s_eye; }
 
-void voidSceneOpen(void) {
+void voidSceneClear(float r, float g, float b, float a) {
 	make();
 	s_used = 0;
-	s_draw = nil;
-}
-
-void voidSceneClear(float r, float g, float b, float a) {
 	CGFloat lanes[4] = { r, g, b, a };
 	CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
 	CGColorRef color = CGColorCreate(space, lanes);
@@ -219,3 +219,38 @@ void voidSceneClose(void) {
 	}
 	s_draw = nil;
 }
+
+#if !TARGET_OS_WATCH
+void voidSceneRead(uint8_t *out, int32_t width, int32_t height) {
+	static id<MTLDevice> device;
+	static id<MTLCommandQueue> queue;
+	static SCNRenderer *renderer;
+	if (!renderer) {
+		device = MTLCreateSystemDefaultDevice();
+		queue = [device newCommandQueue];
+		renderer = [SCNRenderer rendererWithDevice:device options:nil];
+		renderer.scene = s_scene;
+		renderer.pointOfView = s_eye;
+	}
+	voidSceneClose();
+	[SCNTransaction flush];
+	MTLTextureDescriptor *shape = [MTLTextureDescriptor
+		texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:(NSUInteger)width
+		height:(NSUInteger)height mipmapped:NO];
+	shape.usage = MTLTextureUsageRenderTarget;
+	id<MTLTexture> target = [device newTextureWithDescriptor:shape];
+	MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor new];
+	const CGFloat *clear = CGColorGetComponents(s_clear);
+	pass.colorAttachments[0].texture = target;
+	pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+	pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+	pass.colorAttachments[0].clearColor = MTLClearColorMake(clear[0], clear[1], clear[2], clear[3]);
+	id<MTLCommandBuffer> commands = [queue commandBuffer];
+	[renderer renderAtTime:0 viewport:CGRectMake(0, 0, width, height) commandBuffer:commands
+		passDescriptor:pass];
+	[commands commit];
+	[commands waitUntilCompleted];
+	[target getBytes:out bytesPerRow:(NSUInteger)width * 4
+		fromRegion:MTLRegionMake2D(0, 0, (NSUInteger)width, (NSUInteger)height) mipmapLevel:0];
+}
+#endif

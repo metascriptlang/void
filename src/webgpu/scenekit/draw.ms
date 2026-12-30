@@ -24,6 +24,9 @@ import {
 
 @compile("./scene.m", "-fobjc-arc");
 @passL("-framework SceneKit");
+when (macos) {
+	@passL("-framework Foundation -framework Metal -framework CoreGraphics");
+}
 
 let made: uint32[] = [];
 let ids: int32[] = [];
