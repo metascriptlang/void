@@ -139,6 +139,7 @@ static NSInteger offsetOf(UITextPosition *p) { return ((VoidTextPosition *)p).of
 @property(nonatomic, strong) CADisplayLink *link;
 @property(nonatomic) VoidViewId viewId;
 @property(nonatomic) UIEdgeInsets insets;
+@property(nonatomic, strong) UIView *launchView;
 @property(nonatomic, strong) NSString *marked;
 @property(nonatomic) NSRange markedSelection;
 @property(nonatomic, strong) UIView *noKeyboard;
@@ -154,6 +155,21 @@ static NSInteger offsetOf(UITextPosition *p) { return ((VoidTextPosition *)p).of
 @end
 
 static VoidAppView *s_view;
+
+// The app's launch screen again, for UIKit takes its own away once the app is launched, before it drew
+// anything; as Flutter's SplashScreenManager.swift:57-122 @f1019913. UILaunchScreen hands out no view, so
+// without a storyboard this is its colour alone.
+static UIView *launchScreenView(void) {
+	NSBundle *bundle = [NSBundle mainBundle];
+	NSString *storyboard = [bundle objectForInfoDictionaryKey:@"UILaunchStoryboardName"];
+	if (storyboard && [bundle pathForResource:storyboard ofType:@"storyboardc"]) {
+		return [[UIStoryboard storyboardWithName:storyboard bundle:bundle] instantiateInitialViewController].view;
+	}
+	UIView *plain = [UIView new];
+	NSString *color = [[bundle objectForInfoDictionaryKey:@"UILaunchScreen"] objectForKey:@"UIColorName"];
+	plain.backgroundColor = (color ? [UIColor colorNamed:color] : nil) ?: [UIColor systemBackgroundColor];
+	return plain;
+}
 
 @implementation VoidAppView
 
@@ -266,6 +282,21 @@ static VoidAppView *s_view;
 	s_frameCount++;
 	voidTurnLoop();
 	voidViewFrame(self.viewId);
+	if (self.launchView && voidViewShows(self.viewId)) [self fadeLaunchView];
+}
+
+- (void)coverWith:(UIView *)launchView {
+	self.launchView = launchView;
+	launchView.frame = self.bounds;
+	launchView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+	[self addSubview:launchView];
+}
+
+- (void)fadeLaunchView {
+	UIView *leaving = self.launchView;
+	self.launchView = nil;
+	[UIView animateWithDuration:0.2 animations:^{ leaving.alpha = 0.0; }
+		completion:^(BOOL finished) { (void)finished; [leaving removeFromSuperview]; }];
 }
 
 - (void)sendTouches:(NSSet<UITouch *> *)changed event:(UIEvent *)event type:(VoidAppEventType)type {
@@ -515,6 +546,7 @@ static UIRectEdge voidDeferredEdges(void) {
 @implementation VoidAppController
 - (void)loadView {
 	s_view = [[VoidAppView alloc] initWithFrame:[UIScreen mainScreen].bounds];
+	[s_view coverWith:launchScreenView()];
 	self.view = s_view;
 }
 - (BOOL)prefersStatusBarHidden { return s_statusBarSet ? s_statusBarHidden : [super prefersStatusBarHidden]; }
