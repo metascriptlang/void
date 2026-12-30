@@ -326,7 +326,7 @@ another system compiles.
 | step | what it holds | where it runs |
 |---|---|---|
 | `gate` | what every land runs: the compiler names its commit, the test index with every module off and on (T0 and T1), the dummy device, the generated shaders are fresh, every backend type-checks, the JavaScript target, the Raiser guest, the tests that need a process of their own, the file loader against a local server and the script contracts | every host |
-| `gate2d` | void2d, the door, a backend or the host: `integration`, `demo`, `devices`, `stops2d`, `refusals`, `pictures`, `validators`, `records`, `budgets`, `goldens` | each part where its row below says |
+| `gate2d` | void2d, the door, a backend or the host: `integration`, `demo`, `devices`, `stops2d`, `refusals`, `pictures`, `validators`, `records`, `budgets`, `jsSizes`, `goldens` | each part where its row below says |
 | `gate3d` | void3d: `readback`, `captures3d`, `rules3d`, `columns3d`, `entries`, `layers`, `stops3d`, `oracles3d`, `allocation3d` | each part where its row below says |
 | `web` | both web backends built, then the goldens and the readback checks on both, liveness, host views and the kept files in headless Chrome, and the files `asset()` ships | a Mac with emsdk and Chrome: the budgets are the Apple GPU's |
 | `ios` | the golden scenes, and a host view at 1, 2, 4 and 8 samples, on the attached device | a Mac with a paired, unlocked iPhone or iPad |
@@ -400,8 +400,10 @@ What the parts of `gate2d` hold:
   system, so a shader change runs the step on all three.
 - `records`: `tests/record/check.ms` ("The record checks itself") and two style rules of the sources.
 - `budgets`: the bench counters against `tests/bench/baseline.json`, the functions a frame runs copy no
-  array and build none (`scripts/allocation.awk`), a module left out leaves no symbol, and the wasm and
-  JavaScript sizes. Milliseconds are printed and never judged.
+  array and build none (`scripts/allocation.awk`), a module left out leaves no symbol, and the wasm
+  record is well formed. Milliseconds are printed and never judged.
+- `jsSizes`: the JavaScript bundles against `tests/bench/jsBudget.txt`; a change under `src/host`, `src/gpu` or
+  `src/platform/web`, or a new `msc`, may move them.
 - `goldens`: `scripts/golden.sh` renders every scene twice, `GOLDEN_JOBS` of them at once (4), then
   `scripts/goldenJudge.sh` holds the verdict to the lists the repository keeps: byte-identical on D3D12,
   where the row of "Guardrail 9" must also say so, and within the cross-backend bound elsewhere, where a
