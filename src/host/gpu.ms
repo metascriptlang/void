@@ -113,7 +113,11 @@ when ((macos || windows || linux || ios || android) && !voidDummy && !voidCpu) {
 }
 
 when (voidDummy || voidCpu) {
-	@compile("./bridgeDummy.c");
+	when (voidWatch) {
+		@compile("./bridgeDummy.c", "-DVOID_WATCH");
+	} else {
+		@compile("./bridgeDummy.c");
+	}
 	@compile("./appWindowPlatform.c", "-DVOID_DUMMY");
 	import "./appWindowExports";
 	@compile("./bridge.c", "-DVOID_DUMMY");

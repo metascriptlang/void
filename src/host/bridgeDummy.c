@@ -14,6 +14,10 @@
 #include "../gpu/door.h"
 #include "../platform/swapchain.h"
 #include "../platform/windowCore.h"
+#if defined(VOID_WATCH)
+#include "appWindow.h"
+#include "../platform/watchos/watchProducer.h"
+#endif
 
 VoidWindow voidWindow;
 
@@ -38,6 +42,24 @@ void voidWindowDoorSetup(void) {
 	if (!doorValid()) voidFail("doorSetup on the dummy backend failed");
 }
 
+#if defined(VOID_WATCH)
+static msClosure s_init;
+static msClosure s_frame;
+static bool s_given = false;
+
+// The SwiftUI shell owns the process and the frame clock, so the program only leaves its closures:
+// voidWatchInit and voidWatchFrame call them.
+void voidRunConfigured(int w, int h, int sampleCount, int highDpi, msClosure init, msClosure frame) {
+	(void)w;
+	(void)h;
+	(void)sampleCount;
+	(void)highDpi;
+	if (s_given) voidFail("voidRun: this process already runs a Void window");
+	s_given = true;
+	s_init = init;
+	s_frame = frame;
+}
+#else
 void voidRunConfigured(int w, int h, int sampleCount, int highDpi, msClosure init, msClosure frame) {
 	(void)highDpi;
 	if (voidWindow.valid) voidFail("voidRun: this process already runs a Void window");
@@ -59,6 +81,7 @@ void voidRunConfigured(int w, int h, int sampleCount, int highDpi, msClosure ini
 	if (doorValid()) doorShutdown();
 	voidWindowEnd();
 }
+#endif
 
 void voidRequestedSize(int *w, int *h) {
 	*w = s_reqW;
@@ -114,3 +137,68 @@ void voidSetImeRect(int x, int y, int w, int h) {
 }
 
 void voidEmbedSetMessagePump(msClosure pump) { s_pump = pump; }
+
+#if defined(VOID_WATCH)
+// A scroll event counts wheel notches, and Neon scrolls 120 points for one
+// (src/platform/void/host.ms WHEEL_NOTCH_POINTS), so a crown moves a list by the points it reports.
+#define WHEEL_NOTCH_POINTS 120.0f
+
+static uint8_t *s_shown = NULL;
+static uint8_t *s_drawn = NULL;
+
+static size_t screenBytes(void) { return (size_t)s_reqW * (size_t)s_reqH * 4; }
+
+void voidWatchInit(int32_t widthPx, int32_t heightPx, float scale) {
+	if (!s_given) voidFail("voidWatchInit before the program called voidRun");
+	if (widthPx <= 0 || heightPx <= 0) voidFail("voidWatchInit: a screen of %dx%d", widthPx, heightPx);
+	s_reqW = widthPx;
+	s_reqH = heightPx;
+	voidWindowStart(NULL, NULL, voidAppWindowEvent, NULL, widthPx, heightPx);
+	voidWindow.dpiScale = scale;
+	// The crown points at nothing, so its scroll lands in the middle of the screen.
+	voidWindow.mouse.x = (float)widthPx * 0.5f;
+	voidWindow.mouse.y = (float)heightPx * 0.5f;
+	voidWindow.valid = true;
+	voidDriver = VOID_DRIVER_WINDOW;
+	s_shown = calloc(1, screenBytes());
+	s_drawn = calloc(1, screenBytes());
+	if (s_shown == NULL || s_drawn == NULL) voidFail("calloc for a screen of %dx%d", widthPx, heightPx);
+	voidCallClosure(s_init);
+	voidWindow.initCalled = true;
+}
+
+bool voidWatchFrame(double timeSeconds) {
+	(void)timeSeconds;
+	voidTurnLoop();
+	voidCallClosure(s_frame);
+	voidWindow.frameCount++;
+	if (doorReadScreen(s_drawn, (int64_t)screenBytes()) == 0) voidFail("voidWatchFrame: the screen cannot be read");
+	if (memcmp(s_drawn, s_shown, screenBytes()) == 0) return false;
+	uint8_t *last = s_shown;
+	s_shown = s_drawn;
+	s_drawn = last;
+	return true;
+}
+
+const uint8_t *voidWatchPixels(void) { return s_shown; }
+int32_t voidWatchStrideBytes(void) { return s_reqW * 4; }
+
+void voidWatchPointer(VoidWatchPointerPhase phase, float xPx, float yPx) {
+	if (!voidWindowEventsEnabled()) return;
+	voidWindowInitEvent(phase == VOID_WATCH_POINTER_DOWN ? VOID_EVENT_TOUCHES_BEGAN :
+		phase == VOID_WATCH_POINTER_MOVE ? VOID_EVENT_TOUCHES_MOVED :
+		phase == VOID_WATCH_POINTER_UP ? VOID_EVENT_TOUCHES_ENDED : VOID_EVENT_TOUCHES_CANCELLED);
+	voidWindow.event.touchCount = 1;
+	voidWindow.event.touches[0].x = xPx;
+	voidWindow.event.touches[0].y = yPx;
+	voidWindow.event.touches[0].changed = true;
+	voidWindowCallEvent();
+}
+
+void voidWatchCrown(float delta) {
+	if (!voidWindowEventsEnabled()) return;
+	voidWindowInitEvent(VOID_EVENT_MOUSE_SCROLL);
+	voidWindow.event.scrollY = delta / WHEEL_NOTCH_POINTS;
+	voidWindowCallEvent();
+}
+#endif
