@@ -24,7 +24,7 @@ Text needs one texel read a pixel, then the formula. A 256-entry table for each 
 
 ## Measured
 
-Eight 392x54 cards of radius 16 at 416x496, p50 of 40 frames, `--danger --lto=thin`, msc `3d107e05216`, 2026-12-30, two runs each on rtx (Linux x86_64) and an M1 Pro, both shared with other work. "Made" is the macro's output written by hand, for even borders, a solid fill and glyphs on the pixel grid.
+Eight 392x54 cards of radius 16 at 416x496, p50 of 40 frames, `--danger --lto=thin`, msc `3d107e05216`, 2026-12-30, two runs each on rtx (Linux x86_64) and an M3 Max, both shared with other work. "Made" is the macro's output written by hand, for even borders, a solid fill and glyphs on the pixel grid.
 
 | scene | machine | `uiColor` a pixel | loops by hand | made |
 |---|---|---|---|---|
