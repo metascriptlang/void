@@ -1,11 +1,12 @@
 // The window scripts/webViews.mjs types into: text input is on until T is pressed, Ctrl+C copies inside
-// its key event, the app takes S, and a press of the right button locks the mouse.
+// its key event, the app takes S, a press of the right button locks the mouse, and the first frame is held
+// while the page's window.holds is 1.
 
 import { beginScreenPassWith, commit, endPass } from "../../src/gpu/door";
-import { gfxSetup } from "../../src/host/gpu";
+import { gfxSetup, holdFirstFrame } from "../../src/host/gpu";
 import "../../src/host/gpuWindow";
 import { AppEventType, MouseButton } from "../../src/platform/appEvent";
-// The first frame of the emcc build waits for this file.
+// The init of the emcc build waits for this file.
 import "../../src/void2d/font/defaultFile";
 
 when (js) {
@@ -25,10 +26,14 @@ when (js) {
 	function endTextInput(): void { browserWindow.setTextInput(false); }
 	function take(): void { appWindow.consumeEvent(); }
 	function lock(): void { browserWindow.lockMouse(true); }
+	extern function pageHolds(): int32 from "(window.holds|0)";
 } else {
 	import { AppEvent, consumeEvent, lockMouse, onAppEvent, setClipboard, setTextInput } from "../../src/host/window";
 
 	@include("../../src/host/bridge.h");
+	@include("emscripten.h");
+	extern function emscripten_run_script_int(script: cstring): int32;
+	function pageHolds(): int32 { return emscripten_run_script_int("window.holds|0"); }
 
 	function copy(text: string): void { setClipboard(text); }
 
@@ -87,7 +92,11 @@ function init(): void {
 	console.log("typing: ready");
 }
 
+holdFirstFrame((): boolean => pageHolds() == 0);
+let frames: int32 = 0;
+
 function frame(): void {
+	if (++frames == 3) { console.log("typing: three frames"); }
 	beginScreenPassWith(0.1, 0.4, 0.9, 1.0);
 	endPass();
 	commit();

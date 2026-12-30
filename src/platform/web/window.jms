@@ -36,6 +36,9 @@ extern function setAttribute(
 	name: string,
 	value: string,
 ): void from "#.setAttribute(#,#)";
+// Not `visibility`, which would take the focus and the pointer from the canvas.
+export extern function opacityOf(canvas: Js): string from "#.style.opacity";
+export extern function setOpacity(canvas: Js, opacity: string): void from "((c,o)=>{c.style.opacity=o;})(#,#)";
 extern function removeAttribute(
 	element: Js,
 	name: string,

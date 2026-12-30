@@ -406,6 +406,31 @@ async function starting(backend) {
 	}
 }
 
+// holdFirstFrame on a page: the window of tests/web/textFocus.ms runs its frames while held, with the page
+// behind the canvas to be seen, and is seen itself once let go, under the opacity the page had given it.
+async function holding(backend) {
+	const says = (what, right, found) => {
+		if (right) console.log(`PASS ${backend} ${what}`);
+		else { console.log(`FAIL ${backend} ${what}: ${found}`); process.exitCode = 1; }
+	};
+	const s = await chrome.newPage(lineOf);
+	try {
+		await s.send('Runtime.enable');
+		await s.send('Page.enable');
+		await s.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.holds = 1;' });
+		await s.send('Page.navigate', { url: `${baseUrl}/${backend}/textFocus.html` });
+		for (let waited = 0; waited < 30000 && !s.logs.includes('typing: three frames'); waited += 100) await sleep(100);
+		const behind = await centre(s, 8);
+		says('frames run while the first is held, and the page behind it is seen', s.logs.includes('typing: three frames') && behind.slice(0, 3).join() === '255,255,255', `${behind}; ${s.logs.join('; ')}`);
+		await evaluate(s, `window.holds = 0; new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+		const shown = await centre(s, 8);
+		const opacity = await evaluate(s, `document.getElementById('canvas').style.opacity`);
+		says('a window is seen once its first frame is let go', cleared(shown) && opacity === '', `${shown}, opacity ${opacity}`);
+	} finally {
+		await s.close();
+	}
+}
+
 // Headless Chrome on macOS hands out neither WebGL2 nor a WebGPU adapter on the GPU; both
 // come up on SwiftShader.
 const chrome = await openChrome('views', [
@@ -415,6 +440,7 @@ const chrome = await openChrome('views', [
 try {
 	for (const backend of backends) await run(backend);
 	for (const backend of backends) await starting(backend);
+	for (const backend of backends) await holding(backend);
 	for (const backend of backends) await typing(backend);
 	for (const backend of backends) await dragging(backend);
 	for (const backend of backends.filter((b) => api(b) === 'wgpu')) await refused(backend);

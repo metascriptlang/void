@@ -127,6 +127,9 @@ export function exportViewFrame(view: int32): int32 {
 @exportName("voidViewReady")
 export function exportViewReady(view: int32): int32 { return views.ready(view) ? 1 : 0; }
 
+@exportName("voidViewShows")
+export function exportViewShows(view: int32): int32 { return views.shows(view) ? 1 : 0; }
+
 @exportName("voidViewDestroy")
 export function exportViewDestroy(view: int32): void {
 	const pool = voidViewsPoolPush();

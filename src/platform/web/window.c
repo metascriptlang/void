@@ -810,7 +810,7 @@ static void setEventHandlers(bool on) {
 static void frameUnlessHeld(void) {
 	const bool first = !voidWindow.initCalled;
 	const bool initStopped = first && s.started;
-	if (initStopped || (first && !voidWebFirstFrameReady())) return;
+	if (initStopped || (first && !voidWebStartReady())) return;
 #if defined(VOID_GLES3)
 	const EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context = emscripten_webgl_get_current_context();
 	if (context && emscripten_is_webgl_context_lost(context)) return;

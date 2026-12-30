@@ -5,6 +5,7 @@
 @compile("./bridge.c");
 @compile("./bridgeWeb.c");
 import "../gpu/doorExports";
+import { firstFrame } from "./firstFrame";
 import { exportCurrentView, exportRegister, exportSetSampleCount, exportSetScreenDepth } from "./viewsExports";
 @compile("./appWindowPlatform.c");
 import "./appWindowExports";
@@ -31,18 +32,21 @@ when (webgpu) {
 
 extern function voidWebInstall(): void;
 
-let firstFrameWaits: (() => boolean)[] = [];
+let startWaits: (() => boolean)[] = [];
 
-// voidRun's init and first frame wait until `ready` answers true, asked once per animation frame
+// voidRun's init, and the frames after it, wait until `ready` answers true, asked once per animation frame
 // and when a file of the loader settles (platform/web/window.c), as Flutter web's first frame waits on
 // its fonts beside the renderer (engine initialization.dart:165-170). A page cannot block, so nothing else waits.
-export function holdFirstFrame(ready: () => boolean): void { firstFrameWaits.push(ready); }
+export function holdStart(ready: () => boolean): void { startWaits.push(ready); }
 
-@exportName("voidWebFirstFrameReady")
-export function exportFirstFrameReady(): int32 {
-	firstFrameWaits = firstFrameWaits.filter((ready: () => boolean): boolean => !ready());
-	return firstFrameWaits.length == 0 ? 1 : 0;
+@exportName("voidWebStartReady")
+export function exportStartReady(): int32 {
+	startWaits = startWaits.filter((ready: () => boolean): boolean => !ready());
+	return startWaits.length == 0 ? 1 : 0;
 }
+
+@exportName("voidWebFirstFrameHeld")
+export function exportFirstFrameHeld(): int32 { return firstFrame.held() ? 1 : 0; }
 
 export type ViewId = int32;
 export const ViewInvalid: ViewId = 0 as int32;

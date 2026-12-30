@@ -23,12 +23,12 @@ typedef struct {
 } VoidWebDesc;
 
 // Returns before init, which runs with the first frame in a task of its own as soon as the page has
-// what they wait for: on WebGPU the device and surface, and what voidWebFirstFrameReady asks.
+// what they wait for: on WebGPU the device and surface, and what voidWebStartReady asks.
 // On WebGL2 the door's setup makes the context.
 void voidWebRun(const VoidWebDesc *desc);
-// Answers whether what the first frame of a page waits for has arrived, such as the default font
-// (holdFirstFrame, host/gpu.wms).
-int voidWebFirstFrameReady(void);
+// Answers whether what the init of a page waits for has arrived, such as the default font
+// (holdStart, host/gpu.wms).
+int voidWebStartReady(void);
 // Asks that again between animation frames.
 void voidWebStartSoon(void);
 int voidWebSampleCount(void);

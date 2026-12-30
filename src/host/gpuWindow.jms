@@ -10,9 +10,12 @@ import {
 	detach,
 	enter,
 	leave,
+	opacityOf,
 	pageCanvas,
 	publishRun,
+	setOpacity,
 } from "../platform/web/window";
+import { firstFrame } from "./firstFrame";
 import { doorShutdown } from "../gpu/doorGpu";
 import { appWindow, browserWindow } from "./appWindowBrowser";
 import {
@@ -41,6 +44,8 @@ class WindowRun extends Start {
 	init: () => void;
 	frame: () => void;
 	inited: boolean = false;
+	covered: boolean = false;
+	opacity: string = "";
 	surface: GpuSurface | null = null;
 
 	constructor(
@@ -106,12 +111,25 @@ class WindowRun extends Start {
 			if (surface !== null) {
 				surfaceBind(surface);
 			}
+			const held = firstFrame.held();
 			this.frame();
+			this.cover(held);
 			ran = true;
 		}
 		if (browserWindow.endFrame(ran)) {
 			this.stop();
 		}
+	}
+
+	cover(on: boolean): void {
+		if (on == this.covered) {
+			return;
+		}
+		this.covered = on;
+		if (on) {
+			this.opacity = opacityOf(this.canvas.canvas);
+		}
+		setOpacity(this.canvas.canvas, on ? "0" : this.opacity);
 	}
 }
 

@@ -6,6 +6,7 @@
 // one of the two.
 
 import { requireBrowserBackend } from "./requireBackend";
+export { holdFirstFrame } from "./firstFrame";
 import { CanvasView, publishRun } from "../platform/web/window";
 import {
 	PixelFormat,

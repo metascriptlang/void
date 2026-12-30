@@ -1,4 +1,5 @@
 import { ImageId, ImageViewId } from "../gpu/handles";
+export { holdFirstFrame } from "./firstFrame";
 
 @include("bridge.h");
 

@@ -161,11 +161,23 @@ static void _init(void) {
 	callOrClose(s_init);
 }
 
+// Not `visibility`, which would take the focus and the pointer from the canvas.
+EM_JS(void, voidWebCoverCanvas, (int on), {
+	const style = document.querySelector('#canvas').style;
+	if (on) Module.voidOpacity = style.opacity;
+	style.opacity = on ? '0' : Module.voidOpacity;
+});
+
+int voidWebFirstFrameHeld(void);
+
 static void _frame(void) {
+	static int covered;
 	voidRestoreContextIfLost(restoreDoor);
 	const int64_t started = voidFrameWorkStart();
 	voidTurnLoop();
+	const int held = voidWebFirstFrameHeld();
 	callOrClose(s_frame);
+	if (held != covered) voidWebCoverCanvas(covered = held);
 	voidFrameWorkEnd(started);
 }
 
@@ -308,8 +320,8 @@ void voidWebInstall(void) {
 	leaveCallerSuspendedWhileFramesRun();
 }
 
-// A view starts, its init included, once what voidRun's first frame would wait for has arrived.
-EMSCRIPTEN_KEEPALIVE int voidWebMayStart(void) { return voidWebFirstFrameReady(); }
+// A view starts, its init included, once what voidRun's init would wait for has arrived.
+EMSCRIPTEN_KEEPALIVE int voidWebMayStart(void) { return voidWebStartReady(); }
 EMSCRIPTEN_KEEPALIVE void voidWebTurnLoop(void) { voidTurnLoop(); }
 EMSCRIPTEN_KEEPALIVE int voidWebViewCreate(int id, int w, int h, float scale) {
 	return voidViewCreate(id, w, h, scale);

@@ -8,7 +8,7 @@ when (!voidNoDefaultFont) {
 	import { LoadState } from "../../loader/load";
 
 	when (emcc) {
-		import { holdFirstFrame } from "../../host/gpu";
+		import { holdStart } from "../../host/gpu";
 	}
 	when (emcc || js) {
 		import { loadFile } from "../../loader/file";
@@ -97,8 +97,8 @@ export function reportDefaultMissing(): void {
 }
 
 // A page cannot wait where text first needs the font, so it loads beside the device setup and
-// voidRun's first frame waits for it (Flutter web, engine initialization.dart:165-170).
+// voidRun's init waits for it (Flutter web, engine initialization.dart:165-170).
 when (emcc && !voidNoDefaultFont) {
 	const _loading = defaultFontEntry();
-	holdFirstFrame((): boolean => !defaultStillLoading());
+	holdStart((): boolean => !defaultStillLoading());
 }

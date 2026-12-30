@@ -2,6 +2,7 @@
 // sequence the host drives over it. The platform owns the surfaces, addressed by view slot.
 
 import { formatG } from "../math/formatG";
+import { FirstFrame, firstFrame } from "./firstFrame";
 
 export const MAX_VIEWS: int32 = 16;
 const SLOT_BITS: int32 = 5;
@@ -39,10 +40,12 @@ class ViewSlot {
 	scale: float32 = 0;
 	shown: boolean = false;
 	shownGeneration: int32 = 0;
+	uncovered: boolean = false;
 }
 
 export class Views {
 	platform: ViewsPlatform;
+	first: FirstFrame = firstFrame;
 	lastGeneration: int32;
 	slots: ViewSlot[] = [];
 	currentView: int32 = NO_VIEW;
@@ -168,6 +171,7 @@ export class Views {
 		slot.height = height;
 		slot.scale = scale;
 		slot.shown = false;
+		slot.uncovered = false;
 		if (!this.inited) {
 			this.inited = true;
 			this.platform.runInit(this.initClosure);
@@ -197,13 +201,27 @@ export class Views {
 		this.pumpMessages();
 		if (!this.platform.surfaceReady(index)) { return false; }
 		if (!this.platform.surfaceAcquire(index)) { return false; }
+		const held = this.firstFrameHeld();
 		this.currentView = view;
 		this.frameClosure();
 		if (this.currentView != NO_VIEW) {
 			this.platform.fail(`the frame closure for view ${view} returned without commit()`);
 		}
+		if (!held && this.slots[index].shown) { this.slots[index].uncovered = true; }
 		return true;
 	}
+
+	firstFrameHeld(): boolean {
+		try {
+			return this.first.held();
+		} catch (e) {
+			const thrown = e as Error;
+			return this.platform.fail(`a ready of holdFirstFrame threw ${thrown.name}: ${thrown.message}`);
+		}
+	}
+
+	// Whether the view has shown a frame that nothing held back (holdFirstFrame).
+	shows(view: int32): boolean { return this.slots[this.slotOf(view, "voidViewShows")].uncovered; }
 
 	ready(view: int32): boolean {
 		return this.platform.surfaceReady(this.slotOf(view, "voidViewReady"));

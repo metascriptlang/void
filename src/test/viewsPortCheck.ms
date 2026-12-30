@@ -1,3 +1,4 @@
+import { FirstFrame } from "../host/firstFrame";
 import { Views, ViewsPlatform } from "../host/views";
 import { viewsScriptChurnOps, viewsScriptOps, viewsScriptRun } from "./viewsPortScript";
 import { linesDigest } from "./fnvDigest";
@@ -108,4 +109,51 @@ test "a screen depth is asked for before the device is made, and refused after" 
 	let refused: string = "";
 	try { views.setDepth(false); } catch (e) { refused = (e as Error).message; }
 	assert refused.startsWith("setScreenDepth(false) after") && views.depth, refused;
+}
+
+test "a held first frame is drawn and not shown until every holder let go, and a later hold does nothing" {
+	const platform = new Surfaces();
+	const views = new Views(platform);
+	views.first = new FirstFrame();
+	let picture = false;
+	let font = false;
+	views.first.hold((): boolean => picture);
+	views.first.hold((): boolean => font);
+	let loadedIn: int32 = 0;
+	let frames: int32 = 0;
+	views.register((): void => {}, (): void => {
+		frames++;
+		if (frames == loadedIn) { font = true; }
+		views.present();
+	});
+	const view = views.create(1, 10, 10, 1.0);
+	picture = true;
+	views.frame(view);
+	assert platform.presents == 1 && !views.shows(view);
+	picture = false;
+	loadedIn = 2;
+	views.frame(view);
+	assert !views.shows(view);
+	views.frame(view);
+	assert views.shows(view);
+	views.first.hold((): boolean => false);
+	const second = views.create(2, 10, 10, 1.0);
+	assert !views.shows(second);
+	views.frame(second);
+	assert views.shows(second) && views.shows(view);
+}
+
+test "a view shows once its surface took a frame, held or not" {
+	const platform = new Surfaces();
+	const views = new Views(platform);
+	views.first = new FirstFrame();
+	views.register((): void => {}, (): void => { views.present(); });
+	const view = views.create(1, 10, 10, 1.0);
+	platform.taken = false;
+	views.frame(view);
+	assert !views.shows(view);
+	platform.taken = true;
+	views.frame(view);
+	views.resize(view, 20, 10, 1.0);
+	assert views.shows(view);
 }

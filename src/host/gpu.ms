@@ -132,6 +132,7 @@ when ((macos || (windows && !voidGlCore) || linux || ios || android) && !voidDum
 		exportViewFrame,
 		exportViewReady,
 		exportViewResize,
+		exportViewShows,
 		exportViewSwapChain,
 	} from "./viewsExports";
 
@@ -152,6 +153,8 @@ when ((macos || (windows && !voidGlCore) || linux || ios || android) && !voidDum
 	}
 	export function viewReady(view: ViewId): boolean { return exportViewReady(view) !== 0; }
 	export function viewFrame(view: ViewId): boolean { return exportViewFrame(view) !== 0; }
+	// Whether the view has shown a frame that nothing held back (holdFirstFrame).
+	export function viewShows(view: ViewId): boolean { return exportViewShows(view) !== 0; }
 	export function viewDestroy(view: ViewId): void { exportViewDestroy(view); }
 	export function viewSwapChain(view: ViewId): int64 { return exportViewSwapChain(view); }
 	// In a view's frame closure, in place of drawing and commit(), when nothing changed: the screen keeps

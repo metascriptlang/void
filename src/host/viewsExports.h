@@ -15,6 +15,8 @@ VoidViewId voidViewCreate(long long native, int w, int h, float scale);
 void voidViewResize(VoidViewId v, int w, int h, float scale);
 int voidViewReady(VoidViewId v);
 int voidViewFrame(VoidViewId v);
+// Whether the view has shown a frame that nothing held back (firstFrame.ms holdFirstFrame).
+int voidViewShows(VoidViewId v);
 void voidViewDestroy(VoidViewId v);
 long long voidViewSwapChain(VoidViewId v);
 VoidViewId voidCurrentView(void);
