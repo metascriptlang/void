@@ -51,6 +51,14 @@ Eight 392x54 cards of radius 16 at 416x496, p50 of 40 frames, `--danger --lto=th
 - **The crown:** an unbounded `digitalCrownRotation` crashes watchOS, so the shell uses a wide range that wraps. A Void scroll event counts wheel notches of 120 points.
 - **Not wired:** the safe area (the system clock covers the top right corner), text input, a pause of the frame clock when nothing changes. **Not proven:** a physical watch, a cancelled touch, a lowered wrist, other sizes.
 
+## Metal on the watch instead
+
+`-d:voidWatch -d:voidWatchMetal` draws the same program with `src/webgpu/metal`, unchanged, into a texture that `voidWatchFrame` reads back for SwiftUI (`src/platform/watchos/metalScreen.m`). Without that flag or `-d:voidCpu` a watch build stops (`src/host/refuseWatchBuild.ms`).
+
+- **Measured** on the same simulator, one after the other, `watchList`, `--release`, 2026-12-31: Metal 3.1 ms a frame (60 a second), of which 2.8 ms is the wait for the GPU and the read back; the CPU 56 ms (15 a second). The images after start, a tap and a drag are equal below the system clock. The simulator draws with the Mac's GPU, so neither number is a watch's.
+- **Metal is not a public framework on watchOS** (an Apple engineer in WebKit pull request 36538), and App Review Guideline 2.5.1 and section 3.3.1 of the developer agreement allow public ones only. Two games by the author of flutter-watchos, whose default renderer is Metal, are on the App Store (`6781305815`, `6824624773`, looked up 2026-12-31). The upload scan refuses `UIScreen` and `UIApplication` on a watch (SDWebImage issue 3863); no report of it refusing Metal was found. Electron's private calls passed for years until 2019, so an approval does not bind the next one.
+- **What public API reaches:** Bloom Engine draws 2D with SwiftUI's `Canvas` and 3D with SceneKit, and gives up its own shaders (`native/watchos`, `docs/watchos-target.md` there). SpriteKit's `SKShader` runs an app's shader on watchOS; whether it can run Void's is not tried.
+
 ## What a GPU does that a pixel loop must repeat
 
 Each was found as a wrong golden.
