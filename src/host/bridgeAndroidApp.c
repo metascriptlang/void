@@ -306,13 +306,14 @@ JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeSurfaceGone
 	dropView();
 }
 
-JNIEXPORT void JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeFrame(JNIEnv *e, jobject self) {
-	if (s_viewId == 0) return;
+JNIEXPORT jboolean JNICALL Java_dev_metascript_voidapp_VoidAppView_nativeFrame(JNIEnv *e, jobject self) {
+	if (s_viewId == 0) return JNI_FALSE;
 	s_frameCount++;
 	if (s_frameCount % DISPLAY_RATE_FRAMES == 0) readDisplayRate(e, self);
 	voidFrameTimingUpdate(&s_timing, 0.0);
 	voidTurnLoop();
 	voidViewFrame(s_viewId);
+	return voidViewShows(s_viewId) ? JNI_TRUE : JNI_FALSE;
 }
 
 static int s_logPipe[2];

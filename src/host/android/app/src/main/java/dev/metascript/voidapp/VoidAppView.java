@@ -17,6 +17,7 @@ import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -46,6 +47,7 @@ public final class VoidAppView extends SurfaceView implements SurfaceHolder.Call
 
 	private boolean appRunning = true;
 	private boolean framePosted;
+	private volatile boolean frameShown;
 
 	static native boolean nativeHandlesKey(boolean down, int keyCode, int metaState, int unicode);
 	native void nativeStart();
@@ -54,7 +56,7 @@ public final class VoidAppView extends SurfaceView implements SurfaceHolder.Call
 	native void nativeRun(long fn, long arg);
 	native boolean nativeSurface(Object surface, int width, int height);
 	native void nativeSurfaceGone();
-	native void nativeFrame();
+	native boolean nativeFrame();
 	native void nativeTouch(int phase, long[] ids, float[] xs, float[] ys, int changed);
 	native void nativeKey(boolean down, int keyCode, int metaState, int repeat, int unicode);
 	native void nativeCommit(String text);
@@ -104,6 +106,20 @@ public final class VoidAppView extends SurfaceView implements SurfaceHolder.Call
 		}
 		root.addView(this, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 		requestFocus();
+		drawOnceFrameShown(root);
+	}
+
+	// The system keeps its splash until the window first draws, which waits here for the first frame that
+	// nothing holds back, as Flutter's delayFirstAndroidViewDraw (FlutterActivityAndFragmentDelegate.java:568
+	// @f1019913). A SurfaceView gets its surface without that draw; a TextureView would wait for it for ever.
+	private void drawOnceFrameShown(View root) {
+		root.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+			@Override
+			public boolean onPreDraw() {
+				if (frameShown) root.getViewTreeObserver().removeOnPreDrawListener(this);
+				return frameShown;
+			}
+		});
 	}
 
 	public void setRunning(boolean on) {
@@ -184,7 +200,7 @@ public final class VoidAppView extends SurfaceView implements SurfaceHolder.Call
 	public void doFrame(long frameTimeNanos) {
 		framePosted = false;
 		if (!drawable()) return;
-		nativeFrame();
+		if (nativeFrame()) frameShown = true;
 		postFrame();
 	}
 
