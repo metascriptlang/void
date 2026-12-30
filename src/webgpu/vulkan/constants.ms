@@ -1,3 +1,4 @@
+@passC("-I../../../deps/vulkan-headers/include");
 @include("vulkan/vulkan_core.h");
 export extern const STAGE_DRAW_INDIRECT: uint32 from "VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT";
 export extern const STAGE_VERTEX_INPUT: uint32 from "VK_PIPELINE_STAGE_VERTEX_INPUT_BIT";
