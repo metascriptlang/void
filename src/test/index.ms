@@ -67,16 +67,6 @@ import "./sfntCmapCheck";
 import "./sfntPortCheck";
 import "./trueTypePortCheck";
 import "./pngPortCheck";
-import "./colourFacePortCheck";
-import "./svgMaskPortCheck";
-import "./kbFontPortCheck";
-import "./kbUnicodePortCheck";
-import "./kbBreakPortCheck";
-import "./kbLookupPortCheck";
-import "./kbConfigPortCheck";
-import "./kbEnginePortCheck";
-import "./kbShapePortCheck";
-import "./kbShapeTablesCheck";
 import "./ucdOracleCheck";
 import "./h2dOracleCheck";
 import "./math3dCheck";
@@ -433,6 +423,14 @@ when (voidShaper) {
 	import "./shapeOracleCheck";
 	import "./shaperPortCheck";
 	import "./kbCmapUnicodeCheck";
+	import "./kbFontPortCheck";
+	import "./kbUnicodePortCheck";
+	import "./kbBreakPortCheck";
+	import "./kbLookupPortCheck";
+	import "./kbConfigPortCheck";
+	import "./kbEnginePortCheck";
+	import "./kbShapePortCheck";
+	import "./kbShapeTablesCheck";
 	import "./shapedLayoutCheck";
 	import "./textCacheCheck";
 	import "./morxShapeCheck";
@@ -447,6 +445,7 @@ when (voidShaper) {
 }
 when (voidSvg) {
 	import "./svgMaskCheck";
+	import "./svgMaskPortCheck";
 	import "./svgOracleCheck";
 	import "./iconCheck";
 } else {
@@ -465,6 +464,7 @@ import "./forwardOutlineCheck";
 when (voidColourEmoji) {
 	import "./glyphColourAtlasCheck";
 	import "./colourFaceCheck";
+	import "./colourFacePortCheck";
 	import "./labelTextColourCheck";
 	when (testBuild) {
 		import "../../tests/integration/colourSampler";
