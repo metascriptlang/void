@@ -24,7 +24,7 @@ struct ShaderBinding {
 	visibility: int32;
 }
 
-struct ShaderSlot {
+export struct ShaderSlot {
 	compute: boolean;
 	computeEntry: string;
 	uniforms: ShaderBinding[8];

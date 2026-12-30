@@ -60,6 +60,11 @@ export function storeElements<T>(destination: Span<uint8>, destinationOffset: in
 	for (let i = 0; i < data.length; i++) { putElement(destination, to + i * width, data[i]); }
 }
 
+export function floatAt(source: Readonly<Span<uint8>>, at: int32): float32 {
+	for (let i = 0; i < 4; i++) { scratch.writeUInt8(source[at + i], i); }
+	return scratch.readFloatLE(0) as float32;
+}
+
 export function storeTicks(destination: Span<uint8>, destinationOffset: int64, values: Readonly<Span<uint64>>, first: int32, count: int32): void {
 	const to = destinationOffset as int32;
 	for (let i = 0; i < count; i++) { putElement(destination, to + i * 8, values[first + i]); }

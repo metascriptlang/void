@@ -18,14 +18,12 @@ export {
 	writeMappedRange,
 } from "../dummy/buffer";
 export { createTexture, createView, destroyTexture, destroyView, writeTexture } from "./texture";
-export { createSampler, destroySampler } from "../dummy/sampler";
-export { createShaderModule, destroyShaderModule } from "../dummy/shader";
+export { createSampler, destroySampler } from "./sampler";
+export { createShaderModule, destroyShaderModule } from "./shader";
 export {
 	askRenderPipeline,
 	askedPipelinesFinished,
 	createComputePipeline,
-	createRenderPipeline,
-	destroyRenderPipeline,
 	finishAskedPipelines,
 	holdAskedPipelines,
 	pipelineUnclippedDepth,
@@ -33,6 +31,7 @@ export {
 	renderPipelineWaits,
 	startAskedPipelines,
 } from "../dummy/pipeline";
+export { createRenderPipeline, destroyRenderPipeline } from "./pipeline";
 export { createBindGroup, destroyBindGroup } from "../dummy/bindGroup";
 export { createQuerySet, destroyQuerySet, resolveQuerySet } from "../dummy/query";
 export { createCommandEncoder, finish, submit } from "../dummy/queue";
@@ -50,10 +49,8 @@ export {
 	setComputePipeline,
 	setIndexBuffer,
 	setPipeline,
-	setScissorRect,
 	setStencilReference,
 	setVertexBuffer,
-	setViewport,
 } from "../dummy/pass";
 export {
 	beginRenderPass,
@@ -64,6 +61,7 @@ export {
 	endPass,
 	multiDrawIndexedIndirect,
 } from "./pass";
+export { setScissorRect, setViewport } from "./raster";
 export {
 	copyBufferToBuffer,
 	copyBufferToTexture,

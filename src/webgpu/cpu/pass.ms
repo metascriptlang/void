@@ -6,6 +6,7 @@ import {
 	GPURenderPassEncoder,
 	GPU_MAX_COLOR_ATTACHMENTS,
 } from "../types.ms";
+import { encoder } from "../validate/encoder.ms";
 import { slotIndex, textureRecords, viewRecords } from "../pool.ms";
 import { copyBytes } from "../dummy/bytes.ms";
 import {
@@ -13,6 +14,7 @@ import {
 	endPass as endCheckedPass,
 } from "../dummy/pass";
 import { stop } from "../dummy/stop";
+import { drawTriangles, openTarget } from "./raster";
 import { clearLayer, texelOffset, texelSlot, textures } from "./texture";
 
 struct Resolve {
@@ -35,6 +37,7 @@ export function beginRenderPass(
 		const view = viewRecords.slots[viewRecords.slotIndex(attachment.view.id)];
 		clearLayer(view.texture, view.baseMip, view.baseLayer, attachment.clearValue);
 	}
+	openTarget(descriptor.colorAttachments[0].view.id, encoder.width, encoder.height);
 	return pass;
 }
 
@@ -66,19 +69,23 @@ function copyView(resolve: Resolve): void {
 }
 
 export function draw(
-	_vertexCount: int32, instanceCount: int32, _firstVertex: int32, _firstInstance: int32,
+	vertexCount: int32, instanceCount: int32, firstVertex: int32, firstInstance: int32,
 ): void {
-	if (instanceCount != 0) { stopOnShader("draw"); }
+	if (instanceCount != 0) {
+		drawTriangles(false, vertexCount, instanceCount, firstVertex, 0, firstInstance);
+	}
 }
 
 export function drawIndexed(
-	_indexCount: int32,
+	indexCount: int32,
 	instanceCount: int32,
-	_firstIndex: int32,
-	_baseVertex: int32,
-	_firstInstance: int32,
+	firstIndex: int32,
+	baseVertex: int32,
+	firstInstance: int32,
 ): void {
-	if (instanceCount != 0) { stopOnShader("drawIndexed"); }
+	if (instanceCount != 0) {
+		drawTriangles(true, indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
+	}
 }
 
 export function multiDrawIndexedIndirect(
