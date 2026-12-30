@@ -11,6 +11,7 @@ export const VERTEX_ARGUMENTS = "// void: vertex arguments";
 export const VERTEX_DECLARATIONS = "// void: vertex declarations";
 export const VERTEX_READS = "// void: vertex reads";
 export const BLEND = "// void: blend";
+export const BLENDED = "// void: colour";
 // A material names its own textures; a custom one draws nothing (macOS 26, 2026-12-31).
 const TEXTURES = ["u_diffuseTexture", "u_emissionTexture"];
 
@@ -122,7 +123,7 @@ function fragmentText(body: MslBody): Result<string, string> {
 		return Result.err("a SceneKit fragment gives one colour of four lanes");
 	}
 	return Result.ok(text + "{\nthread auto& in = fin;\nthread auto& out = fout;\n" + locals +
-		"voidFragment::" + body.call + "\n}\n_output.color = fout." + body.outputs[0].name + ";\n");
+		"voidFragment::" + body.call + "\n}\n_output.color = fout." + body.outputs[0].name + ";\n" + BLENDED + "\n");
 }
 
 export function printSceneKit(m: ShaderModule, vertex: int32, fragment: int32):
