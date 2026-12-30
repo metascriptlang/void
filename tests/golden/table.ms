@@ -619,8 +619,14 @@ export const HARNESS_RECT_H: int32 = 24;
 // Why a row cannot be captured on a backend, or "" when it can. The runner prints it and the
 // comparator leaves the row out of the pass rate, so an excluded row is named and never missing.
 export function sceneExclusion(directory: string, name: string): string {
-	return "";
+	if (directory != "cpu") { return ""; }
+	if (name.startsWith("shader/")) { return "a CPU build runs no app shader"; }
+	if (name.startsWith("mixed/")) { return "a CPU build has no void3d"; }
+	return CPU_SCENES.includes(name) ? "" : "not drawn on the CPU yet";
 }
+
+// The rows the CPU draws (docs/CPU.md).
+const CPU_SCENES: string[] = [];
 
 export function backendDirectory(backend: int32): string {
 	if (backend == 2) { return "gles3"; }
@@ -630,5 +636,6 @@ export function backendDirectory(backend: int32): string {
 	if (backend == 6) { return "vulkan"; }
 	if (backend == 7) { return "d3d12"; }
 	if (backend == 8) { return "webgpu"; }
+	if (backend == 9) { return "cpu"; }
 	return "none";
 }

@@ -20,6 +20,12 @@ test "no other backend leaves a scene out" {
 	assert excludedCount("webgl2") == 0;
 }
 
+test "a CPU build leaves out what it refuses, each with its reason" {
+	assert backendDirectory(9).equals("cpu");
+	assert sceneExclusion("cpu", "shader/drawable").equals("a CPU build runs no app shader");
+	assert sceneExclusion("cpu", "mixed/void3dTarget").equals("a CPU build has no void3d");
+}
+
 test "the GL core 4.3 capture has a directory of its own, apart from the GLES3 ones" {
 	assert backendDirectory(4).equals("gl430");
 	assert !backendDirectory(4).equals(backendDirectory(2));

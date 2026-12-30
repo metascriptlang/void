@@ -10,7 +10,9 @@
 	#include <emscripten.h>
 #endif
 
-#if defined(VOID_WGPU) && defined(__EMSCRIPTEN__)
+#if defined(VOID_CPU)
+	#define VOID_CAPTURE_CPU 1
+#elif defined(VOID_WGPU) && defined(__EMSCRIPTEN__)
 	#define VOID_CAPTURE_CANVAS 1
 #elif defined(VOID_GLES3) || defined(VOID_GLCORE)
 	#define VOID_CAPTURE_GL 1
@@ -77,7 +79,9 @@ static uint8_t *slotResize(int slot, int width, int height) {
 }
 
 int voidCaptureBackend(void) {
-#if defined(VOID_CAPTURE_CANVAS)
+#if defined(VOID_CAPTURE_CPU)
+	return 9;
+#elif defined(VOID_CAPTURE_CANVAS)
 	return 8;
 #elif defined(VOID_CAPTURE_GL) && defined(__EMSCRIPTEN__)
 	return 3;
@@ -96,7 +100,7 @@ int voidCaptureBackend(void) {
 #endif
 }
 
-#if defined(VOID_CAPTURE_GL) || defined(VOID_CAPTURE_METAL) || defined(VOID_CAPTURE_VULKAN) || defined(VOID_CAPTURE_D3D12)
+#if defined(VOID_CAPTURE_CPU) || defined(VOID_CAPTURE_GL) || defined(VOID_CAPTURE_METAL) || defined(VOID_CAPTURE_VULKAN) || defined(VOID_CAPTURE_D3D12)
 int32_t doorReadScreen(uint8_t *out, int64_t outLength);
 int32_t voidSwapchainWidth(void);
 int32_t voidSwapchainHeight(void);
@@ -150,7 +154,7 @@ int voidCaptureGrab(int slot) {
 		HEAPU8.set(g.getImageData(0, 0, copy.width, copy.height).data, $0);
 		return 1;
 	}, out);
-#elif defined(VOID_CAPTURE_GL) || defined(VOID_CAPTURE_METAL) || defined(VOID_CAPTURE_VULKAN) || defined(VOID_CAPTURE_D3D12)
+#elif defined(VOID_CAPTURE_CPU) || defined(VOID_CAPTURE_GL) || defined(VOID_CAPTURE_METAL) || defined(VOID_CAPTURE_VULKAN) || defined(VOID_CAPTURE_D3D12)
 	int width = voidSwapchainWidth();
 	int height = voidSwapchainHeight();
 	if (width <= 0 || height <= 0) return 0;
