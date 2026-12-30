@@ -49,7 +49,8 @@ Eight 392x54 cards of radius 16 at 416x496, p50 of 40 frames, `--danger --lto=th
 - **No watchOS target is needed in msc.** `--os=ios --app=staticlib` with Xcode's clang and a `watchsimulator` triple compiles and links. So `when (ios)` holds on a watch, and code that reaches UIKit has to exclude `voidWatch`.
 - **A frame takes 61 ms** (p50 of 211, 62 at most) at 416x496 for `src/examples/watchList.ms`, `--release`, simulator on an M1 Pro shared with other work, 2026-12-31, tree of eac87af3d with the shell. An unchanged frame costs the same: it is drawn, then compared. In a sample the time goes to `fillTriangle`, then `factorOf` and `blendTexel`.
 - **The crown:** an unbounded `digitalCrownRotation` crashes watchOS, so the shell uses a wide range that wraps. A Void scroll event counts wheel notches of 120 points.
-- **Not wired:** the safe area (the system clock covers the top right corner), text input, a pause of the frame clock when nothing changes. **Not proven:** a physical watch, a cancelled touch, a lowered wrist, other sizes.
+- **Safe area:** the shell reports SwiftUI's insets, 53, 2, 36 and 2 points on the 46mm (top, leading, bottom, trailing), and Neon's `useSafeAreaInsets` gives them to the app. The system clock's middle is the middle of the top 53.
+- **Not wired:** text input, a pause of the frame clock when nothing changes. **Not proven:** a physical watch, a cancelled touch, a lowered wrist, other sizes.
 
 ## Metal on the watch instead
 
@@ -115,6 +116,7 @@ Checkouts of 2026-12-30.
 
 - **Showing pixels on a watch:** Codename One `32805b7f` draws its UI into a bitmap and hands SwiftUI an image (`Ports/iOSPort/nativeSources/CN1WatchRenderingView.m`, `WATCHOS_PORT.md`). flutter-watchos `bdbe4ee` hands SwiftUI a `CGImage` a frame (`host/FlutterHostView.swift`); it draws on Metal, which the SDK does not declare, and keeps a software path.
 - **Frame clock:** watchOS has no `CADisplayLink`. flutter-watchos ticks on `TimelineView(.animation)`, by their measurement 16.665 ms p50 and 17.22 ms p99 on a Series 10, and pauses it after 30 idle ticks. Only the leaf view may observe the frame, or SwiftUI evaluates the whole host each frame.
+- **Crown as the system scrolls it:** flutter-watchos keeps a hidden SwiftUI `ScrollView`, as tall as the content, behind its picture and shows that view's position each frame, so acceleration, momentum, haptics, the spring at the ends and the indicator are the system's (`host/WatchCrownProxy.swift`). A finger still scrolls by Flutter's own physics.
 - **Crown:** `.digitalCrownRotation` with `by: 0.05` needs the system haptic off, or it stutters the scroll (flutter-watchos, on a device).
 - **Rounded box:** LVGL `2d4f6d4` (`src/draw/sw/lv_draw_sw_fill.c`) draws the top rows and mirrors them to the bottom.
 - **Shadow:** LVGL (`lv_draw_sw_box_shadow.c`) blurs one corner, then mirrors and stretches it, so its cache does not depend on the card's size.
