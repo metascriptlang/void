@@ -200,7 +200,7 @@ export function setField(
 		PhysicalField.AnisotropyRotation => { physical.anisotropyRotation = first; },
 		PhysicalField.Transmission => { physical.transmission = first; },
 		PhysicalField.Thickness => { physical.thickness = first; },
-		PhysicalField.AttenuationDistance => { physical.attenuationDistance = first; },
+		PhysicalField.AttenuationDistance => { physical.attenuationDistance = Number.isFinite(first) ? first : 0.0; },
 		PhysicalField.AttenuationColor => { physical.attenuationColor = color; },
 		PhysicalField.Dispersion => { physical.dispersion = first; },
 		PhysicalField.DiffuseTransmission => { physical.diffuseTransmission = first; },
@@ -208,6 +208,47 @@ export function setField(
 		PhysicalField.Retroreflectivity => { physical.retroreflectivity = first; },
 	};
 }
+
+// What setField would write to change nothing, the infinite distance as Infinity.
+export function readField(physical: Readonly<GltfPhysical>, field: PhysicalField): Vec4 {
+	return match (field) {
+		PhysicalField.BaseColor => physical.baseColor,
+		PhysicalField.Metallic => single(physical.metallic),
+		PhysicalField.Roughness => single(physical.roughness),
+		PhysicalField.OcclusionStrength => single(physical.occlusionStrength),
+		PhysicalField.AlphaCutoff => single(physical.alphaCutoff),
+		PhysicalField.Emissive => triple(physical.emissive),
+		PhysicalField.EmissiveStrength => single(physical.emissiveStrength),
+		PhysicalField.NormalScale => single(physical.normalScale),
+		PhysicalField.Ior => single(physical.ior),
+		PhysicalField.Specular => single(physical.specular),
+		PhysicalField.SpecularColor => triple(physical.specularColor),
+		PhysicalField.Clearcoat => single(physical.clearcoat),
+		PhysicalField.ClearcoatRoughness => single(physical.clearcoatRoughness),
+		PhysicalField.ClearcoatNormalScale => single(physical.clearcoatNormalScale),
+		PhysicalField.SheenColor => triple(physical.sheenColor),
+		PhysicalField.SheenRoughness => single(physical.sheenRoughness),
+		PhysicalField.Iridescence => single(physical.iridescence),
+		PhysicalField.IridescenceIor => single(physical.iridescenceIor),
+		PhysicalField.IridescenceThinnest => single(physical.iridescenceThinnest),
+		PhysicalField.IridescenceThickest => single(physical.iridescenceThickest),
+		PhysicalField.Anisotropy => single(physical.anisotropy),
+		PhysicalField.AnisotropyRotation => single(physical.anisotropyRotation),
+		PhysicalField.Transmission => single(physical.transmission),
+		PhysicalField.Thickness => single(physical.thickness),
+		PhysicalField.AttenuationDistance =>
+			single(physical.attenuationDistance > 0.0 ? physical.attenuationDistance : (Infinity as float32)),
+		PhysicalField.AttenuationColor => triple(physical.attenuationColor),
+		PhysicalField.Dispersion => single(physical.dispersion),
+		PhysicalField.DiffuseTransmission => single(physical.diffuseTransmission),
+		PhysicalField.DiffuseTransmissionColor => triple(physical.diffuseTransmissionColor),
+		PhysicalField.Retroreflectivity => single(physical.retroreflectivity),
+	};
+}
+
+function single(value: float32): Vec4 { return vec4(value, 0.0, 0.0, 0.0); }
+
+function triple(value: Vec3): Vec4 { return vec4(value.x, value.y, value.z, 0.0); }
 
 // The transform the maps of `role` lie under, each number as KHR_texture_transform names it.
 export enum TransformPart {
@@ -231,6 +272,17 @@ export function setTransformPart(
 			physical.maps[at].transform.scaleU = values[0];
 			physical.maps[at].transform.scaleV = values[1];
 		},
+	};
+}
+
+export function readTransformPart(physical: Readonly<GltfPhysical>, role: int32, part: TransformPart): Vec4 {
+	const at: int32 = physical.roles[role];
+	if (at == NO_MAP) { return single(0.0); }
+	const transform = physical.maps[at].transform;
+	return match (part) {
+		TransformPart.Offset => vec4(transform.offsetU, transform.offsetV, 0.0, 0.0),
+		TransformPart.Rotation => single(transform.rotation),
+		TransformPart.Scale => vec4(transform.scaleU, transform.scaleV, 0.0, 0.0),
 	};
 }
 
