@@ -46,6 +46,14 @@ still happen, or the view frame aborts.
 Of these references, only sokol was read at source (`sg_swapchain` in the pinned
 `sokol_gfx.h`). The others are cited from their documented models.
 
+## Before the first frame
+
+`holdFirstFrame(ready)` (`src/host/firstFrame.ms`, exported by `src/host/gpu.ms` on every target) keeps
+what stood before the app on the screen until every `ready` has answered true: the system's splash on
+Android and iOS, the page behind `voidRun`'s canvas in a browser. A host that shows its own window asks
+`viewShows(v)` when to show it. A view the page starts itself (`Module.voidStart`) is not covered,
+because its page has a placeholder of its own.
+
 ## Frame admission
 
 A view starts a frame only when its surface can take one without waiting for the display.
