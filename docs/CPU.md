@@ -4,37 +4,42 @@ For a device whose SDK declares no Metal (Apple Watch) and for image tests on a 
 
 ## Where the CPU takes over
 
-Shapes are drawn by a CPU replay of the display list, in place of `src/void2d/batcher/replay.ms` and `runs.ms`. Pixels (images, targets, the screen) are kept by a `src/webgpu/cpu/` that starts from `dummy/`.
+At the device's draw call, `src/webgpu/cpu/pass.ms`. The CPU is one more target of the shader build, beside WGSL and MSL: where another target's module holds text, this one holds MetaScript functions a macro makes from the same linked IR. The node tree, display list, batcher, door, clips, targets and validation serve both. The macro is not written yet; what it has to make was written by hand for `ui` and measured (below).
 
-- **Rejected: the whole device.** At the device a command is instance bytes, uniforms and a scissor. Commands, scopes, node ranges and covering boxes are gone, so a box cannot be told from a glyph without decoding vertex layouts, and a shader module carries text and no function.
-- **Rejected: the door (`src/gpu/`).** `doorDraw` has lost the same things.
-- **What would reverse it:** app shaders or 3D on the CPU, which only the device seam serves.
-- Flutter splits at the same place: one display list, two replays (`display_list/skia/dl_sk_dispatcher.h`, `impeller/display_list/dl_dispatcher.h` at `6c7c938f`).
+- **Rejected: replaying the display list with loops of its own**, this file's first decision. It was chosen because a shader module carries text and no function, and because a box cannot be told from a glyph at the device. The macro ends the first, and the shader's own `mode` branch answers the second. Its box, glyph and shadow loops each repeat in other words what `uiColor` says, and blur, meshes and app shaders would each need another.
+- **By hand, once, because no shader states them:** which pixels a quad or triangle covers, blending, texel reads, and the cache of finished cards.
+- **Still refused:** void3d, which needs depth, clipping and perspective.
 
-## One colour formula
+## What the macro makes
 
-`uiVs` and `uiColor` (`src/void2d/shader2d/`) run as ordinary functions. Called for every pixel they are the slow path and the reference. The fast path calls `uiColor` once per distinct pixel and copies the result:
+For each program: the attributes read from instance bytes, a part evaluated once an instance, a row of pixels, and a test that says which axes the colour depends on over a rectangle. The test is the same IR over intervals. A walk halves the quad until the test answers:
 
-- **Box:** the corners, one pixel per row between them, and one interior row reused.
-- **Glyph:** a table of 256 entries per text colour, filled through a 256x1 texture, then one lookup a mask byte.
-- **Shadow:** a cached card, keyed without its position. The key must not depend on how the screen edge clips it: the first probe did, shaded three cards a frame and read 5.8 ms in place of 0.25.
+- **neither axis:** shade one pixel and fill the rectangle;
+- **x only or y only:** shade one row or one column and repeat it;
+- **both:** halve, and shade every pixel at 16 pixels or fewer.
 
-New code is needed only for blending, the span geometry, and SDF text, because `dpdx` stops on the CPU.
+What the test cannot bound counts as both, so a missing rule costs time and never a wrong pixel. `std/meta` parses no text, so the printer builds nodes.
+
+Text needs one texel read a pixel, then the formula. A 256-entry table for each colour is 10 to 20% faster and is left out until a scene needs it. A shadow has no such shortcut at its corners: its first draw is the slow case, so a finished card is kept, keyed by what the instance's part holds and the subpixel phase, never by how the screen's edge clips it.
 
 ## Measured
 
-Eight 392x54 cards of radius 16 at 416x496, p50 of 40 frames, `--danger`, probe over tree `1b2b5cb4e8c7`, msc `3d107e05216`, rtx (Linux x86_64, shared with other jobs), 2026-12-30. The ranges are four runs under different load, so read the ratio.
+Eight 392x54 cards of radius 16 at 416x496, p50 of 40 frames, `--danger --lto=thin`, msc `3d107e05216`, 2026-12-30, two runs each on rtx (Linux x86_64) and an M1 Pro, both shared with other work. "Made" is the macro's output written by hand, for even borders, a solid fill and glyphs on the pixel grid.
 
-| scene | `uiColor` a pixel | direct loops |
-|---|---|---|
-| boxes | 2.8 to 5.9 ms | 0.51 to 0.66 ms |
-| and 216 glyphs | 3.5 to 5.3 ms | 0.57 to 0.77 ms |
-| and a shadow, its card cached | 11.9 to 17.2 ms | 0.25 ms |
+| scene | machine | `uiColor` a pixel | loops by hand | made |
+|---|---|---|---|---|
+| boxes | x86_64 | 3.9 to 4.1 ms | 0.53 to 0.61 ms | 0.46 to 0.51 ms |
+| | arm64 | 4.7 to 5.5 ms | 0.83 to 1.14 ms | 0.66 to 0.92 ms |
+| and 216 glyphs | x86_64 | 5.1 ms | 0.69 to 0.72 ms | 0.73 to 0.76 ms |
+| | arm64 | 7.0 to 7.3 ms | 0.98 to 1.30 ms | 1.03 to 1.19 ms |
+| shadowed boxes, first draw | x86_64 | 15.3 to 15.4 ms | 17.5 to 17.9 ms | 3.7 to 3.8 ms |
+| | arm64 | 19.7 to 22.4 ms | 23.3 to 25.0 ms | 5.2 to 6.1 ms |
+| the same, cards kept | x86_64 | | 0.24 to 0.29 ms | not measured |
+| | arm64 | | 0.67 to 0.76 ms | not measured |
 
-- The two differ by at most 1 level, on 86 of 206336 pixels.
-- `prim/perCornerRadii` and `text/code13Dpi100` are within 1 level of the D3D12 goldens both ways. Text needs `-d:voidShaper`, as the goldens were made: without it `=` sits a pixel lower.
-- Without LTO both ways are 2 to 3 times slower (one run). `@inline` on the vector operators, `commonMath` and `shapes.ms` wins that back for the direct loops and changes nothing under thin LTO, so it is owed only if a host links without LTO.
-- **Not measured:** arm64, a watch, showing the buffer, filling the shadow cache.
+- The made form is within 1 level of `uiColor`, on at most 46 of 206336 pixels. For the eight boxes it shades 8128 pixels of about 176000 and runs 1208 tests.
+- The loops by hand are within 1 level of the D3D12 goldens on `prim/perCornerRadii` and `text/code13Dpi100`. Text needs `-d:voidShaper`, as the goldens were made: without it `=` sits a pixel lower.
+- **Not measured:** a watch, showing the buffer, scrolling, and the macro's real output, which also carries clips, effects and the other modes.
 
 ## Rules for a pixel loop
 
