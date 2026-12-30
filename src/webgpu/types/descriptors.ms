@@ -6,6 +6,7 @@ import {
 	GPU_MAX_VERTEX_ATTRIBUTES,
 	GPU_MAX_VERTEX_BUFFERS,
 } from "./constants.ms";
+import { GPUCpuProgram } from "./cpuStage.ms";
 import {
 	GPUBindGroupLayout,
 	GPUBuffer,
@@ -143,6 +144,9 @@ export struct GPUShaderModuleDescriptor {
 	workgroupSize: int32[3];
 	bindings: Vec<GPUShaderBinding>;
 	attributes: GPUShaderAttribute[GPU_MAX_VERTEX_ATTRIBUTES];
+	// The stages as functions, which a CPU build (-d:voidCpu) runs where another backend compiles
+	// text.
+	cpu: GPUCpuProgram;
 }
 
 export struct GPUVertexAttribute {

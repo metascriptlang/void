@@ -1,0 +1,49 @@
+// What one stage of a program reads and writes when a CPU build (-d:voidCpu) runs it as a function
+// that src/shader/printCpu.ms makes from the shader IR.
+export class GPUCpuStage {
+	// Four floats a shader location.
+	attributes: float32[] = [];
+	vertexIndex: int32 = 0;
+	// The program's uniform blocks one after another, at GPUCpuBlock.first.
+	uniforms: float32[] = [];
+	position: float32[] = [0.0, 0.0, 0.0, 1.0];
+	varyings: float32[] = [];
+	// How much each varying changes from a pixel to the next one right and the next one down.
+	slopesX: float32[] = [];
+	slopesY: float32[] = [];
+	texel: float32[] = [0.0, 0.0, 0.0, 0.0];
+	color: float32[] = [0.0, 0.0, 0.0, 0.0];
+	sample: (stage: GPUCpuStage, texture: int32, sampler: int32, u: float32, v: float32) => void;
+	widthOf: (stage: GPUCpuStage, texture: int32) => int32;
+	heightOf: (stage: GPUCpuStage, texture: int32) => int32;
+
+	constructor(
+		sample: (
+			stage: GPUCpuStage,
+			texture: int32,
+			sampler: int32,
+			u: float32,
+			v: float32,
+		) => void,
+		widthOf: (stage: GPUCpuStage, texture: int32) => int32,
+		heightOf: (stage: GPUCpuStage, texture: int32) => int32,
+	) {
+		this.sample = sample;
+		this.widthOf = widthOf;
+		this.heightOf = heightOf;
+	}
+}
+
+export struct GPUCpuBlock {
+	binding: int32;
+	first: int32;
+	floats: int32;
+}
+
+export struct GPUCpuProgram {
+	// Each answers false for a vertex or pixel the stage discards.
+	vertex: ((stage: GPUCpuStage) => boolean) | null;
+	fragment: ((stage: GPUCpuStage) => boolean) | null;
+	varyings: int32;
+	blocks: Vec<GPUCpuBlock>;
+}

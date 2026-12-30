@@ -80,6 +80,7 @@ export {
 	GPUVertexBufferLayout,
 	GPUVertexState,
 } from "./types/descriptors.ms";
+export { GPUCpuBlock, GPUCpuProgram, GPUCpuStage } from "./types/cpuStage.ms";
 export {
 	GPUAdapterInfo,
 	GPUCanvasConfiguration,
