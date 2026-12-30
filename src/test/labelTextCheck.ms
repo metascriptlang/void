@@ -234,6 +234,20 @@ test "an alike run update after reshaping stays paint only" {
 	releaseLabelText(index);
 }
 
+test "a colour that parts two runs shapes the label again, a highlight that comes or goes does not" {
+	const index = shaped("AVAV");
+	const blue = rgba(0.0, 0.0, 1.0, 1.0);
+	setLabelRuns(index, [plainRun(1), plainRun(0), plainRun(3)]);
+	shapeLabel(index, "AVAV", labelTexts[index].style);
+	const kerned = labelTexts[index].layout.glyphs[1].x;
+	assert !setLabelRuns(index, [plainRun(1), plainRun(0), { ...plainRun(3), background: blue }]);
+	assert !setLabelRuns(index, [plainRun(1), plainRun(0), plainRun(3)]);
+	assert setLabelRuns(index, [plainRun(1), plainRun(0), { ...plainRun(3), color: blue }]);
+	shapeLabel(index, "AVAV", labelTexts[index].style);
+	assert labelTexts[index].layout.glyphs[1].x > kerned;
+	releaseLabelText(index);
+}
+
 function samePlaced(a: int32, b: int32): boolean {
 	const x = labelTexts[a].placed;
 	const y = labelTexts[b].placed;

@@ -7,6 +7,7 @@ export {
 	NO_TEXT_BOX,
 	TextRun,
 	RunShape,
+	splitsShaping,
 } from "./textLayout/runs";
 export {
 	NO_GLYPH,

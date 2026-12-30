@@ -148,6 +148,10 @@ function plainRun(len: int32, font: FontId): TextRun {
 	};
 }
 
+function inkedRun(len: int32, font: FontId): TextRun {
+	return { ...plainRun(len, font), color: { r: 0.3, g: 0.6, b: 0.9, a: 1.0 } };
+}
+
 function placedAsWithoutRuns(
 	text: string, style: TextStyle, runs: Readonly<Span<TextRun>>,
 ): boolean {
@@ -164,7 +168,7 @@ function placedAsWithoutRuns(
 test "style runs over a right-to-left line leave every glyph where the line without runs puts it" {
 	const was = shapingOn();
 	const font = fontOf(ARABIC_FACE);
-	const runs: TextRun[] = [plainRun(6, font), plainRun(1, font), plainRun(5, font)];
+	const runs: TextRun[] = [plainRun(6, font), inkedRun(1, font), plainRun(5, font)];
 	assert placedAsWithoutRuns(SALAAM, styleOf(font, 0.0), runs);
 	setTextShaping(was);
 }
@@ -173,7 +177,7 @@ test "style runs that cut right-to-left words inside them keep the words in visu
 	const was = shapingOn();
 	const font = fontOf(HEBREW_FACE);
 	const phrase: string = HEBREW_WORD + " " + HEBREW_WORD + " " + HEBREW_WORD;
-	const runs: TextRun[] = [plainRun(2, font), plainRun(5, font), plainRun(7, font)];
+	const runs: TextRun[] = [plainRun(2, font), inkedRun(5, font), plainRun(7, font)];
 	assert placedAsWithoutRuns(phrase, styleOf(font, 0.0), runs);
 	setTextShaping(was);
 }

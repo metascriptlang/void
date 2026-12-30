@@ -362,13 +362,27 @@ function runOf(len: int32, font: FontId): TextRun {
 	};
 }
 
+const INK = rgba(0.3, 0.6, 0.9, 1.0);
+
 test "a run boundary splits the kerning pair, as a style change splits GPUI's shaping run" {
 	const whole = laid("AV", style());
 	assert whole.glyphs[1].x < advanceOf("A".code) - 0.5;
-	const runs: TextRun[] = [runOf(1, style().font), runOf(1, style().font)];
+	const runs: TextRun[] = [
+		runOf(1, style().font), { ...runOf(1, style().font), color: INK },
+	];
 	const split = laidRuns("AV", style(), runs);
 	assert approx(split.glyphs[1].x, advanceOf("A".code));
 	assert split.glyphs[0].run == 0 && split.glyphs[1].run == 1;
+}
+
+test "a run that changes only the background keeps the kerning pair, as GPUI's font runs do" {
+	const whole = laid("AV", style());
+	const runs: TextRun[] = [
+		runOf(1, style().font), { ...runOf(1, style().font), background: INK },
+	];
+	const marked = laidRuns("AV", style(), runs);
+	assert marked.glyphs[1].x == whole.glyphs[1].x && marked.width == whole.width;
+	assert marked.glyphs[0].run == 0 && marked.glyphs[1].run == 1;
 }
 
 test "indices count UTF-16 units, so an astral codepoint spans two" {

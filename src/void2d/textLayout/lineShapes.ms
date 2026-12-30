@@ -5,13 +5,9 @@ import { refuseBreaksOutside } from "./codepoints";
 import { ShapedText } from "./layout";
 import { LineWrap, UNWRAPPED } from "./lineWrap";
 import { TextError } from "./refusal";
-import { TextRun, RunShape } from "./runs";
+import { NO_RUN, TextRun, RunShape, runShapeAfter } from "./runs";
 import { CachedShape, shapedLine } from "./shapeStore";
 import { textShapingOn } from "./shaperCells";
-
-function runShape(this run: TextRun): RunShape {
-	return { font: run.font, size: run.size, box: run.box };
-}
 
 export interface ShapedLine {
 	text: string;
@@ -140,16 +136,18 @@ function mapRuns(
 ): boolean {
 	let alike: boolean = true;
 	let pieces: int32 = 0;
+	let previous: int32 = NO_RUN;
 	while (at.run < (runs.length as int32) && at.unitStart < line.unitEnd) {
 		const end: int32 = at.unitStart + runs[at.run].len;
 		const len: int32 = Math.min(end, line.unitEnd) - Math.max(at.unitStart, line.unitStart);
 		if (len > 0) {
 			if (alike && old !== null) {
 				alike = pieces < (old.runLens.length as int32) && old.runLens[pieces] == len &&
-					old.runShapes[pieces] == runs[at.run].runShape();
+					old.runShapes[pieces] == runShapeAfter(runs, previous, at.run);
 			}
 			cache.runMap.push(at.run);
 			pieces = pieces + 1;
+			previous = at.run;
 		}
 		if (end > line.unitEnd) { break; }
 		at.run = at.run + 1;
@@ -189,6 +187,7 @@ function shapeHardLine(
 	let lineRuns: Vec<TextRun> = new Array(0);
 	let unit: int32 = first.unitStart;
 	let walked: int32 = first.run;
+	let previous: int32 = NO_RUN;
 	for (let k: int32 = mapStart; k < (cache.runMap.length as int32); k++) {
 		const r: int32 = cache.runMap[k];
 		while (walked < r) {
@@ -198,7 +197,8 @@ function shapeHardLine(
 		const end: int32 = Math.min(unit + runs[r].len, line.unitEnd);
 		const len: int32 = end - Math.max(unit, line.unitStart);
 		runLens.push(len);
-		runShapes.push(runs[r].runShape());
+		runShapes.push(runShapeAfter(runs, previous, r));
+		previous = r;
 		lineRuns.push({ ...runs[r], len: len });
 	}
 	let breaks: Vec<int32> = new Array(0);

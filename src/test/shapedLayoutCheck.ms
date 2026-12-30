@@ -21,6 +21,7 @@ import {
 	Truncate,
 	TextRun,
 	TextStyle,
+	runSegments,
 	setTextShaping,
 	wrapText,
 } from "../void2d/textLayout";
@@ -299,6 +300,11 @@ function runOf(len: int32, font: FontId): TextRun {
 	};
 }
 
+function inkChange(font: FontId): TextRun[] {
+	const ink: TextRun = { ...runOf(1, font), color: rgba(0.3, 0.6, 0.9, 1.0) };
+	return [runOf(1, font), ink];
+}
+
 function brokenAt(font: FontId, text: string, at: int32[]): TextLayout {
 	const style = styleOf(font, SIZE, 0.0);
 	const noRuns: TextRun[] = [];
@@ -307,13 +313,23 @@ function brokenAt(font: FontId, text: string, at: int32[]): TextLayout {
 
 test "a run boundary keeps a ligature from forming across it" {
 	const font = fixture(plain());
-	const runs: TextRun[] = [runOf(1, font), runOf(1, font)];
-	const split = laidRuns("fi", styleOf(font, SIZE, 0.0), runs);
+	const split = laidRuns("fi", styleOf(font, SIZE, 0.0), inkChange(font));
 	assert split.glyphs[0].glyph == gid(font, F) && split.glyphs[1].glyph == gid(font, I);
 	assert split.glyphs[0].run == 0 && split.glyphs[1].run == 1;
 	assert approx(split.glyphs[1].x, 5.0) && approx(split.width, 8.0);
 	const whole = layoutOf(font, "fi", 0.0);
 	assert whole.glyphs[1].glyph == NO_GLYPH;
+}
+
+test "a highlight that starts inside a ligature keeps its glyph and backs its own half" {
+	const font = fixture(plain());
+	const whole = layoutOf(font, "fi", 0.0);
+	const lit: TextRun = { ...runOf(1, font), background: rgba(0.3, 0.6, 0.9, 1.0) };
+	const marked = laidRuns("fi", styleOf(font, SIZE, 0.0), [runOf(1, font), lit]);
+	assert marked.glyphs[0].glyph == whole.glyphs[0].glyph && marked.glyphs[1].glyph == NO_GLYPH;
+	assert marked.width == whole.width;
+	const segments = marked.runSegments(0);
+	assert segments[1].run == 1 && approx(segments[1].x0, 3.75) && approx(segments[1].right, 7.5);
 }
 
 test "a shaping break at an index splits the ligature and no break restores it" {
@@ -342,8 +358,7 @@ test "a contextual substitution does not reach over a break" {
 	const at: int32[] = [1];
 	assert brokenAt(font, "ab", none).glyphs[1].glyph != gid(font, B);
 	assert brokenAt(font, "ab", at).glyphs[1].glyph == gid(font, B);
-	const runs: TextRun[] = [runOf(1, font), runOf(1, font)];
-	const split = laidRuns("ab", styleOf(font, SIZE, 0.0), runs);
+	const split = laidRuns("ab", styleOf(font, SIZE, 0.0), inkChange(font));
 	assert split.glyphs[1].glyph == gid(font, B);
 }
 
@@ -351,8 +366,7 @@ test "a programming ligature split by a colour change draws the plain glyphs" {
 	const on = fontWith(CASCADIA, false, plain());
 	const gone = fontWith(CASCADIA, false, off("calt"));
 	const style = styleOf(on, SIZE, 0.0);
-	const runs: TextRun[] = [runOf(1, on), runOf(1, on)];
-	const split = laidRuns("->", style, runs);
+	const split = laidRuns("->", style, inkChange(on));
 	const whole = layoutOf(on, "->", 0.0);
 	const bare = layoutOf(gone, "->", 0.0);
 	assert whole.glyphs[1].glyph != bare.glyphs[1].glyph;
@@ -511,7 +525,7 @@ test "the golden ligature line lays out as its capture invariants assume" {
 	const gone = fontWith(CASCADIA, false, off("calt"));
 	const style = styleOf(on, LIGATURE_SIZE, 0.0);
 	const runs: TextRun[] = [];
-	for (let i: int32 = 0; i < LIGATURE_TEXT.length; i++) { runs.push(runOf(1, on)); }
+	for (let i: int32 = 0; i < LIGATURE_TEXT.length; i++) { runs.push(inkChange(on)[i % 2]); }
 	const ligated = laid(LIGATURE_TEXT, style);
 	const plainLine = laid(LIGATURE_TEXT, { ...style, font: gone });
 	const split = laidRuns(LIGATURE_TEXT, style, runs);

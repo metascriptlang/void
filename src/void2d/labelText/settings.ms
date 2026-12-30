@@ -1,5 +1,5 @@
 import { TextDirection } from "../textDirection";
-import { LineOptions, TextError, TextRun } from "../textLayout";
+import { LineOptions, NO_RUN, TextError, TextRun, splitsShaping } from "../textLayout";
 import { Color } from "../types";
 import { decorationsDiffer, runDecorations } from "./decorations";
 import { LabelText } from "./records";
@@ -8,11 +8,18 @@ import { stopIn } from "../stop";
 
 function shapesAlike(stored: Readonly<Span<TextRun>>, runs: Readonly<Span<TextRun>>): boolean {
 	if (stored.length != runs.length) { return false; }
+	let previous: int32 = NO_RUN;
 	for (let r: int32 = 0; r < (runs.length as int32); r++) {
 		if (stored[r].len != runs[r].len || stored[r].font != runs[r].font ||
 			stored[r].size != runs[r].size || stored[r].box != runs[r].box) {
 			return false;
 		}
+		if (runs[r].len == 0) { continue; }
+		if (previous != NO_RUN &&
+			splitsShaping(stored[previous], stored[r]) != splitsShaping(runs[previous], runs[r])) {
+			return false;
+		}
+		previous = r;
 	}
 	return true;
 }

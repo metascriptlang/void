@@ -323,6 +323,24 @@ test "a line whose runs or shaping breaks change shapes again although its text 
 	assert cache.lines[1].shaped !== movedBeta;
 }
 
+test "runs of the same lengths and fonts shape apart when a colour parts them and a background does not" {
+	const text: string = "AVAV\nWAVE";
+	const noBreaks: Vec<int32> = new Array(0);
+	const lit: Color = { r: 0.3, g: 0.6, b: 0.9, a: 1.0 };
+	const plain: TextRun = runOf(1, STYLE.font);
+	const marked: Vec<TextRun> = [plain, { ...plain, background: lit }, { ...plain, len: 7 }];
+	const inked: Vec<TextRun> = [plain, { ...plain, color: lit }, { ...plain, len: 7 }];
+	let cache: LineShapes = emptyLineShapes(STYLE);
+	assert matchesWhole(text, marked, noBreaks, cache);
+	const kerned = reused.glyphs[1].x;
+	const wave = cache.lines[1].shaped;
+	assert matchesWhole(text, inked, noBreaks, cache);
+	assert reused.glyphs[1].x > kerned && cache.lines[1].shaped === wave;
+	let other: LineShapes = emptyLineShapes(STYLE);
+	assert matchesWhole(text, marked, noBreaks, other);
+	assert reused.glyphs[1].x == kerned;
+}
+
 test "a style change shapes every line again" {
 	const noRuns: Vec<TextRun> = new Array(0);
 	const noBreaks: Vec<int32> = new Array(0);

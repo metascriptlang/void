@@ -1,6 +1,6 @@
 import { TextStyle } from "../textStyle";
 import { FontId, Presentation } from "../font";
-import { OBJECT_REPLACEMENT, NO_RUN, NO_TEXT_BOX, TextRun } from "./runs";
+import { OBJECT_REPLACEMENT, NO_RUN, NO_TEXT_BOX, TextRun, splitsShaping } from "./runs";
 import { stop } from "../stop";
 
 export const SPACE: int32 = 32;
@@ -110,6 +110,8 @@ export function unitEnd(this cp: Codepoint): int32 {
 		}
 		cps[i].run = run;
 		cps[i].font = runs[run].font;
+		cps[i].shapingBreak = i > 0 && cps[i - 1].run != run &&
+			splitsShaping(runs[cps[i - 1].run], runs[run]);
 		if (runs[run].size > 0.0) { cps[i].size = runs[run].size; }
 		cps[i].box = cps[i].value == OBJECT_REPLACEMENT && runs[run].len == 1;
 		if (!cps[i].box && runs[run].box != NO_TEXT_BOX) {

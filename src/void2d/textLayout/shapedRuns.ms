@@ -35,10 +35,6 @@ when (voidShaper) {
 		return (level & 1) == 1 ? ShapeDirection.Rtl : ShapeDirection.Ltr;
 	}
 
-	function segmentStarts(cps: Readonly<Span<Codepoint>>, k: int32): boolean {
-		return cps[k].run != cps[k - 1].run || cps[k].shapingBreak;
-	}
-
 	function joins(cps: Readonly<Span<Codepoint>>, from: int32, to: int32): boolean {
 		for (let k = from; k < to; k++) {
 			if (cps[k].joining) { return true; }
@@ -125,14 +121,14 @@ when (voidShaper) {
 	function inputOf(cps: Readonly<Span<Codepoint>>, from: int32, to: int32): GroupInput {
 		let breaks: int32 = 0;
 		for (let k = from + 1; k < to; k++) {
-			if (segmentStarts(cps, k)) { breaks = breaks + 1; }
+			if (cps[k].shapingBreak) { breaks = breaks + 1; }
 		}
 		let values: Vec<int32> = new Array<int32>(to - from + breaks);
 		let segmentOf: Vec<int32> = new Array<int32>(to - from);
 		let segments: int32 = 1;
 		let at: int32 = 0;
 		for (let k = from; k < to; k++) {
-			if (k > from && segmentStarts(cps, k)) {
+			if (k > from && cps[k].shapingBreak) {
 				values[at] = SHAPE_BREAK;
 				at = at + 1;
 				segments = segments + 1;

@@ -19,7 +19,7 @@ import {
 import { assignFaces } from "./graphemeFaces";
 import { NO_GLYPH, LaidGlyph, BidiRuns, ShapedText, emptyBidiRuns } from "./layout";
 import { TextError, refusedText } from "./refusal";
-import { NO_RUN, TextRun, boxesOf } from "./runs";
+import { TextRun, boxesOf } from "./runs";
 import { Cell, Extra, UNSHAPED, shapeGroups } from "./shaperCells";
 
 when (emcc || js) {
@@ -47,10 +47,9 @@ struct Pen {
 	x: float32;
 	glyph: int32;
 	face: int32;
-	run: int32;
 }
 
-const PARAGRAPH_PEN: Pen = { x: 0.0, glyph: NO_GLYPH, face: -1, run: NO_RUN };
+const PARAGRAPH_PEN: Pen = { x: 0.0, glyph: NO_GLYPH, face: -1 };
 
 function boxStep(
 	this codepoint: Codepoint, pen: Pen, width: float32, style: TextStyle, spaced: boolean,
@@ -100,9 +99,8 @@ function step(
 		glyph = glyphIndex(face, codepoint.value);
 	}
 	let x: float32 = pen.x;
-	const sameRun: boolean = pen.face == face && pen.run == codepoint.run &&
-		!codepoint.shapingBreak;
-	if (pen.glyph >= 0 && sameRun && fontKerns(codepoint.font)) {
+	const joined: boolean = pen.face == face && !codepoint.shapingBreak;
+	if (pen.glyph >= 0 && joined && fontKerns(codepoint.font)) {
 		x = pen.x + glyphKern(face, pen.glyph, glyph, size);
 	}
 	const advance: float32 = glyphAdvance(face, glyph, size);
@@ -183,7 +181,7 @@ function layGlyphs(
 			paragraph = paragraph + 1;
 			continue;
 		}
-		pen = { x: s.next, glyph: s.glyph, face: s.face, run: cp.run };
+		pen = { x: s.next, glyph: s.glyph, face: s.face };
 		for (let e = cell.extraFrom; e < cell.extraTo; e++) {
 			const extra: Extra = extras[e];
 			const spacing: float32 = spaced && e + 1 == cell.extraTo ? style.letterSpacing : 0.0;

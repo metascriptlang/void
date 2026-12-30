@@ -38,9 +38,27 @@ export struct TextRun {
 	return out;
 }
 
+// GPUI's font_runs (text_system.rs:1078-1111 @a923622): a background never splits shaping, any
+// other change of style does.
+export function splitsShaping(a: TextRun, b: TextRun): boolean {
+	return a.font != b.font || a.size != b.size || a.box != b.box || a.color != b.color ||
+		a.underline != b.underline || a.underlineStyle != b.underlineStyle ||
+		a.strikethrough != b.strikethrough || a.overline != b.overline;
+}
+
 // What of a run its shape depends on; its length is kept beside it.
 export struct RunShape {
 	font: FontId;
 	size: float32;
 	box: TextBox;
+	splits: boolean;
+}
+
+export function runShapeAfter(
+	runs: Readonly<Span<TextRun>>, previous: int32, run: int32,
+): RunShape {
+	return {
+		font: runs[run].font, size: runs[run].size, box: runs[run].box,
+		splits: previous != NO_RUN && splitsShaping(runs[previous], runs[run]),
+	};
 }
