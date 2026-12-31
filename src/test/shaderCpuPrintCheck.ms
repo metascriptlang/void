@@ -1,6 +1,6 @@
 import { glslIr, glslLinkedIr } from "../shader/emit";
 import { cpuShaderModule } from "../shader/program/cpuModule";
-import { AXIS_X, AXIS_Y, NOTHING } from "../shader/printCpu/range";
+import { AXIS_X, AXIS_Y, NOTHING, askArea } from "../shader/printCpu/range";
 import { Mat4x4f, Vec4f, mat4x4f, vec2f, vec4f } from "../shader/std";
 import { Wrap } from "../gpu/state";
 import { UiAttributes, UiVaryings, uiColor, uiPlainFs, uiPlainVs, uiVs } from "../void2d/shader2d";
@@ -292,7 +292,7 @@ function areaAt(
 		stage.highs[k] = p.start[k] + Math.max(x0, x1) + Math.max(y0, y1);
 		stage.axes[k] = (x0 != x1 ? AXIS_X : 0) | (y0 != y1 ? AXIS_Y : 0);
 	}
-	return area(stage);
+	return askArea(stage, area);
 }
 
 function sameColor(a: Vec4f | null, b: Vec4f | null): boolean {

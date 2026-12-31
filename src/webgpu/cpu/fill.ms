@@ -2,7 +2,7 @@
 // that its colour changes along one axis or none; then one row, one column or one pixel is shaded
 // for all of it.
 import { GPUColorTargetState, GPUCpuStage } from "../types.ms";
-import { BOTH_AXES, AXIS_X, AXIS_Y, NOTHING, TEXELS } from "../../shader/printCpu/range";
+import { BOTH_AXES, AXIS_X, AXIS_Y, NOTHING, TEXELS, askArea } from "../../shader/printCpu/range";
 import { blendTexel } from "./blend";
 import { Edge, Run, cut, reaches } from "./edges";
 import { textures } from "./texture";
@@ -220,7 +220,7 @@ function walk(
 		return;
 	}
 	setArea(stage, shape, x0, y0, x1, y1);
-	const on = area(stage);
+	const on = askArea(stage, area);
 	if (on == NOTHING) {
 		return;
 	}

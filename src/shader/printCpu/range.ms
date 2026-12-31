@@ -237,10 +237,6 @@ export function rangeTexel(u: Range, v: Range): Range {
 	return { low: 0.0, high: 1.0, on: on == 0 ? 0 : on | TEXELS };
 }
 
-export function rangeIsTrue(test: Range): boolean {
-	return test.low > 0.0;
-}
-
 export function rangeMayBeTrue(test: Range): boolean {
 	return test.high > 0.0;
 }
@@ -249,13 +245,48 @@ export function rangeMayBeFalse(test: Range): boolean {
 	return test.low < 1.0;
 }
 
-export function rangeIsUndecided(test: Range): boolean {
-	return test.low < test.high;
+// How many branches in a row an `area` function may leave open before both axes is the answer.
+const OPEN_BRANCHES = 5;
+
+// A branch the rectangle does not decide is taken one way on this run and the other way on a later
+// one, as stage.way says bit by bit. What decides it is then part of what the colour depends on.
+export function rangeTaken(stage: GPUCpuStage, test: Range): boolean {
+	if (test.low == test.high) {
+		return test.low > 0.0;
+	}
+	stage.forkedOn |= stage.forks < OPEN_BRANCHES ? test.on : test.on | BOTH_AXES;
+	const yes = ((stage.way >> stage.forks) & 1) == 0;
+	stage.forks += 1;
+	return yes;
 }
 
-// The answer of an `area` function that met a branch the rectangle does not decide.
-export function rangeUndecided(test: Range): int32 {
-	return test.on | BOTH_AXES;
+// What the colour depends on over the rectangle in the stage, or NOTHING where every way discards.
+export function askArea(stage: GPUCpuStage, area: (stage: GPUCpuStage) => int32): int32 {
+	let on = 0;
+	let discards = true;
+	stage.way = 0;
+	stage.forkedOn = 0;
+	while (true) {
+		stage.forks = 0;
+		const answer = area(stage);
+		if (answer != NOTHING) {
+			discards = false;
+			on |= answer;
+		}
+		const told = on | stage.forkedOn;
+		if ((told & BOTH_AXES) == BOTH_AXES) {
+			return told;
+		}
+		// The next way: the last open branch not yet taken both ways turns, and those after it start over.
+		let last = stage.forks - 1;
+		while (last >= 0 && ((stage.way >> last) & 1) == 1) {
+			last -= 1;
+		}
+		if (last < 0) {
+			return discards ? NOTHING : told;
+		}
+		stage.way = (stage.way & ((1 << last) - 1)) | (1 << last);
+	}
 }
 
 function moves(channel: Range): int32 {

@@ -26,8 +26,6 @@ import {
 	rangeEqual,
 	rangeExp,
 	rangeFloor,
-	rangeIsTrue,
-	rangeIsUndecided,
 	rangeLess,
 	rangeLessEqual,
 	rangeMax,
@@ -43,8 +41,8 @@ import {
 	rangeSqrt,
 	rangeSquare,
 	rangeSub,
+	rangeTaken,
 	rangeTexel,
-	rangeUndecided,
 	rangeUniform,
 	rangeUnknown,
 	rangeVarying,
@@ -52,8 +50,8 @@ import {
 } from "./range";
 
 // Writes a fragment stage over ranges (range.ms) in place of numbers: its function answers what the
-// colour depends on over the rectangle whose varyings the stage holds. A branch the rectangle does
-// not decide ends it, since a smaller rectangle may.
+// colour depends on over the rectangle whose varyings the stage holds. range.ms askArea
+// runs it once for each way through the branches the rectangle leaves open.
 export class AreaPrinter extends CpuPrinter {
 	constructor(at: Node) {
 		super(at);
@@ -94,12 +92,12 @@ export class AreaPrinter extends CpuPrinter {
 	}
 
 	branch(test: Leaf, yes: Node[], no: Node[]): void {
-		const known = this.held(test);
-		const leave = this.within(() =>
-			this.give(this.use(this.ruled(ScalarKind.I32, bindSym("rangeUndecided"), [known]))),
+		const taken = callNode(
+			bindSym("rangeTaken")!,
+			[identifier("stage", this.at), this.use(test)],
+			this.at,
 		);
-		this.fork(this.asks(bindSym("rangeIsUndecided"), known), leave, []);
-		this.fork(this.asks(bindSym("rangeIsTrue"), known), yes, no);
+		this.fork(taken, yes, no);
 	}
 
 	either(test: Leaf, forYes: Node[], yes: Leaf[], forNo: Node[], no: Leaf[]): Leaf[] {
