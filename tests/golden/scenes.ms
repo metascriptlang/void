@@ -2013,192 +2013,187 @@ function filterHost(s: Scene2D, x: float32, y: float32): NodeRef {
 // ===== shader/ — an app's PixelColor segment on a drawable and as a filter step (h2d
 // Drawable.addShader, h2d.filter.Shader). Both segments are arithmetic on a premultiplied colour.
 when (voidCpu) {
-	// table.ms sceneExclusion names these rows, so no process of a CPU build draws them.
-	function shaderDrawable(): Scene2D { return Scene2D.create(DARK); }
-	function shaderFilterScene(): Scene2D { return Scene2D.create(DARK); }
-	function shaderFilterOffsetsScene(): Scene2D { return Scene2D.create(DARK); }
-	function shaderTextureScene(): Scene2D { return Scene2D.create(DARK); }
-	function shaderFilterReachScene(): Scene2D { return Scene2D.create(DARK); }
+	// table.ms sceneExclusion names these two rows, so no process of a CPU build draws them.
 	function mixedVoid3dTarget(): Scene2D { return Scene2D.create(DARK); }
 	function mixedVoid3dTranslucentTarget(): Scene2D { return Scene2D.create(DARK); }
 } else {
 	import { mixedVoid3dTarget, mixedVoid3dTranslucentTarget } from "./mixedScenes";
+}
 
-	struct GoldenTint {
-		tint: Vec4f;
-		amount: float32;
+struct GoldenTint {
+	tint: Vec4f;
+	amount: float32;
+}
+
+struct GoldenTintBindings {
+	goldenTint: GoldenTint;
+}
+
+function goldenTinted(pixel: PixelColor, b: GoldenTintBindings): PixelColor {
+	const target: Vec4f = b.goldenTint.tint * pixel.color.w;
+	return { color: pixel.color + (target - pixel.color) * b.goldenTint.amount, uv: pixel.uv };
+}
+
+function goldenInverted(pixel: PixelColor): PixelColor {
+	const c: Vec4f = pixel.color;
+	return { color: vec4f(c.w - c.x, c.w - c.y, c.w - c.z, c.w), uv: pixel.uv };
+}
+
+shader2d(goldenTint, goldenTinted);
+shader2d(goldenInvert, goldenInverted);
+
+function goldenTintBlock(r: float32, g: float32, b: float32, amount: float32): float32[] {
+	const params: GoldenTint = { tint: vec4f(r, g, b, 1.0), amount: amount };
+	const block: float32[] = zeroFloats(uniformSize<GoldenTint>() / 4);
+	writeUniform<GoldenTint>(block, 0, params);
+	return block;
+}
+
+// The same three drawables twice, the right copy of each through an app shader: a Graphics
+// mesh (vertex program), a sprite (sprite program) and a bordered box (UI program).
+function shaderDrawable(): Scene2D {
+	const s = Scene2D.create(DARK);
+	s.add(filterSubject(s).at(16.0, 12.0));
+	s.add(filterSubject(s).at(140.0, 12.0)).setShader(goldenTint,
+		goldenTintBlock(0.20, 0.45, 1.0, 0.6));
+	s.add(s.sprite(sheet().sub(0.0, 0.0, 64.0, 64.0)).at(16.0, 86.0));
+	s.add(s.sprite(sheet().sub(0.0, 0.0, 64.0, 64.0)).at(90.0, 86.0)).setShader(goldenInvert, []);
+	const card = s.add(s.rect(60.0, 50.0, rgba(0.25, 0.55, 0.95, 1.0)).at(176.0, 92.0));
+	card.setBoxStyle(BoxStyle.create(
+		CornerRadii.uniform(9.0),
+		BorderWidths.uniform(2.0),
+		rgba(0.95, 0.95, 1.0, 1.0),
+	));
+	card.setShader(goldenTint, goldenTintBlock(1.0, 0.30, 0.10, 0.5));
+	return s;
+}
+
+// A Shader step alone, and one after a blur, each composited like a Blur step.
+function shaderFilterScene(): Scene2D {
+	const s = Scene2D.create(DARK);
+	const inverted = filterHost(s, 20.0, 40.0);
+	inverted.setFilter(shaderFilter(goldenInvert, []));
+	s.add(inverted);
+	const tinted = filterHost(s, 140.0, 40.0);
+	tinted.setFilters([
+		blurFilter(3.0),
+		shaderFilter(goldenTint, goldenTintBlock(0.10, 0.90, 0.40, 0.7)),
+	]);
+	s.add(tinted);
+	return s;
+}
+
+struct GoldenTextureBindings {
+	goldenTex: Texture2d;
+	goldenSmp: Sampler;
+}
+
+function goldenTextured(pixel: PixelColor, b: GoldenTextureBindings): PixelColor {
+	const t: Vec4f = textureSample(b.goldenTex, b.goldenSmp, pixel.uv);
+	return { color: vec4f(pixel.color.x * t.x, pixel.color.y * t.y, pixel.color.z * t.z,
+		pixel.color.w), uv: pixel.uv };
+}
+
+shader2d(goldenTexture, goldenTextured);
+
+function quadrantSource(): TextureSource {
+	const texels: Vec<uint32> = [
+		packTexel(255, 40, 40, 255), packTexel(255, 40, 40, 255),
+		packTexel(40, 255, 40, 255), packTexel(40, 255, 40, 255),
+		packTexel(255, 40, 40, 255), packTexel(255, 40, 40, 255),
+		packTexel(40, 255, 40, 255), packTexel(40, 255, 40, 255),
+		packTexel(40, 40, 255, 255), packTexel(40, 40, 255, 255),
+		packTexel(255, 255, 40, 255), packTexel(255, 255, 40, 255),
+		packTexel(40, 40, 255, 255), packTexel(40, 40, 255, 255),
+		packTexel(255, 255, 40, 255), packTexel(255, 255, 40, 255),
+	];
+	const made: Result<Texture, TextureError> = Texture.fromPixels(texels, 4, 4, true);
+	if (!made.ok) {
+		console.log(`FAIL golden: a 4x4 texture was refused, ${made.error.toString()}`);
+		unreachable;
 	}
+	return { texture: made.value, target: null, madeView: NO_VIEW };
+}
 
-	struct GoldenTintBindings {
-		goldenTint: GoldenTint;
-	}
+function shaderTextureScene(): Scene2D {
+	const s = Scene2D.create(DARK);
+	const art: TextureSource = quadrantSource();
+	s.add(s.sprite(sheet().sub(0.0, 0.0, 64.0, 64.0)).at(16.0, 86.0));
+	s.add(s.sprite(sheet().sub(0.0, 0.0, 64.0, 64.0)).at(90.0, 86.0)).setShader(goldenTexture, [], [art]);
+	const card = s.add(s.rect(60.0, 50.0, rgba(0.95, 0.85, 0.40, 1.0)).at(176.0, 92.0));
+	card.setBoxStyle(BoxStyle.create(
+		CornerRadii.uniform(9.0),
+		BorderWidths.uniform(2.0),
+		rgba(0.95, 0.95, 1.0, 1.0),
+	));
+	card.setShader(goldenTexture, [], [art]);
+	s.add(filterSubject(s).at(16.0, 12.0));
+	s.add(filterSubject(s).at(140.0, 12.0)).setShader(goldenTexture, [], [art]);
+	return s;
+}
 
-	function goldenTinted(pixel: PixelColor, b: GoldenTintBindings): PixelColor {
-		const target: Vec4f = b.goldenTint.tint * pixel.color.w;
-		return { color: pixel.color + (target - pixel.color) * b.goldenTint.amount, uv: pixel.uv };
-	}
+struct GoldenOffset {
+	step: Vec4f;
+}
 
-	function goldenInverted(pixel: PixelColor): PixelColor {
-		const c: Vec4f = pixel.color;
-		return { color: vec4f(c.w - c.x, c.w - c.y, c.w - c.z, c.w), uv: pixel.uv };
-	}
+struct GoldenOffsetBindings {
+	goldenOffset: GoldenOffset;
+	goldenInput: Texture2d;
+	goldenInputSmp: Sampler;
+}
 
-	shader2d(goldenTint, goldenTinted);
-	shader2d(goldenInvert, goldenInverted);
+function goldenOffsets(pixel: PixelColor, b: GoldenOffsetBindings): PixelColor {
+	const d: Vec4f = b.goldenOffset.step;
+	const left: Vec4f = textureSample(b.goldenInput, b.goldenInputSmp, pixel.uv - vec2f(d.x, d.y));
+	const right: Vec4f = textureSample(b.goldenInput, b.goldenInputSmp, pixel.uv + vec2f(d.x, d.y));
+	return { color: (left + right) * 0.5, uv: pixel.uv };
+}
 
-	function goldenTintBlock(r: float32, g: float32, b: float32, amount: float32): float32[] {
-		const params: GoldenTint = { tint: vec4f(r, g, b, 1.0), amount: amount };
-		const block: float32[] = zeroFloats(uniformSize<GoldenTint>() / 4);
-		writeUniform<GoldenTint>(block, 0, params);
-		return block;
-	}
+shader2d(goldenOffset, goldenOffsets);
 
-	// The same three drawables twice, the right copy of each through an app shader: a Graphics
-	// mesh (vertex program), a sprite (sprite program) and a bordered box (UI program).
-	function shaderDrawable(): Scene2D {
-		const s = Scene2D.create(DARK);
-		s.add(filterSubject(s).at(16.0, 12.0));
-		s.add(filterSubject(s).at(140.0, 12.0)).setShader(goldenTint,
-			goldenTintBlock(0.20, 0.45, 1.0, 0.6));
-		s.add(s.sprite(sheet().sub(0.0, 0.0, 64.0, 64.0)).at(16.0, 86.0));
-		s.add(s.sprite(sheet().sub(0.0, 0.0, 64.0, 64.0)).at(90.0, 86.0)).setShader(goldenInvert, []);
-		const card = s.add(s.rect(60.0, 50.0, rgba(0.25, 0.55, 0.95, 1.0)).at(176.0, 92.0));
-		card.setBoxStyle(BoxStyle.create(
-			CornerRadii.uniform(9.0),
-			BorderWidths.uniform(2.0),
-			rgba(0.95, 0.95, 1.0, 1.0),
-		));
-		card.setShader(goldenTint, goldenTintBlock(1.0, 0.30, 0.10, 0.5));
-		return s;
-	}
+function shaderFilterOffsetsScene(): Scene2D {
+	const s = Scene2D.create(DARK);
+	s.add(filterHost(s, 20.0, 40.0));
+	const host = filterHost(s, 140.0, 40.0);
+	const params: GoldenOffset = { step: vec4f(0.04, 0.0, 0.0, 0.0) };
+	const block: float32[] = zeroFloats(uniformSize<GoldenOffset>() / 4);
+	writeUniform<GoldenOffset>(block, 0, params);
+	host.setFilter(shaderFilter(goldenOffset, block, [], 0));
+	s.add(host);
+	return s;
+}
 
-	// A Shader step alone, and one after a blur, each composited like a Blur step.
-	function shaderFilterScene(): Scene2D {
-		const s = Scene2D.create(DARK);
-		const inverted = filterHost(s, 20.0, 40.0);
-		inverted.setFilter(shaderFilter(goldenInvert, []));
-		s.add(inverted);
-		const tinted = filterHost(s, 140.0, 40.0);
-		tinted.setFilters([
-			blurFilter(3.0),
-			shaderFilter(goldenTint, goldenTintBlock(0.10, 0.90, 0.40, 0.7)),
-		]);
-		s.add(tinted);
-		return s;
-	}
+struct GoldenHaloBindings {
+	goldenOffset: GoldenOffset;
+	goldenHalo: Texture2d;
+	goldenHaloSmp: Sampler;
+	goldenSharp: Texture2d;
+	goldenSharpSmp: Sampler;
+}
 
-	struct GoldenTextureBindings {
-		goldenTex: Texture2d;
-		goldenSmp: Sampler;
-	}
+function goldenHaloed(pixel: PixelColor, b: GoldenHaloBindings): PixelColor {
+	const d: Vec4f = b.goldenOffset.step;
+	const halo: Vec4f = textureSample(b.goldenHalo, b.goldenHaloSmp, pixel.uv - vec2f(d.x, d.y));
+	const sharp: Vec4f = textureSample(b.goldenSharp, b.goldenSharpSmp, pixel.uv);
+	return { color: sharp + vec4f(halo.w, halo.w * 0.6, 0.0, halo.w) * (1.0 - sharp.w), uv: pixel.uv };
+}
 
-	function goldenTextured(pixel: PixelColor, b: GoldenTextureBindings): PixelColor {
-		const t: Vec4f = textureSample(b.goldenTex, b.goldenSmp, pixel.uv);
-		return { color: vec4f(pixel.color.x * t.x, pixel.color.y * t.y, pixel.color.z * t.z,
-			pixel.color.w), uv: pixel.uv };
-	}
+shader2d(goldenHalo, goldenHaloed);
 
-	shader2d(goldenTexture, goldenTextured);
-
-	function quadrantSource(): TextureSource {
-		const texels: Vec<uint32> = [
-			packTexel(255, 40, 40, 255), packTexel(255, 40, 40, 255),
-			packTexel(40, 255, 40, 255), packTexel(40, 255, 40, 255),
-			packTexel(255, 40, 40, 255), packTexel(255, 40, 40, 255),
-			packTexel(40, 255, 40, 255), packTexel(40, 255, 40, 255),
-			packTexel(40, 40, 255, 255), packTexel(40, 40, 255, 255),
-			packTexel(255, 255, 40, 255), packTexel(255, 255, 40, 255),
-			packTexel(40, 40, 255, 255), packTexel(40, 40, 255, 255),
-			packTexel(255, 255, 40, 255), packTexel(255, 255, 40, 255),
-		];
-		const made: Result<Texture, TextureError> = Texture.fromPixels(texels, 4, 4, true);
-		if (!made.ok) {
-			console.log(`FAIL golden: a 4x4 texture was refused, ${made.error.toString()}`);
-			unreachable;
-		}
-		return { texture: made.value, target: null, madeView: NO_VIEW };
-	}
-
-	function shaderTextureScene(): Scene2D {
-		const s = Scene2D.create(DARK);
-		const art: TextureSource = quadrantSource();
-		s.add(s.sprite(sheet().sub(0.0, 0.0, 64.0, 64.0)).at(16.0, 86.0));
-		s.add(s.sprite(sheet().sub(0.0, 0.0, 64.0, 64.0)).at(90.0, 86.0)).setShader(goldenTexture, [], [art]);
-		const card = s.add(s.rect(60.0, 50.0, rgba(0.95, 0.85, 0.40, 1.0)).at(176.0, 92.0));
-		card.setBoxStyle(BoxStyle.create(
-			CornerRadii.uniform(9.0),
-			BorderWidths.uniform(2.0),
-			rgba(0.95, 0.95, 1.0, 1.0),
-		));
-		card.setShader(goldenTexture, [], [art]);
-		s.add(filterSubject(s).at(16.0, 12.0));
-		s.add(filterSubject(s).at(140.0, 12.0)).setShader(goldenTexture, [], [art]);
-		return s;
-	}
-
-	struct GoldenOffset {
-		step: Vec4f;
-	}
-
-	struct GoldenOffsetBindings {
-		goldenOffset: GoldenOffset;
-		goldenInput: Texture2d;
-		goldenInputSmp: Sampler;
-	}
-
-	function goldenOffsets(pixel: PixelColor, b: GoldenOffsetBindings): PixelColor {
-		const d: Vec4f = b.goldenOffset.step;
-		const left: Vec4f = textureSample(b.goldenInput, b.goldenInputSmp, pixel.uv - vec2f(d.x, d.y));
-		const right: Vec4f = textureSample(b.goldenInput, b.goldenInputSmp, pixel.uv + vec2f(d.x, d.y));
-		return { color: (left + right) * 0.5, uv: pixel.uv };
-	}
-
-	shader2d(goldenOffset, goldenOffsets);
-
-	function shaderFilterOffsetsScene(): Scene2D {
-		const s = Scene2D.create(DARK);
-		s.add(filterHost(s, 20.0, 40.0));
-		const host = filterHost(s, 140.0, 40.0);
-		const params: GoldenOffset = { step: vec4f(0.04, 0.0, 0.0, 0.0) };
-		const block: float32[] = zeroFloats(uniformSize<GoldenOffset>() / 4);
-		writeUniform<GoldenOffset>(block, 0, params);
-		host.setFilter(shaderFilter(goldenOffset, block, [], 0));
-		s.add(host);
-		return s;
-	}
-
-	struct GoldenHaloBindings {
-		goldenOffset: GoldenOffset;
-		goldenHalo: Texture2d;
-		goldenHaloSmp: Sampler;
-		goldenSharp: Texture2d;
-		goldenSharpSmp: Sampler;
-	}
-
-	function goldenHaloed(pixel: PixelColor, b: GoldenHaloBindings): PixelColor {
-		const d: Vec4f = b.goldenOffset.step;
-		const halo: Vec4f = textureSample(b.goldenHalo, b.goldenHaloSmp, pixel.uv - vec2f(d.x, d.y));
-		const sharp: Vec4f = textureSample(b.goldenSharp, b.goldenSharpSmp, pixel.uv);
-		return { color: sharp + vec4f(halo.w, halo.w * 0.6, 0.0, halo.w) * (1.0 - sharp.w), uv: pixel.uv };
-	}
-
-	shader2d(goldenHalo, goldenHaloed);
-
-	// A blurred copy thrown past the blur's own padding by the step's reach, under the unfiltered
-	// picture. The left host has no reach, so its halo stops at the padding.
-	function shaderFilterReachScene(): Scene2D {
-		const s = Scene2D.create(DARK);
-		const params: GoldenOffset = { step: vec4f(0.12, 0.12, 0.0, 0.0) };
-		const block: float32[] = zeroFloats(uniformSize<GoldenOffset>() / 4);
-		writeUniform<GoldenOffset>(block, 0, params);
-		const near = filterHost(s, 20.0, 40.0);
-		near.setFilters([blurFilter(3.0), shaderFilter(goldenHalo, block, [], 0, [], 1)]);
-		s.add(near);
-		const far = filterHost(s, 140.0, 40.0);
-		far.setFilters([blurFilter(3.0), shaderFilter(goldenHalo, block, [], 0, [], 1).withReach(12.0)]);
-		s.add(far);
-		return s;
-	}
+// A blurred copy thrown past the blur's own padding by the step's reach, under the unfiltered
+// picture. The left host has no reach, so its halo stops at the padding.
+function shaderFilterReachScene(): Scene2D {
+	const s = Scene2D.create(DARK);
+	const params: GoldenOffset = { step: vec4f(0.12, 0.12, 0.0, 0.0) };
+	const block: float32[] = zeroFloats(uniformSize<GoldenOffset>() / 4);
+	writeUniform<GoldenOffset>(block, 0, params);
+	const near = filterHost(s, 20.0, 40.0);
+	near.setFilters([blurFilter(3.0), shaderFilter(goldenHalo, block, [], 0, [], 1)]);
+	s.add(near);
+	const far = filterHost(s, 140.0, 40.0);
+	far.setFilters([blurFilter(3.0), shaderFilter(goldenHalo, block, [], 0, [], 1).withReach(12.0)]);
+	s.add(far);
+	return s;
 }
 
 function filterBlur(): Scene2D {

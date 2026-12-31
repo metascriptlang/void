@@ -7,10 +7,14 @@ import { cpuProgramNode } from "../printCpu";
 import { reflectProgram } from "../reflect";
 import { StageBytecode, descriptorNode } from "./descriptorNode";
 
-// The descriptor of a program whose stages a CPU build runs as functions: its bindings are the ones
+// The descriptor of a program and the app segments linked into it, whose stages a CPU build runs as functions: its bindings are the ones
 // WGSL would declare, and it carries no shader text.
-export macro cpuShaderModule(name: Node, vertex: Node, fragment: Node): Node {
-	const linked = linkedProgram(stringValue(vertex), stringValue(fragment), [], []);
+export macro cpuShaderModule(name: Node, vertex: Node, fragment: Node, segments: Node): Node {
+	const texts: string[] = [];
+	for (const segment of segments.elements) {
+		texts.push(stringValue(segment));
+	}
+	const linked = linkedProgram(stringValue(vertex), stringValue(fragment), [], texts);
 	if (!linked.ok) {
 		error(stringValue(name) + ": " + linked.error, name);
 	}

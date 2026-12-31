@@ -29,11 +29,11 @@ import {
 } from "./shader2d";
 
 export function blurShaderModule(): GPUShaderModuleDescriptor {
-	return cpuShaderModule("blur", glslIr(blurVs), glslLinkedIr(blurFs, blurVs));
+	return cpuShaderModule("blur", glslIr(blurVs), glslLinkedIr(blurFs, blurVs), []);
 }
 
 export function spriteShaderModule(): GPUShaderModuleDescriptor {
-	return cpuShaderModule("sprite", glslIr(spriteVs), glslLinkedIr(spriteFs, spriteVs));
+	return cpuShaderModule("sprite", glslIr(spriteVs), glslLinkedIr(spriteFs, spriteVs), []);
 }
 
 export function spriteMultiShaderModule(): GPUShaderModuleDescriptor {
@@ -41,19 +41,20 @@ export function spriteMultiShaderModule(): GPUShaderModuleDescriptor {
 		"spriteMulti",
 		glslIr(spriteMultiVs),
 		glslLinkedIr(spriteMultiFs, spriteMultiVs),
+		[],
 	);
 }
 
 export function uiShaderModule(): GPUShaderModuleDescriptor {
-	return cpuShaderModule("ui", glslIr(uiVs), glslLinkedIr(uiFs, uiVs));
+	return cpuShaderModule("ui", glslIr(uiVs), glslLinkedIr(uiFs, uiVs), []);
 }
 
 export function void2dShaderModule(): GPUShaderModuleDescriptor {
-	return cpuShaderModule("void2d", glslIr(vs), glslLinkedIr(fs, vs));
+	return cpuShaderModule("void2d", glslIr(vs), glslLinkedIr(fs, vs), []);
 }
 
 export function void2dPlainShaderModule(): GPUShaderModuleDescriptor {
-	return cpuShaderModule("void2dPlain", glslIr(plainVs), glslLinkedIr(plainFs, plainVs));
+	return cpuShaderModule("void2dPlain", glslIr(plainVs), glslLinkedIr(plainFs, plainVs), []);
 }
 
 export function spritePlainShaderModule(): GPUShaderModuleDescriptor {
@@ -61,6 +62,7 @@ export function spritePlainShaderModule(): GPUShaderModuleDescriptor {
 		"spritePlain",
 		glslIr(spritePlainVs),
 		glslLinkedIr(spritePlainFs, spritePlainVs),
+		[],
 	);
 }
 
@@ -69,11 +71,12 @@ export function spriteMultiPlainShaderModule(): GPUShaderModuleDescriptor {
 		"spriteMultiPlain",
 		glslIr(spriteMultiPlainVs),
 		glslLinkedIr(spriteMultiPlainFs, spriteMultiPlainVs),
+		[],
 	);
 }
 
 export function uiPlainShaderModule(): GPUShaderModuleDescriptor {
-	return cpuShaderModule("uiPlain", glslIr(uiPlainVs), glslLinkedIr(uiPlainFs, uiPlainVs));
+	return cpuShaderModule("uiPlain", glslIr(uiPlainVs), glslLinkedIr(uiPlainFs, uiPlainVs), []);
 }
 
 export function void2dProjectiveShaderModule(): GPUShaderModuleDescriptor {
@@ -81,6 +84,7 @@ export function void2dProjectiveShaderModule(): GPUShaderModuleDescriptor {
 		"void2dProjective",
 		glslIr(projectiveVs),
 		glslLinkedIr(projectiveFs, projectiveVs),
+		[],
 	);
 }
 
@@ -89,5 +93,6 @@ export function boxInsideShaderModule(): GPUShaderModuleDescriptor {
 		"boxInside",
 		glslIr(boxInsideVs),
 		glslLinkedIr(boxInsideFs, boxInsideVs),
+		[],
 	);
 }

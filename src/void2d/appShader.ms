@@ -8,6 +8,7 @@ import {
 } from "std/meta";
 import { glslIr, glslLinkedIr, glslSegmentIr } from "../shader/emit";
 import { shaderBuild } from "../shader/program";
+import { cpuShaderModule } from "../shader/program/cpuModule";
 import { Texture2d } from "../shader/std";
 import { registerShader2d } from "./programs.ms";
 import {
@@ -51,12 +52,8 @@ export macro shader2d(name: Node, segment: Node): Node {
 	if (name.kind != NodeKind.Identifier) {
 		error("shader2d: the first argument names the shader it declares", name);
 	}
-	if (define("voidCpu") != "") {
-		error("shader2d: '" + name.name +
-			"' is an app shader, which a CPU build (-d:voidCpu) does not run", name);
-	}
-
-	const build = bindSym("shaderBuild");
+	const cpu = define("voidCpu") != "";
+	const build = cpu ? bindSym("cpuShaderModule") : bindSym("shaderBuild");
 	const ir = bindSym("glslIr");
 	const linkedIr = bindSym("glslLinkedIr");
 	const segmentIr = bindSym("glslSegmentIr");
@@ -105,6 +102,22 @@ export macro shader2d(name: Node, segment: Node): Node {
 			fragment = createNodeAt(NodeKind.CallExpr,
 				{ callee: unlessTwo, arguments: [segment, fragment, standInFragment] }, name.location);
 		}
+		const segments: Node = createNodeAt(NodeKind.ArrayLiteral, {
+			elements: [createNodeAt(NodeKind.CallExpr, { callee: segmentIr, arguments: [segment] },
+				segment.location)],
+		}, segment.location);
+		const none: Node = createNodeAt(NodeKind.StringLiteral, { value: "" }, name.location);
+		const program: Node[] = [
+			title,
+			createNodeAt(NodeKind.CallExpr, { callee: ir, arguments: [vertex] }, name.location),
+			createNodeAt(NodeKind.CallExpr, { callee: linkedIr, arguments: [fragment, vertex] }, name.location),
+		];
+		const given = program.concat(cpu ? [segments] : [
+			none,
+			createNodeAt(NodeKind.StringLiteral, { value: "materialModule" }, name.location),
+			segments,
+			none,
+		]);
 		modules.push(createNodeAt(NodeKind.ArrowFunction, {
 			arrowParams: [],
 			arrowParamTypes: [],
@@ -114,18 +127,7 @@ export macro shader2d(name: Node, segment: Node): Node {
 			arrowBody: createNodeAt(NodeKind.BlockStmt, { statements: [createNodeAt(NodeKind.ReturnStmt, {
 				argument: createNodeAt(NodeKind.CallExpr, {
 			callee: build,
-			arguments: [
-				title,
-				createNodeAt(NodeKind.CallExpr, { callee: ir, arguments: [vertex] }, name.location),
-				createNodeAt(NodeKind.CallExpr, { callee: linkedIr, arguments: [fragment, vertex] }, name.location),
-				createNodeAt(NodeKind.StringLiteral, { value: "" }, name.location),
-				createNodeAt(NodeKind.StringLiteral, { value: "materialModule" }, name.location),
-				createNodeAt(NodeKind.ArrayLiteral, {
-					elements: [createNodeAt(NodeKind.CallExpr, { callee: segmentIr, arguments: [segment] },
-						segment.location)],
-				}, segment.location),
-				createNodeAt(NodeKind.StringLiteral, { value: "" }, name.location),
-			],
+			arguments: given,
 				}, name.location),
 			}, name.location)] }, name.location),
 		}, name.location));

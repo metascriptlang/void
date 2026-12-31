@@ -620,7 +620,6 @@ export const HARNESS_RECT_H: int32 = 24;
 // comparator leaves the row out of the pass rate, so an excluded row is named and never missing.
 export function sceneExclusion(directory: string, name: string): string {
 	if (directory != "cpu") { return ""; }
-	if (name.startsWith("shader/")) { return "a CPU build runs no app shader"; }
 	if (name.startsWith("mixed/")) { return "a CPU build has no void3d"; }
 	return "";
 }

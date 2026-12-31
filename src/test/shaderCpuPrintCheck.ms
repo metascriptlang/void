@@ -14,6 +14,7 @@ function uiProgram(): GPUCpuProgram {
 		"uiPlain",
 		glslIr(uiPlainVs),
 		glslLinkedIr(uiPlainFs, uiPlainVs),
+		[],
 	);
 	return module.cpu;
 }
