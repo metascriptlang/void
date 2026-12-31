@@ -13,6 +13,10 @@ export class GPUCpuStage {
 	// How much each varying changes from a pixel to the next one right and the next one down.
 	slopesX: float32[] = [];
 	slopesY: float32[] = [];
+	// Over a rectangle of pixels, what each varying reaches and the axes it changes along.
+	lows: float32[] = [];
+	highs: float32[] = [];
+	axes: int32[] = [];
 	texel: float32[] = [0.0, 0.0, 0.0, 0.0];
 	color: float32[] = [0.0, 0.0, 0.0, 0.0];
 	sample: (stage: GPUCpuStage, texture: int32, sampler: int32, u: float32, v: float32) => void;
@@ -46,6 +50,9 @@ export struct GPUCpuProgram {
 	// Each answers false for a vertex or pixel the stage discards.
 	vertex: ((stage: GPUCpuStage) => boolean) | null;
 	fragment: ((stage: GPUCpuStage) => boolean) | null;
+	// What the fragment's colour depends on over the rectangle in lows and highs
+	// (src/shader/printCpu/range.ms).
+	area: ((stage: GPUCpuStage) => int32) | null;
 	varyings: int32;
 	blocks: Vec<GPUCpuBlock>;
 }

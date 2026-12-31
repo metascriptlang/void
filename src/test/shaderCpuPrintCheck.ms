@@ -1,5 +1,6 @@
 import { glslIr, glslLinkedIr } from "../shader/emit";
 import { cpuShaderModule } from "../shader/program/cpuModule";
+import { AXIS_X, AXIS_Y, NOTHING } from "../shader/printCpu/range";
 import { Mat4x4f, Vec4f, mat4x4f, vec2f, vec4f } from "../shader/std";
 import { Wrap } from "../gpu/state";
 import { UiAttributes, UiVaryings, uiColor, uiPlainFs, uiPlainVs, uiVs } from "../void2d/shader2d";
@@ -46,6 +47,9 @@ function newStage(program: GPUCpuProgram): GPUCpuStage {
 		stage.varyings.push(0.0);
 		stage.slopesX.push(0.0);
 		stage.slopesY.push(0.0);
+		stage.lows.push(0.0);
+		stage.highs.push(0.0);
+		stage.axes.push(0);
 	}
 	stage.uniforms[0] = 200.0;
 	stage.uniforms[1] = 100.0;
@@ -213,5 +217,155 @@ test "the functions a CPU build makes of ui colour a pixel as the shader's own s
 		}
 		assert found.delta <= 1.0e-6;
 		assert found.lit >= 20;
+	}
+}
+
+const SIDE = 8;
+const SHARED: float64 = 0.26 / 255.0;
+
+struct Plane {
+	start: float32[];
+	right: float32[];
+	down: float32[];
+}
+
+function cornerVaryings(
+	stage: GPUCpuStage,
+	vertex: (stage: GPUCpuStage) => boolean,
+	x: float32,
+	y: float32,
+): float32[] {
+	setLane(stage, 0, vec4f(x, y, 0.0, 1.0));
+	vertex(stage);
+	return stage.varyings.slice();
+}
+
+// The varyings of the instance the stage holds, over a quad `width` by `height` pixels.
+function planeOf(
+	stage: GPUCpuStage,
+	vertex: (stage: GPUCpuStage) => boolean,
+	width: float32,
+	height: float32,
+): Plane {
+	const start = cornerVaryings(stage, vertex, 0.0, 0.0);
+	const right = cornerVaryings(stage, vertex, 1.0, 0.0).map(
+		(v, k): float32 => (v - start[k]) / width,
+	);
+	const down = cornerVaryings(stage, vertex, 0.0, 1.0).map(
+		(v, k): float32 => (v - start[k]) / height,
+	);
+	return { start, right, down };
+}
+
+function shadeAt(
+	stage: GPUCpuStage,
+	fragment: (stage: GPUCpuStage) => boolean,
+	p: Plane,
+	x: int32,
+	y: int32,
+): Vec4f | null {
+	for (let k = 0; k < p.start.length; k++) {
+		stage.varyings[k] = p.start[k] + (x as float32) * p.right[k] + (y as float32) * p.down[k];
+		stage.slopesX[k] = p.right[k];
+		stage.slopesY[k] = p.down[k];
+	}
+	if (!fragment(stage)) {
+		return null;
+	}
+	return vec4f(stage.color[0], stage.color[1], stage.color[2], stage.color[3]);
+}
+
+function areaAt(
+	stage: GPUCpuStage,
+	area: (stage: GPUCpuStage) => int32,
+	p: Plane,
+	x: int32,
+	y: int32,
+): int32 {
+	const far: float32 = (SIDE - 1) as float32;
+	for (let k = 0; k < p.start.length; k++) {
+		const x0: float32 = (x as float32) * p.right[k];
+		const x1: float32 = ((x as float32) + far) * p.right[k];
+		const y0: float32 = (y as float32) * p.down[k];
+		const y1: float32 = ((y as float32) + far) * p.down[k];
+		stage.lows[k] = p.start[k] + Math.min(x0, x1) + Math.min(y0, y1);
+		stage.highs[k] = p.start[k] + Math.max(x0, x1) + Math.max(y0, y1);
+		stage.axes[k] = (x0 != x1 ? AXIS_X : 0) | (y0 != y1 ? AXIS_Y : 0);
+	}
+	return area(stage);
+}
+
+function sameColor(a: Vec4f | null, b: Vec4f | null): boolean {
+	if (a == null || b == null) {
+		return a == null && b == null;
+	}
+	return furthest(a, [b.x, b.y, b.z, b.w]) <= SHARED;
+}
+
+struct Areas {
+	wrong: int32;
+	same: int32;
+	oneAxis: int32;
+	both: int32;
+}
+
+// Asks about squares over random instances and holds every answer to the pixels themselves.
+function modeAreas(mode: int32, rounds: int32): Areas {
+	const program = uiProgram();
+	const vertex = program.vertex;
+	const fragment = program.fragment;
+	const area = program.area;
+	let found: Areas = { wrong: 0, same: 0, oneAxis: 0, both: 0 };
+	if (vertex == null || fragment == null || area == null) {
+		return { wrong: 1, same: 0, oneAxis: 0, both: 0 };
+	}
+	const stage = newStage(program);
+	for (let n = 0; n < rounds; n++) {
+		setInstance(stage, mode, n as int32);
+		const width = between(40.0, 200.0);
+		const height = between(40.0, 200.0);
+		const plane = planeOf(stage, vertex, width, height);
+		for (let square = 0; square < 20; square++) {
+			const x = between(0.0, width - (SIDE as float32)) as int32;
+			const y = between(0.0, height - (SIDE as float32)) as int32;
+			const on = areaAt(stage, area, plane, x, y);
+			const axes = on == NOTHING ? 0 : on & (AXIS_X | AXIS_Y);
+			if (axes == (AXIS_X | AXIS_Y)) {
+				found.both += 1;
+				continue;
+			}
+			found.same += axes == 0 ? 1 : 0;
+			found.oneAxis += axes == 0 ? 0 : 1;
+			for (let at = 0; at < SIDE * SIDE; at++) {
+				const dx = at % SIDE;
+				const dy = at / SIDE;
+				const pixel = shadeAt(stage, fragment, plane, x + dx, y + dy);
+				const asked =
+					on == NOTHING
+						? null
+						: shadeAt(
+								stage,
+								fragment,
+								plane,
+								x + (axes == AXIS_X ? dx : 0),
+								y + (axes == AXIS_Y ? dy : 0),
+							);
+				if (!sameColor(pixel, asked)) {
+					found.wrong += 1;
+				}
+			}
+		}
+	}
+	return found;
+}
+
+test "a square a CPU build calls even is even, pixel by pixel" {
+	for (let mode = 0; mode < 6; mode++) {
+		const found = modeAreas(mode as int32, 300);
+		if (found.wrong > 0) {
+			console.log(`ui mode ${mode}: ${found.wrong} pixels wrong`);
+		}
+		assert found.wrong == 0;
+		assert mode == 2 || mode == 3 || found.same >= 100;
 	}
 }

@@ -1,0 +1,239 @@
+import { Node, bindSym } from "std/meta";
+import { BinaryOp, ScalarKind } from "../ir";
+import { callNode, integerNode } from "../nodes";
+import { CpuPrinter } from "./cpuPrinter";
+import { isTest } from "./cpuWriter";
+import {
+	Leaf,
+	computedLeaf,
+	flagNode,
+	floatNode,
+	identifier,
+	literalLeaf,
+	variableNode,
+} from "./leaf";
+import {
+	NOTHING,
+	rangeAbs,
+	rangeAdd,
+	rangeAtan2,
+	rangeChosen,
+	rangeClamp,
+	rangeColor,
+	rangeCos,
+	rangeCount,
+	rangeDiv,
+	rangeEqual,
+	rangeExp,
+	rangeFloor,
+	rangeIsTrue,
+	rangeIsUndecided,
+	rangeLess,
+	rangeLessEqual,
+	rangeMax,
+	rangeMayBeFalse,
+	rangeMayBeTrue,
+	rangeMin,
+	rangeMul,
+	rangeNegative,
+	rangeNot,
+	rangeOf,
+	rangePow,
+	rangeSin,
+	rangeSqrt,
+	rangeSquare,
+	rangeSub,
+	rangeTexel,
+	rangeUndecided,
+	rangeUniform,
+	rangeUnknown,
+	rangeVarying,
+	rangeWhole,
+} from "./range";
+
+// Writes a fragment stage over ranges (range.ms) in place of numbers: its function answers what the
+// colour depends on over the rectangle whose varyings the stage holds. A branch the rectangle does
+// not decide ends it, since a smaller rectangle may.
+export class AreaPrinter extends CpuPrinter {
+	constructor(at: Node) {
+		super(at);
+	}
+
+	made(scalar: ScalarKind, rule: Node | null, args: Node[]): Leaf {
+		if (rule == null) {
+			this.fail("a range rule that is not in scope");
+			return literalLeaf(scalar, 0.0);
+		}
+		return computedLeaf(scalar, callNode(rule, args, this.at));
+	}
+
+	ruled(scalar: ScalarKind, rule: Node | null, args: Leaf[]): Leaf {
+		return this.made(
+			scalar,
+			rule,
+			args.map((leaf) => this.use(leaf)),
+		);
+	}
+
+	use(leaf: Leaf): Node {
+		if (leaf.name != "") {
+			return identifier(leaf.name, this.at);
+		}
+		const node = leaf.node;
+		return node == null
+			? callNode(bindSym("rangeOf")!, [floatNode(leaf.value, this.at)], this.at)
+			: node;
+	}
+
+	declareAs(name: string, leaf: Leaf, fixed: boolean): void {
+		this.out.push(variableNode(name, "", this.use(leaf), fixed, this.at));
+	}
+
+	asks(rule: Node | null, test: Leaf): Node {
+		return this.use(this.ruled(ScalarKind.Bool, rule, [test]));
+	}
+
+	branch(test: Leaf, yes: Node[], no: Node[]): void {
+		const known = this.held(test);
+		const leave = this.within(() =>
+			this.give(this.use(this.ruled(ScalarKind.I32, bindSym("rangeUndecided"), [known]))),
+		);
+		this.fork(this.asks(bindSym("rangeIsUndecided"), known), leave, []);
+		this.fork(this.asks(bindSym("rangeIsTrue"), known), yes, no);
+	}
+
+	either(test: Leaf, forYes: Node[], yes: Leaf[], forNo: Node[], no: Leaf[]): Leaf[] {
+		const ifYes = yes.map((leaf) => this.variable(literalLeaf(leaf.scalar, 0.0)));
+		const ifNo = no.map((leaf) => this.variable(literalLeaf(leaf.scalar, 0.0)));
+		this.fork(this.asks(bindSym("rangeMayBeTrue"), test), this.settled(forYes, ifYes, yes), []);
+		this.fork(this.asks(bindSym("rangeMayBeFalse"), test), this.settled(forNo, ifNo, no), []);
+		return ifYes.map((leaf, i) => this.held(this.chosen(test, leaf, ifNo[i])));
+	}
+
+	whole(scalar: ScalarKind, value: Leaf): Leaf {
+		const signed = flagNode(scalar == ScalarKind.I32, this.at);
+		return this.made(scalar, bindSym("rangeWhole"), [this.use(value), signed]);
+	}
+
+	combined(op: BinaryOp, a: Leaf, b: Leaf): Leaf {
+		const scalar = isTest(op) ? ScalarKind.Bool : a.scalar;
+		const both = [a, b];
+		const turned = [b, a];
+		if (op == BinaryOp.Mul && a.name != "" && a.name == b.name) {
+			return this.exact(this.ruled(scalar, bindSym("rangeSquare"), [a]));
+		}
+		return match (op) {
+			BinaryOp.Add => this.exact(this.ruled(scalar, bindSym("rangeAdd"), both)),
+			BinaryOp.Sub => this.exact(this.ruled(scalar, bindSym("rangeSub"), both)),
+			BinaryOp.Mul => this.exact(this.ruled(scalar, bindSym("rangeMul"), both)),
+			BinaryOp.Div => this.exact(this.ruled(scalar, bindSym("rangeDiv"), both)),
+			BinaryOp.LogicalAnd => this.ruled(scalar, bindSym("rangeMin"), both),
+			BinaryOp.LogicalOr => this.ruled(scalar, bindSym("rangeMax"), both),
+			BinaryOp.Less => this.ruled(scalar, bindSym("rangeLess"), both),
+			BinaryOp.LessEqual => this.ruled(scalar, bindSym("rangeLessEqual"), both),
+			BinaryOp.Greater => this.ruled(scalar, bindSym("rangeLess"), turned),
+			BinaryOp.GreaterEqual => this.ruled(scalar, bindSym("rangeLessEqual"), turned),
+			BinaryOp.Equal => this.ruled(scalar, bindSym("rangeEqual"), both),
+			BinaryOp.NotEqual => this.ruled(scalar, bindSym("rangeNot"), [
+				this.ruled(scalar, bindSym("rangeEqual"), both),
+			]),
+			_ => this.ruled(scalar, bindSym("rangeUnknown"), both),
+		};
+	}
+
+	// An integer's result, cut and bounded as an integer is.
+	exact(value: Leaf): Leaf {
+		return value.scalar == ScalarKind.F32 ? value : this.whole(value.scalar, value);
+	}
+
+	math(name: string, args: Leaf[]): Leaf {
+		const rule = match (name) {
+			"floor" => bindSym("rangeFloor"),
+			"sqrt" => bindSym("rangeSqrt"),
+			"exp" => bindSym("rangeExp"),
+			"pow" => bindSym("rangePow"),
+			"sin" => bindSym("rangeSin"),
+			"cos" => bindSym("rangeCos"),
+			"atan2" => bindSym("rangeAtan2"),
+			_ => null,
+		};
+		return this.ruled(ScalarKind.F32, rule, args);
+	}
+
+	negated(a: Leaf): Leaf {
+		return a.scalar == ScalarKind.Bool
+			? this.ruled(a.scalar, bindSym("rangeNot"), [a])
+			: this.exact(this.ruled(a.scalar, bindSym("rangeNegative"), [a]));
+	}
+
+	chosen(test: Leaf, yes: Leaf, no: Leaf): Leaf {
+		return this.ruled(yes.scalar, bindSym("rangeChosen"), [test, yes, no]);
+	}
+
+	extreme(op: BinaryOp, a: Leaf, b: Leaf): Leaf {
+		const rule = op == BinaryOp.Less ? bindSym("rangeMin") : bindSym("rangeMax");
+		return this.ruled(a.scalar, rule, [a, b]);
+	}
+
+	absolute(a: Leaf): Leaf {
+		return this.ruled(a.scalar, bindSym("rangeAbs"), [a]);
+	}
+
+	bounded(x: Leaf, low: Leaf, high: Leaf): Leaf {
+		return this.ruled(x.scalar, bindSym("rangeClamp"), [x, low, high]);
+	}
+
+	converted(from: Leaf, to: ScalarKind): Leaf {
+		if (from.scalar == to) {
+			return from;
+		}
+		if (to == ScalarKind.Bool) {
+			return this.combined(BinaryOp.NotEqual, from, literalLeaf(from.scalar, 0.0));
+		}
+		const node = this.use(from);
+		return to == ScalarKind.F32 || from.scalar == ScalarKind.Bool
+			? computedLeaf(to, node)
+			: this.whole(to, computedLeaf(to, node));
+	}
+
+	stageRange(rule: Node | null, args: Node[]): Leaf {
+		return this.made(ScalarKind.F32, rule, [identifier("stage", this.at)].concat(args));
+	}
+
+	varying(k: int32): Leaf {
+		return this.stageRange(bindSym("rangeVarying"), [integerNode(k, this.at)]);
+	}
+
+	slope(field: string, k: int32): Leaf {
+		return this.made(ScalarKind.F32, bindSym("rangeOf"), [this.stageElement(field, k)]);
+	}
+
+	uniform(at: int32, moved: Leaf | null): Leaf {
+		if (moved == null) {
+			return this.made(ScalarKind.F32, bindSym("rangeOf"), [
+				this.stageElement("uniforms", at),
+			]);
+		}
+		return this.stageRange(bindSym("rangeUniform"), [
+			integerNode(at, this.at),
+			this.use(moved),
+		]);
+	}
+
+	sampled(_texture: int32, _sampler: int32, u: Leaf, v: Leaf): Leaf[] {
+		const texel = this.held(this.ruled(ScalarKind.F32, bindSym("rangeTexel"), [u, v]));
+		return [texel, texel, texel, texel];
+	}
+
+	size(name: string, texture: int32, scalar: ScalarKind): Leaf {
+		return this.made(scalar, bindSym("rangeCount"), [this.sizeNode(name, texture)]);
+	}
+
+	discard(): void {
+		this.give(integerNode(NOTHING, this.at));
+	}
+
+	giveColor(color: Leaf[]): void {
+		this.give(this.use(this.ruled(ScalarKind.I32, bindSym("rangeColor"), color)));
+	}
+}

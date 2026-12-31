@@ -23,6 +23,11 @@ export function readUniforms(stage: GPUCpuStage, program: GPUCpuProgram): void {
 	grow(stage.varyings, program.varyings);
 	grow(stage.slopesX, program.varyings);
 	grow(stage.slopesY, program.varyings);
+	grow(stage.lows, program.varyings);
+	grow(stage.highs, program.varyings);
+	while (stage.axes.length < program.varyings) {
+		stage.axes.push(0);
+	}
 	grow(stage.attributes, GPU_MAX_VERTEX_ATTRIBUTES * 4);
 	if (program.blocks.length == 0) {
 		return;

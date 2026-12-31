@@ -11,6 +11,7 @@ import {
 import { ioLocation } from "./irWalk";
 import { blockMembers } from "./layout";
 import { ObjectFields, addField, arrayNode, integerNode, objectNode } from "./nodes";
+import { AreaPrinter } from "./printCpu/areaPrinter";
 import { CpuPrinter } from "./printCpu/cpuPrinter";
 import { UniformBlock } from "./printCpu/cpuWriter";
 import {
@@ -45,11 +46,12 @@ function inputs(p: CpuPrinter, io: ShaderIo, first: int32, field: string): void 
 	const scalars = leafScalars(p.module, io.type);
 	const leaves = scalars.map((scalar, lane) => {
 		const at = first + lane as int32;
-		const read = p.stageElement(field, at);
-		const leaf = p.held(
-			computedLeaf(scalar, scalar == ScalarKind.F32 ? read : castNode(scalar, read, p.at)),
-		);
-		leaf.varying = field == "varyings" && scalar == ScalarKind.F32 ? at : -1;
+		const moving = field == "varyings";
+		const read = moving
+			? p.varying(at)
+			: computedLeaf(ScalarKind.F32, p.stageElement(field, at));
+		const leaf = p.held(p.converted(read, scalar));
+		leaf.varying = moving && scalar == ScalarKind.F32 ? at : -1;
 		return leaf;
 	});
 	p.ios.push(leaves);
@@ -134,24 +136,19 @@ struct StageFunction {
 	varyings: int32;
 }
 
-function stageFunction(
-	m: ShaderModule,
-	stage: ShaderStage,
-	blocks: UniformBlock[],
-	at: Node,
-): Result<StageFunction, string> {
-	const p = new CpuPrinter(at);
+function entryBody(p: CpuPrinter, m: ShaderModule, blocks: UniformBlock[]): void {
 	p.module = m;
-	p.stage = stage;
 	p.blocks = blocks;
-	const entry = m.entries.find((e) => e.stage == stage);
+	const entry = m.entries.find((e) => e.stage == p.stage);
 	if (entry == null) {
-		return Result.err("no " + stage.toString() + " entry");
+		p.fail("no " + p.stage.toString() + " entry");
+		return;
 	}
 	interfaceOf(p);
 	p.call(m.functions[entry.functionIndex], []);
-	const varyings = storeOutputs(p);
-	p.give(literalNode(ScalarKind.Bool, 1.0, at));
+}
+
+function overStage(p: CpuPrinter, varyings: int32): Result<StageFunction, string> {
 	if (p.error != "") {
 		return Result.err("a CPU build cannot run " + p.error);
 	}
@@ -161,15 +158,44 @@ function stageFunction(
 			{
 				arrowParams: ["stage"],
 				arrowParamTypes: [""],
-				arrowBody: createNodeAt(NodeKind.BlockStmt, { statements: p.out }, at.location),
+				arrowBody: createNodeAt(NodeKind.BlockStmt, { statements: p.out }, p.at.location),
 				arrowFlags: "",
 				arrowReturnType: "",
 				arrowDefaults: [],
 			},
-			at.location,
+			p.at.location,
 		),
 		varyings,
 	});
+}
+
+function stageFunction(
+	m: ShaderModule,
+	stage: ShaderStage,
+	blocks: UniformBlock[],
+	at: Node,
+): Result<StageFunction, string> {
+	const p = new CpuPrinter(at);
+	p.stage = stage;
+	entryBody(p, m, blocks);
+	const varyings = storeOutputs(p);
+	p.give(literalNode(ScalarKind.Bool, 1.0, at));
+	return overStage(p, varyings);
+}
+
+function areaFunction(
+	m: ShaderModule,
+	blocks: UniformBlock[],
+	at: Node,
+): Result<StageFunction, string> {
+	const p = new AreaPrinter(at);
+	p.stage = ShaderStage.Fragment;
+	entryBody(p, m, blocks);
+	const color = m.ios.findIndex(
+		(io) => io.stage == ShaderStage.Fragment && io.direction == IoDirection.Out,
+	);
+	p.giveColor(p.ios[color]);
+	return overStage(p, 0);
 }
 
 // The two stages of a linked program as a GPUCpuProgram literal.
@@ -178,6 +204,7 @@ export function cpuProgramNode(linked: ShaderModule, at: Node): Result<Node, str
 	const blocks = try blocksOf(m);
 	const vertex = try stageFunction(m, ShaderStage.Vertex, blocks, at);
 	const fragment = try stageFunction(m, ShaderStage.Fragment, blocks, at);
+	const area = try areaFunction(m, blocks, at);
 	const placed: Node[] = [];
 	for (let i = 0; i < blocks.length; i++) {
 		if (m.resources[i].kind != ResourceKind.UniformBlock) {
@@ -192,6 +219,7 @@ export function cpuProgramNode(linked: ShaderModule, at: Node): Result<Node, str
 	const program = new ObjectFields();
 	addField(program, "vertex", vertex.node);
 	addField(program, "fragment", fragment.node);
+	addField(program, "area", area.node);
 	addField(program, "varyings", integerNode(vertex.varyings, at));
 	addField(program, "blocks", arrayNode(placed, at));
 	return Result.ok(objectNode(program, at));
