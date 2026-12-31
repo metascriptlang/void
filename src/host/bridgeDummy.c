@@ -27,7 +27,9 @@ VoidWindow voidWindow;
 static int s_reqW = 0;
 static int s_reqH = 0;
 static int s_sampleCount = 1;
+#if !defined(VOID_WATCH_METAL)
 static msClosure s_pump;
+#endif
 
 static int frameCount(void) {
 	const char *text = getenv("VOID_DUMMY_FRAMES");
@@ -103,11 +105,17 @@ static bool s_noImage = false;
 void voidDummyNoImage(int32_t on) { s_noImage = on != 0; }
 
 int32_t voidSwapchainWidth(void) {
+#if defined(VOID_WATCH_METAL)
+	if (voidDriver == VOID_DRIVER_VIEWS) return voidWatchViewWidth();
+#endif
 	voidDriverFor("beginPass");
 	return s_noImage ? 0 : s_reqW;
 }
 
 int32_t voidSwapchainHeight(void) {
+#if defined(VOID_WATCH_METAL)
+	if (voidDriver == VOID_DRIVER_VIEWS) return voidWatchViewHeight();
+#endif
 	voidDriverFor("beginPass");
 	return s_noImage ? 0 : s_reqH;
 }
@@ -119,7 +127,11 @@ void *voidSwapchainResolveView(void) { return NULL; }
 void *voidSwapchainDepthStencilView(void) { return NULL; }
 #endif
 
-void voidDriverPresent(void) {}
+void voidDriverPresent(void) {
+#if defined(VOID_WATCH_METAL)
+	if (voidDriver == VOID_DRIVER_VIEWS) voidViewsPresent();
+#endif
+}
 
 void voidWindowSetTitle(const char *title) { (void)title; }
 
@@ -145,7 +157,9 @@ void voidSetImeRect(int x, int y, int w, int h) {
 	(void)h;
 }
 
+#if !defined(VOID_WATCH_METAL)
 void voidEmbedSetMessagePump(msClosure pump) { s_pump = pump; }
+#endif
 
 #if defined(VOID_WATCH)
 // A scroll event counts wheel notches, and Neon scrolls 120 points for one

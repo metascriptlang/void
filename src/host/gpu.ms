@@ -119,6 +119,8 @@ when (voidDummy || voidCpu || voidWatch) {
 	} else when (voidWatch && !voidDummy && !voidCpu) {
 		@compile("./bridgeDummy.c", "-DVOID_WATCH -DVOID_WATCH_METAL");
 		@compile("../platform/watchos/metalScreen.m", "-fobjc-arc");
+		@compile("./bridge.c", "-DVOID_DUMMY -DVOID_HOST_VIEWS");
+		import "./viewsExports";
 	} else when (voidWatch) {
 		@compile("./bridgeDummy.c", "-DVOID_WATCH");
 	} else {
@@ -126,10 +128,12 @@ when (voidDummy || voidCpu || voidWatch) {
 	}
 	@compile("./appWindowPlatform.c", "-DVOID_DUMMY");
 	import "./appWindowExports";
-	@compile("./bridge.c", "-DVOID_DUMMY");
+	when (!voidWatch || voidDummy || voidCpu) {
+		@compile("./bridge.c", "-DVOID_DUMMY");
+	}
 }
 
-when ((macos || (windows && !voidGlCore) || linux || (ios && !voidWatch) || android) && !voidDummy && !voidCpu) {
+when ((macos || (windows && !voidGlCore) || linux || (ios && (!voidWatch || voidWatchMetal)) || android) && !voidDummy && !voidCpu) {
 	import {
 		exportCurrentView,
 		exportDeviceEnsure,

@@ -25,6 +25,8 @@ void mtlReleaseQueue(MtlQueue queue);
 MtlTexture mtlTextureFrom(void *native);
 void *mtlTextureNative(MtlTexture texture);
 void *mtlQueueNative(MtlQueue queue);
+// The queue of the last frame submitted, on a watch alone.
+void *mtlSubmittedQueue(void);
 void *mtlCommandBufferNative(MtlCommandBuffer commandBuffer);
 
 void mtlFrameSemaphoreCreate(int32_t framesInFlight);

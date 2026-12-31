@@ -183,7 +183,15 @@ void mtlCommitUploads(MtlCommandBuffer commandBuffer, int64_t frame) {
 	commitInto(s_uploaded, s_uploadedFrame, (id<MTLCommandBuffer>)commandBuffer, frame);
 }
 
+#if TARGET_OS_WATCH
+static id<MTLCommandQueue> s_submittedQueue;
+void *mtlSubmittedQueue(void) { return s_submittedQueue; }
+#endif
+
 void mtlCommitFrame(MtlCommandBuffer commandBuffer, int64_t frame) {
+#if TARGET_OS_WATCH
+	s_submittedQueue = ((id<MTLCommandBuffer>)commandBuffer).commandQueue;
+#endif
 	if (s_keepAlive != nil) {
 		NSMutableArray *kept = s_keepAlive;
 		s_keepAlive = nil;
