@@ -105,6 +105,7 @@ function until(done: boolean, what: string, picture: string): void {
 	}
 }
 
+// AppKit carries a posted click through screen coordinates, which move it by part of a pixel.
 function advance(): void {
 	if (step == 0) {
 		until(shows(RED), "a red box on blue", "start");
@@ -113,7 +114,7 @@ function advance(): void {
 		}
 	} else if (step == 1) {
 		until(
-			clickedX == 70.0 && shows(GREEN),
+			Math.abs(clickedX - 70.0) < 2.0 && shows(GREEN),
 			`a click at 70 (told ${clickedX}) to turn it green`,
 			"clicked",
 		);
