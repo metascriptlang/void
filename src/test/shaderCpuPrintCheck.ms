@@ -128,6 +128,9 @@ function newStage(program: GPUCpuProgram): GPUCpuStage {
 	for (let i = 0; i < LOCATIONS * 4; i++) {
 		stage.attributes.push(0.0);
 	}
+	while (stage.uniforms.length < 4) {
+		stage.uniforms.push(0.0);
+	}
 	for (const block of program.blocks) {
 		while (stage.uniforms.length < block.first + block.floats) {
 			stage.uniforms.push(0.0);
