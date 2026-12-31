@@ -25,12 +25,18 @@
 #define VOID_LINUX_EGL 1
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#elif defined(VOID_CPU_WINDOW)
+#include <X11/extensions/XShm.h>
+#include <sys/ipc.h>
+#include <sys/shm.h>
+#else
+#define VOID_LINUX_GLX 1
 #endif
 
 #define X11_KEYCODES 256
 #define XDND_VERSION 5
 
-#if !defined(VOID_LINUX_EGL)
+#if defined(VOID_LINUX_GLX)
 #define GLX_VENDOR 1
 #define GLX_RGBA_BIT 0x00000001
 #define GLX_WINDOW_BIT 0x00000001
@@ -926,7 +932,7 @@ static const struct {
 	{ 0xffbd, 0x003d },
 };
 
-#if !defined(VOID_LINUX_EGL)
+#if defined(VOID_LINUX_GLX)
 typedef struct {
 	int redBits, greenBits, blueBits, alphaBits, depthBits, stencilBits, samples;
 	bool doublebuffer;
@@ -985,6 +991,15 @@ static struct {
 		EGLSurface surface;
 		EGLConfig config;
 	} egl;
+#elif defined(VOID_CPU_WINDOW)
+	struct {
+		Visual *visual;
+		int depth;
+		GC gc;
+		XImage *image;
+		XShmSegmentInfo segment;
+		bool shared;
+	} cpu;
 #else
 	struct {
 		void *libgl;
@@ -1347,7 +1362,7 @@ static bool hasExtension(const char *ext, const char *extensions) {
 	}
 }
 
-#if !defined(VOID_LINUX_EGL)
+#if defined(VOID_LINUX_GLX)
 
 static void *glxProcAddress(const char *name) {
 	if (s.glx.GetProcAddress) return (void *)s.glx.GetProcAddress(name);
@@ -1785,6 +1800,91 @@ static void destroyEgl(void) {
 	}
 	eglTerminate(s.egl.display);
 	s.egl.display = EGL_NO_DISPLAY;
+}
+#endif
+
+#if defined(VOID_CPU_WINDOW)
+// The image and its present are SDL's (SDL_x11framebuffer.c @dafe73f): shared memory where the server
+// is on this machine, sent over the connection where it is not.
+static void initCpu(void) {
+	s.cpu.visual = DefaultVisual(s.x11.display, s.x11.screen);
+	s.cpu.depth = DefaultDepth(s.x11.display, s.x11.screen);
+	if (s.cpu.visual->red_mask != 0xFF0000 || s.cpu.visual->green_mask != 0xFF00 || s.cpu.visual->blue_mask != 0xFF) {
+		fail("a CPU build needs an X11 screen of 8 bits a channel, blue lowest");
+	}
+	createWindow(s.cpu.visual, s.cpu.depth);
+	XGCValues values = { .graphics_exposures = False };
+	s.cpu.gc = XCreateGC(s.x11.display, s.x11.window, GCGraphicsExposures, &values);
+}
+
+static void dropImage(void) {
+	if (s.cpu.image == NULL) return;
+	if (s.cpu.shared) {
+		XShmDetach(s.x11.display, &s.cpu.segment);
+		XSync(s.x11.display, False);
+		s.cpu.image->data = NULL;
+		shmdt(s.cpu.segment.shmaddr);
+	}
+	XDestroyImage(s.cpu.image);
+	s.cpu.image = NULL;
+}
+
+static bool shareImage(int width, int height) {
+	if (!XShmQueryExtension(s.x11.display)) return false;
+	XImage *image = XShmCreateImage(s.x11.display, s.cpu.visual, (unsigned)s.cpu.depth, ZPixmap, NULL,
+		&s.cpu.segment, (unsigned)width, (unsigned)height);
+	if (image == NULL) return false;
+	s.cpu.segment.shmid = shmget(IPC_PRIVATE, (size_t)image->bytes_per_line * (size_t)height, IPC_CREAT | 0600);
+	void *memory = s.cpu.segment.shmid < 0 ? (void *)-1 : shmat(s.cpu.segment.shmid, NULL, 0);
+	bool attached = false;
+	if (memory != (void *)-1) {
+		image->data = s.cpu.segment.shmaddr = memory;
+		s.cpu.segment.readOnly = False;
+		grabErrorHandler();
+		XShmAttach(s.x11.display, &s.cpu.segment);
+		releaseErrorHandler();
+		attached = s.x11.errorCode == Success;
+		if (!attached) shmdt(memory);
+	}
+	if (s.cpu.segment.shmid >= 0) shmctl(s.cpu.segment.shmid, IPC_RMID, NULL);
+	if (!attached) {
+		image->data = NULL;
+		XDestroyImage(image);
+		return false;
+	}
+	s.cpu.image = image;
+	return true;
+}
+
+uint8_t *voidLinuxImage(int width, int height, size_t *stride) {
+	if (s.cpu.image == NULL || s.cpu.image->width != width || s.cpu.image->height != height) {
+		dropImage();
+		s.cpu.shared = shareImage(width, height);
+		if (!s.cpu.shared) {
+			char *memory = malloc((size_t)width * 4 * (size_t)height);
+			if (memory == NULL) fail("out of memory for the window's picture");
+			s.cpu.image = XCreateImage(s.x11.display, s.cpu.visual, (unsigned)s.cpu.depth, ZPixmap, 0, memory,
+				(unsigned)width, (unsigned)height, 32, width * 4);
+			if (s.cpu.image == NULL) fail("XCreateImage() failed");
+		}
+		s.cpu.image->byte_order = LSBFirst;
+	}
+	*stride = (size_t)s.cpu.image->bytes_per_line;
+	return (uint8_t *)s.cpu.image->data;
+}
+
+void voidLinuxShowImage(void) {
+	XImage *image = s.cpu.image;
+	const unsigned width = (unsigned)image->width, height = (unsigned)image->height;
+	if (s.cpu.shared) XShmPutImage(s.x11.display, s.x11.window, s.cpu.gc, image, 0, 0, 0, 0, width, height, False);
+	else XPutImage(s.x11.display, s.x11.window, s.cpu.gc, image, 0, 0, 0, 0, width, height);
+	// The server has read the memory once this returns, so the next frame may write it.
+	XSync(s.x11.display, False);
+}
+
+static void destroyCpu(void) {
+	dropImage();
+	XFreeGC(s.x11.display, s.cpu.gc);
 }
 #endif
 
@@ -2347,6 +2447,8 @@ void voidLinuxRun(const VoidLinuxDesc *desc) {
 	initKeytable();
 #if defined(VOID_LINUX_EGL)
 	initEgl();
+#elif defined(VOID_CPU_WINDOW)
+	initCpu();
 #else
 	initGlx();
 	Visual *visual = NULL;
@@ -2377,6 +2479,8 @@ void voidLinuxRun(const VoidLinuxDesc *desc) {
 	voidWindowCleanup();
 #if defined(VOID_LINUX_EGL)
 	destroyEgl();
+#elif defined(VOID_CPU_WINDOW)
+	destroyCpu();
 #else
 	destroyContext();
 #endif
@@ -2390,7 +2494,7 @@ void voidLinuxRun(const VoidLinuxDesc *desc) {
 void voidWindowSetTitle(const char *title) { updateWindowTitle(title); }
 #if defined(VOID_LINUX_EGL)
 void voidLinuxSwapBuffers(void) { eglSwapBuffers(s.egl.display, s.egl.surface); }
-#else
+#elif defined(VOID_LINUX_GLX)
 void voidLinuxSwapBuffers(void) { s.glx.SwapBuffers(s.x11.display, s.glx.window); }
 #endif
 
@@ -2455,6 +2559,7 @@ void voidWindowToggleFullscreen(void) {
 
 static void makeWindowless(void);
 
+#if !defined(VOID_CPU_WINDOW)
 #if defined(VOID_LINUX_EGL)
 static void bindViewsApi(void) {
 #if defined(VOID_GLES3)
@@ -2744,3 +2849,4 @@ void voidLinuxViewRelease(VoidLinuxView *v) {
 	}
 	memset(v, 0, sizeof *v);
 }
+#endif

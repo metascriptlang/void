@@ -15,7 +15,11 @@
 #include "../gpu/door.h"
 #include "../platform/swapchain.h"
 #include "../platform/linux/window.h"
+#if defined(VOID_CPU_WINDOW)
+#include "cpuScreen.h"
+#else
 #include "../webgpu/gl/glUse.h"
+#endif
 
 static msClosure s_init;
 static msClosure s_frame;
@@ -24,10 +28,23 @@ static int s_reqH = 0;
 static int s_sampleCount;
 static bool s_committed;
 
+#if defined(VOID_CPU_WINDOW)
+void voidWindowDoorSetup(void) { voidCpuDoorSetup(); }
+static void present(void) {
+	const int w = voidCpuScreenWidth(), h = voidCpuScreenHeight();
+	if (w == 0) return;
+	size_t stride = 0;
+	uint8_t *image = voidLinuxImage(w, h, &stride);
+	voidCpuCopyScreen(image, stride);
+	voidLinuxShowImage();
+}
+#else
 void voidWindowDoorSetup(void) {
 	doorSetup(NULL, NULL, DOOR_PIXEL_FORMAT_RGBA8, DOOR_PIXEL_FORMAT_DEPTH, s_sampleCount);
 	if (!doorValid()) voidFail("doorSetup on the window's GL context failed");
 }
+static void present(void) { voidLinuxSwapBuffers(); }
+#endif
 
 // sokol_app's X11 backend has no input method: keys arrive through XLookupString as Char
 // (sokol_app.h :13803), so text input is always the OS default and there is no IME to place.
@@ -49,7 +66,7 @@ static void _frame(void) {
 	voidTurnLoop();
 	voidCallClosure(s_frame);
 	if (s_committed) {
-		voidLinuxSwapBuffers();
+		present();
 		voidFrameWorkEnd(started);
 	}
 }
@@ -67,6 +84,9 @@ void voidRunConfigured(int w, int h, int sampleCount, int highDpi, msClosure ini
 	s_reqH = h;
 	s_init = init;
 	s_frame = frame;
+#if defined(VOID_CPU_WINDOW)
+	sampleCount = 1;
+#endif
 	s_sampleCount = sampleCount;
 	VoidLinuxDesc d = {0};
 	d.init = _init;
@@ -89,6 +109,7 @@ void voidRun(int w, int h, msClosure init, msClosure frame) {
 	voidRunConfigured(w, h, 4, 1, init, frame);
 }
 
+#if defined(VOID_HOST_VIEWS)
 static VoidLinuxView *s_presented;
 
 static const VoidLinuxView *viewsScreen(void) {
@@ -109,10 +130,18 @@ int32_t voidSwapchainHeight(void) {
 }
 
 int32_t voidSwapchainSampleCount(void) { return voidDriver == VOID_DRIVER_VIEWS ? voidViewsSampleCount() : s_sampleCount; }
+#else
+int32_t voidSwapchainWidth(void) { return voidWindowWidth(); }
+int32_t voidSwapchainHeight(void) { return voidWindowHeight(); }
+int32_t voidSwapchainSampleCount(void) { return s_sampleCount; }
+#endif
 void *voidSwapchainRenderView(void) { return NULL; }
 void *voidSwapchainResolveView(void) { return NULL; }
 void *voidSwapchainDepthStencilView(void) { return NULL; }
 
+#if !defined(VOID_HOST_VIEWS)
+void voidDriverPresent(void) { s_committed = true; }
+#else
 void voidDriverPresent(void) {
 	if (voidDriver == VOID_DRIVER_VIEWS) voidViewsPresent();
 	else s_committed = true;
@@ -176,3 +205,4 @@ long long voidPlatformSurfaceNative(void *surface) {
 	const VoidLinuxView *v = (const VoidLinuxView *)surface;
 	return (long long)(v->child ? v->child : v->drawable);
 }
+#endif
