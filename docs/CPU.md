@@ -11,7 +11,7 @@ At the device's draw call, `src/webgpu/cpu/raster.ms` `drawTriangles`. The CPU i
 - **Rejected: replaying the display list with loops of its own**, this file's first decision. It was chosen because a shader module carries text and no function, and because a box cannot be told from a glyph at the device. The macro ends the first, and the shader's own `mode` branch answers the second. Its box, glyph and shadow loops each repeat in other words what `uiColor` says, and blur, meshes and app shaders would each need another.
 - **Rejected: a macro statement that declares module functions.** It expands before the stages have types, so it is handed the calls that lower them and not their IR. An expression macro gets the IR, and a function it returns takes its parameter's type from the field it fills.
 - **By hand, once, because no shader states them:** which pixels a quad or triangle covers, blending, and texel reads.
-- **Still refused:** void3d, which needs depth, clipping and perspective.
+- **Still refused:** the programs of void3d other than `lit` ("Depth and perspective").
 
 ## Depth and perspective
 
