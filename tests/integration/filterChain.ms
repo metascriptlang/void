@@ -8,7 +8,7 @@ import { gfxSetup } from "../../src/host/gpu";
 import { setup2d } from "../../src/void2d/draw";
 import { Scene2D } from "../../src/void2d/node";
 import { presentAt } from "../../src/void2d/scene";
-import { Color, Filter, rgba, outlineFilter, withResolutionScale } from "../../src/void2d/types";
+import { Color, Filter, rgba, outlineFilter, dropShadowFilter, withResolutionScale } from "../../src/void2d/types";
 import {
 	voidCaptureBackend, voidCaptureGrab, voidCaptureWidth, voidCaptureHeight, voidCapturePixel,
 	voidCaptureExit,
@@ -35,6 +35,7 @@ struct Case {
 	name: string;
 	dpi: float32;
 	scale: float32;
+	outer: Filter[];
 	steps: Filter[];
 	probes: Probe[];
 }
@@ -47,18 +48,24 @@ const sixOutChained: Probe = { dx: -6.0, dy: 20.0, rgb: BLUE };
 const twelveOut: Probe = { dx: -12.0, dy: 20.0, rgb: BLACK };
 const aboveSixChained: Probe = { dx: 20.0, dy: -6.0, rgb: BLUE };
 
+const inShadow: Probe = { dx: 20.0, dy: 70.0, rgb: RED };
+const twoBelowShadow: Probe = { dx: 20.0, dy: 92.0, rgb: BLUE };
+
 const red: Color = rgba(1.0, 0.0, 0.0, 1.0);
 const blue: Color = rgba(0.0, 0.0, 1.0, 1.0);
 
 const cases: Case[] = [
-	{ name: "one outline", dpi: 1.0, scale: 1.0, steps: [outlineFilter(red, 4.0, 0.3)],
+	{ name: "one outline", dpi: 1.0, scale: 1.0, outer: [], steps: [outlineFilter(red, 4.0, 0.3)],
 		probes: [insideSquare, twoOut, sixOut, twelveOut] },
-	{ name: "outline then outline", dpi: 1.0, scale: 1.0,
+	{ name: "outline then outline", dpi: 1.0, scale: 1.0, outer: [],
 		steps: [outlineFilter(red, 4.0, 0.3), outlineFilter(blue, 4.0, 0.3)],
 		probes: [insideSquare, twoOut, sixOutChained, aboveSixChained, twelveOut] },
-	{ name: "outline then outline at dpi 1.5, scale 0.5", dpi: 1.5, scale: 0.5,
+	{ name: "outline then outline at dpi 1.5, scale 0.5", dpi: 1.5, scale: 0.5, outer: [],
 		steps: [outlineFilter(red, 4.0, 0.3), outlineFilter(blue, 4.0, 0.3)],
 		probes: [insideSquare, twoOut, sixOutChained, aboveSixChained, twelveOut] },
+	{ name: "a child's drop shadow under its parent's outline", dpi: 1.0, scale: 1.0,
+		outer: [outlineFilter(blue, 4.0, 0.3)], steps: [dropShadowFilter(red, 0.0, 0.0, 50.0)],
+		probes: [insideSquare, inShadow, twoBelowShadow] },
 ];
 
 const WIDTH: int32 = 256;
@@ -78,7 +85,10 @@ function build(c: Case): Scene2D {
 	let steps: Vec<Filter> = [];
 	for (const f of c.steps) { steps.push(f.withResolutionScale(c.scale)); }
 	square.setFilters(steps);
-	s.add(square);
+	const group = s.group();
+	group.setFilters(c.outer);
+	group.addChild(square);
+	s.add(group);
 	return s;
 }
 
