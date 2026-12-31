@@ -29,10 +29,16 @@ struct Image {
 	blueFirst: boolean;
 }
 
+enum Wrapping {
+	Clamp,
+	Repeat,
+	Mirror,
+}
+
 struct Filter {
 	nearest: boolean;
-	wrapU: GPUAddressMode | null;
-	wrapV: GPUAddressMode | null;
+	wrapU: Wrapping;
+	wrapV: Wrapping;
 }
 
 // What the draw's bind group holds, by binding.
@@ -75,12 +81,20 @@ function imageOf(view: uint32): Image {
 	};
 }
 
+function wrappingOf(mode: GPUAddressMode | null): Wrapping {
+	return mode == null || mode == "clamp-to-edge"
+		? Wrapping.Clamp
+		: mode == "repeat"
+			? Wrapping.Repeat
+			: Wrapping.Mirror;
+}
+
 function filterOf(id: uint32): Filter {
 	const made = samplers[samplerRecords.slotIndex(id)];
 	return {
 		nearest: made.magFilter != "linear",
-		wrapU: made.addressModeU,
-		wrapV: made.addressModeV,
+		wrapU: wrappingOf(made.addressModeU),
+		wrapV: wrappingOf(made.addressModeV),
 	};
 }
 
@@ -92,14 +106,14 @@ export function heightOf(_stage: GPUCpuStage, texture: int32): int32 {
 	return images[texture].height;
 }
 
-function wrapped(at: int32, size: int32, mode: GPUAddressMode | null): int32 {
+function wrapped(at: int32, size: int32, mode: Wrapping): int32 {
 	if (at >= 0 && at < size) {
 		return at;
 	}
-	if (mode == null || mode == "clamp-to-edge") {
+	if (mode == Wrapping.Clamp) {
 		return at < 0 ? 0 : size - 1;
 	}
-	const period = mode == "repeat" ? size : size * 2;
+	const period = mode == Wrapping.Repeat ? size : size * 2;
 	const within = ((at % period) + period) % period;
 	return within < size ? within : period - 1 - within;
 }

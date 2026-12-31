@@ -107,6 +107,17 @@ function unorm(value: float64): uint8 {
 	return Math.floor(Math.min(Math.max(value, 0.0), 1.0) * 255.0 + 0.5) as uint8;
 }
 
+function fillTexels(
+	texels: Span<uint8>, first: uint8, second: uint8, third: uint8, fourth: uint8,
+): void {
+	for (let at = 0; at + 3 < texels.length; at += 4) {
+		texels[at] = first;
+		texels[at + 1] = second;
+		texels[at + 2] = third;
+		texels[at + 3] = fourth;
+	}
+}
+
 export function clearLayer(id: uint32, level: int32, layer: int32, color: GPUColor): void {
 	const index = texelSlot("a clear", id);
 	const texture = textureRecords.slots[index];
@@ -117,11 +128,13 @@ export function clearLayer(id: uint32, level: int32, layer: int32, color: GPUCol
 	const red = unorm(color.r);
 	const blue = unorm(color.b);
 	const blueFirst = texture.format == "bgra8unorm";
-	const texel: uint8[4] =
-		[blueFirst ? blue : red, unorm(color.g), blueFirst ? red : blue, unorm(color.a)];
-	const from = texelOffset(texture, level, 0, 0, layer);
-	const to = texelOffset(texture, level, 0, 0, layer + 1);
-	for (let at = from; at < to; at++) {
-		textures[index].levels[level][at] = texel[(at % 4) as int32];
-	}
+	const from = texelOffset(texture, level, 0, 0, layer) as int32;
+	const to = texelOffset(texture, level, 0, 0, layer + 1) as int32;
+	fillTexels(
+		textures[index].levels[level][from..to],
+		blueFirst ? blue : red,
+		unorm(color.g),
+		blueFirst ? red : blue,
+		unorm(color.a),
+	);
 }
