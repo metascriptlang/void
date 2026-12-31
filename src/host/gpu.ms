@@ -112,7 +112,38 @@ when ((macos || windows || linux || (ios && !voidWatch) || android) && !voidDumm
 	@compile("./bridge.c");
 }
 
-when (voidDummy || voidCpu || voidWatch) {
+// A CPU build opens the same windows; -d:voidHeadless draws into memory and ends, for goldens and tests.
+when (voidCpu && !voidDummy && !voidWatch && !voidHeadless && (macos || windows || linux)) {
+	@passC("-DVOID_CPU_WINDOW");
+	import "../webgpu/cpu/screenExports";
+	import "./appWindowExports";
+	@compile("./appWindowPlatform.c");
+	@compile("./bridge.c");
+	when (macos) {
+		@compile("../platform/macos/window.m", "-fobjc-arc");
+		@compile("./bridgeMacCpu.m", "-fobjc-arc");
+		@passL("-framework Cocoa");
+		@passL("-framework QuartzCore");
+		@passL("-framework IOSurface");
+	} else when (windows) {
+		@compile("../platform/win32/window.c");
+		@compile("./bridgeWin.c");
+		@compile("./windowCpu.c");
+		@passL("-ldwmapi");
+		@passL("-limm32");
+		@passL("-lcomctl32");
+		@passL("-luser32");
+		@passL("-lgdi32");
+		@passL("-lshell32");
+	} else {
+		@compile("../platform/linux/window.c");
+		@compile("./bridgeLinux.c");
+		@passL("-lX11");
+		@passL("-lXext");
+		@passL("-ldl");
+		@passL("-lm");
+	}
+} else when (voidDummy || voidCpu || voidWatch) {
 	when (voidWatch && !voidDummy && !voidCpu && !voidWatchMetal) {
 		import { refuseWatchBuild } from "./refuseWatchBuild";
 		refuseWatchBuild();
