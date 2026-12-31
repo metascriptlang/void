@@ -1,44 +1,8 @@
-import { Node, NodeKind, createNodeAt } from "std/meta";
 import { BinaryOp, ExprKind, Intrinsic, ScalarKind, ShaderExpr, ShaderStage } from "../ir";
 import { deviceBinding } from "../layout";
-import { callNode, integerNode } from "../nodes";
-import { applied, combined, dotOf, wide } from "./binary";
+import { applied, dotOf, wide } from "./binary";
 import { CpuWriter } from "./cpuWriter";
-import {
-	Leaf,
-	binaryNode,
-	chosenNode,
-	computedLeaf,
-	identifier,
-	literalLeaf,
-	mathNode,
-	memberNode,
-	unaryNode,
-} from "./leaf";
-
-function pick(p: CpuWriter, op: string, a: Leaf, b: Leaf): Leaf {
-	const left = p.held(a);
-	const right = p.held(b);
-	return computedLeaf(
-		a.scalar,
-		chosenNode(
-			binaryNode(op, p.use(left), p.use(right), p.at),
-			p.use(left),
-			p.use(right),
-			p.at,
-		),
-	);
-}
-
-// x between low and high, and low when x is no number.
-export function boundedNode(p: CpuWriter, x: Leaf, low: Leaf, high: Leaf): Node {
-	return chosenNode(
-		binaryNode(">", p.use(x), p.use(low), p.at),
-		chosenNode(binaryNode("<", p.use(x), p.use(high), p.at), p.use(x), p.use(high), p.at),
-		p.use(low),
-		p.at,
-	);
-}
+import { Leaf, literalLeaf } from "./leaf";
 
 function lanes(p: CpuWriter, args: Leaf[][], one: (a: Leaf[]) => Leaf): Leaf[] {
 	const width = args.map((a) => a.length as int32).reduce((a, b) => Math.max(a, b), 1);
@@ -51,21 +15,12 @@ function lanes(p: CpuWriter, args: Leaf[][], one: (a: Leaf[]) => Leaf): Leaf[] {
 }
 
 function math(p: CpuWriter, name: string, args: Leaf[][]): Leaf[] {
-	return lanes(p, args, (a) =>
-		computedLeaf(
-			ScalarKind.F32,
-			mathNode(
-				name,
-				a.map((leaf) => p.use(leaf)),
-				p.at,
-			),
-		),
-	);
+	return lanes(p, args, (a) => p.math(name, a));
 }
 
 function lengthOf(p: CpuWriter, v: Leaf[]): Leaf {
 	const parts = p.heldAll(v);
-	return computedLeaf(ScalarKind.F32, mathNode("sqrt", [p.use(dotOf(p, parts, parts))], p.at));
+	return p.math("sqrt", [dotOf(p, parts, parts)]);
 }
 
 // Only a varying as it came from the vertex stage has a slope the rasteriser knows.
@@ -75,30 +30,16 @@ function slope(p: CpuWriter, field: string, v: Leaf[]): Leaf[] {
 			p.fail("a derivative of what is no plain varying");
 			return leaf;
 		}
-		return computedLeaf(ScalarKind.F32, p.stageElement(field, leaf.varying));
+		return p.slope(field, leaf.varying);
 	});
 }
 
-function absolute(p: CpuWriter, x: Leaf): Leaf {
-	const v = p.held(x);
-	return computedLeaf(
-		v.scalar,
-		chosenNode(
-			binaryNode("<", p.use(v), p.use(literalLeaf(v.scalar, 0.0)), p.at),
-			unaryNode("-", p.use(v), p.at),
-			p.use(v),
-			p.at,
-		),
-	);
-}
-
-function resourceBinding(p: CpuWriter, e: ShaderExpr): Node {
+function resourceBinding(p: CpuWriter, e: ShaderExpr): int32 {
 	if (e.kind != ExprKind.Resource) {
 		p.fail("a texture or sampler that is no binding");
-		return integerNode(0, p.at);
+		return 0;
 	}
-	const resource = p.module.resources[e.index];
-	return integerNode(deviceBinding(resource), p.at);
+	return deviceBinding(p.module.resources[e.index]);
 }
 
 function sampled(p: CpuWriter, e: ShaderExpr): Leaf[] {
@@ -106,34 +47,8 @@ function sampled(p: CpuWriter, e: ShaderExpr): Leaf[] {
 		return p.refused("a texture sample with an offset or outside a fragment");
 	}
 	const uv = p.heldAll(p.value(e.operands[2]));
-	const call = callNode(
-		memberNode(identifier("stage", p.at), "sample", p.at),
-		[
-			identifier("stage", p.at),
-			resourceBinding(p, e.operands[0]),
-			resourceBinding(p, e.operands[1]),
-			p.use(uv[0]),
-			p.use(uv[1]),
-		],
-		p.at,
-	);
-	p.out.push(createNodeAt(NodeKind.ExprStmt, { expr: call }, p.at.location));
-	return [0, 1, 2, 3].map((i) =>
-		p.held(computedLeaf(ScalarKind.F32, p.stageElement("texel", i as int32))),
-	);
-}
-
-function sizeOf(p: CpuWriter, e: ShaderExpr): Leaf[] {
-	return ["widthOf", "heightOf"].map((name) =>
-		computedLeaf(
-			e.type.scalar,
-			callNode(
-				memberNode(identifier("stage", p.at), name, p.at),
-				[identifier("stage", p.at), resourceBinding(p, e.operands[0])],
-				p.at,
-			),
-		),
-	);
+	const texture = resourceBinding(p, e.operands[0]);
+	return p.sampled(texture, resourceBinding(p, e.operands[1]), uv[0], uv[1]);
 }
 
 export function intrinsicValue(p: CpuWriter, e: ShaderExpr): Leaf[] {
@@ -141,7 +56,8 @@ export function intrinsicValue(p: CpuWriter, e: ShaderExpr): Leaf[] {
 		return sampled(p, e);
 	}
 	if (e.intrinsic == Intrinsic.TextureDimensions) {
-		return sizeOf(p, e);
+		const texture = resourceBinding(p, e.operands[0]);
+		return ["widthOf", "heightOf"].map((name) => p.size(name, texture, e.type.scalar));
 	}
 	const args = e.operands.map((o) => p.value(o));
 	const one = literalLeaf(ScalarKind.F32, 1.0);
@@ -153,53 +69,38 @@ export function intrinsicValue(p: CpuWriter, e: ShaderExpr): Leaf[] {
 		Intrinsic.Sin => math(p, "sin", args),
 		Intrinsic.Cos => math(p, "cos", args),
 		Intrinsic.Atan2 => math(p, "atan2", args),
-		Intrinsic.Abs => args[0].map((x) => absolute(p, x)),
+		Intrinsic.Abs => args[0].map((x) => p.absolute(x)),
 		Intrinsic.Sign => args[0].map((x) => {
 			const v = p.held(x);
 			const zero = literalLeaf(v.scalar, 0.0);
-			return computedLeaf(
-				v.scalar,
-				chosenNode(
-					binaryNode(">", p.use(v), p.use(zero), p.at),
-					p.use(literalLeaf(v.scalar, 1.0)),
-					chosenNode(
-						binaryNode("<", p.use(v), p.use(zero), p.at),
-						p.use(literalLeaf(v.scalar, -1.0)),
-						p.use(zero),
-						p.at,
-					),
-					p.at,
-				),
+			const below = p.chosen(
+				p.combined(BinaryOp.Less, v, zero),
+				literalLeaf(v.scalar, -1.0),
+				zero,
+			);
+			return p.chosen(
+				p.combined(BinaryOp.Greater, v, zero),
+				literalLeaf(v.scalar, 1.0),
+				below,
 			);
 		}),
-		Intrinsic.Min => lanes(p, args, (a) => pick(p, "<", a[0], a[1])),
-		Intrinsic.Max => lanes(p, args, (a) => pick(p, ">", a[0], a[1])),
+		Intrinsic.Min => lanes(p, args, (a) => p.extreme(BinaryOp.Less, a[0], a[1])),
+		Intrinsic.Max => lanes(p, args, (a) => p.extreme(BinaryOp.Greater, a[0], a[1])),
 		Intrinsic.Clamp => lanes(p, args, (a) =>
-			computedLeaf(a[0].scalar, boundedNode(p, p.held(a[0]), p.held(a[1]), p.held(a[2]))),
+			p.bounded(p.held(a[0]), p.held(a[1]), p.held(a[2])),
 		),
 		Intrinsic.Mix => lanes(p, args, (a) => {
 			const t = p.held(a[2]);
-			return combined(
-				p,
+			return p.combined(
 				BinaryOp.Add,
-				combined(p, BinaryOp.Mul, a[0], combined(p, BinaryOp.Sub, one, t)),
-				combined(p, BinaryOp.Mul, a[1], t),
+				p.combined(BinaryOp.Mul, a[0], p.combined(BinaryOp.Sub, one, t)),
+				p.combined(BinaryOp.Mul, a[1], t),
 			);
 		}),
 		Intrinsic.Step => lanes(p, args, (a) =>
-			computedLeaf(
-				ScalarKind.F32,
-				chosenNode(
-					binaryNode("<", p.use(a[1]), p.use(a[0]), p.at),
-					p.use(literalLeaf(ScalarKind.F32, 0.0)),
-					p.use(one),
-					p.at,
-				),
-			),
+			p.chosen(p.combined(BinaryOp.Less, a[1], a[0]), literalLeaf(ScalarKind.F32, 0.0), one),
 		),
-		Intrinsic.Select => lanes(p, args, (a) =>
-			computedLeaf(a[0].scalar, chosenNode(p.use(a[2]), p.use(a[1]), p.use(a[0]), p.at)),
-		),
+		Intrinsic.Select => lanes(p, args, (a) => p.chosen(a[2], a[1], a[0])),
 		Intrinsic.Dot => [dotOf(p, p.heldAll(args[0]), p.heldAll(args[1]))],
 		Intrinsic.Length => [lengthOf(p, args[0])],
 		Intrinsic.Dpdx => slope(p, "slopesX", args[0]),
@@ -207,8 +108,8 @@ export function intrinsicValue(p: CpuWriter, e: ShaderExpr): Leaf[] {
 		Intrinsic.Fwidth => applied(
 			p,
 			BinaryOp.Add,
-			slope(p, "slopesX", args[0]).map((leaf) => absolute(p, leaf)),
-			slope(p, "slopesY", args[0]).map((leaf) => absolute(p, leaf)),
+			slope(p, "slopesX", args[0]).map((leaf) => p.absolute(leaf)),
+			slope(p, "slopesY", args[0]).map((leaf) => p.absolute(leaf)),
 		),
 		_ => p.refused(e.intrinsic.toString()),
 	};

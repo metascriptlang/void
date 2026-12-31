@@ -117,7 +117,7 @@ export function literalNode(scalar: ScalarKind, value: float64, at: Node): Node 
 
 export function variableNode(
 	name: string,
-	scalar: ScalarKind,
+	type: string,
 	value: Node,
 	fixed: boolean,
 	at: Node,
@@ -126,7 +126,7 @@ export function variableNode(
 		NodeKind.VariableDecl,
 		{
 			declName: name,
-			declType: typeText(scalar),
+			declType: type,
 			initializer: value,
 			declKind: fixed ? DeclKind.Const : DeclKind.Let,
 			nameLocation: at.location,
@@ -137,6 +137,50 @@ export function variableNode(
 
 export function blockNode(statements: Node[], at: Node): Node {
 	return createNodeAt(NodeKind.BlockStmt, { statements }, at.location);
+}
+
+export function stepNode(expr: Node, at: Node): Node {
+	return createNodeAt(NodeKind.ExprStmt, { expr }, at.location);
+}
+
+export function returnNode(value: Node, at: Node): Node {
+	return createNodeAt(NodeKind.ReturnStmt, { argument: value }, at.location);
+}
+
+export function breakNode(label: string, at: Node): Node {
+	return createNodeAt(NodeKind.BreakStmt, { breakLabel: label }, at.location);
+}
+
+export function flagNode(value: boolean, at: Node): Node {
+	return createNodeAt(NodeKind.BooleanLiteral, { boolValue: value }, at.location);
+}
+
+export function ifNode(condition: Node, yes: Node[], no: Node[], at: Node): Node {
+	return createNodeAt(
+		NodeKind.IfStmt,
+		{
+			condition,
+			consequent: blockNode(yes, at),
+			alternate: blockNode(no, at),
+			thenSharesScope: false,
+			elseSharesScope: false,
+			endsLoopTest: false,
+		},
+		at.location,
+	);
+}
+
+export function loopNode(label: string, body: Node[], again: boolean, at: Node): Node {
+	return createNodeAt(
+		NodeKind.DoWhileStmt,
+		{
+			doBody: blockNode(body, at),
+			doCondition: flagNode(again, at),
+			dwLabel: label,
+			dwSwitchWrapper: false,
+		},
+		at.location,
+	);
 }
 
 // The scalars a value of type t holds: vectors by lane, matrices by column, structs by member.

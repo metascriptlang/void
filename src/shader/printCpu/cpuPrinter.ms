@@ -1,4 +1,4 @@
-import { Node, NodeKind, createNodeAt } from "std/meta";
+import { Node } from "std/meta";
 import {
 	AssignOp,
 	BinaryOp,
@@ -15,13 +15,12 @@ import { CpuWriter, Frame } from "./cpuWriter";
 import { valueOf } from "./expressions";
 import {
 	Leaf,
-	binaryNode,
+	breakNode,
 	blockNode,
 	leafScalars,
 	literalLeaf,
 	literalNode,
 	memberLeaf,
-	unaryNode,
 } from "./leaf";
 import { returns, writtenRoots } from "./written";
 
@@ -34,6 +33,40 @@ export class CpuPrinter extends CpuWriter {
 
 	value(e: ShaderExpr): Leaf[] {
 		return valueOf(this, e);
+	}
+
+	picked(e: ShaderExpr): Leaf[] {
+		const test = this.held(this.value(e.operands[0])[0]);
+		let yes: Leaf[] = [];
+		let no: Leaf[] = [];
+		const forYes = this.within(() => {
+			yes = this.value(e.operands[1]);
+		});
+		const forNo = this.within(() => {
+			no = this.value(e.operands[2]);
+		});
+		if (forYes.length == 0 && forNo.length == 0) {
+			return yes.map((leaf, i) => this.chosen(test, leaf, no[i]));
+		}
+		return this.either(test, forYes, yes, forNo, no);
+	}
+
+	// The steps, then the stores of what they made.
+	settled(steps: Node[], result: Leaf[], value: Leaf[]): Node[] {
+		return this.within(() => {
+			for (const step of steps) {
+				this.out.push(step);
+			}
+			for (let i = 0; i < value.length; i++) {
+				this.store(result[i], value[i]);
+			}
+		});
+	}
+
+	either(test: Leaf, forYes: Node[], yes: Leaf[], forNo: Node[], no: Leaf[]): Leaf[] {
+		const result = yes.map((leaf) => this.variable(literalLeaf(leaf.scalar, 0.0)));
+		this.branch(test, this.settled(forYes, result, yes), this.settled(forNo, result, no));
+		return result;
 	}
 
 	call(f: ShaderFunction, args: Leaf[][]): Leaf[] {
@@ -92,7 +125,7 @@ export class CpuPrinter extends CpuWriter {
 				this.heldAll(this.value(s.expr));
 			},
 			StmtKind.If => {
-				const test = this.use(this.value(s.expr)[0]);
+				const test = this.held(this.value(s.expr)[0]);
 				this.branch(test, this.nested(s.body), this.nested(s.otherwise));
 			},
 			StmtKind.While | StmtKind.For => this.repeat(s),
@@ -106,9 +139,13 @@ export class CpuPrinter extends CpuWriter {
 				}
 				this.leave(this.frame.label);
 			},
-			StmtKind.Discard => this.give(literalNode(ScalarKind.Bool, 0.0, this.at)),
+			StmtKind.Discard => this.discard(),
 			StmtKind.FeatureIf => this.fail("a feature branch is still undecided"),
 		};
+	}
+
+	discard(): void {
+		this.give(literalNode(ScalarKind.Bool, 0.0, this.at));
 	}
 
 	leaveTo(labels: string[]): void {
@@ -182,11 +219,11 @@ export class CpuPrinter extends CpuWriter {
 			const next = this.newName("next");
 			const body = this.within(() => {
 				if (s.expr.type.kind != ShaderTypeKind.Void) {
-					const test = this.use(this.value(s.expr)[0]);
+					const test = this.held(this.value(s.expr)[0]);
 					this.branch(
-						unaryNode("!", test, this.at),
-						this.within(() => this.leave(end)),
+						test,
 						[],
+						this.within(() => this.leave(end)),
 					);
 				}
 				this.frame.breaks.push(end);
@@ -213,28 +250,17 @@ export class CpuPrinter extends CpuWriter {
 						continue;
 					}
 					const own = this.nested(arm.body);
-					own.push(
-						createNodeAt(NodeKind.BreakStmt, { breakLabel: end }, this.at.location),
-					);
+					own.push(breakNode(end, this.at));
 					if (isDefault) {
 						for (const node of own) {
 							this.out.push(node);
 						}
 						continue;
 					}
-					let test = binaryNode(
-						"==",
-						this.use(on),
-						this.use(this.value(arm.labels[0])[0]),
-						this.at,
-					);
+					let test = this.combined(BinaryOp.Equal, on, this.value(arm.labels[0])[0]);
 					for (const label of arm.labels.slice(1)) {
-						test = binaryNode(
-							"||",
-							test,
-							binaryNode("==", this.use(on), this.use(this.value(label)[0]), this.at),
-							this.at,
-						);
+						const other = this.combined(BinaryOp.Equal, on, this.value(label)[0]);
+						test = this.combined(BinaryOp.LogicalOr, test, other);
 					}
 					this.branch(test, own, []);
 				}
