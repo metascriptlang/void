@@ -28,7 +28,9 @@ static int s_reqH = 0;
 enum { REMOVAL_NONE, REMOVAL_RECOVER, REMOVAL_FATAL };
 int32_t voidDxgiRemovalAction(int32_t hr);
 
+#if defined(VOID_HOST_VIEWS)
 static void setupViewsGfx(void);
+#endif
 #if defined(VOID_D3D12)
 static bool windowDeviceRemoved(void);
 #endif
@@ -36,7 +38,9 @@ static bool windowDeviceRemoved(void);
 
 static void restoreDoor(void) {
 	if (voidDriver == VOID_DRIVER_WINDOW) voidWindowDoorSetup();
+#if defined(VOID_HOST_VIEWS)
 	else setupViewsGfx();
+#endif
 }
 
 static int s_textInput = -1;
@@ -199,7 +203,12 @@ void voidRunConfigured(int w, int h, int sampleCount, int highDpi, msClosure ini
 	s_reqH = h;
 	s_init = init;
 	s_frame = frame;
+#if defined(VOID_CPU_WINDOW)
+	(void)sampleCount;
+	s_sampleCount = 1;
+#else
 	s_sampleCount = sampleCount;
+#endif
 	VoidWin32Desc d = {0};
 	d.init = _init;
 	d.frame = _frame;
@@ -283,6 +292,7 @@ static int surfaceReady(WinSurface *s) {
 }
 #endif
 
+#if defined(VOID_HOST_VIEWS)
 void voidPlatformDeviceEnsure(void) {
 	if (voidDriver == VOID_DRIVER_WINDOW) voidFail("voidViewCreate: this process already runs a Void window");
 	if (voidDriver == VOID_DRIVER_VIEWS) return;
@@ -291,6 +301,7 @@ void voidPlatformDeviceEnsure(void) {
 }
 
 void voidPlatformRunInit(msClosure init) { voidCallClosure(init); }
+#endif
 
 #if defined(VOID_D3D12)
 static void setupViewsGfx(void) {
@@ -403,7 +414,7 @@ int32_t voidSwapchainSampleCount(void) { return screenSurface()->samples; }
 void *voidSwapchainRenderView(void) { return (void *)(uintptr_t)screenSurface()->surface; }
 void *voidSwapchainResolveView(void) { return NULL; }
 void *voidSwapchainDepthStencilView(void) { return NULL; }
-#else
+#elif defined(VOID_HOST_VIEWS)
 static void setupViewsGfx(void) {
 #if defined(VOID_GLCORE)
 	voidFail("voidViewCreate: host views on Windows render through D3D12; this is a GL core build");
@@ -422,8 +433,9 @@ void voidPlatformSurfaceDestroy(void *surface) { (void)surface; refuseSurface("v
 long long voidPlatformSurfaceNative(void *surface) { (void)surface; refuseSurface("voidPlatformSurfaceNative"); return 0; }
 #endif
 
-#if defined(VOID_GLCORE)
-// The GL window draws into its default framebuffer, which has no view objects; host views are refused.
+#if defined(VOID_GLCORE) || defined(VOID_CPU_WINDOW)
+// The GL window draws into its default framebuffer and a CPU build into memory, which have no view objects;
+// host views are refused.
 int32_t voidSwapchainWidth(void) { return voidWindowWidth(); }
 int32_t voidSwapchainHeight(void) { return voidWindowHeight(); }
 int32_t voidSwapchainSampleCount(void) { return s_sampleCount; }
@@ -434,5 +446,7 @@ void *voidSwapchainDepthStencilView(void) { return NULL; }
 
 void voidDriverPresent(void) {
 	if (voidDriver == VOID_DRIVER_WINDOW) s_committed = true;
+#if defined(VOID_HOST_VIEWS)
 	if (voidDriver == VOID_DRIVER_VIEWS) voidViewsPresent();
+#endif
 }
