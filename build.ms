@@ -1064,6 +1064,18 @@ function goldenSuites(rules: string[]): BuildNode {
 	return run;
 }
 
+// The @cpu budgets of tests/PENDING.md were recorded on x86_64 Linux.
+const cpuGoldens =
+	hostOs == "linux"
+		? [
+				command(
+					["sh", path("scripts/golden.sh"), "--backend", "cpu"],
+					"golden scenes: a CPU build (-d:voidCpu)",
+					[path("scripts"), ...evidence],
+				),
+			]
+		: [];
+
 const NATIVE = hostOs == "windows" ? "d3d12" : hostOs == "macos" ? "metal" : "gl";
 export const goldens = step({
 	description: "every golden scene on this system's backend, with every module and with none",
@@ -1072,6 +1084,7 @@ export const goldens = step({
 			`bare ${NATIVE}`,
 			hostOs == "windows" ? "exact d3d12" : `bound ${NATIVE}`,
 		]),
+		...cpuGoldens,
 	],
 });
 
