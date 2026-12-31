@@ -79,6 +79,7 @@ function shows(box: int32): boolean {
 		cpuHostHeight() == fbHeight() &&
 		looksLike(cpuHostPixel(70, 40), box) &&
 		looksLike(cpuHostPixel(21, 11), box) &&
+		looksLike(cpuHostPixel(118, 68), box) &&
 		looksLike(cpuHostPixel(5, 5), BLUE) &&
 		looksLike(cpuHostPixel(125, 40), BLUE) &&
 		looksLike(cpuHostPixel(fbWidth() - 5, 100), BLUE) &&
