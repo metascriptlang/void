@@ -1,6 +1,6 @@
 # Drawing void2d on the CPU
 
-For a device whose SDK declares no Metal (Apple Watch) and for image tests on a machine without a GPU. `-d:voidCpu` draws every void2d program (`src/webgpu/cpu/raster.ms`), an app's own shaders among them (`src/void2d/appShader.ms` `shader2d`), and refuses void3d (`src/void3d/refuseCpuBuild.ms`). An app shader that asks for what the printer cannot write stops the build with an error that names it (`tests/refusals/cpu/appShader.ms`). `sh scripts/golden.sh --backend cpu` judges it. This file holds what was decided, measured and rejected.
+For a device whose SDK declares no Metal (Apple Watch) and for image tests on a machine without a GPU. `-d:voidCpu` draws every void2d program (`src/webgpu/cpu/raster.ms`), an app's own shaders among them (`src/void2d/appShader.ms` `shader2d`). Of void3d it holds the programs `src/void3d/cpuPrograms.ms` names, today `lit` alone; each is compiled as functions of its own, so the table's 1,700 rows are not all built, and a draw with another stops with the row's name. An app shader that asks for what the printer cannot write stops the build with an error that names it (`tests/refusals/cpu/appShader.ms`). `sh scripts/golden.sh --backend cpu` judges it. This file holds what was decided, measured and rejected.
 
 **A build without the flag carries nothing of it.** `main2d --release` has the same machine code as before the CPU renderer (6f4f77fcf), and its WebGL2 and WebGPU JavaScript is the same byte for byte, 2026-12-31. What only a CPU build needs goes into a type of its own (`GPUCpuModuleDescriptor`): a field of the shared shader descriptor once put 32 bytes into every program.
 
@@ -12,6 +12,12 @@ At the device's draw call, `src/webgpu/cpu/raster.ms` `drawTriangles`. The CPU i
 - **Rejected: a macro statement that declares module functions.** It expands before the stages have types, so it is handed the calls that lower them and not their IR. An expression macro gets the IR, and a function it returns takes its parameter's type from the field it fills.
 - **By hand, once, because no shader states them:** which pixels a quad or triangle covers, blending, and texel reads.
 - **Still refused:** void3d, which needs depth, clipping and perspective.
+
+## Depth and perspective
+
+The device follows D3D11.3's rules, as sokol sets them: `src/webgpu/cpu/clip.ms` cuts a triangle before the divide by w, `src/webgpu/cpu/depth.ms` holds depth as floats rounded to the texture's format, and `src/test/webgpuCpu3dCheck.ms` holds both. A clear waits for the first draw that tests depth, so a 2D pass pays nothing for its depth texture. A draw that tests depth is shaded pixel by pixel: `area` is not asked.
+
+Refused by name: a stencil test, more than one colour target, a target that is not RGBA8 or BGRA8, a texel load or sample from a level other than 0. So shadow maps, cube maps and the HDR targets of void3d's presets do not draw yet. A program is not linked again for a frame's lights, as on Metal (`linksWhileRunning`), because a CPU build compiles nothing while it runs.
 
 ## The window
 
