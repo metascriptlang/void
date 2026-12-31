@@ -26,7 +26,6 @@ import {
 	sceneDrawCounts,
 	sceneRenderTargetCounts,
 	backendDirectory,
-	sceneExclusion,
 } from "./table";
 import { SceneBuilder, sceneBuilders } from "./scenes";
 import { Scene2D } from "../../src/void2d/node";
@@ -227,11 +226,6 @@ function startRunner(): void {
 		voidCaptureExit(EXIT_BAD_USAGE);
 	}
 	const row = rows[index];
-	const excluded: string = sceneExclusion(backendDirectory(voidCaptureBackend()), row.name);
-	if (excluded.length > 0) {
-		console.log(`EXCLUDED ${row.name} ${excluded}`);
-		voidCaptureExit(EXIT_OK);
-	}
 	voidRunConfigured(row.width, row.height, 1, 0, initScene, frame);
 }
 

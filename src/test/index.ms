@@ -7,7 +7,7 @@ import "./placedMeshCheck";
 import "./pictureCheck";
 import "./pictureMaskCheck";
 import "./strokeCheck";
-import "./sceneExclusionCheck";
+import "./goldenDirectoryCheck";
 import "./nodeCheck";
 import "./scopeClipCheck";
 import "./nextChangeCheck";

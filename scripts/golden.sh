@@ -93,14 +93,13 @@ build() {
 # decision that is only ever exercised by real runs is a decision whose failure mode is a
 # wrong golden. `sh scripts/golden.sh --self-check` proves it against known inputs.
 verdictOk() {
-	# EXCLUDED is a row the table names as impossible on this backend (table.ms sceneExclusion).
 	# Every line has to be a CAPTURED, not just the first. `case "$1" in CAPTURED*)` read as
 	# if it tested that, but a verdict block is grep output over the whole scene log and a
 	# shell glob's `*` spans newlines - so `CAPTURED a` followed by `FAIL b` was counted as a
 	# capture, and `--update` would then take that scene's output as its golden.
 	[ -n "$1" ] || return 1
 	printf '%s
-' "$1" | grep -qvE '^(CAPTURED|EXCLUDED)' && return 1
+' "$1" | grep -qv '^CAPTURED' && return 1
 	return 0
 }
 
@@ -125,9 +124,6 @@ selfCheck() {
 FAIL prim/rect the png writer refused"
 	check 1 "CAPTURED followed by SKIP is not a capture" "CAPTURED prim/rect 256x256
 SKIP the second grab was not taken"
-	check 0 "an EXCLUDED row is a named absence, not a failure" "EXCLUDED mixed/void3dTarget void3d has no glsl430"
-	check 1 "EXCLUDED followed by FAIL is not a capture" "EXCLUDED mixed/void3dTarget why
-FAIL mixed/void3dTarget it ran anyway"
 
 	# These two call golden.sh itself, so a regressed refusal would start a real build and capture.
 	refused() {  # refused <label> <golden.sh args>
@@ -233,7 +229,6 @@ capture() {
 	index=0
 	failures=0
 	captured=0
-	excluded=0
 	renderer=""
 	while IFS="$(printf '\t')" read -r name phase width height dpi steps; do
 		if matches "$name"; then
@@ -242,7 +237,7 @@ capture() {
 			# make a run where every scene printed `SKIP this build has no readback path`
 			# report success and then let --update overwrite the goldens with nothing.
 			said="out/golden/said/$index"
-			verdict="$(grep -E '^(CAPTURED|FAIL|SKIP|EXCLUDED)' "$said.log" || true)"
+			verdict="$(grep -E '^(CAPTURED|FAIL|SKIP)' "$said.log" || true)"
 			[ -n "$renderer" ] || renderer="$(grep -m1 '^RENDERER' "$said.log" | tr -d '\r' || true)"
 			if [ -n "$verdict" ]; then
 				echo "$verdict"
@@ -255,9 +250,7 @@ capture() {
 				# write nothing at all, and `--update` would keep the stale golden while the run
 				# reported success. The comment above is about the pipeline's exit status; this
 				# is about the artefact.
-				if [ "${verdict%% *}" = EXCLUDED ]; then
-					excluded=$((excluded + 1))
-				elif [ ! -s "out/golden/$BACKEND_DIR/$name.png" ]; then
+				if [ ! -s "out/golden/$BACKEND_DIR/$name.png" ]; then
 					echo "FAIL $name said CAPTURED and wrote no png"
 					failures=$((failures + 1))
 				fi

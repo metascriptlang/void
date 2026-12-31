@@ -21,7 +21,6 @@ import {
 	SceneRow,
 	sceneRows,
 	backendDirectory,
-	sceneExclusion,
 	MUST_FAIL_SCENE,
 	HAND_COMPUTED_SCENE,
 	HARNESS_CLEAR_R,
@@ -145,22 +144,15 @@ function runComparison(): int32 {
 	let passed: int32 = 0;
 	let pending: int32 = 0;
 	let failed: int32 = 0;
-	let excluded: int32 = 0;
 
 	for (const row of rows) {
-		const why: string = sceneExclusion(sameAs.length > 0 ? sameAs : captured, row.name);
-		if (why.length > 0) {
-			console.log(`EXCLUDED ${row.name} ${why}`);
-			excluded = excluded + 1;
-			continue;
-		}
 		const verdict = judge(row, budgets, backend, captured, sameAs);
 		if (verdict === Verdict.Pass) { passed = passed + 1; }
 		else if (verdict === Verdict.PassPending) { pending = pending + 1; }
 		else { failed = failed + 1; }
 	}
 
-	const total: int32 = (rows.length as int32) - excluded;
+	const total: int32 = (rows.length as int32);
 	if (total == 0) {
 		console.log(`FAIL no scene to judge: VOID_SCENES '${only.join(" ")}' leaves none of the table`);
 		return 1;
@@ -171,7 +163,6 @@ function runComparison(): int32 {
 	}
 	const label: string = sameAs.length > 0 ? `${captured} = ${sameAs}` : captured;
 	console.log(`golden ${label}: ${passed} pass, ${pending} pending, ${failed} fail of ${total}`
-		+ (excluded > 0 ? ` (${excluded} excluded)` : "")
 		+ (only.length > 0 ? ` (only ${only.join(" ")})` : ""));
 	console.log(`pass rate ${(passed + pending) * 100 / total}%`);
 	return failed == 0 && read.malformed == 0 ? 0 : 1;
