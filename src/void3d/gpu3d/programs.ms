@@ -10,7 +10,6 @@ import { PipelineCache, IndexType, pipelineFor as pipelineForIds } from "../../g
 import { RenderState } from "../../gpu/state";
 import { TargetLayout } from "../../gpu/target";
 import { stop } from "../stop";
-import { gpu3dShaderModule } from "../programModules.ms";
 import { programModuleFor } from "../programIr.ms";
 import { ShaderTarget } from "../../shader/layout";
 import { buildTarget } from "../../shader/buildTarget";
@@ -25,6 +24,12 @@ import {
 } from "../../gpu/doorGpu.ms";
 import { ProgramKey, bits, describe, VertexLayout } from "../gpu3d";
 import { PipelineId } from "../../gpu/handles";
+
+when (voidCpu) {
+	import { gpu3dShaderModule } from "../cpuPrograms.ms";
+} else {
+	import { gpu3dShaderModule } from "../programModules.ms";
+}
 
 when (webgpu || webgl2) {
 	import { gpu3dShaderModuleReflection } from "../programModules.ms";
@@ -151,10 +156,14 @@ export function doorProgram(key: ProgramKey): int32 {
 }
 
 // Metal and D3D12 ship compiled bytecode, so a program linked at run time would compile its text
-// on the frame that first draws it; they keep the whole program.
+// on the frame that first draws it, and a CPU build compiles none; they keep the whole program.
 export function linksWhileRunning(): boolean {
-	const target: ShaderTarget = buildTarget();
-	return target != ShaderTarget.Msl && target != ShaderTarget.Hlsl5;
+	when (voidCpu) {
+		return false;
+	} else {
+		const target: ShaderTarget = buildTarget();
+		return target != ShaderTarget.Msl && target != ShaderTarget.Hlsl5;
+	}
 }
 
 const framePrograms: Map<int32, int32> = new Map();

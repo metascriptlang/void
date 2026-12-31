@@ -14,11 +14,6 @@
 // rules); the items' meshes and materials live in the DrawContext it was made on. It draws each
 // material's program key in its preset: the core's, or the one a preset makes it with.
 
-when (voidCpu) {
-	import { refuseCpuBuild } from "./refuseCpuBuild";
-	refuseCpuBuild();
-}
-
 export { beginFrame } from "./renderer/frame";
 export { RendererError, castError } from "./renderer/errors";
 export { ToneMode, Renderer, sceneDepthFormat, isClosed } from "./renderer/state";

@@ -7,6 +7,7 @@
 // draw a known defect on purpose, so that the commit which fixes the defect has to
 // regenerate exactly that group and nothing else.
 
+import { mixedVoid3dTarget, mixedVoid3dTranslucentTarget } from "./mixedScenes";
 import { NodeRef, Scene2D, TileCell, shaderFilter } from "../../src/void2d/node";
 import { shader2d } from "../../src/void2d/appShader";
 import { PixelColor } from "../../src/void2d/shader2d";
@@ -2012,14 +2013,6 @@ function filterHost(s: Scene2D, x: float32, y: float32): NodeRef {
 
 // ===== shader/ — an app's PixelColor segment on a drawable and as a filter step (h2d
 // Drawable.addShader, h2d.filter.Shader). Both segments are arithmetic on a premultiplied colour.
-when (voidCpu) {
-	// table.ms sceneExclusion names these two rows, so no process of a CPU build draws them.
-	function mixedVoid3dTarget(): Scene2D { return Scene2D.create(DARK); }
-	function mixedVoid3dTranslucentTarget(): Scene2D { return Scene2D.create(DARK); }
-} else {
-	import { mixedVoid3dTarget, mixedVoid3dTranslucentTarget } from "./mixedScenes";
-}
-
 struct GoldenTint {
 	tint: Vec4f;
 	amount: float32;
