@@ -374,11 +374,13 @@ export const js = step({
 	inputs: [...jsTargets(), ...jsHarnesses()],
 });
 
-function guest(name: string): BuildNode {
-	const run = command(
-		[mscExe(), "run", "--target=raiser", path(`tests/raiser/${name}.ms`)],
-		`Raiser guest ${name}`,
-	);
+function guest(name: string, inPage: boolean = false): BuildNode {
+	const argv: Arg[] = [mscExe(), "run", "--target=raiser"];
+	if (inPage) {
+		argv.push("--os=emcc");
+	}
+	argv.push(path(`tests/raiser/${name}.ms`));
+	const run = command(argv, `Raiser guest ${name}${inPage ? " in a page" : ""}`);
 	run.expectStdOutEqual("ok\n");
 	return run;
 }
@@ -393,6 +395,8 @@ export const raiser = step({
 		guest("particleEffectJson"),
 		guest("particleSystem"),
 		guest("appMaterialFamily"),
+		guest("loads"),
+		guest("loads", true),
 	],
 });
 
