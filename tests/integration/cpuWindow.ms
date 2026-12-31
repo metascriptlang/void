@@ -1,7 +1,7 @@
 // A CPU build's window (-d:voidCpu), judged from outside Void: what the system shows of it, a click, and
 // a new size. It ends by itself, with exit 0 when every check held.
 import { exit } from "std/process";
-import { dpiScale, gfxSetup, fbHeight, fbWidth } from "../../src/host/gpu";
+import { gfxSetup, fbHeight, fbWidth } from "../../src/host/gpu";
 import "../../src/host/gpuWindow";
 import { AppEvent, AppEventType, onAppEvent, requestQuit } from "../../src/host/window";
 import { setup2d } from "../../src/void2d/draw";
@@ -72,25 +72,17 @@ function looksLike(pixel: int32, color: int32): boolean {
 	return pixel >= 0;
 }
 
-// The scene counts in points, the window's picture and the pointer in pixels.
-function px(points: int32): int32 {
-	return Math.round((points as float32) * dpiScale()) as int32;
-}
-
-function pixelAt(x: int32, y: int32): int32 {
-	return cpuHostPixel(px(x), px(y));
-}
-
 function shows(box: int32): boolean {
 	return (
 		cpuHostCapture() != 0 &&
 		cpuHostWidth() == fbWidth() &&
 		cpuHostHeight() == fbHeight() &&
-		looksLike(pixelAt(70, 40), box) &&
-		looksLike(pixelAt(21, 11), box) &&
-		looksLike(pixelAt(5, 5), BLUE) &&
-		looksLike(pixelAt(125, 40), BLUE) &&
-		looksLike(cpuHostPixel(fbWidth() - 5, fbHeight() - 5), BLUE)
+		looksLike(cpuHostPixel(70, 40), box) &&
+		looksLike(cpuHostPixel(21, 11), box) &&
+		looksLike(cpuHostPixel(5, 5), BLUE) &&
+		looksLike(cpuHostPixel(125, 40), BLUE) &&
+		looksLike(cpuHostPixel(fbWidth() - 5, 100), BLUE) &&
+		looksLike(cpuHostPixel(200, fbHeight() - 5), BLUE)
 	);
 }
 
@@ -107,7 +99,7 @@ function until(done: boolean, what: string, picture: string): void {
 		console.log(
 			`FAIL CPU window: gave up waiting for ${what}; the window shows ` +
 				`${cpuHostWidth()}x${cpuHostHeight()} of ${fbWidth()}x${fbHeight()}, ` +
-				`${pixelAt(70, 40)} in the box and ${pixelAt(5, 5)} beside it`,
+				`${cpuHostPixel(70, 40)} in the box and ${cpuHostPixel(5, 5)} beside it`,
 		);
 		exit(1);
 	}
@@ -117,20 +109,20 @@ function advance(): void {
 	if (step == 0) {
 		until(shows(RED), "a red box on blue", "start");
 		if (step == 1) {
-			cpuHostClick(px(70), px(40));
+			cpuHostClick(70, 40);
 		}
 	} else if (step == 1) {
 		until(
-			clickedX == (px(70) as float32) && shows(GREEN),
-			`a click at ${px(70)} (told ${clickedX}) to turn it green`,
+			clickedX == 70.0 && shows(GREEN),
+			`a click at 70 (told ${clickedX}) to turn it green`,
 			"clicked",
 		);
 		if (step == 2) {
-			cpuHostResize(px(400), px(260));
+			cpuHostResize(400, 260);
 		}
 	} else if (step == 2) {
 		until(
-			fbWidth() == px(400) && fbHeight() == px(260) && shows(GREEN),
+			fbWidth() == 400 && fbHeight() == 260 && shows(GREEN),
 			"the window at 400x260",
 			"resized",
 		);
