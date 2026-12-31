@@ -13,6 +13,16 @@ At the device's draw call, `src/webgpu/cpu/raster.ms` `drawTriangles`. The CPU i
 - **By hand, once, because no shader states them:** which pixels a quad or triangle covers, blending, and texel reads.
 - **Still refused:** void3d, which needs depth, clipping and perspective.
 
+## The window
+
+A CPU build opens the window core of the other backends on macOS, Windows and Linux (X11), with their input and frame loop; only the last step differs, a copy of the screen's texels into what the system shows. `-d:voidHeadless` draws `VOID_DUMMY_FRAMES` frames into memory and ends, which the goldens use. A watch, a phone and a page have no such window: there `-d:voidCpu` stays headless.
+
+- **The mechanism is SDL's window surface** (dafe73f): a DIB section and a blit on Windows (`src/host/windowCpu.c`), a shared-memory `XImage` on X11, sent over the connection when the server is on another machine (`src/platform/linux/window.c`). On macOS the layer shows an `IOSurface`, three in turn (`src/host/bridgeMacCpu.m`).
+- **The screen is BGRA8**, the byte order all three systems show, so a present is a copy and no conversion.
+- **One sample, whatever `voidRunConfigured` asks for** on Windows and Linux: the raster has no multisampling. macOS refuses another count, as its Metal window does.
+- **No host views** (`voidViewCreate`): a CPU build draws in Void's own window only.
+- `tests/integration/cpuWindow.ms` judges it from outside Void: what the system shows, a click and a new size.
+
 ## Whole areas
 
 The third function of a program, `area`, is the fragment's own IR over ranges in place of numbers (`src/shader/printCpu/areaPrinter.ms`, rules in `range.ms`). `src/webgpu/cpu/fill.ms` halves a shape until `area` answers:
