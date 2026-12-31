@@ -779,7 +779,7 @@ function onDevice(name: string, define: string): BuildNode {
 
 export const cpu = step({
 	description: "the device of a CPU build, on any system",
-	inputs: [onDevice("webgpuCpuCheck", "-d:voidCpu")],
+	inputs: [onDevice("webgpuCpuCheck", "-d:voidCpu"), onDevice("webgpuCpu3dCheck", "-d:voidCpu")],
 });
 
 const DEVICE_TESTS: string[][] =

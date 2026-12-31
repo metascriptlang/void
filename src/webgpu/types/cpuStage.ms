@@ -6,6 +6,15 @@ export class GPUCpuStage {
 	// Four floats a shader location.
 	attributes: float32[] = [];
 	vertexIndex: int32 = 0;
+	instanceIndex: int32 = 0;
+	// A fragment's @builtin(position) lane by lane, and how far the last pixel of an area is from it.
+	pixelX: float32 = 0.0;
+	pixelY: float32 = 0.0;
+	pixelDepth: float32 = 0.0;
+	pixelShare: float32 = 1.0;
+	areaWidth: float32 = 0.0;
+	areaHeight: float32 = 0.0;
+	frontFacing: boolean = true;
 	// The program's uniform blocks one after another, at GPUCpuBlock.first.
 	uniforms: float32[] = [];
 	position: float32[] = [0.0, 0.0, 0.0, 1.0];
@@ -22,8 +31,11 @@ export class GPUCpuStage {
 	forks: int32 = 0;
 	forkedOn: int32 = 0;
 	texel: float32[] = [0.0, 0.0, 0.0, 0.0];
+	// The same of a texture of whole numbers.
+	words: uint32[] = [0, 0, 0, 0];
 	color: float32[] = [0.0, 0.0, 0.0, 0.0];
 	sample: (stage: GPUCpuStage, texture: int32, sampler: int32, u: float32, v: float32) => void;
+	load: (stage: GPUCpuStage, texture: int32, x: int32, y: int32, layer: int32) => void;
 	widthOf: (stage: GPUCpuStage, texture: int32) => int32;
 	heightOf: (stage: GPUCpuStage, texture: int32) => int32;
 
@@ -35,10 +47,12 @@ export class GPUCpuStage {
 			u: float32,
 			v: float32,
 		) => void,
+		load: (stage: GPUCpuStage, texture: int32, x: int32, y: int32, layer: int32) => void,
 		widthOf: (stage: GPUCpuStage, texture: int32) => int32,
 		heightOf: (stage: GPUCpuStage, texture: int32) => int32,
 	) {
 		this.sample = sample;
+		this.load = load;
 		this.widthOf = widthOf;
 		this.heightOf = heightOf;
 	}

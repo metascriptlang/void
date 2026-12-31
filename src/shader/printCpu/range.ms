@@ -49,6 +49,23 @@ export function rangeVarying(stage: GPUCpuStage, k: int32): Range {
 	return { low: stage.lows[k], high: stage.highs[k], on: stage.axes[k] };
 }
 
+export function rangePixelX(stage: GPUCpuStage): Range {
+	return between(stage.pixelX, stage.pixelX + stage.areaWidth, AXIS_X);
+}
+
+export function rangePixelY(stage: GPUCpuStage): Range {
+	return between(stage.pixelY, stage.pixelY + stage.areaHeight, AXIS_Y);
+}
+
+// An area is asked about only where nothing tests depth, so the depth of its pixels is not worked out.
+export function rangeDepth(_stage: GPUCpuStage): Range {
+	return anything(BOTH_AXES);
+}
+
+export function rangeFacing(stage: GPUCpuStage): Range {
+	return rangeOf(stage.frontFacing ? 1.0 : 0.0);
+}
+
 export function rangeUniform(stage: GPUCpuStage, first: int32, moved: Range): Range {
 	return isPoint(moved)
 		? rangeOf(stage.uniforms[first + (moved.low as int32)])
@@ -235,6 +252,12 @@ export function rangeChosen(test: Range, yes: Range, no: Range): Range {
 export function rangeTexel(u: Range, v: Range): Range {
 	const on = u.on | v.on;
 	return { low: 0.0, high: 1.0, on: on == 0 ? 0 : on | TEXELS };
+}
+
+// A texel read at whole coordinates may hold any number: data textures are read this way.
+export function rangeLoaded(place: Range, layer: Range): Range {
+	const on = place.on | layer.on;
+	return anything(on == 0 ? 0 : on | TEXELS);
 }
 
 export function rangeMayBeTrue(test: Range): boolean {

@@ -3,7 +3,9 @@ import {
 	GPUAddressMode,
 	GPUCpuStage,
 	GPU_MAX_BIND_GROUP_ENTRIES,
+	GPUTextureFormat,
 	GPU_RESOURCE_GROUP,
+	textureFormatFacts,
 } from "../types.ms";
 import { boundFacts, entryOf } from "../validate.ms";
 import {
@@ -17,7 +19,30 @@ import { bindGroups } from "../dummy/bindGroup";
 import { ShaderSlot } from "../dummy/shader";
 import { stop } from "../dummy/stop";
 import { samplers } from "./sampler";
+import { floatAt } from "../dummy/bytes.ms";
 import { levelSide, texelOffset, texelSlot, textures } from "./texture";
+
+enum Texels {
+	Unknown,
+	Red8,
+	Colour8,
+	Blue8,
+	Red32Float,
+	Colour32Float,
+	Words32,
+}
+
+function texelsOf(format: GPUTextureFormat): Texels {
+	return match (format) {
+		"r8unorm" => Texels.Red8,
+		"rgba8unorm" => Texels.Colour8,
+		"bgra8unorm" => Texels.Blue8,
+		"r32float" => Texels.Red32Float,
+		"rgba32float" => Texels.Colour32Float,
+		"rgba32uint" => Texels.Words32,
+		_ => Texels.Unknown,
+	};
+}
 
 struct Image {
 	slot: int32;
@@ -25,6 +50,9 @@ struct Image {
 	first: int32;
 	width: int32;
 	height: int32;
+	layers: int32;
+	texels: Texels;
+	texelBytes: int32;
 	channels: int32;
 	blueFirst: boolean;
 }
@@ -65,19 +93,23 @@ function imageOf(view: uint32): Image {
 	const seen = viewRecords.slots[viewRecords.slotIndex(view)];
 	const slot = texelSlot("a texture sample", seen.texture);
 	const texture = textureRecords.slots[slot];
-	const channels = match (texture.format) {
-		"r8unorm" => 1,
-		"rgba8unorm" | "bgra8unorm" => 4,
-		_ => stop(`a texture sample of GPUTexture ${texture.id}, which is ${texture.format}`),
-	};
+	const texels = texelsOf(texture.format);
+	if (texels == Texels.Unknown) {
+		stop(`a texture sample of GPUTexture ${texture.id}, which is ${texture.format}`);
+	}
+	const width = levelSide(texture.width, seen.baseMip);
+	const height = levelSide(texture.height, seen.baseMip);
 	return {
 		slot,
 		level: seen.baseMip,
 		first: texelOffset(texture, seen.baseMip, 0, 0, seen.baseLayer) as int32,
-		width: levelSide(texture.width, seen.baseMip),
-		height: levelSide(texture.height, seen.baseMip),
-		channels,
-		blueFirst: texture.format == "bgra8unorm",
+		width,
+		height,
+		layers: texture.layers - seen.baseLayer,
+		texels,
+		texelBytes: textureFormatFacts(texture.format).blockBytes,
+		channels: texels == Texels.Red8 ? 1 : 4,
+		blueFirst: texels == Texels.Blue8,
 	};
 }
 
@@ -144,6 +176,54 @@ function addTexel(stage: GPUCpuStage, image: Image, x: int32, y: int32, share: f
 	stage.texel[3] += (textures[image.slot].levels[image.level][at + 3] as float32) * k;
 }
 
+function isFourBytes(texels: Texels): boolean {
+	return (
+		texels == Texels.Red32Float || texels == Texels.Colour32Float || texels == Texels.Words32
+	);
+}
+
+function wordAt(source: Readonly<Span<uint8>>, at: int32): uint32 {
+	return (
+		(source[at] as uint32) |
+		((source[at + 1] as uint32) << 8) |
+		((source[at + 2] as uint32) << 16) |
+		((source[at + 3] as uint32) << 24)
+	);
+}
+
+// A texel outside the image reads as zeros, as WebGPU lets it.
+export function load(stage: GPUCpuStage, texture: int32, x: int32, y: int32, layer: int32): void {
+	const image = images[texture];
+	for (let c = 0; c < 4; c++) {
+		stage.texel[c] = 0.0;
+		stage.words[c] = 0;
+	}
+	if (
+		x < 0 ||
+		y < 0 ||
+		layer < 0 ||
+		x >= image.width ||
+		y >= image.height ||
+		layer >= image.layers
+	) {
+		return;
+	}
+	const row = layer * image.height + y;
+	if (!isFourBytes(image.texels)) {
+		addTexel(stage, image, x, row, 1.0);
+		return;
+	}
+	const at = image.first + (row * image.width + x) * image.texelBytes;
+	stage.texel[3] = 1.0;
+	for (let c = 0; c < image.texelBytes / 4; c++) {
+		if (image.texels == Texels.Words32) {
+			stage.words[c] = wordAt(textures[image.slot].levels[image.level], at + c * 4);
+		} else {
+			stage.texel[c] = floatAt(textures[image.slot].levels[image.level], at + c * 4);
+		}
+	}
+}
+
 export function sample(
 	stage: GPUCpuStage,
 	texture: int32,
@@ -152,6 +232,9 @@ export function sample(
 	v: float32,
 ): void {
 	const image = images[texture];
+	if (isFourBytes(image.texels)) {
+		stop("a filtered read of a texture of 32-bit numbers");
+	}
 	const filter = filters[sampler];
 	for (let c = 0; c < 4; c++) {
 		stage.texel[c] = 0.0;

@@ -17,9 +17,11 @@ import { stop } from "../dummy/stop";
 export { createView, destroyView } from "../dummy/texture";
 
 // Each level's texels, layer after layer, rows top first. A multisampled texture holds one sample
-// a texel, and a depth texture none.
+// a texel.
 struct TextureSlot {
 	levels: Vec<Vec<uint8>>;
+	// A depth texture's levels, made when a pass first tests against them (depth.ms).
+	depths: Vec<Vec<float32>>;
 }
 
 export let textures: Vec<TextureSlot> = [{}];
@@ -56,7 +58,7 @@ export function texelSlot(call: string, id: uint32): int32 {
 	const index = textureRecords.slotIndex(id);
 	if (textures[index].levels.length == 0) {
 		stop(`${call} of GPUTexture ${id}, which is ${textureRecords.slots[index].format}: the CPU ` +
-			"device keeps no depth texels");
+			"device keeps no bytes of a depth texture");
 	}
 	return index;
 }

@@ -51,9 +51,82 @@ function sampled(p: CpuWriter, e: ShaderExpr): Leaf[] {
 	return p.sampled(texture, resourceBinding(p, e.operands[1]), uv[0], uv[1]);
 }
 
+function scaled(p: CpuWriter, v: Leaf[], by: Leaf): Leaf[] {
+	return applied(p, BinaryOp.Mul, v, [p.held(by)]);
+}
+
+function overLength(p: CpuWriter, v: Leaf[]): Leaf[] {
+	const parts = p.heldAll(v);
+	return applied(p, BinaryOp.Div, parts, [p.held(lengthOf(p, parts))]);
+}
+
+// i - 2 * dot(n, i) * n, as WGSL has it.
+function reflected(p: CpuWriter, i: Leaf[], n: Leaf[]): Leaf[] {
+	const from = p.heldAll(i);
+	const normal = p.heldAll(n);
+	const twice = p.combined(
+		BinaryOp.Mul,
+		literalLeaf(ScalarKind.F32, 2.0),
+		dotOf(p, normal, from),
+	);
+	return applied(p, BinaryOp.Sub, from, p.heldAll(scaled(p, normal, twice)));
+}
+
+function crossed(p: CpuWriter, left: Leaf[], right: Leaf[]): Leaf[] {
+	const a = p.heldAll(left);
+	const b = p.heldAll(right);
+	return [0, 1, 2].map((i) => {
+		const j = (i + 1) % 3;
+		const k = (i + 2) % 3;
+		return p.combined(
+			BinaryOp.Sub,
+			p.combined(BinaryOp.Mul, a[j], b[k]),
+			p.combined(BinaryOp.Mul, a[k], b[j]),
+		);
+	});
+}
+
+function isZero(e: ShaderExpr): boolean {
+	return e.kind == ExprKind.Literal && e.value == 0.0;
+}
+
+function loaded(p: CpuWriter, e: ShaderExpr): Leaf[] {
+	const level = e.operands[e.operands.length - 1];
+	if (e.operands.length > 4 || !isZero(level)) {
+		return p.refused("a texel load from a level that is not 0");
+	}
+	const texture = resourceBinding(p, e.operands[0]);
+	const place = p
+		.heldAll(p.value(e.operands[1]))
+		.map((leaf) => p.held(p.converted(leaf, ScalarKind.I32)));
+	if (place.length != 2) {
+		return p.refused("a texel load from a volume");
+	}
+	const layer =
+		e.operands.length == 4
+			? p.held(p.converted(p.value(e.operands[2])[0], ScalarKind.I32))
+			: literalLeaf(ScalarKind.I32, 0.0);
+	return p.loaded(texture, e.type.scalar, place[0], place[1], layer);
+}
+
+function sampledLevel(p: CpuWriter, e: ShaderExpr): Leaf[] {
+	if (e.operands.length != 4 || !isZero(e.operands[3])) {
+		return p.refused("a texture sample at a level that is not 0");
+	}
+	const uv = p.heldAll(p.value(e.operands[2]));
+	const texture = resourceBinding(p, e.operands[0]);
+	return p.sampled(texture, resourceBinding(p, e.operands[1]), uv[0], uv[1]);
+}
+
 export function intrinsicValue(p: CpuWriter, e: ShaderExpr): Leaf[] {
 	if (e.intrinsic == Intrinsic.TextureSample) {
 		return sampled(p, e);
+	}
+	if (e.intrinsic == Intrinsic.TextureLoad) {
+		return loaded(p, e);
+	}
+	if (e.intrinsic == Intrinsic.TextureSampleLevel) {
+		return sampledLevel(p, e);
 	}
 	if (e.intrinsic == Intrinsic.TextureDimensions) {
 		const texture = resourceBinding(p, e.operands[0]);
@@ -68,6 +141,42 @@ export function intrinsicValue(p: CpuWriter, e: ShaderExpr): Leaf[] {
 		Intrinsic.Pow => math(p, "pow", args),
 		Intrinsic.Sin => math(p, "sin", args),
 		Intrinsic.Cos => math(p, "cos", args),
+		Intrinsic.Ceil => math(p, "ceil", args),
+		Intrinsic.Trunc => math(p, "trunc", args),
+		Intrinsic.Log => math(p, "log", args),
+		Intrinsic.Log2 => math(p, "log2", args),
+		Intrinsic.Tan => math(p, "tan", args),
+		Intrinsic.Asin => math(p, "asin", args),
+		Intrinsic.Acos => math(p, "acos", args),
+		Intrinsic.Fract => args[0].map((x) => {
+			const v = p.held(x);
+			return p.combined(BinaryOp.Sub, v, p.math("floor", [v]));
+		}),
+		Intrinsic.Saturate => args[0].map((x) =>
+			p.bounded(p.held(x), literalLeaf(ScalarKind.F32, 0.0), one),
+		),
+		Intrinsic.Normalize => overLength(p, args[0]),
+		Intrinsic.Reflect => reflected(p, args[0], args[1]),
+		Intrinsic.Transpose => {
+			const from = e.operands[0].type;
+			const m = p.heldAll(args[0]);
+			const turned: Leaf[] = [];
+			for (let row = 0; row < from.rows; row++) {
+				for (let column = 0; column < from.columns; column++) {
+					turned.push(m[column * from.rows + row]);
+				}
+			}
+			turned;
+		},
+		Intrinsic.UpperLeft3x3 => {
+			const m = p.heldAll(args[0]);
+			[0, 1, 2, 4, 5, 6, 8, 9, 10].map((i) => m[i]);
+		},
+		Intrinsic.InverseSqrt => args[0].map((x) =>
+			p.combined(BinaryOp.Div, one, p.math("sqrt", [x])),
+		),
+		Intrinsic.Cross => crossed(p, args[0], args[1]),
+		Intrinsic.Distance => [lengthOf(p, applied(p, BinaryOp.Sub, args[0], args[1]))],
 		Intrinsic.Atan2 => math(p, "atan2", args),
 		Intrinsic.Abs => args[0].map((x) => p.absolute(x)),
 		Intrinsic.Sign => args[0].map((x) => {

@@ -1,7 +1,31 @@
 import { glslIr, glslLinkedIr } from "../shader/emit";
 import { cpuShaderModule } from "../shader/program/cpuModule";
 import { AXIS_X, AXIS_Y, NOTHING, askArea } from "../shader/printCpu/range";
-import { Mat4x4f, Vec4f, mat4x4f, vec2f, vec4f } from "../shader/std";
+import {
+	Mat4x4f,
+	Vec4f,
+	acos,
+	asin,
+	builtin,
+	ceil,
+	cross,
+	distance,
+	fract,
+	inverseSqrt,
+	log,
+	log2,
+	mat4x4f,
+	normalize,
+	reflect,
+	saturate,
+	tan,
+	transpose,
+	trunc,
+	upperLeft3x3,
+	vec2f,
+	vec3f,
+	vec4f,
+} from "../shader/std";
 import { Wrap } from "../gpu/state";
 import { UiAttributes, UiVaryings, uiColor, uiPlainFs, uiPlainVs, uiVs } from "../void2d/shader2d";
 import { GPUCpuModuleDescriptor, GPUCpuProgram, GPUCpuStage } from "../webgpu/types.ms";
@@ -17,6 +41,65 @@ function uiProgram(): GPUCpuProgram {
 		[],
 	);
 	return module.cpu;
+}
+
+// The functions void3d's surfaces call and void2d's do not.
+struct MathAttributes {
+	corner: Vec4f;
+	first: Vec4f;
+	second: Vec4f;
+	right: Vec4f;
+	down: Vec4f;
+}
+
+struct MathVaryings {
+	vFirst: Vec4f;
+	vSecond: Vec4f;
+	@builtin(position) clip: Vec4f;
+}
+
+function mathVs(input: MathAttributes): MathVaryings {
+	return {
+		vFirst: input.first + input.right * input.corner.x,
+		vSecond: input.second + input.down * input.corner.y,
+		clip: input.corner,
+	};
+}
+
+function mathColor(a: Vec4f, b: Vec4f): Vec4f {
+	const n = normalize(a.xyz + vec3f(3.0, 0.0, 0.0));
+	const turned = transpose(mat4x4f(a, b, a, b));
+	const steps = fract(a.x) + ceil(b.y) + trunc(b.z);
+	const curves = log(a.y + 3.0) + log2(b.x + 3.0) + tan(a.z * 0.5) + inverseSqrt(b.w + 3.0);
+	return vec4f(
+		reflect(b.xyz, n).x + cross(n, b.xyz).y,
+		(turned * b).z + (upperLeft3x3(turned) * n).x,
+		steps + distance(a.xyz, b.xyz),
+		curves + asin(saturate(a.w)) + acos(saturate(b.w)),
+	);
+}
+
+function mathFs(input: MathVaryings): Vec4f {
+	return mathColor(input.vFirst, input.vSecond);
+}
+
+function mathProgram(): GPUCpuProgram {
+	const module: GPUCpuModuleDescriptor = cpuShaderModule(
+		"math",
+		glslIr(mathVs),
+		glslLinkedIr(mathFs, mathVs),
+		[],
+	);
+	return module.cpu;
+}
+
+// Every other instance changes along one side alone, so some squares have an answer to hold.
+function setMath(stage: GPUCpuStage, n: int32): void {
+	setLane(stage, 0, ZERO);
+	setLane(stage, 1, some(-1.0, 1.0));
+	setLane(stage, 2, some(-1.0, 1.0));
+	setLane(stage, 3, n % 2 == 0 ? ZERO : some(-1.0, 1.0));
+	setLane(stage, 4, n % 3 == 0 ? ZERO : some(-1.0, 1.0));
 }
 
 // A texture whose texel is the coordinate it is read at.
@@ -35,7 +118,13 @@ function coordinateTexture(
 
 function newStage(program: GPUCpuProgram): GPUCpuStage {
 	const one = (_stage: GPUCpuStage, _texture: int32): int32 => 1;
-	const stage = new GPUCpuStage(coordinateTexture, one, one);
+	const stage = new GPUCpuStage(
+		coordinateTexture,
+		(stage, texture, x, y, _layer): void =>
+			coordinateTexture(stage, texture, 0, x as float32, y as float32),
+		one,
+		one,
+	);
 	for (let i = 0; i < LOCATIONS * 4; i++) {
 		stage.attributes.push(0.0);
 	}
@@ -311,8 +400,11 @@ struct Areas {
 }
 
 // Asks about squares over random instances and holds every answer to the pixels themselves.
-function modeAreas(mode: int32, rounds: int32): Areas {
-	const program = uiProgram();
+function areasOf(
+	program: GPUCpuProgram,
+	set: (stage: GPUCpuStage, n: int32) => void,
+	rounds: int32,
+): Areas {
 	const vertex = program.vertex;
 	const fragment = program.fragment;
 	const area = program.area;
@@ -322,7 +414,7 @@ function modeAreas(mode: int32, rounds: int32): Areas {
 	}
 	const stage = newStage(program);
 	for (let n = 0; n < rounds; n++) {
-		setInstance(stage, mode, n as int32);
+		set(stage, n as int32);
 		const width = between(40.0, 200.0);
 		const height = between(40.0, 200.0);
 		const plane = planeOf(stage, vertex, width, height);
@@ -362,11 +454,33 @@ function modeAreas(mode: int32, rounds: int32): Areas {
 
 test "a square a CPU build calls even is even, pixel by pixel" {
 	for (let mode = 0; mode < 6; mode++) {
-		const found = modeAreas(mode as int32, 300);
+		const found = areasOf(
+			uiProgram(),
+			(stage, n): void => setInstance(stage, mode as int32, n),
+			300,
+		);
 		if (found.wrong > 0) {
 			console.log(`ui mode ${mode}: ${found.wrong} pixels wrong`);
 		}
 		assert found.wrong == 0;
 		assert mode == 2 || mode == 3 || found.same >= 100;
 	}
+}
+
+test "what a lit surface computes is what the shader's own source computes" {
+	const program = mathProgram();
+	const vertex = program.vertex;
+	const fragment = program.fragment;
+	assert vertex != null && fragment != null;
+	const stage = newStage(program);
+	for (let n = 0; n < 2000; n++) {
+		setMath(stage, n as int32);
+		vertex(stage);
+		assert fragment(stage);
+		const color = mathColor(lane(stage, 1), lane(stage, 2));
+		assert furthest(color, stage.color) <= 1.0e-5;
+	}
+	const found = areasOf(program, setMath, 300);
+	assert found.wrong == 0;
+	assert found.same >= 100 && found.oneAxis >= 100;
 }

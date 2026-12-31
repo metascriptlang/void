@@ -2,6 +2,7 @@ import {
 	GPUBuffer,
 	GPUCommandEncoder,
 	GPUExtent3D,
+	GPURenderPassDepthStencilAttachment,
 	GPURenderPassDescriptor,
 	GPURenderPassEncoder,
 	GPU_MAX_COLOR_ATTACHMENTS,
@@ -14,6 +15,7 @@ import {
 	endPass as endCheckedPass,
 } from "../dummy/pass";
 import { stop } from "../dummy/stop";
+import { closeDepth, openDepth } from "./depth";
 import { drawTriangles, openTarget } from "./raster";
 import { clearLayer, texelOffset, texelSlot, textures } from "./texture";
 
@@ -22,6 +24,7 @@ struct Resolve {
 	to: uint32;
 }
 
+let depthAttachment: GPURenderPassDepthStencilAttachment = {};
 let resolves: Resolve[GPU_MAX_COLOR_ATTACHMENTS] = [];
 
 export function beginRenderPass(
@@ -37,11 +40,14 @@ export function beginRenderPass(
 		const view = viewRecords.slots[viewRecords.slotIndex(attachment.view.id)];
 		clearLayer(view.texture, view.baseMip, view.baseLayer, attachment.clearValue);
 	}
+	depthAttachment = descriptor.depthStencilAttachment;
+	openDepth(depthAttachment);
 	openTarget(descriptor.colorAttachments[0].view.id, encoder.width, encoder.height);
 	return pass;
 }
 
 export function endPass(): void {
+	closeDepth(depthAttachment);
 	for (const resolve of resolves) {
 		if (resolve.from != 0 && resolve.to != 0) { copyView(resolve); }
 	}

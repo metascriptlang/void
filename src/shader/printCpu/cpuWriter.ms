@@ -84,7 +84,12 @@ export abstract class CpuWriter {
 
 	refused(message: string): Leaf[] {
 		this.fail(message);
-		return [];
+		// As many scalars as the widest value has, so what reads the refused one goes on to the end.
+		const none: Leaf[] = [];
+		for (let i = 0; i < 16; i++) {
+			none.push(literalLeaf(ScalarKind.F32, 0.0));
+		}
+		return none;
 	}
 
 	newName(prefix: string): string {
@@ -239,6 +244,21 @@ export abstract class CpuWriter {
 		return computedLeaf(ScalarKind.F32, this.stageElement("varyings", k));
 	}
 
+	stageField(field: string): Node {
+		return memberNode(identifier("stage", this.at), field, this.at);
+	}
+
+	// A fragment's @builtin(position).
+	pixelPlace(): Leaf[] {
+		return ["pixelX", "pixelY", "pixelDepth", "pixelShare"].map((field) =>
+			computedLeaf(ScalarKind.F32, this.stageField(field)),
+		);
+	}
+
+	frontFacing(): Leaf {
+		return computedLeaf(ScalarKind.Bool, this.stageField("frontFacing"));
+	}
+
 	// How much varying k changes from a pixel to the next one along `field`'s axis.
 	slope(field: string, k: int32): Leaf {
 		return computedLeaf(ScalarKind.F32, this.stageElement(field, k));
@@ -272,6 +292,23 @@ export abstract class CpuWriter {
 		);
 	}
 
+	// One texel, unfiltered, at whole coordinates of a layer of the bound view's first level.
+	loaded(texture: int32, scalar: ScalarKind, x: Leaf, y: Leaf, layer: Leaf): Leaf[] {
+		const stage = identifier("stage", this.at);
+		const call = callNode(
+			memberNode(stage, "load", this.at),
+			[stage, integerNode(texture, this.at), this.use(x), this.use(y), this.use(layer)],
+			this.at,
+		);
+		this.out.push(stepNode(call, this.at));
+		const field = scalar == ScalarKind.F32 ? "texel" : "words";
+		return [0, 1, 2, 3].map((i) => {
+			const read = this.stageElement(field, i as int32);
+			const given = scalar == ScalarKind.I32 ? castNode(scalar, read, this.at) : read;
+			return this.held(computedLeaf(scalar, given));
+		});
+	}
+
 	// A texture's "widthOf" or "heightOf".
 	sizeNode(name: string, texture: int32): Node {
 		const stage = identifier("stage", this.at);
@@ -283,7 +320,8 @@ export abstract class CpuWriter {
 	}
 
 	size(name: string, texture: int32, scalar: ScalarKind): Leaf {
-		return computedLeaf(scalar, this.sizeNode(name, texture));
+		const count = this.sizeNode(name, texture);
+		return computedLeaf(scalar, scalar == ScalarKind.I32 ? count : castNode(scalar, count, this.at));
 	}
 
 	give(value: Node): void {

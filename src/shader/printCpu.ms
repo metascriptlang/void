@@ -69,19 +69,24 @@ function interfaceOf(p: CpuPrinter): void {
 		const scalars = leafScalars(p.module, io.type);
 		if (io.direction == IoDirection.Out) {
 			p.ios.push(scalars.map((s) => p.variable(literalLeaf(s, 0.0))));
-		} else if (io.builtin == Builtin.VertexIndex) {
+		} else if (io.builtin == Builtin.VertexIndex || io.builtin == Builtin.InstanceIndex) {
+			const field = io.builtin == Builtin.VertexIndex ? "vertexIndex" : "instanceIndex";
 			p.ios.push([
 				p.held(
 					computedLeaf(
 						ScalarKind.U32,
 						castNode(
 							ScalarKind.U32,
-							memberNode(identifier("stage", p.at), "vertexIndex", p.at),
+							memberNode(identifier("stage", p.at), field, p.at),
 							p.at,
 						),
 					),
 				),
 			]);
+		} else if (io.builtin == Builtin.Position && !vertex) {
+			p.ios.push(p.heldAll(p.pixelPlace()));
+		} else if (io.builtin == Builtin.FrontFacing) {
+			p.ios.push([p.held(p.frontFacing())]);
 		} else if (io.builtin != Builtin.None) {
 			p.fail("the builtin " + io.builtin.toString() + " as an input");
 		} else if (vertex) {

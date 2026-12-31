@@ -1,18 +1,15 @@
-import {
-	GPUColorTargetState,
-	GPUCpuStage,
-	GPURenderPipelineDescriptor,
-	GPU_MAX_COLOR_ATTACHMENTS,
-} from "../types.ms";
+import { GPUCpuStage, GPURenderPipelineDescriptor, GPU_MAX_COLOR_ATTACHMENTS } from "../types.ms";
 import { boundFacts } from "../validate.ms";
 import { pipelineRecords, shaderRecords, slotIndex, textureRecords, viewRecords } from "../pool.ms";
 import { shaders } from "../dummy/shader";
 import { stop, stopOnMember } from "../dummy/stop";
 import { isPlainOver } from "./blend";
+import { HEAD, clipTriangle, clippedVertex, isInside } from "./clip";
+import { biasOf, depthTestOf } from "./depth";
 import { NO_EDGE, SUBPIXELS, edgeFrom, snapped } from "./edges";
 import { Ink, Shape, fill, starts, stepsX, stepsY } from "./fill";
 import { descriptors } from "./pipeline";
-import { bindImages, heightOf, sample, widthOf } from "./sample";
+import { bindImages, heightOf, load, sample, widthOf } from "./sample";
 import { programs } from "./shader";
 import { levelSide, texelOffset, texelSlot } from "./texture";
 import { readAttributes, readUniforms, vertexAt } from "./vertices";
@@ -32,20 +29,25 @@ struct Bounds {
 	y1: int32;
 }
 
-const stage = new GPUCpuStage(sample, widthOf, heightOf);
+const stage = new GPUCpuStage(sample, load, widthOf, heightOf);
 let view: uint32 = 0;
 let area: Area = { width: 0.0 };
 let bounds: Bounds = { x0: 0 };
+let nearest: float32 = 0.0;
+let furthest: float32 = 1.0;
 const FURTHEST = 1.0e8;
 const corners: float32[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
 // One over each corner's w, by which its values are multiplied.
 const shares: float32[] = [1.0, 1.0, 1.0, 1.0];
-const values: float32[] = [];
+// Corners 0 to 3 as the vertex stage gave them, laid out as clip.ms says.
+const vertices: float32[] = [];
 
 export function openTarget(color: uint32, width: int32, height: int32): void {
 	view = color;
 	area = { left: 0.0, top: 0.0, width: width as float32, height: height as float32 };
 	bounds = { x0: 0, y0: 0, x1: width, y1: height };
+	nearest = 0.0;
+	furthest = 1.0;
 }
 
 export function setViewport(
@@ -53,21 +55,29 @@ export function setViewport(
 	y: float32,
 	width: float32,
 	height: float32,
-	_minDepth: float32,
-	_maxDepth: float32,
+	minDepth: float32,
+	maxDepth: float32,
 ): void {
 	area = { left: x, top: y, width, height };
+	nearest = minDepth;
+	furthest = maxDepth;
 }
 
 export function setScissorRect(x: int32, y: int32, width: int32, height: int32): void {
 	bounds = { x0: x, y0: y, x1: x + width, y1: y + height };
 }
 
+// Where the draw writes: a pass without a colour target writes depth alone.
 function inkOf(
 	fragment: (stage: GPUCpuStage) => boolean,
 	area: ((stage: GPUCpuStage) => int32) | null,
-	state: GPUColorTargetState,
+	descriptor: GPURenderPipelineDescriptor,
 ): Ink {
+	const state = descriptor.fragment.targets[0];
+	const depth = depthTestOf(descriptor.depthStencil);
+	if (view == 0) {
+		return { slot: -1, fragment, area: null, state, plain: false, depth };
+	}
 	const seen = viewRecords.slots[viewRecords.slotIndex(view)];
 	const slot = texelSlot("a draw", seen.texture);
 	const texture = textureRecords.slots[slot];
@@ -83,7 +93,8 @@ function inkOf(
 		fragment,
 		area,
 		state,
-		plain: isPlainOver(state),
+		plain: isPlainOver(state) && !depth.used,
+		depth,
 	};
 }
 
@@ -91,10 +102,6 @@ function refuseUnported(descriptor: GPURenderPipelineDescriptor): void {
 	const topology = descriptor.primitive.topology ?? "triangle-list";
 	if (topology != "triangle-list") {
 		stopOnMember("primitive.topology", topology);
-	}
-	const cull = descriptor.primitive.cullMode ?? "none";
-	if (cull != "none") {
-		stopOnMember("primitive.cullMode", cull);
 	}
 	for (let i = 1; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
 		if (descriptor.fragment.targets[i].format != null) {
@@ -120,11 +127,25 @@ export function drawTriangles(
 		stop(`a draw with shader ${pipelineRecords.slots[p].shader}, which holds no CPU function`);
 	}
 	refuseUnported(descriptors[p]);
-	const ink = inkOf(fragment, program.area, descriptors[p].fragment.targets[0]);
+	const ink = inkOf(fragment, program.area, descriptors[p]);
+	const primitive = descriptors[p].primitive;
+	const cull = primitive.cullMode ?? "none";
+	const draw: Draw = {
+		varyings: program.varyings,
+		size: HEAD + program.varyings,
+		depthClips: !primitive.unclippedDepth,
+		hides:
+			cull == "none"
+				? 0
+				: (cull == "back") == ((primitive.frontFace ?? "ccw") == "ccw")
+					? 1
+					: -1,
+		frontTurn: (primitive.frontFace ?? "ccw") == "ccw" ? -1 : 1,
+	};
 	readUniforms(stage, program);
 	bindImages(shaders[s]);
-	while (values.length < program.varyings * 4) {
-		values.push(0.0);
+	while (vertices.length < draw.size * 4) {
+		vertices.push(0.0);
 	}
 	while (starts.length < program.varyings) {
 		starts.push(0.0);
@@ -132,12 +153,18 @@ export function drawTriangles(
 		stepsY.push(0.0);
 	}
 	for (let i = firstInstance; i < firstInstance + instanceCount; i++) {
+		stage.instanceIndex = i;
 		readAttributes(stage, descriptors[p], true, i);
 		const load = (corner: int32, index: int32): void => {
 			stage.vertexIndex = index;
 			readAttributes(stage, descriptors[p], false, index);
 			vertex(stage);
-			placeCorner(corner, program.varyings);
+			for (let lane = 0; lane < HEAD; lane++) {
+				vertices[corner * draw.size + lane] = stage.position[lane];
+			}
+			for (let k = 0; k < draw.varyings; k++) {
+				vertices[corner * draw.size + HEAD + k] = stage.varyings[k];
+			}
 		};
 		for (let v = 0; v + 2 < count; v += 3) {
 			const at = first + v;
@@ -149,40 +176,89 @@ export function drawTriangles(
 			const fan =
 				v + 5 < count && vertexAt(indexed, at + 3) == a && vertexAt(indexed, at + 4) == c;
 			if (!fan) {
-				fillShape(program.varyings, ink, false);
+				drawTriangle(draw, ink);
 				continue;
 			}
 			load(3, vertexAt(indexed, at + 5) + baseVertex);
-			if (!fillShape(program.varyings, ink, true)) {
-				copyCorner(1, 2, program.varyings);
-				copyCorner(2, 3, program.varyings);
-				fillShape(program.varyings, ink, false);
+			if (!drawQuad(draw, ink)) {
+				drawTriangle(draw, ink);
+				copyVertex(1, 2, draw.size);
+				copyVertex(2, 3, draw.size);
+				drawTriangle(draw, ink);
 			}
 			v += 3;
 		}
 	}
 }
 
-function copyCorner(to: int32, from: int32, varyings: int32): void {
-	shares[to] = shares[from];
-	for (let axis = 0; axis < 2; axis++) {
-		corners[to * 2 + axis] = corners[from * 2 + axis];
-		snapped[to * 2 + axis] = snapped[from * 2 + axis];
-	}
-	for (let k = 0; k < varyings; k++) {
-		values[to * varyings + k] = values[from * varyings + k];
+// What every triangle of a draw shares.
+struct Draw {
+	varyings: int32;
+	size: int32;
+	depthClips: boolean;
+	// The turn on the screen whose triangles are not drawn: 1 clockwise, -1 the other way, 0 none.
+	hides: int32;
+	frontTurn: int32;
+}
+
+function copyVertex(to: int32, from: int32, size: int32): void {
+	for (let i = 0; i < size; i++) {
+		vertices[to * size + i] = vertices[from * size + i];
 	}
 }
 
-function placeCorner(corner: int32, varyings: int32): void {
-	const w = stage.position[3];
-	if (!(w > 0.0)) {
-		stop(`a vertex with w ${w}, behind the eye: the CPU device clips no depth`);
+function areInside(draw: Draw, count: int32): boolean {
+	for (let corner = 0; corner < count; corner++) {
+		if (!isInside(vertices, corner * draw.size, draw.depthClips)) {
+			return false;
+		}
 	}
-	const share: float32 = 1.0 / w;
+	return true;
+}
+
+// Draws corners 0 to 3 as one shape, or answers false and draws nothing.
+function drawQuad(draw: Draw, ink: Ink): boolean {
+	if (ink.depth.used || !areInside(draw, 4)) {
+		return false;
+	}
+	for (let corner = 0; corner < 4; corner++) {
+		placeCorner(corner as int32, draw.size);
+	}
+	return fillShape(draw, ink, true);
+}
+
+function drawTriangle(draw: Draw, ink: Ink): void {
+	if (areInside(draw, 3)) {
+		placeThree(draw, ink);
+		return;
+	}
+	const count = clipTriangle(vertices, draw.size, draw.depthClips);
+	const whole = vertices.slice(0, draw.size * 3);
+	for (let v = 1; v + 1 < count; v++) {
+		clippedVertex(0, draw.size, vertices[0 .. draw.size]);
+		clippedVertex(v as int32, draw.size, vertices[draw.size .. 2 * draw.size]);
+		clippedVertex((v + 1) as int32, draw.size, vertices[2 * draw.size .. 3 * draw.size]);
+		placeThree(draw, ink);
+	}
+	// The next triangle of a fan reads these corners again.
+	for (let i = 0; i < whole.length; i++) {
+		vertices[i] = whole[i];
+	}
+}
+
+function placeThree(draw: Draw, ink: Ink): void {
+	for (let corner = 0; corner < 3; corner++) {
+		placeCorner(corner as int32, draw.size);
+	}
+	fillShape(draw, ink, false);
+}
+
+function placeCorner(corner: int32, size: int32): void {
+	const at = corner * size;
+	const share: float32 = 1.0 / vertices[at + 3];
 	shares[corner] = share;
-	corners[corner * 2] = area.left + (stage.position[0] * share + 1.0) * 0.5 * area.width;
-	corners[corner * 2 + 1] = area.top + (1.0 - stage.position[1] * share) * 0.5 * area.height;
+	corners[corner * 2] = area.left + (vertices[at] * share + 1.0) * 0.5 * area.width;
+	corners[corner * 2 + 1] = area.top + (1.0 - vertices[at + 1] * share) * 0.5 * area.height;
 	for (let axis = corner * 2; axis < corner * 2 + 2; axis++) {
 		const placed = Math.floor(corners[axis] * (SUBPIXELS as float64) + 0.5);
 		if (!(Math.abs(placed) < FURTHEST)) {
@@ -190,9 +266,6 @@ function placeCorner(corner: int32, varyings: int32): void {
 		}
 		snapped[axis] = placed as int64;
 		corners[axis] = (placed / (SUBPIXELS as float64)) as float32;
-	}
-	for (let k = 0; k < varyings; k++) {
-		values[corner * varyings + k] = stage.varyings[k] * share;
 	}
 }
 
@@ -210,16 +283,16 @@ function turn(a: int32, b: int32, c: int32): float32 {
 
 // Whether corner 3 makes one convex shape of corners 0 to 2 and lies on the plane of each varying,
 // as the fourth corner of a quad does. Snapping moved a corner by up to half of 1/256 pixel an axis.
-function joins(varyings: int32, area2: float32): boolean {
+function joins(draw: Draw, area2: float32): boolean {
 	const convex = (twice: float32): boolean => (area2 > 0.0 ? twice > 0.0 : twice < 0.0);
 	if (!convex(turn(1, 2, 3)) || !convex(turn(2, 3, 0)) || !convex(turn(3, 0, 1))) {
 		return false;
 	}
 	const dx: float32 = corners[6] - corners[0];
 	const dy: float32 = corners[7] - corners[1];
-	for (let k = 0; k < varyings; k++) {
+	for (let k = 0; k < draw.varyings; k++) {
 		const apart: float32 =
-			starts[k] + dx * stepsX[k] + dy * stepsY[k] - values[3 * varyings + k];
+			starts[k] + dx * stepsX[k] + dy * stepsY[k] - vertices[3 * draw.size + HEAD + k];
 		if (!(Math.abs(apart) <= (Math.abs(stepsX[k]) + Math.abs(stepsY[k])) / 128.0)) {
 			return false;
 		}
@@ -227,14 +300,16 @@ function joins(varyings: int32, area2: float32): boolean {
 	return true;
 }
 
-// Draws corners 0 to 2, or 0 to 3 when `quad` and they join. Answers whether it drew corner 3 too.
-function fillShape(varyings: int32, ink: Ink, quad: boolean): boolean {
+// Draws corners 0 to 2, or 0 to 3 when `quad`, which it leaves undrawn and answers false when they do not join.
+function fillShape(draw: Draw, ink: Ink, quad: boolean): boolean {
 	const ax = corners[0];
 	const ay = corners[1];
 	const area2 = turn(0, 1, 2);
-	if (!(area2 != 0.0)) {
+	const turned = area2 > 0.0 ? 1 : -1;
+	if (!(area2 != 0.0) || turned == draw.hides) {
 		return false;
 	}
+	stage.frontFacing = turned == draw.frontTurn;
 	const second = area2 > 0.0 ? 1 : 2;
 	const bx = corners[second * 2];
 	const by = corners[second * 2 + 1];
@@ -245,32 +320,49 @@ function fillShape(varyings: int32, ink: Ink, quad: boolean): boolean {
 		(alongB * (cy - ay) - alongC * (by - ay)) / size;
 	const down = (alongB: float32, alongC: float32): float32 =>
 		(alongC * (bx - ax) - alongB * (cx - ax)) / size;
-	for (let k = 0; k < varyings; k++) {
-		const alongB: float32 = values[second * varyings + k] - values[k];
-		const alongC: float32 = values[(3 - second) * varyings + k] - values[k];
+	const third = 3 - second;
+	const flat = shares[0] == 1.0 && shares[1] == 1.0 && shares[2] == 1.0;
+	for (let k = 0; k < draw.varyings; k++) {
+		// Over w a varying changes evenly on the screen.
+		const start: float32 = vertices[HEAD + k] * shares[0];
+		const alongB: float32 = vertices[second * draw.size + HEAD + k] * shares[second] - start;
+		const alongC: float32 = vertices[third * draw.size + HEAD + k] * shares[third] - start;
+		starts[k] = start;
 		stepsX[k] = across(alongB, alongC);
 		stepsY[k] = down(alongB, alongC);
-		starts[k] = values[k];
 	}
-	const flat = shares[0] == 1.0 && shares[1] == 1.0 && shares[2] == 1.0;
-	const four = quad && flat && shares[3] == 1.0 && joins(varyings, area2);
-	const third = 3 - second;
+	if (quad && !(flat && shares[3] == 1.0 && joins(draw, area2))) {
+		return false;
+	}
+	const range: float32 = furthest - nearest;
+	const depthOf = (corner: int32): float32 =>
+		nearest + vertices[corner * draw.size + 2] * shares[corner] * range;
+	const depth = depthOf(0);
+	const depthB: float32 = depthOf(second) - depth;
+	const depthC: float32 = depthOf(third) - depth;
+	const depthX = across(depthB, depthC);
+	const depthY = down(depthB, depthC);
+	const most: float32 = depth + Math.max(0.0, Math.max(depthB, depthC));
+	const slope = Math.max(Math.abs(depthX), Math.abs(depthY)) as float32;
 	const shape: Shape = {
-		varyings,
+		varyings: draw.varyings,
 		x: ax,
 		y: ay,
 		flat,
 		share: shares[0],
-		shareX: across(shares[second] - shares[0], shares[3 - second] - shares[0]),
-		shareY: down(shares[second] - shares[0], shares[3 - second] - shares[0]),
-		edges: !four
+		shareX: across(shares[second] - shares[0], shares[third] - shares[0]),
+		shareY: down(shares[second] - shares[0], shares[third] - shares[0]),
+		depth: depth + (ink.depth.used ? biasOf(ink.depth, most, slope) : 0.0),
+		depthX,
+		depthY,
+		edges: !quad
 			? [edgeFrom(0, second), edgeFrom(second, third), edgeFrom(third, 0), NO_EDGE]
 			: second == 1
 				? [edgeFrom(0, 1), edgeFrom(1, 2), edgeFrom(2, 3), edgeFrom(3, 0)]
 				: [edgeFrom(0, 3), edgeFrom(3, 2), edgeFrom(2, 1), edgeFrom(1, 0)],
 	};
-	const dx = corners[four ? 6 : 0];
-	const dy = corners[four ? 7 : 1];
+	const dx = corners[quad ? 6 : 0];
+	const dy = corners[quad ? 7 : 1];
 	const left = firstCentre(Math.min(Math.min(ax, dx), Math.min(bx, cx)) as float32);
 	const right = firstCentre(Math.max(Math.max(ax, dx), Math.max(bx, cx)) as float32) + 1;
 	const top = firstCentre(Math.min(Math.min(ay, dy), Math.min(by, cy)) as float32);
@@ -284,5 +376,5 @@ function fillShape(varyings: int32, ink: Ink, quad: boolean): boolean {
 		Math.min(bounds.x1, right),
 		Math.min(bounds.y1, bottom),
 	);
-	return four;
+	return quad;
 }

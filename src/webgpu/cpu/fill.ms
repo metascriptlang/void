@@ -4,6 +4,7 @@
 import { GPUColorTargetState, GPUCpuStage } from "../types.ms";
 import { BOTH_AXES, AXIS_X, AXIS_Y, NOTHING, TEXELS, askArea } from "../../shader/printCpu/range";
 import { blendTexel } from "./blend";
+import { DepthTest, held, passes, putDepth } from "./depth";
 import { Edge, Run, cut, reaches } from "./edges";
 import { textures } from "./texture";
 
@@ -22,10 +23,14 @@ export struct Shape {
 	share: float32;
 	shareX: float32;
 	shareY: float32;
+	// The depth at x, y and its change to the next pixel right and down.
+	depth: float32;
+	depthX: float32;
+	depthY: float32;
 	edges: Edge[4];
 }
 
-// Where a draw writes, and with what.
+// Where a draw writes, and with what. No colour is written where slot is -1.
 export struct Ink {
 	slot: int32;
 	level: int32;
@@ -37,6 +42,7 @@ export struct Ink {
 	state: GPUColorTargetState;
 	// Whether isPlainOver holds for `state`.
 	plain: boolean;
+	depth: DepthTest;
 }
 
 // Each varying at the shape's first corner, and its change to the next pixel right and down.
@@ -51,6 +57,8 @@ const row: uint32[] = [];
 function setPixel(stage: GPUCpuStage, shape: Shape, x: int32, y: int32): void {
 	const dx: float32 = (x as float32) + 0.5 - shape.x;
 	const dy: float32 = (y as float32) + 0.5 - shape.y;
+	stage.pixelX = (x as float32) + 0.5;
+	stage.pixelY = (y as float32) + 0.5;
 	for (const k of moving) {
 		stage.varyings[k] = starts[k] + dx * stepsX[k] + dy * stepsY[k];
 	}
@@ -58,7 +66,8 @@ function setPixel(stage: GPUCpuStage, shape: Shape, x: int32, y: int32): void {
 		return;
 	}
 	// The varyings are held over w: this gives their own values and slopes.
-	const w: float32 = 1.0 / (shape.share + dx * shape.shareX + dy * shape.shareY);
+	stage.pixelShare = shape.share + dx * shape.shareX + dy * shape.shareY;
+	const w: float32 = 1.0 / stage.pixelShare;
 	for (const k of moving) {
 		const value: float32 = stage.varyings[k] * w;
 		stage.varyings[k] = value;
@@ -79,6 +88,10 @@ function setArea(
 	const right: float32 = ((x1 - 1) as float32) + 0.5 - shape.x;
 	const top: float32 = (y0 as float32) + 0.5 - shape.y;
 	const bottom: float32 = ((y1 - 1) as float32) + 0.5 - shape.y;
+	stage.pixelX = (x0 as float32) + 0.5;
+	stage.pixelY = (y0 as float32) + 0.5;
+	stage.areaWidth = (x1 - x0 - 1) as float32;
+	stage.areaHeight = (y1 - y0 - 1) as float32;
 	for (const k of moving) {
 		const a: float32 = left * stepsX[k];
 		const b: float32 = right * stepsX[k];
@@ -249,8 +262,19 @@ function shadeEachPixel(
 	for (let y = y0; y < y1; y++) {
 		const run = runOf(shape, x0, x1, y);
 		for (let x = run.from; x < run.to; x++) {
+			const depth = depthAt(shape, ink.depth, x, y);
+			if (ink.depth.used && !passes(ink.depth, x, y, depth)) {
+				continue;
+			}
 			setPixel(stage, shape, x, y);
-			if (ink.fragment(stage)) {
+			stage.pixelDepth = depth;
+			if (!ink.fragment(stage)) {
+				continue;
+			}
+			if (ink.depth.used) {
+				putDepth(ink.depth, x, y, depth);
+			}
+			if (ink.slot >= 0) {
 				const at = ink.first + (y * ink.width + x) * 4;
 				blendTexel(
 					textures[ink.slot].levels[ink.level],
@@ -262,6 +286,12 @@ function shadeEachPixel(
 			}
 		}
 	}
+}
+
+function depthAt(shape: Shape, test: DepthTest, x: int32, y: int32): float32 {
+	const dx: float32 = (x as float32) + 0.5 - shape.x;
+	const dy: float32 = (y as float32) + 0.5 - shape.y;
+	return held(test, shape.depth + dx * shape.depthX + dy * shape.depthY);
 }
 
 // The pixels of `shape` in the rectangle, whose x1 and y1 are past its last.
@@ -289,6 +319,7 @@ export function fill(
 		stage.highs[k] = starts[k];
 		stage.axes[k] = 0;
 	}
+	stage.pixelShare = 1.0;
 	if (!ink.plain) {
 		shadeEachPixel(stage, shape, ink, x0, y0, x1, y1);
 		return;

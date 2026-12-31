@@ -22,12 +22,15 @@ import {
 	rangeColor,
 	rangeCos,
 	rangeCount,
+	rangeDepth,
 	rangeDiv,
 	rangeEqual,
 	rangeExp,
+	rangeFacing,
 	rangeFloor,
 	rangeLess,
 	rangeLessEqual,
+	rangeLoaded,
 	rangeMax,
 	rangeMayBeFalse,
 	rangeMayBeTrue,
@@ -36,6 +39,8 @@ import {
 	rangeNegative,
 	rangeNot,
 	rangeOf,
+	rangePixelX,
+	rangePixelY,
 	rangePow,
 	rangeSin,
 	rangeSqrt,
@@ -144,6 +149,11 @@ export class AreaPrinter extends CpuPrinter {
 		return value.scalar == ScalarKind.F32 ? value : this.whole(value.scalar, value);
 	}
 
+	// Whether range.ms has no rule for a function, so its result is anything its operands reach.
+	isLoose(name: string): boolean {
+		return !["floor", "sqrt", "exp", "pow", "sin", "cos", "atan2"].includes(name);
+	}
+
 	math(name: string, args: Leaf[]): Leaf {
 		const rule = match (name) {
 			"floor" => bindSym("rangeFloor"),
@@ -153,9 +163,10 @@ export class AreaPrinter extends CpuPrinter {
 			"sin" => bindSym("rangeSin"),
 			"cos" => bindSym("rangeCos"),
 			"atan2" => bindSym("rangeAtan2"),
-			_ => null,
+			_ => bindSym("rangeUnknown"),
 		};
-		return this.ruled(ScalarKind.F32, rule, args);
+		const given = args.length == 1 && this.isLoose(name) ? [args[0], args[0]] : args;
+		return this.ruled(ScalarKind.F32, rule, given);
 	}
 
 	negated(a: Leaf): Leaf {
@@ -202,6 +213,21 @@ export class AreaPrinter extends CpuPrinter {
 		return this.stageRange(bindSym("rangeVarying"), [integerNode(k, this.at)]);
 	}
 
+	pixelPlace(): Leaf[] {
+		const loose = this.held(this.stageRange(bindSym("rangeDepth"), []));
+		return [
+			this.stageRange(bindSym("rangePixelX"), []),
+			this.stageRange(bindSym("rangePixelY"), []),
+			loose,
+			loose,
+		];
+	}
+
+	frontFacing(): Leaf {
+		const facing = this.stageRange(bindSym("rangeFacing"), []);
+		return computedLeaf(ScalarKind.Bool, this.use(facing));
+	}
+
 	slope(field: string, k: int32): Leaf {
 		return this.made(ScalarKind.F32, bindSym("rangeOf"), [this.stageElement(field, k)]);
 	}
@@ -220,6 +246,12 @@ export class AreaPrinter extends CpuPrinter {
 
 	sampled(_texture: int32, _sampler: int32, u: Leaf, v: Leaf): Leaf[] {
 		const texel = this.held(this.ruled(ScalarKind.F32, bindSym("rangeTexel"), [u, v]));
+		return [texel, texel, texel, texel];
+	}
+
+	loaded(_texture: int32, scalar: ScalarKind, x: Leaf, y: Leaf, layer: Leaf): Leaf[] {
+		const place = this.held(this.ruled(ScalarKind.F32, bindSym("rangeUnknown"), [x, y]));
+		const texel = this.held(this.ruled(scalar, bindSym("rangeLoaded"), [place, layer]));
 		return [texel, texel, texel, texel];
 	}
 
