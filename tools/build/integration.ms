@@ -351,6 +351,7 @@ function checks(hostOs: string): Check[] {
 		},
 		{ name: "filterChain", release: true, runs: passes("filterChain") },
 		{ name: "flatPicture", runs: passes("flat picture:") },
+		{ name: "cpuWindow", defines: ["voidCpu"], release: true, runs: passes("CPU window:") },
 		{ name: "screenRect", runs: passes("screen rect:", hostOs == "macos" ? [[]] : [[], ["VOID_SCREEN_RECT_SAMPLES=4"]]) },
 		{ name: "filterReplay", release: true, runs: passes("filterReplay:") },
 		{ name: "perspectiveScroll", release: true, runs: passes("perspectiveScroll") },
