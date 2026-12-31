@@ -69,7 +69,6 @@ export {
 	GPUSamplerDescriptor,
 	GPUShaderAttribute,
 	GPUShaderBinding,
-	GPUShaderModuleDescriptor,
 	GPUStencilFaceState,
 	GPUTexelCopyBufferInfo,
 	GPUTexelCopyBufferLayout,
@@ -80,7 +79,12 @@ export {
 	GPUVertexBufferLayout,
 	GPUVertexState,
 } from "./types/descriptors.ms";
-export { GPUCpuBlock, GPUCpuProgram, GPUCpuStage } from "./types/cpuStage.ms";
+export { GPUCpuBlock, GPUCpuModuleDescriptor, GPUCpuProgram, GPUCpuStage } from "./types/cpuStage.ms";
+when (voidCpu) {
+	export { GPUCpuModuleDescriptor as GPUShaderModuleDescriptor } from "./types/cpuStage.ms";
+} else {
+	export { GPUShaderModuleDescriptor } from "./types/descriptors.ms";
+}
 export {
 	GPUAdapterInfo,
 	GPUCanvasConfiguration,

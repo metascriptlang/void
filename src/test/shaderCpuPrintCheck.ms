@@ -3,13 +3,13 @@ import { cpuShaderModule } from "../shader/program/cpuModule";
 import { Mat4x4f, Vec4f, mat4x4f, vec2f, vec4f } from "../shader/std";
 import { Wrap } from "../gpu/state";
 import { UiAttributes, UiVaryings, uiColor, uiPlainFs, uiPlainVs, uiVs } from "../void2d/shader2d";
-import { GPUCpuProgram, GPUCpuStage, GPUShaderModuleDescriptor } from "../webgpu/types.ms";
+import { GPUCpuModuleDescriptor, GPUCpuProgram, GPUCpuStage } from "../webgpu/types.ms";
 
 const LOCATIONS = 11;
 const ZERO: Vec4f = vec4f(0.0);
 
 function uiProgram(): GPUCpuProgram {
-	const module: GPUShaderModuleDescriptor = cpuShaderModule(
+	const module: GPUCpuModuleDescriptor = cpuShaderModule(
 		"uiPlain",
 		glslIr(uiPlainVs),
 		glslLinkedIr(uiPlainFs, uiPlainVs),

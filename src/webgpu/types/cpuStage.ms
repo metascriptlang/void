@@ -1,3 +1,5 @@
+import { GPUShaderModuleDescriptor } from "./descriptors.ms";
+
 // What one stage of a program reads and writes when a CPU build (-d:voidCpu) runs it as a function
 // that src/shader/printCpu.ms makes from the shader IR.
 export class GPUCpuStage {
@@ -46,4 +48,10 @@ export struct GPUCpuProgram {
 	fragment: ((stage: GPUCpuStage) => boolean) | null;
 	varyings: int32;
 	blocks: Vec<GPUCpuBlock>;
+}
+
+// What a CPU build calls GPUShaderModuleDescriptor (../types.ms): the stages as functions, where another backend compiles
+// text. A field of the shared struct would put bytes into every build.
+export struct GPUCpuModuleDescriptor extends GPUShaderModuleDescriptor {
+	cpu: GPUCpuProgram;
 }
