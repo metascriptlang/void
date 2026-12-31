@@ -1,6 +1,7 @@
 import { Scene2D, NodeRef, DrawKind, NO_NODE_2D } from "../node";
 import { Homography2D, clippedBounds, homographyOf } from "../homography";
 import { Vec2, Transform2D, Bounds2D, vec2, trs2d, inverse2d, emptyBounds } from "../types";
+import { paddedBounds } from "../filterPlan";
 import { fmin4, fmax4 } from "./corners";
 import { localBounds, boxRenderBounds } from "./extents";
 import { scopeShift } from "./scopes";
@@ -42,17 +43,23 @@ export function shiftedBounds(
 	s: Scene2D, i: int32, ref out: Bounds2D, shift: Vec2, scoped: boolean, query: boolean,
 	world: Transform2D,
 ): void {
-	if (!s.projected(i)) {
+	const sizesTarget: boolean = !scoped && !query;
+	const filtered: boolean = sizesTarget && s.filters[i].steps.length > 0;
+	if (!s.projected(i) && !filtered) {
 		planeBounds(s, i, out, shift, scoped, query, world);
 		return;
 	}
-	if (!invertible(world)) { return; }
+	if (s.projected(i) && !invertible(world)) { return; }
 	let plane: Bounds2D = emptyBounds();
 	planeBounds(s, i, plane, vec2(0.0, 0.0), scoped, query, world);
 	if (plane.xMax <= plane.xMin || plane.yMax <= plane.yMin) { return; }
-	let seen: Bounds2D = emptyBounds();
-	clippedBounds(worldProjection(s, i, world), plane, seen);
-	if (seen.xMax < seen.xMin || seen.yMax < seen.yMin) { return; }
+	if (filtered) { plane = paddedBounds(plane, s.filters[i]); }
+	let seen: Bounds2D = plane;
+	if (s.projected(i)) {
+		seen = emptyBounds();
+		clippedBounds(worldProjection(s, i, world), plane, seen);
+		if (seen.xMax < seen.xMin || seen.yMax < seen.yMin) { return; }
+	}
 	if (seen.xMin + shift.x < out.xMin) { out.xMin = seen.xMin + shift.x; }
 	if (seen.yMin + shift.y < out.yMin) { out.yMin = seen.yMin + shift.y; }
 	if (seen.xMax + shift.x > out.xMax) { out.xMax = seen.xMax + shift.x; }

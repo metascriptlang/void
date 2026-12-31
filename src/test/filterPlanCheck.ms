@@ -1,9 +1,11 @@
-import { Scene2D } from "../void2d/node";
+import { Scene2D, NodeRef } from "../void2d/node";
 import "../void2d/scene";
 import {
 	Bounds2D, Filter, rgba, vec2, blurFilter, glowFilter, dropShadowFilter,
-	outlineFilter, withResolutionScale, withReach, noFilter, FilterKind,
+	outlineFilter, emptyBounds, identity2d, withResolutionScale, withReach, noFilter, FilterKind,
 } from "../void2d/types";
+import { sync, getBounds } from "../void2d/render";
+import { planeRow } from "../void2d/render/bounds";
 import { FilterPlan, planFilter, paddedBounds } from "../void2d/filterPlan";
 import { approx } from "./helpers";
 
@@ -82,4 +84,54 @@ test "a node keeps its chain in order and setFilter is a chain of one" {
 	assert n.filterChain().steps.length == 1;
 	n.setFilter({ ...blurFilter(2.0), kind: FilterKind.None });
 	assert n.filterChain().steps.length == 0;
+}
+
+struct Nested {
+	scene: Scene2D;
+	outer: NodeRef;
+	inner: NodeRef;
+}
+
+function nested(): Nested {
+	const scene = Scene2D.create(rgba(0.0, 0.0, 0.0, 1.0));
+	const outer = scene.group();
+	const middle = scene.group();
+	const inner = scene.rect(100.0, 50.0, rgba(1.0, 1.0, 1.0, 1.0));
+	outer.addChild(middle);
+	middle.addChild(inner);
+	return { scene: scene, outer: outer, inner: inner };
+}
+
+function targetBounds(t: Nested): Bounds2D {
+	t.outer.sync(identity2d(), false);
+	let b: Bounds2D = emptyBounds();
+	planeRow(t.scene, t.outer.id.index, b);
+	return b;
+}
+
+test "a filtered node's target holds what a filter below it draws past its box" {
+	const t = nested();
+	t.inner.setFilters([blurFilter(4.0), dropShadowFilter(rgba(1.0, 0.0, 0.0, 1.0), 2.0, 3.0, 80.0)]);
+	const b = targetBounds(t);
+	assert approx(b.xMin, -6.0);
+	assert approx(b.yMin, -6.0);
+	assert approx(b.xMax, 109.0);
+	assert approx(b.yMax, 136.0);
+}
+
+test "a filtered node's own filter is not in the bounds its plan pads" {
+	const t = nested();
+	t.outer.setFilter(blurFilter(4.0));
+	const b = targetBounds(t);
+	assert approx(b.xMin, 0.0);
+	assert approx(b.yMax, 50.0);
+}
+
+test "getBounds answers the box without a filter's reach" {
+	const t = nested();
+	t.inner.setFilter(blurFilter(4.0));
+	let b: Bounds2D = emptyBounds();
+	t.outer.getBounds(b);
+	assert approx(b.xMin, 0.0);
+	assert approx(b.yMax, 50.0);
 }
