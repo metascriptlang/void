@@ -2,6 +2,8 @@
 
 For a device whose SDK declares no Metal (Apple Watch) and for image tests on a machine without a GPU. `-d:voidCpu` draws every void2d program, a pixel at a time (`src/webgpu/cpu/raster.ms`), and refuses an app shader (`src/void2d/appShader.ms` `shader2d`) and void3d (`src/void3d/refuseCpuBuild.ms`). `sh scripts/golden.sh --backend cpu` judges it. This file holds what was decided, measured and rejected.
 
+**A build without the flag carries nothing of it.** `main2d --release` has the same machine code as before the CPU renderer (6f4f77fcf), and its WebGL2 and WebGPU JavaScript is the same byte for byte, 2026-12-31. What only a CPU build needs goes into a type of its own (`GPUCpuModuleDescriptor`): a field of the shared shader descriptor once put 32 bytes into every program.
+
 ## Where the CPU takes over
 
 At the device's draw call, `src/webgpu/cpu/raster.ms` `drawTriangles`. The CPU is one more target of the shader build, beside WGSL and MSL: where another target's module holds text, this one holds MetaScript functions a macro makes from the same linked IR. The node tree, display list, batcher, door, clips, targets and validation serve both. The macro is `cpuShaderModule` (`src/shader/program/cpuModule.ms`), over the printer `src/shader/printCpu.ms`, which writes every vector as its scalars and every helper where it is called. It makes the slow form, one function a vertex and one a pixel; the rows and the axis test below are written by hand and measured, not yet made.
