@@ -5,7 +5,7 @@
 import { MAX_IMAGE_SIDE, isKtx2 } from "./imageTypes";
 import { lengthAt, longLengthAt } from "./littleEndian";
 
-when (emcc) {
+when (emcc && !raiser) {
 	// The page inflated the levels already (imageLoad.c), so what is still packed is broken.
 	function inflated(file: Readonly<Span<uint8>>, from: int32, stored: int32, expected: int32): uint8[] | null { return null; }
 } else {

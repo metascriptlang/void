@@ -29,19 +29,19 @@ export interface ImageLoadOptions {
 	fit?: "contain" | "cover";
 }
 
-when (emcc) {
+when (emcc && !raiser) {
 	import {
 		voidImageBlocksForget, voidImageBlocksSize, voidImageBlocksTake, voidImageDecode, voidImageDecodeState, voidImageDrop,
 	} from "./imageLoad.h";
 	import { wireRead } from "../loader/wire";
 	import { JobState, answerOf, dropJob, jobError, jobState } from "../loader/workers";
 	import { voidExternalImageWidth, voidExternalImageHeight } from "../webgpu/externalImage.h";
+
+	async function decodedOnPool(own: uint8[], asked: DecodeAsked): Promise<Result<DecodedImage, string>> {
+		return keptOf(own, asked);
+	}
 } else {
 	import { decodeImage } from "./image";
-
-	function copyOf(bytes: Readonly<Span<uint8>>, start: int32, length: int32): uint8[] {
-		return length == WHOLE_FILE ? bytes.slice() : bytes.slice(start, start + length);
-	}
 
 	function decodedOf(file: Readonly<Span<uint8>>, asked: Readonly<DecodeAsked>): Result<DecodedImage, string> {
 		if (isKtx2(file) || isHdr(file) || isExr(file)) { return keptOf(file, asked); }
@@ -53,6 +53,14 @@ when (emcc) {
 		const pixels = shrunk(whole.pixels, whole.width, whole.height, size.width, size.height);
 		return Result.ok({ pixels: { pixels: pixels, width: size.width, height: size.height }, blocks: null, floats: null });
 	}
+
+	async function decodedOnPool(own: uint8[], asked: DecodeAsked): Promise<Result<DecodedImage, string>> {
+		return await spawn((): Result<DecodedImage, string> => decodedOf(own, asked));
+	}
+}
+
+function copyOf(bytes: Readonly<Span<uint8>>, start: int32, length: int32): uint8[] {
+	return length == WHOLE_FILE ? bytes.slice() : bytes.slice(start, start + length);
 }
 
 function refusal(error: ImageError): string {
@@ -111,10 +119,14 @@ export class ImageEntry extends LoadEntry {
 		this.offset = offset;
 		this.length = length;
 		this.mime = mime;
-		when (emcc) {
-			this.externalImage = voidImageDecode(file.source, offset, length, mime, this.maxWidth, this.maxHeight, this.cover ? 1 : 0);
-		} else {
+		when (raiser) {
 			this.settle();
+		} else {
+			when (emcc) {
+				this.externalImage = voidImageDecode(file.source, offset, length, mime, this.maxWidth, this.maxHeight, this.cover ? 1 : 0);
+			} else {
+				this.settle();
+			}
 		}
 	}
 
@@ -128,15 +140,33 @@ export class ImageEntry extends LoadEntry {
 			this.error = file.error;
 			this.state = LoadState.Failed;
 		} else {
+			when (raiser) {
+				this.decodeOnPool(copyOf(file.bytes(), this.offset, this.length));
+			} else {
+				when (emcc) {
+					if (!this.decodedByPage()) { return; }
+				} else {
+					this.decodeOnPool(copyOf(file.bytes(), this.offset, this.length));
+				}
+			}
+		}
+		this.letGoOfFile();
+	}
+
+	// False while the page has the picture.
+	private decodedByPage(): boolean {
+		when (raiser) {
+			return false;
+		} else {
 			when (emcc) {
 				const decoded = voidImageDecodeState(this.externalImage);
-				if (decoded == 0) { return; }
+				if (decoded == 0) { return false; }
 				if (decoded == 1) {
 					this.width = voidExternalImageWidth(this.externalImage);
 					this.height = voidExternalImageHeight(this.externalImage);
 					this.state = LoadState.Ready;
 				} else if (decoded == 3 || decoded == 4) {
-					if (decoded == 4 && this.beside()) { return; }
+					if (decoded == 4 && this.beside()) { return false; }
 					if (this.state == LoadState.Pending) {
 						const read: uint8[] = new Array<uint8>(voidImageBlocksSize(this.externalImage));
 						voidImageBlocksTake(this.externalImage, read[0]);
@@ -146,11 +176,9 @@ export class ImageEntry extends LoadEntry {
 					this.error = "the browser cannot decode it";
 					this.state = LoadState.Failed;
 				}
-			} else {
-				this.decodeOnPool(copyOf(file.bytes(), this.offset, this.length));
 			}
+			return true;
 		}
-		this.letGoOfFile();
 	}
 
 	private asked(): DecodeAsked {
@@ -162,40 +190,43 @@ export class ImageEntry extends LoadEntry {
 	// True while a Worker of the page has the picture. The entry is still Pending afterwards when the frame
 	// has to decode it.
 	private beside(): boolean {
-		when (emcc) {
-			const open = pictureOpener();
-			if (open === null || this.onFrame) { return false; }
-			if (this.job == 0) { this.job = open(this.externalImage, this.asked()); }
-			const job = this.job;
-			const state = jobState(job);
-			if (state == JobState.OnItsWay) { return true; }
-			if (state == JobState.OnFrame) { this.onFrame = true; }
-			if (state == JobState.Answered) {
-				const from = answerOf(job);
-				const answer: PictureAnswer = wireRead(from, null as PictureAnswer | null);
-				this.take(answer.image !== null ? Result.ok(answer.image) : Result.err(answer.why));
+		when (raiser) {
+			return false;
+		} else {
+			when (emcc) {
+				const open = pictureOpener();
+				if (open === null || this.onFrame) { return false; }
+				if (this.job == 0) { this.job = open(this.externalImage, this.asked()); }
+				const job = this.job;
+				const state = jobState(job);
+				if (state == JobState.OnItsWay) { return true; }
+				if (state == JobState.OnFrame) { this.onFrame = true; }
+				if (state == JobState.Answered) {
+					const from = answerOf(job);
+					const answer: PictureAnswer = wireRead(from, null as PictureAnswer | null);
+					this.take(answer.image !== null ? Result.ok(answer.image) : Result.err(answer.why));
+				}
+				if (state == JobState.Stopped) { this.take(Result.err(`its decoder stopped: ${jobError(job)}`)); }
+				this.letGoOfJob();
+				if (!this.onFrame) { voidImageBlocksForget(this.externalImage); }
 			}
-			if (state == JobState.Stopped) { this.take(Result.err(`its decoder stopped: ${jobError(job)}`)); }
-			this.letGoOfJob();
-			if (!this.onFrame) { voidImageBlocksForget(this.externalImage); }
+			return false;
 		}
-		return false;
 	}
 
 	private letGoOfJob(): void {
-		when (emcc) {
-			if (this.job != 0) { dropJob(this.job); }
-			this.job = 0;
+		when (raiser) {} else {
+			when (emcc) {
+				if (this.job != 0) { dropJob(this.job); }
+				this.job = 0;
+			}
 		}
 	}
 
 	// The task has a copy of its own, since the file's other holders share its bytes.
 	private async decodeOnPool(own: uint8[]): Promise<void> {
-		when (!emcc) {
-			this.decoding = true;
-			const asked = this.asked();
-			this.decoded = await spawn((): Result<DecodedImage, string> => decodedOf(own, asked));
-		}
+		this.decoding = true;
+		this.decoded = await decodedOnPool(own, this.asked());
 	}
 
 	private takeDecoded(): void {
@@ -293,7 +324,9 @@ export class ImageEntry extends LoadEntry {
 	drop(): void {
 		dropDrawn(this);
 		this.letGoOfJob();
-		when (emcc) { voidImageDrop(this.externalImage); }
+		when (raiser) {} else {
+			when (emcc) { voidImageDrop(this.externalImage); }
+		}
 		this.externalImage = 0;
 		this.pixels = [];
 		this.blocks = null;

@@ -14,7 +14,7 @@ import { readFile } from "std/fs";
 import { dirname, join, normalize } from "std/fs/path";
 import { assetName } from "./assetName";
 
-when (!js && !emcc) {
+when (!js && (!emcc || raiser)) {
 	import { execPath } from "std/process";
 
 	// The name of a shipped file, under the folder of the program that runs; inside a macOS app
@@ -32,13 +32,20 @@ when (!js && !emcc) {
 	export function shippedPath(name: string): string { return name; }
 }
 
+// A program that runs where it was written reads the file at its own path.
+when (!voidShipAssets && !js && (!emcc || raiser) && !android && !ios) {
+	function readsSource(): boolean { return true; }
+} else {
+	function readsSource(): boolean { return false; }
+}
+
 export macro asset(path: Node): Node {
 	if (path.kind != NodeKind.StringLiteral) {
 		error("asset: the path is written out, as the compiler reads it", path);
 	}
 	const file = normalize(join(dirname(expansionFile()), stringValue(path)));
 	if (!readFile(file).ok) { error("asset: there is no file " + file, path); }
-	when (!voidShipAssets && !js && !emcc && !android && !ios) {
+	if (readsSource()) {
 		return createNodeAt(NodeKind.StringLiteral, { value: file }, path.location);
 	}
 	const name: Node = createNodeAt(NodeKind.StringLiteral, { value: assetName(file) }, path.location);

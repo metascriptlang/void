@@ -7,7 +7,7 @@ export function besideOf(url: string, uri: string): string {
 }
 
 // Whether a URL's siblings are looked up by name, where a fetched one is sent as it is written.
-when (emcc || js) {
+when ((emcc && !raiser) || js) {
 	function namesPaths(url: string): boolean { return false; }
 } else {
 	function namesPaths(url: string): boolean {

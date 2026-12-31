@@ -29,7 +29,9 @@ when (!voidWorker) {
 
 	export function useBasis(): void {
 		decodeKtx2With((): Ktx2Codecs => basisCodecs(targetsOfDevice()), "gltfWorker.ms -d:voidGltfBasis");
-		when (emcc) { decodeBesideFrame("pictureWorker.ms -d:voidPictureBasis"); }
+		when (raiser) {} else {
+			when (emcc) { decodeBesideFrame("pictureWorker.ms -d:voidPictureBasis"); }
+		}
 	}
 
 	function targetsOfDevice(): BasisTargets {

@@ -9,21 +9,22 @@ export enum LoadState {
 	Failed,
 }
 
-when (!emcc && !js) {
+when (!emcc && !js && !raiser) {
 	extern function msRunOnce(timeoutMs: int32): boolean from "msRunOnce";
-}
 
-let turning = false;
+	let turning = false;
 
-// Runs what finished on this thread's loop. It may run the app's own awaits and timers, so only
-// settleLoads turns it, and a read of a state never does (Bevy, server/mod.rs:1896-1925 @451aa55b1).
-function turnLoop(): void {
-	when (!emcc && !js) {
+	// Runs what finished on this thread's loop. It may run the app's own awaits and timers, so only
+	// settleLoads turns it, and a read of a state never does (Bevy, server/mod.rs:1896-1925 @451aa55b1).
+	function turnLoop(): void {
 		if (turning) { return; }
 		turning = true;
 		const _ran = msRunOnce(0);
 		turning = false;
 	}
+} else {
+	// The page, and the Raiser for its guest, turn the loop themselves.
+	function turnLoop(): void {}
 }
 
 // Flutter's ImageCache default (image_cache.dart:498 maximumSize @f101991): an entry costs more than

@@ -27,7 +27,9 @@ when (emcc && !voidWorker) { import { decodeBesideFrame } from "./pictureWorkers
 
 export function useExr(): void {
 	decodeExrWith(decodeExr);
-	when (emcc && !voidWorker) { decodeBesideFrame("pictureWorker.ms -d:voidPictureExr"); }
+	when (raiser) {} else {
+		when (emcc && !voidWorker) { decodeBesideFrame("pictureWorker.ms -d:voidPictureExr"); }
+	}
 }
 
 const MOST_CHUNK_BYTES: int64 = 1073741824;

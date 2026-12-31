@@ -15,7 +15,7 @@ export interface HttpFilesOptions {
 	maxBytes?: int64;
 }
 
-when (!emcc && !js) {
+when ((!emcc || raiser) && !js) {
 	import { Atomic } from "std/atomic";
 	import { Buffer } from "std/core/buffer";
 	import { FetchOptions, HttpErrorKind, HttpHeaders, createHeaders, fetchSync, getHeader, setHeader } from "std/core/fetch";

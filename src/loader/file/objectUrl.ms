@@ -1,6 +1,6 @@
 import { Buffer } from "std/core/buffer";
 
-when (emcc) {
+when (emcc && !raiser) {
 	import { voidObjectUrlMake, voidObjectUrlRevoke } from "../fileLoad.h";
 
 	// A blob: URL of the page naming a copy of `bytes`, as the File API's URL.createObjectURL.

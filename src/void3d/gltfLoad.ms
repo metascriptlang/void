@@ -46,7 +46,7 @@ struct GltfBufferFile {
 }
 
 // The page decodes an image a glTF spells as base64 too; elsewhere it is decoded with the document.
-when (emcc) {
+when (emcc && !raiser) {
 	import { JobState, dropJob, jobError, jobState, sendJob } from "../loader/workers";
 	import { addGltfBuffer, gltfAnswer, openGltfJob } from "./gltfWorkers";
 
@@ -55,8 +55,9 @@ when (emcc) {
 	const LEFT = GltfImages.LeftUnlessInline;
 }
 
-// A --target=js program has no Worker to decode in: the packaging step cannot ship one with it.
-when (js) { const ON_FRAME = true; } else { const ON_FRAME = false; }
+// A --target=js program has no Worker to decode in, since the packaging step cannot ship one with it, and a
+// guest on the Raiser in a page has none either.
+when (js || (emcc && raiser)) { const ON_FRAME = true; } else { const ON_FRAME = false; }
 
 function openedImage(
 	file: FileEntry, url: string, image: GltfImageSource, binaryStart: int32, queued: boolean,
@@ -180,32 +181,38 @@ export class GltfEntry extends LoadEntry {
 
 	private sendAway(file: FileEntry, buffers: boolean): void {
 		this.away = true;
-		when (emcc) {
-			const job = openGltfJob(this.url, this.materials, file);
-			if (buffers) {
-				for (const buffer of this.buffers) { addGltfBuffer(job, buffer.uri, buffer.file); }
-			}
-			sendJob(job);
-			this.job = job;
-		} else {
+		when (raiser) {
 			this.readOnPool(file, buffers ? this.bufferFiles() : null);
+		} else {
+			when (emcc) {
+				const job = openGltfJob(this.url, this.materials, file);
+				if (buffers) {
+					for (const buffer of this.buffers) { addGltfBuffer(job, buffer.uri, buffer.file); }
+				}
+				sendJob(job);
+				this.job = job;
+			} else {
+				this.readOnPool(file, buffers ? this.bufferFiles() : null);
+			}
 		}
 	}
 
 	// Takes what the page's Worker answered.
 	private hear(): void {
-		when (emcc) {
-			const job = this.job;
-			if (job == 0) { return; }
-			const state = jobState(job);
-			if (state == JobState.OnItsWay) { return; }
-			this.job = 0;
-			this.away = false;
-			if (state == JobState.Answered) { this.pooled = gltfAnswer(job); }
-			if (state == JobState.OnFrame) { this.onFrame = true; }
-			const why = state == JobState.Stopped ? jobError(job) : "";
-			dropJob(job);
-			if (why != "") { this.fail(`its decoder stopped: ${why}`); }
+		when (raiser) {} else {
+			when (emcc) {
+				const job = this.job;
+				if (job == 0) { return; }
+				const state = jobState(job);
+				if (state == JobState.OnItsWay) { return; }
+				this.job = 0;
+				this.away = false;
+				if (state == JobState.Answered) { this.pooled = gltfAnswer(job); }
+				if (state == JobState.OnFrame) { this.onFrame = true; }
+				const why = state == JobState.Stopped ? jobError(job) : "";
+				dropJob(job);
+				if (why != "") { this.fail(`its decoder stopped: ${why}`); }
+			}
 		}
 	}
 
@@ -304,9 +311,11 @@ export class GltfEntry extends LoadEntry {
 		this.file = null;
 		this.document = null;
 		this.pooled = null;
-		when (emcc) {
-			if (this.job != 0) { dropJob(this.job); }
-			this.job = 0;
+		when (raiser) {} else {
+			when (emcc) {
+				if (this.job != 0) { dropJob(this.job); }
+				this.job = 0;
+			}
 		}
 		const buffers = this.buffers;
 		this.buffers = [];

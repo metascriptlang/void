@@ -12,7 +12,7 @@ export function besideModel(url: string, path: string): string {
 	return folder.substring(0, host) + withoutDots(folder.substring(host) + (isFetched(url) ? escaped(path) : path));
 }
 
-when (emcc || js) {
+when ((emcc && !raiser) || js) {
 	function isFetched(url: string): boolean { return true; }
 } else {
 	function isFetched(url: string): boolean {

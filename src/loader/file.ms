@@ -22,7 +22,7 @@ export {
 export { percentDecoded } from "./file/percent";
 export { createObjectURL, revokeObjectURL } from "./file/objectUrl";
 
-when (emcc) {
+when (emcc && !raiser) {
 	import {
 		voidFileStart, voidFileHurry, voidFileState, voidFileHttpStatus, voidFileProgress, voidFileSize,
 		voidFileCopy, voidFileDrop,
@@ -344,6 +344,16 @@ export function releaseFile(entry: FileEntry): void {
 	files.release(entry);
 }
 
+when (emcc && !raiser) {
+	function takeBytes(entry: FileEntry, fresh: FileEntry): void {
+		const source = entry.source;
+		entry.source = fresh.source;
+		fresh.source = source;
+	}
+} else {
+	function takeBytes(entry: FileEntry, fresh: FileEntry): void { entry.read = fresh.read; }
+}
+
 when (hcr || voidLiveAssets) {
 	import { checkWith, keepLive } from "./live";
 
@@ -352,15 +362,7 @@ when (hcr || voidLiveAssets) {
 	// What loads from the changed file meanwhile shares the fresh entry, so the file is read once.
 	keepLive<FileEntry>(files, (entry: FileEntry): string[] => [entry.url],
 		(entry: FileEntry): FileEntry => { files.evict(entry.url); return loadFile(entry.url); },
-		(entry: FileEntry, fresh: FileEntry): void => {
-			when (emcc) {
-				const source = entry.source;
-				entry.source = fresh.source;
-				fresh.source = source;
-			} else {
-				entry.read = fresh.read;
-			}
-		});
+		takeBytes);
 }
 
 // The next load of `url` asks again, also when one is still on its way (Flutter image_cache.dart:253-262
