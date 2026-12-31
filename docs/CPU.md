@@ -1,6 +1,6 @@
 # Drawing void2d on the CPU
 
-For a device whose SDK declares no Metal (Apple Watch) and for image tests on a machine without a GPU. `-d:voidCpu` draws every void2d program (`src/webgpu/cpu/raster.ms`) and refuses an app shader (`src/void2d/appShader.ms` `shader2d`) and void3d (`src/void3d/refuseCpuBuild.ms`). `sh scripts/golden.sh --backend cpu` judges it. This file holds what was decided, measured and rejected.
+For a device whose SDK declares no Metal (Apple Watch) and for image tests on a machine without a GPU. `-d:voidCpu` draws every void2d program (`src/webgpu/cpu/raster.ms`), an app's own shaders among them (`src/void2d/appShader.ms` `shader2d`), and refuses void3d (`src/void3d/refuseCpuBuild.ms`). An app shader that asks for what the printer cannot write stops the build with an error that names it (`tests/refusals/cpu/appShader.ms`). `sh scripts/golden.sh --backend cpu` judges it. This file holds what was decided, measured and rejected.
 
 **A build without the flag carries nothing of it.** `main2d --release` has the same machine code as before the CPU renderer (6f4f77fcf), and its WebGL2 and WebGPU JavaScript is the same byte for byte, 2026-12-31. What only a CPU build needs goes into a type of its own (`GPUCpuModuleDescriptor`): a field of the shared shader descriptor once put 32 bytes into every program.
 
@@ -10,7 +10,7 @@ At the device's draw call, `src/webgpu/cpu/raster.ms` `drawTriangles`. The CPU i
 
 - **Rejected: replaying the display list with loops of its own**, this file's first decision. It was chosen because a shader module carries text and no function, and because a box cannot be told from a glyph at the device. The macro ends the first, and the shader's own `mode` branch answers the second. Its box, glyph and shadow loops each repeat in other words what `uiColor` says, and blur, meshes and app shaders would each need another.
 - **Rejected: a macro statement that declares module functions.** It expands before the stages have types, so it is handed the calls that lower them and not their IR. An expression macro gets the IR, and a function it returns takes its parameter's type from the field it fills.
-- **By hand, once, because no shader states them:** which pixels a quad or triangle covers, blending, texel reads, and the cache of finished cards.
+- **By hand, once, because no shader states them:** which pixels a quad or triangle covers, blending, and texel reads.
 - **Still refused:** void3d, which needs depth, clipping and perspective.
 
 ## Whole areas
@@ -21,23 +21,26 @@ The third function of a program, `area`, is the fragment's own IR over ranges in
 - **x only or y only:** one row or one column is shaded and repeated;
 - **both:** the rectangle is halved again, down to 16 pixels, or shaded at once where a texel decides it.
 
-An operation without a rule still depends on no more than its operands, so a missing rule costs time and never a wrong pixel. `src/test/shaderCpuPrintCheck.ms` holds the answers to the pixels.
+A branch the rectangle leaves open is run both ways (`askArea`), and what decides it joins the answer: giving up there cut every straight edge of a card down to 16 pixels and asked 5 times as often. An operation without a rule still depends on no more than its operands. So a missing rule costs time and never a wrong pixel; `src/test/shaderCpuPrintCheck.ms` holds the answers to the pixels.
 
-- **A rectangle of 16 pixels** is the measured choice: at 32 a frame of boxes takes 1.5 times the instructions, at 8 a frame of shadows 1.2 times.
+- **A rectangle of 16 pixels** is the measured choice, taken before open branches were followed: at 32 a frame of boxes took 1.5 times the instructions, at 8 a frame of shadows 1.2 times.
 - **Two triangles that make a quad are walked as one shape,** 4 to 8% fewer instructions.
-- **Not made yet:** a part evaluated once an instance. `area` reads and tests again, for every rectangle, what one instance's rectangles share, and more than half of a frame of boxes is spent there. By hand, that part made the same boxes take 0.7 to 0.9 ms (table below).
+- **Not made: a part evaluated once an instance.** Of a frame with text the pixel function takes 20% and `area` with its reads 15%; the part would take away some of both, for a few hundred lines in the macro. Take it up when a scene shows more.
+- **Not made: a cache of finished shadow cards.** The device sees colours that may depend on `vPixel` and the clip, so two equal cards at two places are not equal to it, and an unmoved card is a frame not to draw at all. A shadow's corners stay the slow case, about 10,000 pixels a card.
 
-Text needs one texel read a pixel, then the formula. A 256-entry table for each colour is 10 to 20% faster and is left out until a scene needs it. A shadow has no such shortcut at its corners: its first draw is the slow case, so a finished card is kept, keyed by what the instance's part holds and the subpixel phase, never by how the screen's edge clips it.
+Text needs one texel read a pixel, then the formula. A 256-entry table for each colour is 10 to 20% faster and is left out until a scene needs it.
 
 ## Measured
 
-The renderer itself, `tests/cpu/frameTime.ms`, 416x496, `--danger --lto=thin`, msc `a0f5c79d9cb`, 2027-01-01, an M3 Max shared with other work, p50 of 40 frames in the quieter of two runs. A frame includes the clear and the copy to the caller; the instructions do not change with the load.
+The renderer itself, `tests/cpu/frameTime.ms`, 416x496, `--danger --lto=thin`, msc `a0f5c79d9cb`, 2027-01-01, p50 of 40 frames. A frame includes the clear and the copy to the caller. Judge a change by the instructions: they do not move with the load.
 
-| scene | a pixel at a time | whole areas |
-|---|---|---|
-| 8 boxes | 32.3 ms, 530 M instructions | 3.5 ms, 42 M |
-| and 216 glyphs | 37.3 ms, 620 M | 6.1 ms, 67 M |
-| 8 shadowed boxes | 46.5 ms, 966 M | 12.0 ms, 89 M |
+| scene | a pixel at a time, M3 Max | whole areas, M3 Max | whole areas, rtx (x86_64) | and open branches, rtx |
+|---|---|---|---|---|
+| 8 boxes | 32.3 ms, 530 M | 3.5 ms, 42 M | 1.8 ms, 32 M | 1.3 ms, 15 M |
+| and 216 glyphs | 37.3 ms, 620 M | 6.1 ms, 67 M | 3.0 ms, 53 M | 3.1 ms, 36 M |
+| 8 shadowed boxes | 46.5 ms, 966 M | 12.0 ms, 89 M | 5.5 ms, 74 M | 6.7 ms, 70 M |
+
+The boxes shade 8488 pixels a frame, 8128 by hand.
 
 Before the areas were made, by hand: eight 392x54 cards of radius 16 at 416x496, p50 of 40 frames, `--danger --lto=thin`, msc `3d107e05216`, 2026-12-30, two runs each on rtx (Linux x86_64) and an M3 Max, both shared with other work. "Made" is the macro's output written by hand, for even borders, a solid fill and glyphs on the pixel grid.
 
