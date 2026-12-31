@@ -1,0 +1,17 @@
+// The screen's texels for the C window drivers (src/host/cpuScreen.h).
+import { screenHeight, screenTexels, screenWidth } from "./surface";
+
+@exportName("voidCpuScreenTexels")
+export function exportScreenTexels(): Readonly<Ptr<uint8>> | null {
+	return screenTexels();
+}
+
+@exportName("voidCpuScreenWidth")
+export function exportScreenWidth(): int32 {
+	return screenWidth();
+}
+
+@exportName("voidCpuScreenHeight")
+export function exportScreenHeight(): int32 {
+	return screenHeight();
+}

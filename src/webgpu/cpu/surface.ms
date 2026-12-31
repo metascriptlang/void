@@ -4,7 +4,7 @@ import {
 	acquireSwapchain as checkSwapchain,
 	adoptSwapchain as adoptChecked,
 } from "../dummy/surface";
-import { allocateTexels } from "./texture";
+import { allocateTexels, textures } from "./texture";
 
 let color: uint32 = 0;
 let width: int32 = 0;
@@ -24,4 +24,19 @@ export function acquireSwapchain(swapchain: NativeSwapchain): void {
 	allocateTexels(textureRecords.slots[slotOf(color)]);
 	width = swapchain.width;
 	height = swapchain.height;
+}
+
+export function screenWidth(): int32 {
+	return width;
+}
+
+export function screenHeight(): int32 {
+	return height;
+}
+
+export function screenTexels(): Readonly<Ptr<uint8>> | null {
+	if (width == 0) {
+		return null;
+	}
+	return (textures[slotOf(color)].levels[0] as Readonly<Span<uint8>>) as Readonly<Ptr<uint8>>;
 }
