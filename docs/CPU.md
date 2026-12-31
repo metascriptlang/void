@@ -1,33 +1,45 @@
 # Drawing void2d on the CPU
 
-For a device whose SDK declares no Metal (Apple Watch) and for image tests on a machine without a GPU. `-d:voidCpu` draws every void2d program, a pixel at a time (`src/webgpu/cpu/raster.ms`), and refuses an app shader (`src/void2d/appShader.ms` `shader2d`) and void3d (`src/void3d/refuseCpuBuild.ms`). `sh scripts/golden.sh --backend cpu` judges it. This file holds what was decided, measured and rejected.
+For a device whose SDK declares no Metal (Apple Watch) and for image tests on a machine without a GPU. `-d:voidCpu` draws every void2d program (`src/webgpu/cpu/raster.ms`) and refuses an app shader (`src/void2d/appShader.ms` `shader2d`) and void3d (`src/void3d/refuseCpuBuild.ms`). `sh scripts/golden.sh --backend cpu` judges it. This file holds what was decided, measured and rejected.
 
 **A build without the flag carries nothing of it.** `main2d --release` has the same machine code as before the CPU renderer (6f4f77fcf), and its WebGL2 and WebGPU JavaScript is the same byte for byte, 2026-12-31. What only a CPU build needs goes into a type of its own (`GPUCpuModuleDescriptor`): a field of the shared shader descriptor once put 32 bytes into every program.
 
 ## Where the CPU takes over
 
-At the device's draw call, `src/webgpu/cpu/raster.ms` `drawTriangles`. The CPU is one more target of the shader build, beside WGSL and MSL: where another target's module holds text, this one holds MetaScript functions a macro makes from the same linked IR. The node tree, display list, batcher, door, clips, targets and validation serve both. The macro is `cpuShaderModule` (`src/shader/program/cpuModule.ms`), over the printer `src/shader/printCpu.ms`, which writes every vector as its scalars and every helper where it is called. It makes the slow form, one function a vertex and one a pixel; the rows and the axis test below are written by hand and measured, not yet made.
+At the device's draw call, `src/webgpu/cpu/raster.ms` `drawTriangles`. The CPU is one more target of the shader build, beside WGSL and MSL: where another target's module holds text, this one holds MetaScript functions a macro makes from the same linked IR. The node tree, display list, batcher, door, clips, targets and validation serve both. The macro is `cpuShaderModule` (`src/shader/program/cpuModule.ms`), over the printer `src/shader/printCpu.ms`, which writes every vector as its scalars and every helper where it is called. It makes one function a vertex, one a pixel and one that tells what the colour depends on over a rectangle ("Whole areas" below).
 
 - **Rejected: replaying the display list with loops of its own**, this file's first decision. It was chosen because a shader module carries text and no function, and because a box cannot be told from a glyph at the device. The macro ends the first, and the shader's own `mode` branch answers the second. Its box, glyph and shadow loops each repeat in other words what `uiColor` says, and blur, meshes and app shaders would each need another.
 - **Rejected: a macro statement that declares module functions.** It expands before the stages have types, so it is handed the calls that lower them and not their IR. An expression macro gets the IR, and a function it returns takes its parameter's type from the field it fills.
 - **By hand, once, because no shader states them:** which pixels a quad or triangle covers, blending, texel reads, and the cache of finished cards.
 - **Still refused:** void3d, which needs depth, clipping and perspective.
 
-## What the macro has to make next
+## Whole areas
 
-For each program: the attributes read from instance bytes, a part evaluated once an instance, a row of pixels, and a test that says which axes the colour depends on over a rectangle. The test is the same IR over intervals. A walk halves the quad until the test answers:
+The third function of a program, `area`, is the fragment's own IR over ranges in place of numbers (`src/shader/printCpu/areaPrinter.ms`, rules in `range.ms`). `src/webgpu/cpu/fill.ms` halves a shape until `area` answers:
 
-- **neither axis:** shade one pixel and fill the rectangle;
-- **x only or y only:** shade one row or one column and repeat it;
-- **both:** halve, and shade every pixel at 16 pixels or fewer.
+- **neither axis:** one pixel is shaded and laid over the rectangle;
+- **x only or y only:** one row or one column is shaded and repeated;
+- **both:** the rectangle is halved again, down to 16 pixels, or shaded at once where a texel decides it.
 
-What the test cannot bound counts as both, so a missing rule costs time and never a wrong pixel. `std/meta` parses no text, so the printer builds nodes.
+An operation without a rule still depends on no more than its operands, so a missing rule costs time and never a wrong pixel. `src/test/shaderCpuPrintCheck.ms` holds the answers to the pixels.
+
+- **A rectangle of 16 pixels** is the measured choice: at 32 a frame of boxes takes 1.5 times the instructions, at 8 a frame of shadows 1.2 times.
+- **Two triangles that make a quad are walked as one shape,** 4 to 8% fewer instructions.
+- **Not made yet:** a part evaluated once an instance. `area` reads and tests again, for every rectangle, what one instance's rectangles share, and more than half of a frame of boxes is spent there. By hand, that part made the same boxes take 0.7 to 0.9 ms (table below).
 
 Text needs one texel read a pixel, then the formula. A 256-entry table for each colour is 10 to 20% faster and is left out until a scene needs it. A shadow has no such shortcut at its corners: its first draw is the slow case, so a finished card is kept, keyed by what the instance's part holds and the subpixel phase, never by how the screen's edge clips it.
 
 ## Measured
 
-Eight 392x54 cards of radius 16 at 416x496, p50 of 40 frames, `--danger --lto=thin`, msc `3d107e05216`, 2026-12-30, two runs each on rtx (Linux x86_64) and an M3 Max, both shared with other work. "Made" is the macro's output written by hand, for even borders, a solid fill and glyphs on the pixel grid.
+The renderer itself, `tests/cpu/frameTime.ms`, 416x496, `--danger --lto=thin`, msc `a0f5c79d9cb`, 2027-01-01, an M3 Max shared with other work, p50 of 40 frames in the quieter of two runs. A frame includes the clear and the copy to the caller; the instructions do not change with the load.
+
+| scene | a pixel at a time | whole areas |
+|---|---|---|
+| 8 boxes | 32.3 ms, 530 M instructions | 3.5 ms, 42 M |
+| and 216 glyphs | 37.3 ms, 620 M | 6.1 ms, 67 M |
+| 8 shadowed boxes | 46.5 ms, 966 M | 12.0 ms, 89 M |
+
+Before the areas were made, by hand: eight 392x54 cards of radius 16 at 416x496, p50 of 40 frames, `--danger --lto=thin`, msc `3d107e05216`, 2026-12-30, two runs each on rtx (Linux x86_64) and an M3 Max, both shared with other work. "Made" is the macro's output written by hand, for even borders, a solid fill and glyphs on the pixel grid.
 
 | scene | machine | `uiColor` a pixel | loops by hand | made |
 |---|---|---|---|---|
@@ -42,14 +54,14 @@ Eight 392x54 cards of radius 16 at 416x496, p50 of 40 frames, `--danger --lto=th
 
 - The made form is within 1 level of `uiColor`, on at most 46 of 206336 pixels. For the eight boxes it shades 8128 pixels of about 176000 and runs 1208 tests.
 - The loops by hand are within 1 level of the D3D12 goldens on `prim/perCornerRadii` and `text/code13Dpi100`. Text needs `-d:voidShaper`, as the goldens were made: without it `=` sits a pixel lower.
-- **Not measured:** a watch, showing the buffer, scrolling, and the macro's real output, which also carries clips, effects and the other modes.
+- **Not measured:** a watch, showing the buffer, scrolling.
 
 ## On the watch simulator
 
 `scripts/watch-sim.sh` builds a program into the SwiftUI shell of `src/platform/watchos` and runs it on a Mac's simulator; with `input` it taps, drags and turns the crown through XCTest. `scripts/watch-neon-tree.sh` lays a Neon worktree beside this one first. `-d:voidWatch` makes `voidRun` leave its closures for the shell (`src/host/bridgeDummy.c`).
 
 - **No watchOS target is needed in msc.** `--os=ios --app=staticlib` with Xcode's clang and a `watchsimulator` triple compiles and links. So `when (ios)` holds on a watch, and code that reaches UIKit has to exclude `voidWatch`.
-- **A frame takes 61 ms** (p50 of 211, 62 at most) at 416x496 for `src/examples/watchList.ms`, `--release`, simulator on an M1 Pro shared with other work, 2026-12-31, tree of eac87af3d with the shell. An unchanged frame costs the same: it is drawn, then compared. In a sample the time goes to `fillTriangle`, then `factorOf` and `blendTexel`.
+- **A frame takes 61 ms** (p50 of 211, 62 at most) at 416x496 for `src/examples/watchList.ms`, `--release`, simulator on an M1 Pro shared with other work, 2026-12-31, tree of eac87af3d with the shell, before whole areas. An unchanged frame costs the same: it is drawn, then compared. In a sample the time goes to `fillTriangle`, then `factorOf` and `blendTexel`.
 - **The crown:** an unbounded `digitalCrownRotation` crashes watchOS, so the shell uses a wide range that wraps. A Void scroll event counts wheel notches of 120 points.
 - **Safe area:** the shell reports SwiftUI's insets, 53, 2, 36 and 2 points on the 46mm (top, leading, bottom, trailing), and Neon's `useSafeAreaInsets` gives them to the app. The system clock's middle is the middle of the top 53.
 - **Not wired:** text input, a pause of the frame clock when nothing changes. **Not proven:** a physical watch, a cancelled touch, a lowered wrist, other sizes.
