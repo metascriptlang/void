@@ -1,5 +1,5 @@
 import {
-	GPUCpuProgram,
+	GPUColorTargetState,
 	GPUCpuStage,
 	GPURenderPipelineDescriptor,
 	GPU_MAX_COLOR_ATTACHMENTS,
@@ -8,11 +8,13 @@ import { boundFacts } from "../validate.ms";
 import { pipelineRecords, shaderRecords, slotIndex, textureRecords, viewRecords } from "../pool.ms";
 import { shaders } from "../dummy/shader";
 import { stop, stopOnMember } from "../dummy/stop";
-import { blendTexel } from "./blend";
+import { isPlainOver } from "./blend";
+import { NO_EDGE, SUBPIXELS, edgeFrom, snapped } from "./edges";
+import { Ink, Shape, fill, starts, stepsX, stepsY } from "./fill";
 import { descriptors } from "./pipeline";
 import { bindImages, heightOf, sample, widthOf } from "./sample";
 import { programs } from "./shader";
-import { levelSide, texelOffset, texelSlot, textures } from "./texture";
+import { levelSide, texelOffset, texelSlot } from "./texture";
 import { readAttributes, readUniforms, vertexAt } from "./vertices";
 
 struct Area {
@@ -20,14 +22,6 @@ struct Area {
 	top: float32;
 	width: float32;
 	height: float32;
-}
-
-struct Target {
-	slot: int32;
-	level: int32;
-	first: int32;
-	width: int32;
-	blueFirst: boolean;
 }
 
 // The pixels a draw may touch: x0 and y0 inclusive, x1 and y1 not.
@@ -42,17 +36,11 @@ const stage = new GPUCpuStage(sample, widthOf, heightOf);
 let view: uint32 = 0;
 let area: Area = { width: 0.0 };
 let bounds: Bounds = { x0: 0 };
-// A corner sits on a grid of 1/256 of a pixel, as D3D11.3's rasteriser holds it (functional
-// specification, 3.4.1), so an edge test is exact and two triangles agree on the edge they share.
-const SUBPIXELS: int64 = 256;
 const FURTHEST = 1.0e8;
-const snapped: int64[] = [0, 0, 0, 0, 0, 0];
-const corners: float32[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+const corners: float32[] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
 // One over each corner's w, by which its values are multiplied.
-const shares: float32[] = [1.0, 1.0, 1.0];
+const shares: float32[] = [1.0, 1.0, 1.0, 1.0];
 const values: float32[] = [];
-const stepsX: float32[] = [];
-const stepsY: float32[] = [];
 
 export function openTarget(color: uint32, width: int32, height: int32): void {
 	view = color;
@@ -75,7 +63,11 @@ export function setScissorRect(x: int32, y: int32, width: int32, height: int32):
 	bounds = { x0: x, y0: y, x1: x + width, y1: y + height };
 }
 
-function targetOf(): Target {
+function inkOf(
+	fragment: (stage: GPUCpuStage) => boolean,
+	area: ((stage: GPUCpuStage) => int32) | null,
+	state: GPUColorTargetState,
+): Ink {
 	const seen = viewRecords.slots[viewRecords.slotIndex(view)];
 	const slot = texelSlot("a draw", seen.texture);
 	const texture = textureRecords.slots[slot];
@@ -88,6 +80,10 @@ function targetOf(): Target {
 		first: texelOffset(texture, seen.baseMip, 0, 0, seen.baseLayer) as int32,
 		width: levelSide(texture.width, seen.baseMip),
 		blueFirst: texture.format == "bgra8unorm",
+		fragment,
+		area,
+		state,
+		plain: isPlainOver(state),
 	};
 }
 
@@ -124,26 +120,57 @@ export function drawTriangles(
 		stop(`a draw with shader ${pipelineRecords.slots[p].shader}, which holds no CPU function`);
 	}
 	refuseUnported(descriptors[p]);
-	const target = targetOf();
+	const ink = inkOf(fragment, program.area, descriptors[p].fragment.targets[0]);
 	readUniforms(stage, program);
 	bindImages(shaders[s]);
-	while (values.length < program.varyings * 3) {
+	while (values.length < program.varyings * 4) {
 		values.push(0.0);
+	}
+	while (starts.length < program.varyings) {
+		starts.push(0.0);
 		stepsX.push(0.0);
 		stepsY.push(0.0);
 	}
 	for (let i = firstInstance; i < firstInstance + instanceCount; i++) {
 		readAttributes(stage, descriptors[p], true, i);
+		const load = (corner: int32, index: int32): void => {
+			stage.vertexIndex = index;
+			readAttributes(stage, descriptors[p], false, index);
+			vertex(stage);
+			placeCorner(corner, program.varyings);
+		};
 		for (let v = 0; v + 2 < count; v += 3) {
-			for (let corner = 0; corner < 3; corner++) {
-				const index = vertexAt(indexed, first + v + corner) + baseVertex;
-				stage.vertexIndex = index;
-				readAttributes(stage, descriptors[p], false, index);
-				vertex(stage);
-				placeCorner(corner as int32, program.varyings);
+			const at = first + v;
+			const a = vertexAt(indexed, at);
+			const c = vertexAt(indexed, at + 2);
+			load(0, a + baseVertex);
+			load(1, vertexAt(indexed, at + 1) + baseVertex);
+			load(2, c + baseVertex);
+			const fan =
+				v + 5 < count && vertexAt(indexed, at + 3) == a && vertexAt(indexed, at + 4) == c;
+			if (!fan) {
+				fillShape(program.varyings, ink, false);
+				continue;
 			}
-			fillTriangle(target, descriptors[p], program.varyings, fragment);
+			load(3, vertexAt(indexed, at + 5) + baseVertex);
+			if (!fillShape(program.varyings, ink, true)) {
+				copyCorner(1, 2, program.varyings);
+				copyCorner(2, 3, program.varyings);
+				fillShape(program.varyings, ink, false);
+			}
+			v += 3;
 		}
+	}
+}
+
+function copyCorner(to: int32, from: int32, varyings: int32): void {
+	shares[to] = shares[from];
+	for (let axis = 0; axis < 2; axis++) {
+		corners[to * 2 + axis] = corners[from * 2 + axis];
+		snapped[to * 2 + axis] = snapped[from * 2 + axis];
+	}
+	for (let k = 0; k < varyings; k++) {
+		values[to * varyings + k] = values[from * varyings + k];
 	}
 }
 
@@ -169,65 +196,44 @@ function placeCorner(corner: int32, varyings: int32): void {
 	}
 }
 
-// Turns varyings held over w into their own values and slopes at a pixel whose 1/w is `share`.
-function foreshorten(varyings: int32, share: float32, shareX: float32, shareY: float32): void {
-	const w: float32 = 1.0 / share;
-	for (let k = 0; k < varyings; k++) {
-		const value: float32 = stage.varyings[k] * w;
-		stage.varyings[k] = value;
-		stage.slopesX[k] = (stepsX[k] - value * shareX) * w;
-		stage.slopesY[k] = (stepsY[k] - value * shareY) * w;
-	}
-}
-
-// Whether a pixel centre that lies on the edge belongs to it: a top or a left edge of a triangle
-// wound clockwise on the screen, so two triangles that share an edge draw its pixels once.
-function ownsEdge(dx: int64, dy: int64): boolean {
-	return dy < 0 || (dy == 0 && dx > 0);
-}
-
-struct Edge {
-	x: int64;
-	y: int64;
-	dx: int64;
-	dy: int64;
-	least: int64;
-}
-
-function edgeFrom(from: int32, to: int32): Edge {
-	const dx = snapped[to * 2] - snapped[from * 2];
-	const dy = snapped[to * 2 + 1] - snapped[from * 2 + 1];
-	return {
-		x: snapped[from * 2],
-		y: snapped[from * 2 + 1],
-		dx,
-		dy,
-		least: ownsEdge(dx, dy) ? 0 : 1,
-	};
-}
-
-function holds(this edge: Edge, x: int32, y: int32): boolean {
-	const px = (x as int64) * SUBPIXELS + SUBPIXELS / 2;
-	const py = (y as int64) * SUBPIXELS + SUBPIXELS / 2;
-	return edge.dx * (py - edge.y) - edge.dy * (px - edge.x) >= edge.least;
-}
-
 function firstCentre(at: float32): int32 {
 	return Math.ceil(at - 0.5) as int32;
 }
 
-function fillTriangle(
-	target: Target,
-	descriptor: GPURenderPipelineDescriptor,
-	varyings: int32,
-	fragment: (stage: GPUCpuStage) => boolean,
-): void {
+// Twice the area of three corners, positive when they turn clockwise on the screen.
+function turn(a: int32, b: int32, c: int32): float32 {
+	return (
+		(corners[b * 2] - corners[a * 2]) * (corners[c * 2 + 1] - corners[a * 2 + 1]) -
+		(corners[b * 2 + 1] - corners[a * 2 + 1]) * (corners[c * 2] - corners[a * 2])
+	);
+}
+
+// Whether corner 3 makes one convex shape of corners 0 to 2 and lies on the plane of each varying,
+// as the fourth corner of a quad does. Snapping moved a corner by up to half of 1/256 pixel an axis.
+function joins(varyings: int32, area2: float32): boolean {
+	const convex = (twice: float32): boolean => (area2 > 0.0 ? twice > 0.0 : twice < 0.0);
+	if (!convex(turn(1, 2, 3)) || !convex(turn(2, 3, 0)) || !convex(turn(3, 0, 1))) {
+		return false;
+	}
+	const dx: float32 = corners[6] - corners[0];
+	const dy: float32 = corners[7] - corners[1];
+	for (let k = 0; k < varyings; k++) {
+		const apart: float32 =
+			starts[k] + dx * stepsX[k] + dy * stepsY[k] - values[3 * varyings + k];
+		if (!(Math.abs(apart) <= (Math.abs(stepsX[k]) + Math.abs(stepsY[k])) / 128.0)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// Draws corners 0 to 2, or 0 to 3 when `quad` and they join. Answers whether it drew corner 3 too.
+function fillShape(varyings: int32, ink: Ink, quad: boolean): boolean {
 	const ax = corners[0];
 	const ay = corners[1];
-	const area2: float32 =
-		(corners[2] - ax) * (corners[5] - ay) - (corners[3] - ay) * (corners[4] - ax);
+	const area2 = turn(0, 1, 2);
 	if (!(area2 != 0.0)) {
-		return;
+		return false;
 	}
 	const second = area2 > 0.0 ? 1 : 2;
 	const bx = corners[second * 2];
@@ -244,47 +250,39 @@ function fillTriangle(
 		const alongC: float32 = values[(3 - second) * varyings + k] - values[k];
 		stepsX[k] = across(alongB, alongC);
 		stepsY[k] = down(alongB, alongC);
-		stage.slopesX[k] = stepsX[k];
-		stage.slopesY[k] = stepsY[k];
+		starts[k] = values[k];
 	}
 	const flat = shares[0] == 1.0 && shares[1] == 1.0 && shares[2] == 1.0;
-	const shareX = across(shares[second] - shares[0], shares[3 - second] - shares[0]);
-	const shareY = down(shares[second] - shares[0], shares[3 - second] - shares[0]);
-	const x0 = Math.max(bounds.x0, firstCentre(Math.min(ax, Math.min(bx, cx)) as float32));
-	const x1 = Math.min(bounds.x1, firstCentre(Math.max(ax, Math.max(bx, cx)) as float32) + 1);
-	const y0 = Math.max(bounds.y0, firstCentre(Math.min(ay, Math.min(by, cy)) as float32));
-	const y1 = Math.min(bounds.y1, firstCentre(Math.max(ay, Math.max(by, cy)) as float32) + 1);
-	const ab = edgeFrom(0, second);
-	const bc = edgeFrom(second, 3 - second);
-	const ca = edgeFrom(3 - second, 0);
-	for (let y = y0; y < y1; y++) {
-		const py: float32 = (y as float32) + 0.5;
-		for (let x = x0; x < x1; x++) {
-			const px: float32 = (x as float32) + 0.5;
-			if (!ab.holds(x, y) || !bc.holds(x, y) || !ca.holds(x, y)) {
-				continue;
-			}
-			for (let k = 0; k < varyings; k++) {
-				stage.varyings[k] = values[k] + (px - ax) * stepsX[k] + (py - ay) * stepsY[k];
-			}
-			if (!flat) {
-				foreshorten(
-					varyings,
-					shares[0] + (px - ax) * shareX + (py - ay) * shareY,
-					shareX,
-					shareY,
-				);
-			}
-			if (!fragment(stage)) {
-				continue;
-			}
-			blendTexel(
-				textures[target.slot].levels[target.level],
-				target.first + (y * target.width + x) * 4,
-				target.blueFirst,
-				descriptor.fragment.targets[0],
-				stage.color,
-			);
-		}
-	}
+	const four = quad && flat && shares[3] == 1.0 && joins(varyings, area2);
+	const third = 3 - second;
+	const shape: Shape = {
+		varyings,
+		x: ax,
+		y: ay,
+		flat,
+		share: shares[0],
+		shareX: across(shares[second] - shares[0], shares[3 - second] - shares[0]),
+		shareY: down(shares[second] - shares[0], shares[3 - second] - shares[0]),
+		edges: !four
+			? [edgeFrom(0, second), edgeFrom(second, third), edgeFrom(third, 0), NO_EDGE]
+			: second == 1
+				? [edgeFrom(0, 1), edgeFrom(1, 2), edgeFrom(2, 3), edgeFrom(3, 0)]
+				: [edgeFrom(0, 3), edgeFrom(3, 2), edgeFrom(2, 1), edgeFrom(1, 0)],
+	};
+	const dx = corners[four ? 6 : 0];
+	const dy = corners[four ? 7 : 1];
+	const left = firstCentre(Math.min(Math.min(ax, dx), Math.min(bx, cx)) as float32);
+	const right = firstCentre(Math.max(Math.max(ax, dx), Math.max(bx, cx)) as float32) + 1;
+	const top = firstCentre(Math.min(Math.min(ay, dy), Math.min(by, cy)) as float32);
+	const bottom = firstCentre(Math.max(Math.max(ay, dy), Math.max(by, cy)) as float32) + 1;
+	fill(
+		stage,
+		shape,
+		ink,
+		Math.max(bounds.x0, left),
+		Math.max(bounds.y0, top),
+		Math.min(bounds.x1, right),
+		Math.min(bounds.y1, bottom),
+	);
+	return four;
 }

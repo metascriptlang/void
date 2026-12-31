@@ -58,6 +58,24 @@ function unorm(value: float32): uint8 {
 	return scaled >= 255.0 ? 255 : scaled as uint8;
 }
 
+function isOver(part: GPUBlendComponent): boolean {
+	return (
+		(part.operation ?? "add") == "add" &&
+		(part.srcFactor ?? "one") == "one" &&
+		(part.dstFactor ?? "zero") == "one-minus-src-alpha"
+	);
+}
+
+// Whether a target lays premultiplied colours over what it holds, as nearly every 2D draw does.
+export function isPlainOver(target: GPUColorTargetState): boolean {
+	return (
+		target.blendEnabled &&
+		(target.writeMask ?? 15) == 15 &&
+		isOver(target.blend.color) &&
+		isOver(target.blend.alpha)
+	);
+}
+
 // Writes one shaded colour over the four bytes at `at`.
 export function blendTexel(
 	texels: Span<uint8>,
