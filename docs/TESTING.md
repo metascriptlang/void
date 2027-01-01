@@ -422,7 +422,11 @@ What the parts of `gate3d` hold:
   cross-backend bound of Guardrail 9 or a frame's `golden3d:` row of `tests/PENDING.md`. A row counts the
   pixels that differ at all, about 12 % of the frame in `before`, so a small fault on pixels that already
   differ passes on Metal, and D3D12 is what sees it: a change to the Metal backend alone has only this
-  coarser check. Linux has no committed frames, so the step fails there by name.
+  coarser check. On Linux a CPU build draws them into memory (`-d:voidCpu`), held to its `@cpu` rows; GL core
+  has no committed frames.
+- `readbackCpu`, not in `gate3d` for its five minutes: the same programs in a CPU build into memory, on any
+  host, without the seven that need what it lacks. Run it after a change to `src/webgpu/cpu` or
+  `src/shader/printCpu`.
 - `allocation3d`: the emitted C of the functions a frame runs copies no array and builds no string.
 - The rest draw nothing and run on any host: `rules3d` (entries that call `main`, the rows of
   `tests/PENDING3D.md`), `columns3d` (line width), `entries` (the example programs build), `layers` (names

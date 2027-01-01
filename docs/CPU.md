@@ -1,6 +1,6 @@
-# Drawing void2d on the CPU
+# Drawing on the CPU
 
-For a device whose SDK declares no Metal (Apple Watch) and for image tests on a machine without a GPU. `-d:voidCpu` draws every void2d program (`src/webgpu/cpu/raster.ms`), an app's own shaders among them (`src/void2d/appShader.ms` `shader2d`). Of void3d it holds the programs `src/void3d/cpuPrograms.ms` names, today `lit` alone; each is compiled as functions of its own, so the table's 1,700 rows are not all built, and a draw with another stops with the row's name. An app shader that asks for what the printer cannot write stops the build with an error that names it (`tests/refusals/cpu/appShader.ms`). `sh scripts/golden.sh --backend cpu` judges it. This file holds what was decided, measured and rejected.
+For a device whose SDK declares no Metal (Apple Watch) and for image tests on a machine without a GPU. `-d:voidCpu` draws every void2d and void3d program (`src/webgpu/cpu/raster.ms`) and an app's own: `shader2d`, `shaderProgram`, a material's effects. What it cannot draw stops with an error that names it, at build time where the shader asks for it (`tests/refusals/cpu/appShader.ms`); "Refused" below lists it. `sh scripts/golden.sh --backend cpu` judges void2d, `msc build captures3d` on Linux void3d's frames, and `msc build readbackCpu` what each void3d program must show. This file holds what was decided, measured and rejected.
 
 **A build without the flag carries nothing of it.** `main2d --release` has the same machine code as before the CPU renderer (6f4f77fcf), and its WebGL2 and WebGPU JavaScript is the same byte for byte, 2026-12-31. What only a CPU build needs goes into a type of its own (`GPUCpuModuleDescriptor`): a field of the shared shader descriptor once put 32 bytes into every program.
 
@@ -11,13 +11,26 @@ At the device's draw call, `src/webgpu/cpu/raster.ms` `drawTriangles`. The CPU i
 - **Rejected: replaying the display list with loops of its own**, this file's first decision. It was chosen because a shader module carries text and no function, and because a box cannot be told from a glyph at the device. The macro ends the first, and the shader's own `mode` branch answers the second. Its box, glyph and shadow loops each repeat in other words what `uiColor` says, and blur, meshes and app shaders would each need another.
 - **Rejected: a macro statement that declares module functions.** It expands before the stages have types, so it is handed the calls that lower them and not their IR. An expression macro gets the IR, and a function it returns takes its parameter's type from the field it fills.
 - **By hand, once, because no shader states them:** which pixels a quad or triangle covers, blending, and texel reads.
-- **Still refused:** the programs of void3d other than `lit` ("Depth and perspective").
 
-## Depth and perspective
+## void3d
 
-The device follows D3D11.3's rules, as sokol sets them: `src/webgpu/cpu/clip.ms` cuts a triangle before the divide by w, `src/webgpu/cpu/depth.ms` holds depth as floats rounded to the texture's format, and `src/test/webgpuCpu3dCheck.ms` holds both. A clear waits for the first draw that tests depth, so a 2D pass pays nothing for its depth texture. A draw that tests depth is shaded pixel by pixel: `area` is not asked.
+The device follows D3D11.3's rules, as sokol sets them; each file under `src/webgpu/cpu/` names its section. `webgpuCpu3dCheck` and `webgpuCpuTexturesCheck` (`msc build cpu`) hold them. A clear waits for the first draw that tests depth, so a 2D pass pays nothing for its depth texture. A draw that tests depth is shaded pixel by pixel: `area` is not asked, and a surface's program carries none.
 
-Refused by name: a stencil test, more than one colour target, a target that is not RGBA8 or BGRA8, a texel load or sample from a level other than 0. So shadow maps, cube maps and the HDR targets of void3d's presets do not draw yet. A program is not linked again for a frame's lights, as on Metal (`linksWhileRunning`), because a CPU build compiles nothing while it runs.
+- **One program for all the rows that share two stages.** `programKeys.txt` has 1,747 rows and only 33 pairs of stages. Another target prints a text for each row; here the row's features are flags the program reads while it runs (`src/shader/openFeatures.ms`, `src/void3d/cpuPrograms.ms`). The pixels are the same and only the emitted code differs.
+- **Slopes come from quads, and only where something asks.** A fragment that reads a texture with levels, or calls `dpdx` of a computed value, is run three times more a quad of 2x2 pixels (`src/webgpu/cpu/quad.ms`). A varying's slope is known from its triangle and costs nothing.
+- **A program is not linked again for a frame's lights,** as on Metal (`linksWhileRunning`), because a CPU build compiles nothing while it runs.
+- **`min` and `max` of a number and NaN give the number.** The light clusters lean on it: the point light of `tests/integration/texturedFrame.ms` was black without it.
+
+**Against the D3D12 frames** (rtx, msc 6d2d7fca562, 2027-01-01): every configuration of `captures3d` with a committed frame is nearer to it than Metal is or as near, 273 pixels to 108,712 against 273 to 109,120. The differing pixels are blades and outlines that land on the next texel, and colours one level off.
+
+**Cost of a build:** `levelChurn --release` with all 33 programs takes 47 to 138 s on rtx by its load and gives 9.5 MB. Each material family adds its own programs: `physicalMaterials` alone takes 129 s and 12.2 MB. All the readback programs in one binary take 208 s at `-O2` without link-time optimisation. With it the linker was stopped after 20 minutes, and unoptimised (196 s) some of them ran for over 6.
+
+## Refused
+
+- **At build time:** compute, so GPU particles; `dpdxFine` and its kin; a texture sample with an offset, a gradient or an implicit level in a comparison; arrays of cubes, volumes and multisampled loads; integer bit, pack and atomic functions; a storage buffer whose elements hold a matrix or an array.
+- **While it runs:** lines and points; a target in sRGB or integers; indirect draws; occlusion queries.
+- **Said before anything is drawn:** block-compressed textures, which `hasFeature` answers no to, so `gltfBlocks` and `blockFrame` load nothing here.
+- **Drawn with one sample:** a multisampled target, whose edges are then not smoothed.
 
 ## The window
 
