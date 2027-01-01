@@ -387,6 +387,10 @@ Where it differs from Heaps, and why:
   window do. Heaps skips software adapters (`dx12.cpp:423-428`) and The Forge stops. The checks ask for
   WARP by name. It writes one line to stderr, and an app asks `onFallbackAdapter()` to leave out what
   costs too much there; GPU particles do so by themselves. A device lost for good is rebuilt the same way.
+  Cards of void2d (`tests/cpu/frameTime.ms`'s scenes, off screen with the read back, d87's i7-8700K, 2027-01-01):
+  3.4 to 5.0 ms a frame at 416x496 and 15 to 21 at 1280x720, against 4.9 to 14.3 and 20 to 69 for a
+  `-d:voidCpu` build, over six to seven threads where that build takes one. A PC with a GPU pays nothing:
+  `main2d --release` is the same 2,906,112 bytes, and WARP is asked for only after the last adapter refused.
 - **The software flag alone does not tell WARP.** Where no display driver works, Windows lists the Basic
   Render Driver a second time as the display's own adapter, without the flag (Microsoft, "DXGI
   overview"; wgpu skips it too, `auxil/dxgi/factory.rs:34`), and Void once took it for a GPU. Vendor 0x1414
