@@ -71,6 +71,8 @@ The renderer itself, `tests/cpu/frameTime.ms`, 416x496, `--danger --lto=thin`, m
 
 The boxes shade 8488 pixels a frame, 8128 by hand.
 
+Since the texel reads serve every format, level and layer (bd9f445d6), a frame takes 15.25, 42.18 and 72.26 M instructions on rtx: text pays 16% more than the last column. Each read copies the larger `Image` and `Filter` of `src/webgpu/cpu/image.ms`; that this is the cost was not profiled.
+
 Before the areas were made, by hand: eight 392x54 cards of radius 16 at 416x496, p50 of 40 frames, `--danger --lto=thin`, msc `3d107e05216`, 2026-12-30, two runs each on rtx (Linux x86_64) and an M3 Max, both shared with other work. "Made" is the macro's output written by hand, for even borders, a solid fill and glyphs on the pixel grid.
 
 | scene | machine | `uiColor` a pixel | loops by hand | made |
