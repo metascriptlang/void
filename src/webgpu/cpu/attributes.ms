@@ -87,6 +87,13 @@ function valueAt(part: Part, bytes: Readonly<Span<uint8>>, at: int32): float32 {
 	};
 }
 
+// How many lanes a format of plain floats has, which nearly every attribute is, and 0 for any other.
+function floatLanes(format: GPUVertexFormat): int32 {
+	return match (format) {
+		"float32" => 1,"float32x2" => 2,"float32x3" => 3,"float32x4" => 4,_ => 0,
+	};
+}
+
 // The attribute at `at` as WebGPU fills four lanes: 0, 0, 0, 1.
 export function readAttribute(
 	to: Span<float32>,
@@ -94,6 +101,13 @@ export function readAttribute(
 	at: int32,
 	format: GPUVertexFormat,
 ): void {
+	const floats = floatLanes(format);
+	if (floats > 0) {
+		for (let lane = 0; lane < 4; lane++) {
+			to[lane] = lane < floats ? floatAt(bytes, at + lane * 4) : lane == 3 ? 1.0 : 0.0;
+		}
+		return;
+	}
 	const part = partOf(format);
 	const step = bytesOf(part);
 	const lanes = vertexFormatSize(format) / step;
