@@ -120,11 +120,37 @@ export function load(
 	}
 }
 
+// The four texels of a texture of one byte a texel, which holds text: what addLevel's loop gives, without asking
+// each texel its format.
+function addReds(
+	stage: GPUCpuStage,
+	texels: Readonly<Span<uint8>>,
+	above: int32,
+	under: int32,
+	left: int32,
+	right: int32,
+	across: float32,
+	down: float32,
+	share: float32,
+): void {
+	const a: float32 = (1.0 - across) * (1.0 - down) * share;
+	const b: float32 = across * (1.0 - down) * share;
+	const c: float32 = (1.0 - across) * down * share;
+	const d: float32 = across * down * share;
+	stage.texel[0] +=
+		(texels[above + left] as float32) * (a / 255.0) +
+		(texels[above + right] as float32) * (b / 255.0) +
+		(texels[under + left] as float32) * (c / 255.0) +
+		(texels[under + right] as float32) * (d / 255.0);
+	stage.texel[3] += a + b + c + d;
+}
+
 // Adds the texels around u, v of one level and layer, or of a cube's face, times `share`.
 function addLevel(
 	stage: GPUCpuStage,
 	image: Image,
-	filter: Filter,
+	wrapU: Wrapping,
+	wrapV: Wrapping,
 	nearest: boolean,
 	level: int32,
 	layer: int32,
@@ -137,8 +163,6 @@ function addLevel(
 	const x: float32 = u * (width as float32);
 	const y: float32 = v * (height as float32);
 	const first = (image.layer + layer) * height * width;
-	const wrapU = image.cube ? Wrapping.Clamp : filter.wrapU;
-	const wrapV = image.cube ? Wrapping.Clamp : filter.wrapV;
 	if (nearest) {
 		const row = wrapped(texelOf(y), height, wrapV);
 		const texel = first + row * width + wrapped(texelOf(x), width, wrapU);
@@ -149,6 +173,20 @@ function addLevel(
 	const top = texelOf(y - 0.5);
 	const right = subtexel(x - 0.5 - (left as float32));
 	const low = subtexel(y - 0.5 - (top as float32));
+	if (!image.cube && image.layout.texels == Texels.Unorm8 && image.layout.channels == 1) {
+		addReds(
+			stage,
+			textures[image.slot].levels[image.level + level],
+			first + wrapped(top, height, wrapV) * width,
+			first + wrapped(top + 1, height, wrapV) * width,
+			wrapped(left, width, wrapU),
+			wrapped(left + 1, width, wrapU),
+			right,
+			low,
+			share,
+		);
+		return;
+	}
 	for (let corner = 0; corner < 4; corner++) {
 		const dx = corner & 1;
 		const dy = corner >> 1;
@@ -261,21 +299,45 @@ function addDetail(
 	share: float32,
 ): void {
 	const held = Math.min(Math.max(detail, filter.lodMin), filter.lodMax) as float32;
+	const wrapU = image.cube ? Wrapping.Clamp : filter.wrapU;
+	const wrapV = image.cube ? Wrapping.Clamp : filter.wrapV;
 	const last = image.levels - 1;
 	if (!(held > 0.0)) {
-		addLevel(stage, image, filter, filter.magNearest, 0, layer, u, v, share);
+		addLevel(stage, image, wrapU, wrapV, filter.magNearest, 0, layer, u, v, share);
 		return;
 	}
 	if (!filter.mipLinear) {
 		const level = Math.min(Math.floor(held + 0.5), last as float64) as int32;
-		addLevel(stage, image, filter, filter.minNearest, level, layer, u, v, share);
+		addLevel(stage, image, wrapU, wrapV, filter.minNearest, level, layer, u, v, share);
 		return;
 	}
 	const upper = Math.min(Math.floor(held), last as float64) as int32;
 	const part = upper == last ? 0.0 as float32 : subtexel(held - (upper as float32));
-	addLevel(stage, image, filter, filter.minNearest, upper, layer, u, v, share * (1.0 - part));
+	addLevel(
+		stage,
+		image,
+		wrapU,
+		wrapV,
+		filter.minNearest,
+		upper,
+		layer,
+		u,
+		v,
+		share * (1.0 - part),
+	);
 	if (part > 0.0) {
-		addLevel(stage, image, filter, filter.minNearest, upper + 1, layer, u, v, share * part);
+		addLevel(
+			stage,
+			image,
+			wrapU,
+			wrapV,
+			filter.minNearest,
+			upper + 1,
+			layer,
+			u,
+			v,
+			share * part,
+		);
 	}
 }
 
@@ -339,15 +401,15 @@ export function sampleBias(
 	}
 }
 
-export function sample(
+function sampleOf(
 	stage: GPUCpuStage,
+	image: Image,
+	filter: Filter,
 	texture: int32,
 	sampler: int32,
 	u: float32,
 	v: float32,
 ): void {
-	const image = images[texture];
-	const filter = filters[sampler];
 	if (image.levels > 1 || filter.magNearest != filter.minNearest) {
 		stage.place[0] = u;
 		stage.place[1] = v;
@@ -358,7 +420,17 @@ export function sample(
 	}
 	askPlace(u, v, 0.0);
 	clearTexel(stage);
-	addLevel(stage, image, filter, filter.magNearest, 0, 0, u, v, 1.0);
+	addLevel(stage, image, filter.wrapU, filter.wrapV, filter.magNearest, 0, 0, u, v, 1.0);
+}
+
+export function sample(
+	stage: GPUCpuStage,
+	texture: int32,
+	sampler: int32,
+	u: float32,
+	v: float32,
+): void {
+	sampleOf(stage, images[texture], filters[sampler], texture, sampler, u, v);
 }
 
 export function compare(
