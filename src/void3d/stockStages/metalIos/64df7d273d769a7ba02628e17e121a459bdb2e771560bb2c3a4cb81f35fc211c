@@ -1,0 +1,77 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct VertexParams {
+  float4x4 viewProj;
+  float4 cameraRight;
+  float4 cameraUp;
+  float4 cameraPosition;
+};
+
+struct JointRow {
+  float4 row0;
+  float4 row1;
+  float4 row2;
+};
+
+struct VertexWorld {
+  float3 local;
+  float3 position;
+  float3 normal;
+};
+
+struct main0_in {
+  float3 position [[attribute(0)]];
+  float3 normal [[attribute(1)]];
+  float2 uv [[attribute(2)]];
+  float4 color [[attribute(3)]];
+  float4 skinJoints [[attribute(4)]];
+  float4 skinWeights [[attribute(5)]];
+  float4 instanceRow0 [[attribute(6)]];
+  float4 instanceRow1 [[attribute(7)]];
+  float4 instanceRow2 [[attribute(8)]];
+  float4 instanceColor [[attribute(9)]];
+};
+
+struct main0_out {
+  float3 worldPosition [[user(locn0)]];
+  float2 surfaceUv [[user(locn1)]];
+  float4 baseColor [[user(locn2)]];
+  float4 clip [[position]];
+};
+
+static inline __attribute__((always_inline)) float4 jointStoredRow(int base, float4 joints, float4 weights, int column, const device JointRow* jointRows, constant uint* bufferLengths) {
+  JointRow x = jointRows[min(uint((base + int(clamp(joints.x, (-2147483648.0), 2147483520.0)))), ((bufferLengths[8] / 48u) - 1u))];
+  JointRow y = jointRows[min(uint((base + int(clamp(joints.y, (-2147483648.0), 2147483520.0)))), ((bufferLengths[8] / 48u) - 1u))];
+  JointRow z = jointRows[min(uint((base + int(clamp(joints.z, (-2147483648.0), 2147483520.0)))), ((bufferLengths[8] / 48u) - 1u))];
+  JointRow w = jointRows[min(uint((base + int(clamp(joints.w, (-2147483648.0), 2147483520.0)))), ((bufferLengths[8] / 48u) - 1u))];
+  if ((column == 0)) {
+    return ((((x.row0 * weights.x) + (y.row0 * weights.y)) + (z.row0 * weights.z)) + (w.row0 * weights.w));
+  }
+  if ((column == 1)) {
+    return ((((x.row1 * weights.x) + (y.row1 * weights.y)) + (z.row1 * weights.z)) + (w.row1 * weights.w));
+  }
+  return ((((x.row2 * weights.x) + (y.row2 * weights.y)) + (z.row2 * weights.z)) + (w.row2 * weights.w));
+}
+
+static inline __attribute__((always_inline)) float4x4 skinWorld(float4 row0, float4 joints, float4 weights, const device JointRow* jointRows, constant uint* bufferLengths) {
+  int base = int(clamp(row0.x, (-2147483648.0), 2147483520.0));
+  return transpose(float4x4(jointStoredRow(base, joints, weights, 0, jointRows, bufferLengths), jointStoredRow(base, joints, weights, 1, jointRows, bufferLengths), jointStoredRow(base, joints, weights, 2, jointRows, bufferLengths), float4(0.0, 0.0, 0.0, 1.0)));
+}
+
+static inline __attribute__((always_inline)) void unlitTexturedVs(thread main0_in& in, thread main0_out& out, constant VertexParams& vertexParams, const device JointRow* jointRows, constant uint* bufferLengths) {
+  float4x4 matrix_2 = skinWorld(in.instanceRow0, in.skinJoints, in.skinWeights, jointRows, bufferLengths);
+  float4 world = (matrix_2 * float4(in.position, 1.0));
+  out.clip = (vertexParams.viewProj * world);
+  out.worldPosition = world.xyz;
+  out.surfaceUv = in.uv;
+  out.baseColor = (in.color * in.instanceColor);
+  return;
+}
+
+vertex main0_out main0(main0_in in [[stage_in]], uint vertexIndex [[vertex_id]], constant VertexParams& vertexParams [[buffer(0)]], const device JointRow* jointRows [[buffer(8)]], constant uint* bufferLengths [[buffer(22)]]) {
+  main0_out out = {};
+  unlitTexturedVs(in, out, vertexParams, jointRows, bufferLengths);
+  return out;
+}

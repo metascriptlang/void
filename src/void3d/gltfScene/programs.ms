@@ -11,7 +11,7 @@ import {
 	withUvTransform,
 	withShadowed,
 } from "../gpu3d";
-import { Material, MaterialKind, ofKind } from "../material";
+import { MaterialKind, materialOfKind } from "../material";
 
 export function kindOf(mode: GltfAlphaMode): MaterialKind {
 	return match (mode) {
@@ -27,21 +27,21 @@ export function kindOf(mode: GltfAlphaMode): MaterialKind {
 // (UndeclaredProgram).
 export function gltfProgramOf(source: GltfMaterial, receiveShadows: boolean = true): ProgramKey {
 	const kind: MaterialKind = kindOf(source.alphaMode);
-	if (source.lines) { return Material.ofKind(Program.Line, kind).program; }
+	if (source.lines) { return materialOfKind(Program.Line, kind).program; }
 	if (source.physical !== null) {
-		const surface: ProgramKey = Material.ofKind(Program.LitTextured, kind).program;
+		const surface: ProgramKey = materialOfKind(Program.LitTextured, kind).program;
 		const shown: ProgramKey = receiveShadows ? surface : { ...surface, shadowed: false };
 		return shown.withPbr().withPbrMaps().withOcclusionUvB().withNormalMap();
 	}
 	if (source.unlit) {
-		const unlit: ProgramKey = Material.ofKind(Program.UnlitTextured, kind).program;
+		const unlit: ProgramKey = materialOfKind(Program.UnlitTextured, kind).program;
 		const moved: ProgramKey =
 			source.uvTransform != IDENTITY_TEXTURE_TRANSFORM ? unlit.withUvTransform() : unlit;
 		return receiveShadows ? moved.withShadowed() : moved;
 	}
 	const lit: Program =
 		source.texture != NO_TEXTURE_INDEX ? Program.LitTextured : Program.Lit;
-	const received: ProgramKey = Material.ofKind(lit, kind).program;
+	const received: ProgramKey = materialOfKind(lit, kind).program;
 	const plain: ProgramKey = receiveShadows ? received : { ...received, shadowed: false };
 	const pbrKey: ProgramKey = source.pbr !== null ? plain.withPbr() : plain;
 	const maps = source.pbrMaps;

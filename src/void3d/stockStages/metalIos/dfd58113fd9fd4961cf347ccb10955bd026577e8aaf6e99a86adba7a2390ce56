@@ -1,0 +1,54 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct VertexParams {
+  float4x4 viewProj;
+  float4 cameraRight;
+  float4 cameraUp;
+  float4 cameraPosition;
+};
+
+struct VertexWorld {
+  float3 local;
+  float3 position;
+  float3 normal;
+};
+
+struct main0_in {
+  float3 position [[attribute(0)]];
+  float3 normal [[attribute(1)]];
+  float2 uv [[attribute(2)]];
+  float4 color [[attribute(3)]];
+  float4 instanceRow0 [[attribute(4)]];
+  float4 instanceRow1 [[attribute(5)]];
+  float4 instanceRow2 [[attribute(6)]];
+  float4 instanceColor [[attribute(7)]];
+};
+
+struct main0_out {
+  float3 worldPosition [[user(locn0)]];
+  float2 surfaceUv [[user(locn1)]];
+  float4 baseColor [[user(locn2)]];
+  float4 clip [[position]];
+};
+
+static inline __attribute__((always_inline)) float4x4 instanceWorld(float4 row0, float4 row1, float4 row2) {
+  return transpose(float4x4(row0, row1, row2, float4(0.0, 0.0, 0.0, 1.0)));
+}
+
+static inline __attribute__((always_inline)) void unlitTexturedVs(thread main0_in& in, thread main0_out& out, constant VertexParams& vertexParams) {
+  float4x4 matrix_3 = instanceWorld(in.instanceRow0, in.instanceRow1, in.instanceRow2);
+  float4 world_1 = (matrix_3 * float4(in.position, 1.0));
+  out.clip = (vertexParams.viewProj * world_1);
+  out.worldPosition = world_1.xyz;
+  out.surfaceUv = in.uv;
+  out.baseColor = (in.color * in.instanceColor);
+  return;
+}
+
+vertex main0_out main0(main0_in in [[stage_in]], uint vertexIndex [[vertex_id]], constant VertexParams& vertexParams [[buffer(0)]]) {
+  main0_out out = {};
+  unlitTexturedVs(in, out, vertexParams);
+  return out;
+}

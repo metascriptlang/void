@@ -1,0 +1,146 @@
+#version 300 es
+uniform highp vec4 targetRows;
+
+struct VertexUv
+{
+    vec2 uv;
+};
+
+struct FlipbookFrames
+{
+    vec2 animatedUv;
+    vec2 animatedUv2;
+    float blend;
+};
+
+struct VertexWorld
+{
+    vec3 local;
+    vec3 position;
+    vec3 normal;
+};
+
+struct MorphedVertex
+{
+    vec3 position;
+    vec3 normal;
+    vec3 tangent;
+};
+
+uniform vec4 movingMaterialParams[13];
+uniform vec4 frameParams[7];
+uniform vec4 vertexParams[7];
+
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec3 normal;
+layout(location = 2) in vec2 uv;
+layout(location = 3) in vec4 color;
+layout(location = 4) in vec4 instanceRow0;
+layout(location = 5) in vec4 instanceRow1;
+layout(location = 6) in vec4 instanceRow2;
+layout(location = 7) in vec4 instanceColor;
+out vec2 surfaceUv;
+out vec4 baseColor;
+out vec2 animatedUv;
+out vec2 animatedUv2;
+out float blend;
+
+vec4 uvFlipbookGridOf()
+{
+    return movingMaterialParams[8];
+}
+
+vec4 uvFlipbookPlayOf()
+{
+    return movingMaterialParams[9];
+}
+
+vec2 wholeDivide(float a, float b)
+{
+    uvec2 whole = uvec2(ivec2(int(clamp(a, -2147483648.0, 2147483520.0)), int(clamp(b, -2147483648.0, 2147483520.0))));
+    return vec2(float(whole.x / max(whole.y, 1u)), float(whole.x % max(whole.y, 1u)));
+}
+
+float wholeMod(float a, float b)
+{
+    return (a < 0.0) ? ((b - 1.0) - wholeDivide((-1.0) - a, b).y) : wholeDivide(a, b).y;
+}
+
+vec2 sheetCell(float frame, float columns)
+{
+    float row = wholeDivide(abs(frame), columns).x;
+    return vec2(wholeMod(frame, columns), (frame < 0.0) ? (-row) : row);
+}
+
+vec4 flipbookCells(vec4 grid, vec4 play, float time)
+{
+    float frame = floor(((time - play.x) * grid.w) + trunc(play.y));
+    float at = (play.z == 1.0) ? wholeMod(frame, grid.z) : min(frame, grid.z - 1.0);
+    float next = (play.z == 1.0) ? wholeMod(frame + 1.0, grid.z) : min(frame + 1.0, grid.z - 1.0);
+    return vec4(sheetCell(at, grid.x) / grid.xy, sheetCell(next, grid.x) / grid.xy);
+}
+
+float flipbookBlend(vec4 grid, vec4 play, float time)
+{
+    return (play.w == 1.0) ? fract(((time - play.x) * grid.w) + trunc(play.y)) : 0.0;
+}
+
+FlipbookFrames flipbookFrames(VertexUv vertex)
+{
+    vec4 grid = uvFlipbookGridOf();
+    vec4 play = uvFlipbookPlayOf();
+    FlipbookFrames frames = FlipbookFrames(vec2(0.0), vec2(0.0), 0.0);
+    if (grid.z > 0.0)
+    {
+        float time = frameParams[0].x;
+        vec4 cells = flipbookCells(grid, play, time);
+        frames = FlipbookFrames(cells.xy, cells.zw, flipbookBlend(grid, play, time));
+    }
+    return frames;
+}
+
+VertexUv VertexUv_1(VertexUv phase)
+{
+    FlipbookFrames carried = flipbookFrames(phase);
+    animatedUv = carried.animatedUv;
+    animatedUv2 = carried.animatedUv2;
+    blend = carried.blend;
+    return phase;
+}
+
+mat4 instanceWorld(vec4 row0, vec4 row1, vec4 row2)
+{
+    return transpose(mat4(row0, row1, row2, vec4(0.0, 0.0, 0.0, 1.0)));
+}
+
+vec3 skinNormal(mat4 world, vec3 normal_1)
+{
+    mat3 linear = mat3(world);
+    vec3 a = cross(linear[1], linear[2]);
+    vec3 b = cross(linear[2], linear[0]);
+    vec3 c = cross(linear[0], linear[1]);
+    float direction = (dot(linear[0], a) < 0.0) ? (-1.0) : 1.0;
+    return (((a * normal_1.x) + (b * normal_1.y)) + (c * normal_1.z)) * direction;
+}
+
+VertexWorld VertexWorld_1(VertexWorld phase)
+{
+    return phase;
+}
+
+void main()
+{
+    VertexUv vertexUv = VertexUv(uv);
+    vec2 surfaceUv_1 = VertexUv_1(vertexUv).uv;
+    mat4 matrix = instanceWorld(instanceRow0, instanceRow1, instanceRow2);
+    vec4 color_1 = color * instanceColor;
+    vec3 tangent = vec3(0.0);
+    VertexWorld placed = VertexWorld(vec3(0.0), (matrix * vec4(position, 1.0)).xyz, skinNormal(matrix, normal));
+    VertexWorld moved = VertexWorld_1(placed);
+    surfaceUv = surfaceUv_1;
+    baseColor = color_1;
+    gl_Position = mat4(vertexParams[0], vertexParams[1], vertexParams[2], vertexParams[3]) * vec4(moved.position, 1.0);
+    gl_Position.y *= targetRows.x;
+    gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;
+    return;
+}

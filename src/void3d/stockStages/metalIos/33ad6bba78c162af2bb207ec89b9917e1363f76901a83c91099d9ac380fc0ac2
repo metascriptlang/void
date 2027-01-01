@@ -1,0 +1,80 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct VertexParams {
+  float4x4 viewProj;
+  float4 cameraRight;
+  float4 cameraUp;
+  float4 cameraPosition;
+};
+
+struct SkinParams {
+  float4 skinRows[192];
+};
+
+struct VertexWorld {
+  float3 local;
+  float3 position;
+  float3 normal;
+};
+
+struct main0_in {
+  float3 position [[attribute(0)]];
+  float3 normal [[attribute(1)]];
+  float2 uv [[attribute(2)]];
+  float4 color [[attribute(3)]];
+  float4 skinJoints [[attribute(4)]];
+  float4 skinWeights [[attribute(5)]];
+  float4 instanceRow0 [[attribute(6)]];
+  float4 instanceRow1 [[attribute(7)]];
+  float4 instanceRow2 [[attribute(8)]];
+  float4 instanceColor [[attribute(9)]];
+};
+
+struct main0_out {
+  float3 worldNormal [[user(locn0)]];
+  float2 surfaceUv [[user(locn1)]];
+  float4 baseColor [[user(locn2)]];
+  float depth01 [[user(locn3)]];
+  float4 clip [[position]];
+};
+
+static inline __attribute__((always_inline)) float3x3 upperLeft3x3(float4x4 m) {
+  return float3x3(m[0].xyz, m[1].xyz, m[2].xyz);
+}
+
+static inline __attribute__((always_inline)) float4 skinRow(float4 joints, float4 weights, int column, constant SkinParams& skinParams) {
+  return ((((skinParams.skinRows[min(uint(((int(clamp(joints.x, (-2147483648.0), 2147483520.0)) * 3) + column)), 191u)] * weights.x) + (skinParams.skinRows[min(uint(((int(clamp(joints.y, (-2147483648.0), 2147483520.0)) * 3) + column)), 191u)] * weights.y)) + (skinParams.skinRows[min(uint(((int(clamp(joints.z, (-2147483648.0), 2147483520.0)) * 3) + column)), 191u)] * weights.z)) + (skinParams.skinRows[min(uint(((int(clamp(joints.w, (-2147483648.0), 2147483520.0)) * 3) + column)), 191u)] * weights.w));
+}
+
+static inline __attribute__((always_inline)) float4x4 skinWorld(float4 row0, float4 joints, float4 weights, constant SkinParams& skinParams) {
+  return transpose(float4x4(skinRow(joints, weights, 0, skinParams), skinRow(joints, weights, 1, skinParams), skinRow(joints, weights, 2, skinParams), float4(0.0, 0.0, 0.0, 1.0)));
+}
+
+static inline __attribute__((always_inline)) float3 skinNormal(float4x4 world, float3 normal_1) {
+  float3x3 linear = upperLeft3x3(world);
+  float3 a = cross(linear[1], linear[2]);
+  float3 b = cross(linear[2], linear[0]);
+  float3 c = cross(linear[0], linear[1]);
+  float direction = ((dot(linear[0], a) < 0.0) ? (-1.0) : 1.0);
+  return ((((a * normal_1.x) + (b * normal_1.y)) + (c * normal_1.z)) * direction);
+}
+
+static inline __attribute__((always_inline)) void pixelArtUnlitTexturedVs(thread main0_in& in, thread main0_out& out, constant VertexParams& vertexParams, constant SkinParams& skinParams) {
+  float4x4 matrix_2 = skinWorld(in.instanceRow0, in.skinJoints, in.skinWeights, skinParams);
+  float4 world = (matrix_2 * float4(in.position, 1.0));
+  float4 clip_2 = (vertexParams.viewProj * world);
+  out.worldNormal = skinNormal(matrix_2, in.normal);
+  out.surfaceUv = in.uv;
+  out.baseColor = in.color;
+  out.depth01 = clip_2.z;
+  out.clip = clip_2;
+  return;
+}
+
+vertex main0_out main0(main0_in in [[stage_in]], uint vertexIndex [[vertex_id]], constant VertexParams& vertexParams [[buffer(0)]], constant SkinParams& skinParams [[buffer(7)]]) {
+  main0_out out = {};
+  pixelArtUnlitTexturedVs(in, out, vertexParams, skinParams);
+  return out;
+}

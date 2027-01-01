@@ -1,0 +1,53 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct UnlitMaterialParams {
+  float4 material;
+  float4 materialColor;
+};
+
+struct SurfaceTexel {
+  float4 texel;
+  float2 surfaceUv;
+  float noise;
+};
+
+struct main0_in {
+  float3 worldPosition [[user(locn0)]];
+  float2 surfaceUv [[user(locn1)]];
+  float4 baseColor [[user(locn2)]];
+};
+
+static inline __attribute__((always_inline)) SurfaceTexel SurfaceTexel_1(SurfaceTexel phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) float4 materialColorOf(constant UnlitMaterialParams& unlitMaterialParams) {
+  return unlitMaterialParams.materialColor;
+}
+
+static inline __attribute__((always_inline)) float4 materialOf(constant UnlitMaterialParams& unlitMaterialParams) {
+  return unlitMaterialParams.material;
+}
+
+static inline __attribute__((always_inline)) void shadowUnlitTexturedFs(thread main0_in& in, constant UnlitMaterialParams& unlitMaterialParams, texture2d<float> baseTexture, sampler baseSampler) {
+  float4 texel = float4(1.0);
+  float2 uv = in.surfaceUv;
+  float2 nextUv = uv;
+  float blend = 0.0;
+  texel = baseTexture.sample(baseSampler, uv);
+  if ((blend > 0.0)) {
+    texel = mix(texel, baseTexture.sample(baseSampler, nextUv), blend);
+  }
+  SurfaceTexel surfaceTexel = SurfaceTexel{texel, in.surfaceUv, 0.0};
+  SurfaceTexel surface = SurfaceTexel_1(surfaceTexel);
+  float4 tint = materialColorOf(unlitMaterialParams);
+  if ((((in.baseColor.w * tint.w) * surface.texel.w) < materialOf(unlitMaterialParams).w)) {
+    discard_fragment();
+  }
+}
+
+fragment void main0(main0_in in [[stage_in]], bool frontFacing [[front_facing]], constant UnlitMaterialParams& unlitMaterialParams [[buffer(3)]], texture2d<float> baseTexture [[texture(0)]], sampler baseSampler [[sampler(0)]]) {
+  shadowUnlitTexturedFs(in, unlitMaterialParams, baseTexture, baseSampler);
+}

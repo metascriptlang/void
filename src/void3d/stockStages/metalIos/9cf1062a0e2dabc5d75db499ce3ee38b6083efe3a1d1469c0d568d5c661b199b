@@ -1,0 +1,79 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct VertexParams {
+  float4x4 viewProj;
+  float4 cameraRight;
+  float4 cameraUp;
+  float4 cameraPosition;
+};
+
+struct main0_in {
+  float3 position [[attribute(0)]];
+  float3 normal [[attribute(1)]];
+  float4 color [[attribute(2)]];
+  float4 instanceRow0 [[attribute(3)]];
+  float4 instanceRow1 [[attribute(4)]];
+  float4 instanceRow2 [[attribute(5)]];
+  float4 instanceColor [[attribute(6)]];
+};
+
+struct main0_out {
+  float4 screenToLocal0 [[user(locn0)]];
+  float4 screenToLocal1 [[user(locn1)]];
+  float4 screenToLocal2 [[user(locn2)]];
+  float4 screenToLocal3 [[user(locn3)]];
+  float4 boxWorld0 [[user(locn4)]];
+  float4 boxWorld1 [[user(locn5)]];
+  float4 boxWorld2 [[user(locn6)]];
+  float4 boxWorld3 [[user(locn7)]];
+  float4 baseColor [[user(locn8)]];
+  float4 screen [[user(locn9)]];
+  float4 clip [[position]];
+};
+
+static inline __attribute__((always_inline)) float4x4 inverse4x4(float4x4 m) {
+  float3 a = m[0].xyz;
+  float3 b = m[1].xyz;
+  float3 c = m[2].xyz;
+  float3 d = m[3].xyz;
+  float3 s = cross(a, b);
+  float3 t = cross(c, d);
+  float3 u = a * m[1].w - b * m[0].w;
+  float3 v = c * m[3].w - d * m[2].w;
+  float k = 1.0 / (dot(s, v) + dot(t, u));
+  return transpose(float4x4(
+    float4(cross(b, v * k) + t * k * m[1].w, -dot(b, t * k)),
+    float4(cross(v * k, a) - t * k * m[0].w, dot(a, t * k)),
+    float4(cross(d, u * k) + s * k * m[3].w, -dot(d, s * k)),
+    float4(cross(u * k, c) - s * k * m[2].w, dot(c, s * k))));
+}
+
+static inline __attribute__((always_inline)) float4x4 instanceWorld(float4 row0, float4 row1, float4 row2) {
+  return transpose(float4x4(row0, row1, row2, float4(0.0, 0.0, 0.0, 1.0)));
+}
+
+static inline __attribute__((always_inline)) void decalVs(thread main0_in& in, thread main0_out& out, constant VertexParams& vertexParams) {
+  float4x4 world = instanceWorld(in.instanceRow0, in.instanceRow1, in.instanceRow2);
+  float4 clip_1 = ((vertexParams.viewProj * world) * float4(in.position, 1.0));
+  float4x4 toLocal = (inverse4x4(world) * inverse4x4(vertexParams.viewProj));
+  out.screenToLocal0 = toLocal[0];
+  out.screenToLocal1 = toLocal[1];
+  out.screenToLocal2 = toLocal[2];
+  out.screenToLocal3 = toLocal[3];
+  out.boxWorld0 = world[0];
+  out.boxWorld1 = world[1];
+  out.boxWorld2 = world[2];
+  out.boxWorld3 = world[3];
+  out.baseColor = (in.color * in.instanceColor);
+  out.screen = clip_1;
+  out.clip = clip_1;
+  return;
+}
+
+vertex main0_out main0(main0_in in [[stage_in]], uint vertexIndex [[vertex_id]], constant VertexParams& vertexParams [[buffer(0)]]) {
+  main0_out out = {};
+  decalVs(in, out, vertexParams);
+  return out;
+}

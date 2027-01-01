@@ -1,0 +1,32 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct BlurParams {
+  float4 blurPixel;
+  float4 blurTaps[16];
+};
+
+struct main0_out {
+  float4 fragColor [[color(0)]];
+};
+
+static inline __attribute__((always_inline)) void blurFs(thread main0_out& out, thread float4& position, texture2d<float> blurSource, sampler blurSampler, constant BlurParams& blurParams) {
+  int2 size = int2(blurSource.get_width(uint(0)), blurSource.get_height(uint(0)));
+  float2 uv = (position.xy / float2(float(size.x), float(size.y)));
+  int count = int(clamp(blurParams.blurPixel.z, (-2147483648.0), 2147483520.0));
+  float4 color = float4(0.0, 0.0, 0.0, 0.0);
+  for (int i = (1 - count); (i < count); i++) {
+    float4 tap = blurParams.blurTaps[min(uint(((i < 0) ? (-i) : i)), 15u)];
+    float2 at = (uv + (blurParams.blurPixel.xy * (tap.y * float(i))));
+    color = (color + (blurSource.sample(blurSampler, at) * tap.x));
+  }
+  out.fragColor = color;
+  return;
+}
+
+fragment main0_out main0(float4 position [[position]], constant BlurParams& blurParams [[buffer(0)]], texture2d<float> blurSource [[texture(0)]], sampler blurSampler [[sampler(0)]]) {
+  main0_out out = {};
+  blurFs(out, position, blurSource, blurSampler, blurParams);
+  return out;
+}

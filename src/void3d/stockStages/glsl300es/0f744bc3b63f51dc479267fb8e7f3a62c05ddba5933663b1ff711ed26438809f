@@ -1,0 +1,29 @@
+#version 300 es
+uniform highp vec4 targetRows;
+precision highp float;
+precision highp int;
+
+vec4 pixelPosition;
+
+uniform highp vec4 bloomParams[3];
+uniform highp sampler2D bloomSource_bloomSampler;
+
+layout(location = 0) out highp vec4 fragColor;
+
+highp vec3 bloomTap(highp vec2 uv, highp vec2 offset)
+{
+    highp vec2 at = uv + (offset * bloomParams[0].xy);
+    return texture(bloomSource_bloomSampler, at).xyz;
+}
+
+void main()
+{
+    pixelPosition = vec4(gl_FragCoord.x, targetRows.y - targetRows.x * gl_FragCoord.y, gl_FragCoord.zw);
+    highp vec2 uv = pixelPosition.xy * bloomParams[0].zw;
+    highp vec3 sum = bloomTap(uv, vec2(0.0, 0.0)) * 0.25;
+    sum = sum + ((((bloomTap(uv, vec2(0.0, 1.0)) + bloomTap(uv, vec2(-1.0, 0.0))) + bloomTap(uv, vec2(1.0, 0.0))) + bloomTap(uv, vec2(0.0, -1.0))) * 0.125);
+    sum = sum + ((((bloomTap(uv, vec2(-1.0, 1.0)) + bloomTap(uv, vec2(1.0, 1.0))) + bloomTap(uv, vec2(-1.0, -1.0))) + bloomTap(uv, vec2(1.0, -1.0))) * 0.0625);
+    highp float factor = bloomParams[1].x;
+    fragColor = vec4(sum * factor, factor);
+    return;
+}

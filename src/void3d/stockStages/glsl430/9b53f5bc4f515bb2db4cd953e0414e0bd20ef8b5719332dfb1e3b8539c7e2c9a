@@ -1,0 +1,186 @@
+#version 430
+
+struct SurfaceTexel
+{
+    vec4 texel;
+    vec2 surfaceUv;
+    float noise;
+};
+
+uniform vec4 lodBiasUnlitMaterialParams[3];
+uniform vec4 frameParams[7];
+uniform vec4 lightParams[29];
+layout(binding = 0) uniform sampler2D baseTexture_baseSampler;
+
+layout(location = 0) in vec3 worldPosition;
+layout(location = 1) in vec2 surfaceUv;
+layout(location = 2) in vec4 baseColor;
+layout(location = 0) out vec4 color;
+
+vec4 materialOf()
+{
+    return lodBiasUnlitMaterialParams[0];
+}
+
+SurfaceTexel SurfaceTexel_1(SurfaceTexel phase)
+{
+    return phase;
+}
+
+vec3 srgbToLinear(vec3 srgb)
+{
+    vec3 low = srgb * 0.0773993808;
+    vec3 high = pow(max((srgb * 0.9478672986) + vec3(0.0521327014), vec3(0.0)), vec3(2.4));
+    return vec3((srgb.x <= 0.04045) ? low.x : high.x, (srgb.y <= 0.04045) ? low.y : high.y, (srgb.z <= 0.04045) ? low.z : high.z);
+}
+
+vec3 linearToSrgb(vec3 rgb)
+{
+    vec3 low = rgb * 12.92;
+    vec3 high = (vec3(1.055) * pow(max(rgb, vec3(0.0)), vec3(0.41666))) - vec3(0.055);
+    return vec3((rgb.x <= 0.0031308) ? low.x : high.x, (rgb.y <= 0.0031308) ? low.y : high.y, (rgb.z <= 0.0031308) ? low.z : high.z);
+}
+
+vec4 unlitShade(vec4 texel, vec4 baseColor_1, vec4 materialColor, float shadow)
+{
+    vec3 surface = srgbToLinear(baseColor_1.xyz) * srgbToLinear(materialColor.xyz);
+    surface = (surface * srgbToLinear(texel.xyz)) * shadow;
+    return vec4(linearToSrgb(surface), (baseColor_1.w * materialColor.w) * texel.w);
+}
+
+vec4 materialColorOf()
+{
+    return lodBiasUnlitMaterialParams[1];
+}
+
+bool unfogged(float flags)
+{
+    return flags > 3.5;
+}
+
+vec3 fogGlowOf(vec3 ray, vec4 toward, vec4 color_1, float exponent)
+{
+    return srgbToLinear(color_1.xyz) * (toward.w * pow(max(dot(ray, toward.xyz), 0.0), exponent));
+}
+
+vec3 fogOver(vec3 rgb, float distance_1, vec4 color_1, vec3 glow, vec4 range, vec3 inscattering)
+{
+    vec3 fog = color_1.xyz + glow;
+    if (range.w > 3.5)
+    {
+        vec3 extinguished = vec3(1.0) - exp(range.xyz * (-distance_1));
+        vec3 scattered = vec3(1.0) - exp(inscattering * (-distance_1));
+        return (rgb * (vec3(1.0) - (extinguished * color_1.w))) + ((fog * scattered) * color_1.w);
+    }
+    float amount = 0.0;
+    if (range.w < 1.5)
+    {
+        amount = 1.0 - clamp((range.y - distance_1) / (range.y - range.x), 0.0, 1.0);
+    }
+    else
+    {
+        {
+            float reach = distance_1 * range.x;
+            amount = 1.0 - exp((range.w < 2.5) ? (-reach) : ((-reach) * reach));
+        }
+    }
+    return mix(rgb, fog, amount * color_1.w);
+}
+
+vec3 fogged(vec3 rgb, vec3 position, float flags)
+{
+    vec4 range = frameParams[5];
+    if ((range.w == 0.0) || unfogged(flags))
+    {
+        return rgb;
+    }
+    vec3 away = position - frameParams[1].xyz;
+    float distance_1 = length(away);
+    vec4 tint = frameParams[4];
+    vec3 glow = vec3(0.0);
+    if (((tint.x + tint.y) + tint.z) > 0.0)
+    {
+        vec3 ray = away / max(distance_1, 0.0001);
+        glow = fogGlowOf(ray, lightParams[1], lightParams[2], tint.w);
+        for (int k = 0; k < int(clamp(lightParams[12].x, -2147483648.0, 2147483520.0)); k++)
+        {
+            glow = glow + fogGlowOf(ray, lightParams[13 + int(min(uint(k), 6u))], lightParams[20 + int(min(uint(k), 6u))], tint.w);
+        }
+    }
+    return linearToSrgb(fogOver(srgbToLinear(rgb), distance_1, frameParams[3], glow * tint.xyz, range, frameParams[6].xyz));
+}
+
+vec3 toneCurved(vec3 exposed, float mode)
+{
+    if (mode == 1.0)
+    {
+        return exposed / (exposed + vec3(1.0));
+    }
+    if (mode == 2.0)
+    {
+        vec3 a = exposed * ((2.51 * exposed) + 0.03);
+        vec3 b = (exposed * ((2.43 * exposed) + 0.59)) + 0.14;
+        return clamp(a / b, vec3(0.0), vec3(1.0));
+    }
+    if (mode == 3.0)
+    {
+        float startCompression = 0.76;
+        float desaturation = 0.15;
+        float x = min(exposed.x, min(exposed.y, exposed.z));
+        float offset = (x < 0.08) ? (x - ((6.25 * x) * x)) : 0.04;
+        vec3 color_1 = exposed - offset;
+        float peak = max(color_1.x, max(color_1.y, color_1.z));
+        if (peak >= startCompression)
+        {
+            float d = 1.0 - startCompression;
+            float newPeak = 1.0 - ((d * d) / ((peak + d) - startCompression));
+            color_1 = color_1 * (newPeak / peak);
+            float g = 1.0 - (1.0 / ((desaturation * (peak - newPeak)) + 1.0));
+            color_1 = mix(color_1, vec3(newPeak), g);
+        }
+        return color_1;
+    }
+    return clamp(exposed, vec3(0.0), vec3(1.0));
+}
+
+vec3 toneMapped(vec3 rgb, vec4 tone)
+{
+    if (tone.z == 1.0)
+    {
+        return srgbToLinear(rgb);
+    }
+    if ((tone.y == 1.0) && (tone.w == 0.0))
+    {
+        return rgb;
+    }
+    return linearToSrgb(toneCurved(srgbToLinear(rgb) * tone.y, tone.w));
+}
+
+float writtenAlpha(float flags, float alpha)
+{
+    return (fract(flags * 0.25) > 0.375) ? 1.0 : alpha;
+}
+
+void main()
+{
+    vec4 params = materialOf();
+    vec2 uv = surfaceUv;
+    vec2 baseUv = uv;
+    vec2 nextUv = uv;
+    float blend = 0.0;
+    vec4 texel = texture(baseTexture_baseSampler, baseUv);
+    texel = texture(baseTexture_baseSampler, baseUv, lodBiasUnlitMaterialParams[2].x);
+    if (blend > 0.0)
+    {
+        texel = mix(texel, texture(baseTexture_baseSampler, nextUv), blend);
+    }
+    SurfaceTexel surfaceTexel = SurfaceTexel(texel, surfaceUv, 0.0);
+    texel = SurfaceTexel_1(surfaceTexel).texel;
+    float noise = 0.0;
+    float shadow = 1.0;
+    vec4 shaded = unlitShade(texel, baseColor, materialColorOf(), shadow);
+    vec3 rgb = fogged(shaded.xyz, worldPosition, params.z);
+    vec4 color_1 = vec4(toneMapped(rgb, frameParams[0]), writtenAlpha(params.z, shaded.w));
+    color = color_1;
+    return;
+}

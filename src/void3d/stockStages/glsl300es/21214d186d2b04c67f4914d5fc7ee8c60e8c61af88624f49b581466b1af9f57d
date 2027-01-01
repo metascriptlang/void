@@ -1,0 +1,329 @@
+#version 300 es
+precision highp float;
+precision highp int;
+
+const highp int PCF_SAMPLES = 16;
+const highp vec2 POISSON_DISK[16] = vec2[16](vec2(-0.94201624, -0.39906216), vec2(0.94558609, -0.76890725), vec2(-0.0941841, -0.9293887), vec2(0.34495938, 0.2938776), vec2(-0.91588581, 0.45771432), vec2(-0.81544232, -0.87912464), vec2(-0.38277543, 0.27676845), vec2(0.97484398, 0.75648379), vec2(0.44323325, -0.97511554), vec2(0.53742981, -0.4737342), vec2(-0.26496911, -0.41893023), vec2(0.79197514, 0.19090188), vec2(-0.2418884, 0.99706507), vec2(-0.81409955, 0.9143759), vec2(0.19984126, 0.78641367), vec2(0.14383161, -0.1410079));
+
+uniform highp vec4 movingUnlitMaterialParams[13];
+uniform highp vec4 frameParams[7];
+uniform highp vec4 shadowParams[50];
+uniform highp sampler2D baseTexture_baseSampler;
+uniform highp sampler2D backTexture_baseSampler;
+uniform highp sampler2DArray shadowMap_SPIRV_Cross_DummySampler;
+
+in highp vec3 worldNormal;
+in highp vec3 worldPosition;
+in highp vec2 surfaceUv;
+in highp vec4 baseColor;
+in highp float depth01;
+layout(location = 0) out highp vec4 color;
+layout(location = 1) out highp vec4 normal;
+layout(location = 2) out highp vec4 coverage;
+
+highp vec4 materialOf()
+{
+    return movingUnlitMaterialParams[0];
+}
+
+highp vec2 backUv(highp vec2 uv, highp vec4 matrix, highp vec4 offset)
+{
+    return (mat2(matrix.xy, matrix.zw) * uv) + offset.xy;
+}
+
+highp float faceOf(highp float flags, bool frontFacing)
+{
+    return ((fract(flags * 0.5) > 0.25) && (!frontFacing)) ? (-1.0) : 1.0;
+}
+
+highp vec3 facingNormal(highp vec3 normal_1, highp float flags, bool frontFacing)
+{
+    return (faceOf(flags, frontFacing) < 0.0) ? (-normal_1) : normal_1;
+}
+
+highp float cascadeDepthOf(highp vec3 position, highp vec3 eye, highp vec4 view)
+{
+    return dot(position - eye, view.xyz);
+}
+
+highp int cascadeCountOf(highp vec4 info)
+{
+    return int(clamp(info.x + 0.5, -2147483648.0, 2147483520.0));
+}
+
+highp vec3 cascadeReceiverOf(highp vec3 position, highp vec3 normal_1, highp mat4 matrix, highp vec4 view, highp float normalBias)
+{
+    highp vec3 at = position;
+    if (normalBias > 0.0)
+    {
+        highp vec3 across = vec3((matrix * vec4(1.0, 0.0, 0.0, 0.0)).x, (matrix * vec4(0.0, 1.0, 0.0, 0.0)).x, (matrix * vec4(0.0, 0.0, 1.0, 0.0)).x);
+        at = position + (normal_1 * (normalBias / (length(across) * view.w)));
+    }
+    return at;
+}
+
+highp vec4 mapCoord(highp vec3 position, highp mat4 matrix)
+{
+    highp vec4 q = matrix * vec4(position, 1.0);
+    if (q.w <= 0.0)
+    {
+        return vec4(0.0, 0.0, 0.0, 0.0);
+    }
+    highp vec3 p = q.xyz / q.w;
+    if ((((p.x <= 0.0) || (p.x >= 1.0)) || (p.y <= 0.0)) || (p.y >= 1.0))
+    {
+        return vec4(0.0, 0.0, 0.0, 0.0);
+    }
+    return vec4(p, 1.0);
+}
+
+highp vec4 cascadeTexelOf(highp vec3 position, highp mat4 matrix, highp vec4 view)
+{
+    highp vec4 at = mapCoord(position, matrix);
+    if (at.w < 0.5)
+    {
+        return vec4(0.0, 0.0, 0.0, 0.0);
+    }
+    highp int size = int(clamp(view.w + 0.5, -2147483648.0, 2147483520.0));
+    highp ivec2 texel = clamp(ivec2(clamp(at.xy * vec2(float(size)), vec2(-2147483648.0), vec2(2147483520.0))), ivec2(0, 0), ivec2(size - 1, size - 1));
+    return vec4(float(texel.x), float(texel.y), at.z, 1.0);
+}
+
+highp float mapLit(highp float z, highp float depth, highp float bias, highp float opacity)
+{
+    highp float lit = ((clamp(z, 0.0, 1.0) - bias) > depth) ? 0.0 : 1.0;
+    return mix(1.0, lit, opacity);
+}
+
+highp float cascadeLitOf(highp vec4 texel, highp float stored, highp vec4 info)
+{
+    if (texel.w < 0.5)
+    {
+        return 1.0;
+    }
+    return mapLit(texel.z, stored, info.z, info.w);
+}
+
+highp vec2 poissonRotation(highp vec3 position)
+{
+    highp float dp = dot(vec4((position.x + position.y) + position.z), vec4(12.9898, 78.233, 45.164, 94.673));
+    highp float rotation = (fract(sin(dp) * 43758.5453) * 3.14) * 2.0;
+    return vec2(cos(rotation), sin(rotation));
+}
+
+highp ivec2 pcfTexelOf(highp vec4 uv, highp int size, highp vec2 offset)
+{
+    return clamp(ivec2(clamp((uv.xy * vec2(float(size))) + offset, vec2(-2147483648.0), vec2(2147483520.0))), ivec2(0, 0), ivec2(size - 1, size - 1));
+}
+
+highp vec2 poissonOffset(highp int tap, highp vec2 rotation, highp float scale)
+{
+    highp vec2 o = POISSON_DISK[min(uint(tap), 15u)] * scale;
+    return vec2((rotation.x * o.x) - (rotation.y * o.y), (rotation.x * o.y) + (rotation.y * o.x));
+}
+
+highp float cascadeShadowAt(highp vec3 position, highp vec3 normal_1, highp int cascade)
+{
+    highp vec3 at = cascadeReceiverOf(position, normal_1, mat4(shadowParams[int(min(uint(cascade), 3u)) * 4], shadowParams[1 + int(min(uint(cascade), 3u)) * 4], shadowParams[2 + int(min(uint(cascade), 3u)) * 4], shadowParams[3 + int(min(uint(cascade), 3u)) * 4]), shadowParams[18], shadowParams[19].y);
+    highp vec4 texel = cascadeTexelOf(at, mat4(shadowParams[int(min(uint(cascade), 3u)) * 4], shadowParams[1 + int(min(uint(cascade), 3u)) * 4], shadowParams[2 + int(min(uint(cascade), 3u)) * 4], shadowParams[3 + int(min(uint(cascade), 3u)) * 4]), shadowParams[18]);
+    highp float scale = shadowParams[19].x;
+    highp float lit = 0.0;
+    if ((texel.w < 0.5) || (scale <= 0.0))
+    {
+        highp float stored = texelFetch(shadowMap_SPIRV_Cross_DummySampler, ivec3(ivec2(min(uvec2(ivec2(clamp(texel.xy, vec2(-2147483648.0), vec2(2147483520.0)))), uvec2(textureSize(shadowMap_SPIRV_Cross_DummySampler, 0).xy) - uvec2(1u, 1u))), int(min(uint(cascade), uint(textureSize(shadowMap_SPIRV_Cross_DummySampler, 0).z) - 1u))), 0).x;
+        lit = cascadeLitOf(texel, stored, shadowParams[17]);
+    }
+    else
+    {
+        {
+            highp vec4 uv = mapCoord(at, mat4(shadowParams[int(min(uint(cascade), 3u)) * 4], shadowParams[1 + int(min(uint(cascade), 3u)) * 4], shadowParams[2 + int(min(uint(cascade), 3u)) * 4], shadowParams[3 + int(min(uint(cascade), 3u)) * 4]));
+            highp int size = int(clamp(shadowParams[18].w + 0.5, -2147483648.0, 2147483520.0));
+            highp vec2 rotation = poissonRotation(at);
+            for (highp int tap = 0; tap < PCF_SAMPLES; tap++)
+            {
+                highp ivec2 at_1 = pcfTexelOf(uv, size, poissonOffset(tap, rotation, scale));
+                highp float stored_1 = texelFetch(shadowMap_SPIRV_Cross_DummySampler, ivec3(ivec2(min(uvec2(at_1), uvec2(textureSize(shadowMap_SPIRV_Cross_DummySampler, 0).xy) - uvec2(1u, 1u))), int(min(uint(cascade), uint(textureSize(shadowMap_SPIRV_Cross_DummySampler, 0).z) - 1u))), 0).x;
+                lit = lit + cascadeLitOf(texel, stored_1, shadowParams[17]);
+            }
+            lit = lit / float(PCF_SAMPLES);
+        }
+    }
+    return lit;
+}
+
+highp float farOf(highp vec4 far, highp int cascade)
+{
+    if (cascade == 0)
+    {
+        return far.x;
+    }
+    if (cascade == 1)
+    {
+        return far.y;
+    }
+    if (cascade == 2)
+    {
+        return far.z;
+    }
+    return far.w;
+}
+
+highp int cascadeIndexOf(highp float depth, highp vec4 far, highp vec4 info)
+{
+    highp int count = cascadeCountOf(info);
+    for (highp int i = 0; i < count; i++)
+    {
+        if (depth < farOf(far, i))
+        {
+            return i;
+        }
+    }
+    return count;
+}
+
+highp float cascadeBlendOf(highp float depth, highp int cascade, highp vec4 far, highp vec4 info)
+{
+    if ((cascade + 1) >= cascadeCountOf(info))
+    {
+        return 0.0;
+    }
+    highp float bound = farOf(far, cascade);
+    highp float nextNear = (1.0 - info.y) * bound;
+    if (depth < nextNear)
+    {
+        return 0.0;
+    }
+    return (depth - nextNear) / (bound - nextNear);
+}
+
+highp float dirShadowAt(highp vec3 position, highp vec3 normal_1)
+{
+    highp float depth = cascadeDepthOf(position, frameParams[1].xyz, shadowParams[18]);
+    highp int count = cascadeCountOf(shadowParams[17]);
+    if (count == 1)
+    {
+        if (depth >= shadowParams[16].x)
+        {
+            return 1.0;
+        }
+        return cascadeShadowAt(position, normal_1, 0);
+    }
+    highp int cascade = cascadeIndexOf(depth, shadowParams[16], shadowParams[17]);
+    if (cascade >= count)
+    {
+        return 1.0;
+    }
+    highp float lit = cascadeShadowAt(position, normal_1, cascade);
+    highp float blend = cascadeBlendOf(depth, cascade, shadowParams[16], shadowParams[17]);
+    if (blend > 0.0)
+    {
+        return mix(lit, cascadeShadowAt(position, normal_1, cascade + 1), blend);
+    }
+    return lit;
+}
+
+highp vec3 srgbToLinear(highp vec3 srgb)
+{
+    highp vec3 low = srgb * 0.0773993808;
+    highp vec3 high = pow(max((srgb * 0.9478672986) + vec3(0.0521327014), vec3(0.0)), vec3(2.4));
+    return vec3((srgb.x <= 0.04045) ? low.x : high.x, (srgb.y <= 0.04045) ? low.y : high.y, (srgb.z <= 0.04045) ? low.z : high.z);
+}
+
+highp vec3 linearToSrgb(highp vec3 rgb)
+{
+    highp vec3 low = rgb * 12.92;
+    highp vec3 high = (vec3(1.055) * pow(max(rgb, vec3(0.0)), vec3(0.41666))) - vec3(0.055);
+    return vec3((rgb.x <= 0.0031308) ? low.x : high.x, (rgb.y <= 0.0031308) ? low.y : high.y, (rgb.z <= 0.0031308) ? low.z : high.z);
+}
+
+highp vec4 unlitShade(highp vec4 texel, highp vec4 baseColor_1, highp vec4 materialColor, highp float shadow)
+{
+    highp vec3 surface = srgbToLinear(baseColor_1.xyz) * srgbToLinear(materialColor.xyz);
+    surface = (surface * srgbToLinear(texel.xyz)) * shadow;
+    return vec4(linearToSrgb(surface), (baseColor_1.w * materialColor.w) * texel.w);
+}
+
+highp vec4 materialColorOf()
+{
+    return movingUnlitMaterialParams[1];
+}
+
+highp vec3 toneCurved(highp vec3 exposed, highp float mode)
+{
+    if (mode == 1.0)
+    {
+        return exposed / (exposed + vec3(1.0));
+    }
+    if (mode == 2.0)
+    {
+        highp vec3 a = exposed * ((2.51 * exposed) + 0.03);
+        highp vec3 b = (exposed * ((2.43 * exposed) + 0.59)) + 0.14;
+        return clamp(a / b, vec3(0.0), vec3(1.0));
+    }
+    if (mode == 3.0)
+    {
+        highp float startCompression = 0.76;
+        highp float desaturation = 0.15;
+        highp float x = min(exposed.x, min(exposed.y, exposed.z));
+        highp float offset = (x < 0.08) ? (x - ((6.25 * x) * x)) : 0.04;
+        highp vec3 color_1 = exposed - offset;
+        highp float peak = max(color_1.x, max(color_1.y, color_1.z));
+        if (peak >= startCompression)
+        {
+            highp float d = 1.0 - startCompression;
+            highp float newPeak = 1.0 - ((d * d) / ((peak + d) - startCompression));
+            color_1 = color_1 * (newPeak / peak);
+            highp float g = 1.0 - (1.0 / ((desaturation * (peak - newPeak)) + 1.0));
+            color_1 = mix(color_1, vec3(newPeak), g);
+        }
+        return color_1;
+    }
+    return clamp(exposed, vec3(0.0), vec3(1.0));
+}
+
+highp vec3 toneMapped(highp vec3 rgb, highp vec4 tone)
+{
+    if (tone.z == 1.0)
+    {
+        return srgbToLinear(rgb);
+    }
+    if ((tone.y == 1.0) && (tone.w == 0.0))
+    {
+        return rgb;
+    }
+    return linearToSrgb(toneCurved(srgbToLinear(rgb) * tone.y, tone.w));
+}
+
+highp float writtenAlpha(highp float flags, highp float alpha)
+{
+    return (fract(flags * 0.25) > 0.375) ? 1.0 : alpha;
+}
+
+void main()
+{
+    highp vec4 params = materialOf();
+    highp vec2 uv = surfaceUv;
+    highp vec2 baseUv = uv;
+    highp vec2 nextUv = uv;
+    highp float blend = 0.0;
+    highp vec4 texel = texture(baseTexture_baseSampler, baseUv);
+    if (blend > 0.0)
+    {
+        texel = mix(texel, texture(baseTexture_baseSampler, nextUv), blend);
+    }
+    highp vec4 backMatrix = movingUnlitMaterialParams[4];
+    highp vec4 backOffset = movingUnlitMaterialParams[5];
+    highp vec2 backAt = backUv(surfaceUv, backMatrix, backOffset);
+    highp vec4 backTexel = texture(backTexture_baseSampler, backAt);
+    texel = gl_FrontFacing ? texel : backTexel;
+    highp float noise = 0.0;
+    highp vec3 n = facingNormal(normalize(worldNormal), params.z, gl_FrontFacing);
+    highp float shadow = 1.0;
+    shadow = dirShadowAt(worldPosition, n);
+    highp vec4 shaded = unlitShade(texel, baseColor, materialColorOf(), shadow);
+    highp vec4 color_1 = vec4(toneMapped(shaded.xyz, frameParams[0]), writtenAlpha(params.z, shaded.w));
+    color = color_1;
+    normal = vec4((n * 0.5) + 0.5, depth01);
+    coverage = vec4(1.0);
+    return;
+}

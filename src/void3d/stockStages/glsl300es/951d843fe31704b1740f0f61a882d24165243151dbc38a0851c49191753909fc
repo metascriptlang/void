@@ -1,0 +1,948 @@
+#version 300 es
+uniform highp vec4 targetRows;
+precision highp float;
+precision highp int;
+
+struct SurfaceIncoming
+{
+    highp vec3 normal;
+    highp vec3 position;
+    highp vec3 albedo;
+    highp float alpha;
+    highp vec3 emission;
+};
+
+struct AmbientIncoming
+{
+    highp vec3 normal;
+    highp vec3 position;
+    highp vec3 albedo;
+    highp vec3 light;
+};
+
+struct LightIncoming
+{
+    highp vec3 normal;
+    highp vec3 position;
+    highp vec3 albedo;
+    highp vec3 direction;
+    highp vec3 color;
+    highp float attenuation;
+    highp vec3 lightPosition;
+    highp float range;
+    highp vec3 diffuse;
+};
+
+vec4 pixelPosition;
+
+const highp int PCF_SAMPLES = 16;
+const highp vec2 POISSON_DISK[16] = vec2[16](vec2(-0.94201624, -0.39906216), vec2(0.94558609, -0.76890725), vec2(-0.0941841, -0.9293887), vec2(0.34495938, 0.2938776), vec2(-0.91588581, 0.45771432), vec2(-0.81544232, -0.87912464), vec2(-0.38277543, 0.27676845), vec2(0.97484398, 0.75648379), vec2(0.44323325, -0.97511554), vec2(0.53742981, -0.4737342), vec2(-0.26496911, -0.41893023), vec2(0.79197514, 0.19090188), vec2(-0.2418884, 0.99706507), vec2(-0.81409955, 0.9143759), vec2(0.19984126, 0.78641367), vec2(0.14383161, -0.1410079));
+const highp uint DATA_ROW = 256u;
+const highp int RECORD_TEXELS = 6;
+const highp float spec_NO_RECORD_MAPS = 0.0;
+const highp float spec_POINT_LIGHTS_ONLY = 0.0;
+const highp int CUBE_PCF_SAMPLES = 20;
+const highp vec3 CUBE_PCF_OFFSETS[20] = vec3[20](vec3(1.0, 1.0, 1.0), vec3(1.0, -1.0, 1.0), vec3(-1.0, -1.0, 1.0), vec3(-1.0, 1.0, 1.0), vec3(1.0, 1.0, -1.0), vec3(1.0, -1.0, -1.0), vec3(-1.0, -1.0, -1.0), vec3(-1.0, 1.0, -1.0), vec3(1.0, 1.0, 0.0), vec3(1.0, -1.0, 0.0), vec3(-1.0, -1.0, 0.0), vec3(-1.0, 1.0, 0.0), vec3(1.0, 0.0, 1.0), vec3(-1.0, 0.0, 1.0), vec3(1.0, 0.0, -1.0), vec3(-1.0, 0.0, -1.0), vec3(0.0, 1.0, 1.0), vec3(0.0, -1.0, 1.0), vec3(0.0, -1.0, -1.0), vec3(0.0, 1.0, -1.0));
+
+uniform highp vec4 materialParams[2];
+uniform highp vec4 lightParams[29];
+uniform highp vec4 frameParams[7];
+uniform highp vec4 shadowParams[50];
+uniform highp sampler2DArray shadowMap_SPIRV_Cross_DummySampler;
+uniform highp sampler2DArray spotShadowMap_SPIRV_Cross_DummySampler;
+uniform highp sampler2D lightRecords_SPIRV_Cross_DummySampler;
+uniform highp usampler2D clusterRecords_SPIRV_Cross_DummySampler;
+uniform highp sampler2D ambientOcclusion_SPIRV_Cross_DummySampler;
+uniform highp sampler2DArray cubeShadowMap_SPIRV_Cross_DummySampler;
+uniform highp sampler2D cookieTexture_cookieSampler;
+
+in highp vec3 worldPosition;
+in highp vec3 worldNormal;
+in highp vec4 baseColor;
+layout(location = 0) out highp vec4 color;
+
+bool demoted = false;
+
+highp vec4 materialOf()
+{
+    return materialParams[0];
+}
+
+highp float faceOf(highp float flags, bool frontFacing)
+{
+    return ((fract(flags * 0.5) > 0.25) && (!frontFacing)) ? (-1.0) : 1.0;
+}
+
+highp vec3 facingNormal(highp vec3 normal, highp float flags, bool frontFacing)
+{
+    return (faceOf(flags, frontFacing) < 0.0) ? (-normal) : normal;
+}
+
+highp vec4 materialColorOf()
+{
+    return materialParams[1];
+}
+
+highp vec4 tintedSurface(highp vec4 color_1)
+{
+    return color_1 * materialColorOf();
+}
+
+highp vec3 srgbToLinear(highp vec3 srgb)
+{
+    highp vec3 low = srgb * 0.0773993808;
+    highp vec3 high = pow(max((srgb * 0.9478672986) + vec3(0.0521327014), vec3(0.0)), vec3(2.4));
+    return vec3((srgb.x <= 0.04045) ? low.x : high.x, (srgb.y <= 0.04045) ? low.y : high.y, (srgb.z <= 0.04045) ? low.z : high.z);
+}
+
+highp vec3 saturated(highp vec3 rgb, highp float amount)
+{
+    if (amount == 0.0)
+    {
+        return rgb;
+    }
+    highp float luma = dot(rgb, vec3(0.212671, 0.71516, 0.072169));
+    highp float keep = amount + 1.0;
+    return (rgb * keep) + vec3(luma * (1.0 - keep));
+}
+
+SurfaceIncoming SurfaceIncoming_1(SurfaceIncoming phase)
+{
+    return phase;
+}
+
+SurfaceIncoming surfaceOf(highp vec3 n, highp vec3 position, highp vec4 surfaceColor)
+{
+    SurfaceIncoming incoming = SurfaceIncoming(n, position, srgbToLinear(saturated(surfaceColor.xyz, materialOf().y)), surfaceColor.w, vec3(0.0));
+    return SurfaceIncoming_1(incoming);
+}
+
+highp float cascadeDepthOf(highp vec3 position, highp vec3 eye, highp vec4 view)
+{
+    return dot(position - eye, view.xyz);
+}
+
+highp int cascadeCountOf(highp vec4 info)
+{
+    return int(clamp(info.x + 0.5, -2147483648.0, 2147483520.0));
+}
+
+highp vec3 cascadeReceiverOf(highp vec3 position, highp vec3 normal, highp mat4 matrix, highp vec4 view, highp float normalBias)
+{
+    highp vec3 at = position;
+    if (normalBias > 0.0)
+    {
+        highp vec3 across = vec3((matrix * vec4(1.0, 0.0, 0.0, 0.0)).x, (matrix * vec4(0.0, 1.0, 0.0, 0.0)).x, (matrix * vec4(0.0, 0.0, 1.0, 0.0)).x);
+        at = position + (normal * (normalBias / (length(across) * view.w)));
+    }
+    return at;
+}
+
+highp vec4 mapCoord(highp vec3 position, highp mat4 matrix)
+{
+    highp vec4 q = matrix * vec4(position, 1.0);
+    if (q.w <= 0.0)
+    {
+        return vec4(0.0, 0.0, 0.0, 0.0);
+    }
+    highp vec3 p = q.xyz / q.w;
+    if ((((p.x <= 0.0) || (p.x >= 1.0)) || (p.y <= 0.0)) || (p.y >= 1.0))
+    {
+        return vec4(0.0, 0.0, 0.0, 0.0);
+    }
+    return vec4(p, 1.0);
+}
+
+highp vec4 cascadeTexelOf(highp vec3 position, highp mat4 matrix, highp vec4 view)
+{
+    highp vec4 at = mapCoord(position, matrix);
+    if (at.w < 0.5)
+    {
+        return vec4(0.0, 0.0, 0.0, 0.0);
+    }
+    highp int size = int(clamp(view.w + 0.5, -2147483648.0, 2147483520.0));
+    highp ivec2 texel = clamp(ivec2(clamp(at.xy * vec2(float(size)), vec2(-2147483648.0), vec2(2147483520.0))), ivec2(0, 0), ivec2(size - 1, size - 1));
+    return vec4(float(texel.x), float(texel.y), at.z, 1.0);
+}
+
+highp float mapLit(highp float z, highp float depth, highp float bias, highp float opacity)
+{
+    highp float lit = ((clamp(z, 0.0, 1.0) - bias) > depth) ? 0.0 : 1.0;
+    return mix(1.0, lit, opacity);
+}
+
+highp float cascadeLitOf(highp vec4 texel, highp float stored, highp vec4 info)
+{
+    if (texel.w < 0.5)
+    {
+        return 1.0;
+    }
+    return mapLit(texel.z, stored, info.z, info.w);
+}
+
+highp vec2 poissonRotation(highp vec3 position)
+{
+    highp float dp = dot(vec4((position.x + position.y) + position.z), vec4(12.9898, 78.233, 45.164, 94.673));
+    highp float rotation = (fract(sin(dp) * 43758.5453) * 3.14) * 2.0;
+    return vec2(cos(rotation), sin(rotation));
+}
+
+highp ivec2 pcfTexelOf(highp vec4 uv, highp int size, highp vec2 offset)
+{
+    return clamp(ivec2(clamp((uv.xy * vec2(float(size))) + offset, vec2(-2147483648.0), vec2(2147483520.0))), ivec2(0, 0), ivec2(size - 1, size - 1));
+}
+
+highp vec2 poissonOffset(highp int tap, highp vec2 rotation, highp float scale)
+{
+    highp vec2 o = POISSON_DISK[min(uint(tap), 15u)] * scale;
+    return vec2((rotation.x * o.x) - (rotation.y * o.y), (rotation.x * o.y) + (rotation.y * o.x));
+}
+
+highp float cascadeShadowAt(highp vec3 position, highp vec3 normal, highp int cascade)
+{
+    highp vec3 at = cascadeReceiverOf(position, normal, mat4(shadowParams[int(min(uint(cascade), 3u)) * 4], shadowParams[1 + int(min(uint(cascade), 3u)) * 4], shadowParams[2 + int(min(uint(cascade), 3u)) * 4], shadowParams[3 + int(min(uint(cascade), 3u)) * 4]), shadowParams[18], shadowParams[19].y);
+    highp vec4 texel = cascadeTexelOf(at, mat4(shadowParams[int(min(uint(cascade), 3u)) * 4], shadowParams[1 + int(min(uint(cascade), 3u)) * 4], shadowParams[2 + int(min(uint(cascade), 3u)) * 4], shadowParams[3 + int(min(uint(cascade), 3u)) * 4]), shadowParams[18]);
+    highp float scale = shadowParams[19].x;
+    highp float lit = 0.0;
+    if ((texel.w < 0.5) || (scale <= 0.0))
+    {
+        highp float stored = texelFetch(shadowMap_SPIRV_Cross_DummySampler, ivec3(ivec2(min(uvec2(ivec2(clamp(texel.xy, vec2(-2147483648.0), vec2(2147483520.0)))), uvec2(textureSize(shadowMap_SPIRV_Cross_DummySampler, 0).xy) - uvec2(1u, 1u))), int(min(uint(cascade), uint(textureSize(shadowMap_SPIRV_Cross_DummySampler, 0).z) - 1u))), 0).x;
+        lit = cascadeLitOf(texel, stored, shadowParams[17]);
+    }
+    else
+    {
+        {
+            highp vec4 uv = mapCoord(at, mat4(shadowParams[int(min(uint(cascade), 3u)) * 4], shadowParams[1 + int(min(uint(cascade), 3u)) * 4], shadowParams[2 + int(min(uint(cascade), 3u)) * 4], shadowParams[3 + int(min(uint(cascade), 3u)) * 4]));
+            highp int size = int(clamp(shadowParams[18].w + 0.5, -2147483648.0, 2147483520.0));
+            highp vec2 rotation = poissonRotation(at);
+            for (highp int tap = 0; tap < PCF_SAMPLES; tap++)
+            {
+                highp ivec2 at_1 = pcfTexelOf(uv, size, poissonOffset(tap, rotation, scale));
+                highp float stored_1 = texelFetch(shadowMap_SPIRV_Cross_DummySampler, ivec3(ivec2(min(uvec2(at_1), uvec2(textureSize(shadowMap_SPIRV_Cross_DummySampler, 0).xy) - uvec2(1u, 1u))), int(min(uint(cascade), uint(textureSize(shadowMap_SPIRV_Cross_DummySampler, 0).z) - 1u))), 0).x;
+                lit = lit + cascadeLitOf(texel, stored_1, shadowParams[17]);
+            }
+            lit = lit / float(PCF_SAMPLES);
+        }
+    }
+    return lit;
+}
+
+highp float farOf(highp vec4 far, highp int cascade)
+{
+    if (cascade == 0)
+    {
+        return far.x;
+    }
+    if (cascade == 1)
+    {
+        return far.y;
+    }
+    if (cascade == 2)
+    {
+        return far.z;
+    }
+    return far.w;
+}
+
+highp int cascadeIndexOf(highp float depth, highp vec4 far, highp vec4 info)
+{
+    highp int count = cascadeCountOf(info);
+    for (highp int i = 0; i < count; i++)
+    {
+        if (depth < farOf(far, i))
+        {
+            return i;
+        }
+    }
+    return count;
+}
+
+highp float cascadeBlendOf(highp float depth, highp int cascade, highp vec4 far, highp vec4 info)
+{
+    if ((cascade + 1) >= cascadeCountOf(info))
+    {
+        return 0.0;
+    }
+    highp float bound = farOf(far, cascade);
+    highp float nextNear = (1.0 - info.y) * bound;
+    if (depth < nextNear)
+    {
+        return 0.0;
+    }
+    return (depth - nextNear) / (bound - nextNear);
+}
+
+highp float dirShadowAt(highp vec3 position, highp vec3 normal)
+{
+    highp float depth = cascadeDepthOf(position, frameParams[1].xyz, shadowParams[18]);
+    highp int count = cascadeCountOf(shadowParams[17]);
+    if (count == 1)
+    {
+        if (depth >= shadowParams[16].x)
+        {
+            return 1.0;
+        }
+        return cascadeShadowAt(position, normal, 0);
+    }
+    highp int cascade = cascadeIndexOf(depth, shadowParams[16], shadowParams[17]);
+    if (cascade >= count)
+    {
+        return 1.0;
+    }
+    highp float lit = cascadeShadowAt(position, normal, cascade);
+    highp float blend = cascadeBlendOf(depth, cascade, shadowParams[16], shadowParams[17]);
+    if (blend > 0.0)
+    {
+        return mix(lit, cascadeShadowAt(position, normal, cascade + 1), blend);
+    }
+    return lit;
+}
+
+AmbientIncoming AmbientIncoming_1(AmbientIncoming phase)
+{
+    return phase;
+}
+
+highp vec3 ambientLight(highp vec3 n, highp vec3 position, highp vec3 albedo, highp vec3 light)
+{
+    AmbientIncoming incoming = AmbientIncoming(n, position, albedo, light);
+    return AmbientIncoming_1(incoming).light;
+}
+
+highp float occlusionAt(highp vec2 frag)
+{
+    if (frameParams[1].w != 1.0)
+    {
+        return 1.0;
+    }
+    return texelFetch(ambientOcclusion_SPIRV_Cross_DummySampler, ivec2(min(uvec2(ivec2(clamp(frag, vec2(-2147483648.0), vec2(2147483520.0)))), uvec2(textureSize(ambientOcclusion_SPIRV_Cross_DummySampler, 0)) - uvec2(1u, 1u))), 0).x;
+}
+
+LightIncoming LightIncoming_1(LightIncoming phase)
+{
+    return phase;
+}
+
+highp vec3 lightDiffuse(LightIncoming incoming)
+{
+    return LightIncoming_1(incoming).diffuse;
+}
+
+highp vec3 sunDiffuse(highp vec3 n, highp vec3 position, highp vec3 albedo, highp vec3 direction, highp vec3 color_1, highp float power, highp float shadow)
+{
+    LightIncoming incoming = LightIncoming(n, position, albedo, direction, color_1 * power, shadow, vec3(0.0), 0.0, color_1 * (max(dot(n, direction), 0.0) * (power * shadow)));
+    return lightDiffuse(incoming);
+}
+
+highp vec3 fillLight(highp vec3 n, highp vec3 position, highp vec3 albedo)
+{
+    highp vec3 light = vec3(0.0);
+    for (highp int k = 0; k < int(clamp(lightParams[12].x, -2147483648.0, 2147483520.0)); k++)
+    {
+        highp vec4 fill = lightParams[13 + int(min(uint(k), 6u))];
+        highp vec3 color_1 = srgbToLinear(lightParams[20 + int(min(uint(k), 6u))].xyz);
+        light = light + sunDiffuse(n, position, albedo, fill.xyz, color_1, fill.w, 1.0);
+    }
+    return light;
+}
+
+highp float cellOf(highp float position, highp float cells)
+{
+    return floor(min(max(0.0, position), cells - 1.0));
+}
+
+highp float clusterSliceOf(highp float depth, highp vec4 grid, highp vec4 factors)
+{
+    if (grid.w > 0.5)
+    {
+        return cellOf((depth - factors.z) * factors.w, grid.z);
+    }
+    return cellOf(((log(depth) * factors.z) - factors.w) + 1.0, grid.z);
+}
+
+highp int clusterAtCell(highp vec2 cell, highp float depth, highp vec4 grid, highp vec4 factors)
+{
+    highp float tile = (cellOf(cell.y, grid.y) * grid.x) + cellOf(cell.x, grid.x);
+    return int(clamp((tile * grid.z) + clusterSliceOf(depth, grid, factors), -2147483648.0, 2147483520.0));
+}
+
+highp int clusterIndexOf(highp vec2 frag, highp float depth, highp vec4 grid, highp vec4 factors)
+{
+    return clusterAtCell(frag * factors.xy, depth, grid, factors);
+}
+
+highp float clusterDepthOf(highp vec3 position, highp vec4 view)
+{
+    return dot(position, view.xyz) + view.w;
+}
+
+highp int fragmentClusterOf(highp vec2 frag, highp vec3 position, highp vec4 grid, highp vec4 factors, highp vec4 view)
+{
+    return clusterIndexOf(frag, clusterDepthOf(position, view), grid, factors);
+}
+
+highp ivec2 dataTexelOf(highp int i)
+{
+    highp uint at = uvec2(ivec2(i, 0)).x;
+    return ivec2(uvec2(at % DATA_ROW, at / DATA_ROW));
+}
+
+highp ivec4 litClusterOf(highp vec2 frag, highp vec3 position)
+{
+    highp int cluster = fragmentClusterOf(frag, position, lightParams[3], lightParams[4], lightParams[5]);
+    return ivec4(texelFetch(clusterRecords_SPIRV_Cross_DummySampler, ivec2(min(uvec2(dataTexelOf(cluster)), uvec2(textureSize(clusterRecords_SPIRV_Cross_DummySampler, 0)) - uvec2(1u, 1u))), 0));
+}
+
+highp int indexOfWord(highp uvec4 texel, highp int j)
+{
+    highp ivec4 words = ivec4(texel);
+    highp uint channel = uvec2(ivec2(j, 0)).x % 4u;
+    if (channel == 0u)
+    {
+        return words.x;
+    }
+    if (channel == 1u)
+    {
+        return words.y;
+    }
+    if (channel == 2u)
+    {
+        return words.z;
+    }
+    return words.w;
+}
+
+highp ivec2 indexTexelOf(highp int j)
+{
+    return dataTexelOf(ivec2(uvec2(uvec2(ivec2(j, 0)).x / 4u, 0u)).x);
+}
+
+highp int litLightOf(highp ivec4 cluster, highp int k)
+{
+    highp int j = cluster.x + k;
+    return indexOfWord(texelFetch(clusterRecords_SPIRV_Cross_DummySampler, ivec2(min(uvec2(indexTexelOf(j)), uvec2(textureSize(clusterRecords_SPIRV_Cross_DummySampler, 0)) - uvec2(1u, 1u))), 0), j);
+}
+
+highp ivec2 recordTexelOf(highp int light, highp int texel)
+{
+    return dataTexelOf((light * RECORD_TEXELS) + texel);
+}
+
+highp vec4 litTexelOf(highp int light, highp int texel)
+{
+    return texelFetch(lightRecords_SPIRV_Cross_DummySampler, ivec2(min(uvec2(recordTexelOf(light, texel)), uvec2(textureSize(lightRecords_SPIRV_Cross_DummySampler, 0)) - uvec2(1u, 1u))), 0);
+}
+
+highp vec3 cookieAt(highp vec3 position)
+{
+    highp vec4 q = mat4(lightParams[8], lightParams[9], lightParams[10], lightParams[11]) * vec4(position, 1.0);
+    if (q.w <= 0.0)
+    {
+        return vec3(0.0);
+    }
+    highp vec2 uv = q.xy / q.w;
+    if ((((uv.x < 0.0) || (uv.x > 1.0)) || (uv.y < 0.0)) || (uv.y > 1.0))
+    {
+        return vec3(0.0);
+    }
+    highp vec4 texel = textureLod(cookieTexture_cookieSampler, uv, 0.0);
+    return texel.xyz * texel.w;
+}
+
+highp vec4 recordCookieAt(highp vec3 position, highp int i)
+{
+    if (spec_NO_RECORD_MAPS > 0.0)
+    {
+        return vec4(1.0, 1.0, 1.0, 0.0);
+    }
+    highp float named = float(i + 1);
+    if (lightParams[7].x == named)
+    {
+        return vec4(cookieAt(position), 1.0);
+    }
+    return vec4(1.0, 1.0, 1.0, 0.0);
+}
+
+highp float lightWindow(highp float distance_1, highp float range)
+{
+    if (range < 0.0)
+    {
+        highp float near = distance_1 / range;
+        highp float kept = clamp(1.0 - (((near * near) * near) * near), 0.0, 1.0);
+        return (kept * kept) / max(distance_1 * distance_1, 0.01);
+    }
+    highp float window = clamp(1.0 - (distance_1 / range), 0.0, 1.0);
+    return window * window;
+}
+
+highp vec4 cookieSpotSample(highp vec3 position, highp vec4 at, highp vec4 tint)
+{
+    highp vec3 delta = at.xyz - position;
+    highp float distance_1 = length(delta);
+    if (distance_1 < 0.0001)
+    {
+        return vec4(0.0);
+    }
+    return vec4(delta / distance_1, lightWindow(distance_1, tint.w));
+}
+
+highp vec3 pointLightAt(highp vec3 position, highp vec3 normal, highp vec4 at, highp vec4 tint)
+{
+    highp vec3 toLight = at.xyz - position;
+    highp float distance_1 = length(toLight);
+    highp float facing = max(dot(normal, toLight / max(distance_1, 0.0001)), 0.0);
+    return srgbToLinear(tint.xyz) * ((lightWindow(distance_1, tint.w) * facing) * at.w);
+}
+
+highp vec4 capsuleSample(highp vec3 position, highp vec4 at, highp vec4 tint, highp vec4 a, highp vec4 b)
+{
+    highp vec3 start = at.xyz - (a.xyz * b.x);
+    highp vec3 segment = a.xyz * (2.0 * b.x);
+    highp float along = clamp(dot(position - start, segment) / dot(segment, segment), 0.0, 1.0);
+    highp vec3 delta = (start + (segment * along)) - position;
+    highp float distance_1 = length(delta);
+    if (distance_1 < 0.0001)
+    {
+        return vec4(0.0);
+    }
+    return vec4(delta / distance_1, lightWindow(distance_1, tint.w));
+}
+
+highp vec3 rectanglePoint(highp vec3 position, highp vec3 ray, highp vec4 at, highp vec4 a, highp vec4 b, highp vec4 c)
+{
+    highp float along = dot(a.xyz, at.xyz - position) / dot(a.xyz, ray);
+    highp vec3 offset = (position + (ray * along)) - at.xyz;
+    return (at.xyz + (b.xyz * clamp(dot(offset, b.xyz), -b.w, b.w))) + (c.xyz * clamp(dot(offset, c.xyz), -c.w, c.w));
+}
+
+highp float rectangleAxisCone(highp vec3 delta, highp vec3 forward, highp vec3 excluded, highp float outer, highp float inner)
+{
+    highp vec3 projectedDelta = delta - (excluded * dot(delta, excluded));
+    highp vec3 projectedLight = (-forward) - (excluded * dot(-forward, excluded));
+    highp float deltaLength = length(projectedDelta);
+    highp float lightLength = length(projectedLight);
+    if ((deltaLength < 0.0001) || (lightLength < 0.0001))
+    {
+        return 0.0;
+    }
+    highp float theta = dot(projectedDelta, projectedLight) / (deltaLength * lightLength);
+    return clamp((theta - outer) / ((inner - outer) + 0.00001), 0.0, 1.0);
+}
+
+highp vec4 rectangleSample(highp vec3 position, highp vec4 at, highp vec4 tint, highp vec4 a, highp vec4 b, highp vec4 c, highp vec4 d)
+{
+    highp vec3 delta = rectanglePoint(position, a.xyz, at, a, b, c) - position;
+    highp float distance_1 = length(delta);
+    if (distance_1 < 0.0001)
+    {
+        return vec4(0.0);
+    }
+    highp float cone = rectangleAxisCone(delta, a.xyz, c.xyz, d.x, d.y) * rectangleAxisCone(delta, a.xyz, b.xyz, d.z, d.w);
+    return vec4(delta / distance_1, lightWindow(distance_1, tint.w) * cone);
+}
+
+highp vec4 spotSample(highp vec3 position, highp vec4 at, highp vec4 tint, highp vec4 a, highp vec4 b)
+{
+    highp vec3 delta = at.xyz - position;
+    highp float distance_1 = length(delta);
+    if (distance_1 < 0.0001)
+    {
+        return vec4(0.0);
+    }
+    highp vec3 toLight = delta / distance_1;
+    highp float cone = clamp((dot(toLight, -a.xyz) - b.x) / (b.y - b.x), 0.0, 1.0);
+    highp float soft = (tint.w < 0.0) ? ((cone * cone) * (3.0 - (2.0 * cone))) : cone;
+    return vec4(toLight, lightWindow(distance_1, tint.w) * soft);
+}
+
+highp vec4 shapedSample(highp vec3 position, highp vec4 at, highp vec4 tint, highp vec4 a, highp vec4 b, highp vec4 c, highp vec4 d)
+{
+    if (a.w > 2.5)
+    {
+        return capsuleSample(position, at, tint, a, b);
+    }
+    if (a.w > 1.5)
+    {
+        return rectangleSample(position, at, tint, a, b, c, d);
+    }
+    return spotSample(position, at, tint, a, b);
+}
+
+highp vec3 lightAt(highp vec3 position, highp vec3 normal, highp vec4 at, highp vec4 tint, highp vec4 a, highp vec4 b, highp vec4 c, highp vec4 d)
+{
+    highp vec3 lit = vec3(0.0);
+    if (a.w < 0.5)
+    {
+        lit = pointLightAt(position, normal, at, tint);
+    }
+    else
+    {
+        {
+            highp vec4 sample_1 = shapedSample(position, at, tint, a, b, c, d);
+            lit = srgbToLinear(tint.xyz) * ((sample_1.w * max(dot(normal, sample_1.xyz), 0.0)) * at.w);
+        }
+    }
+    return lit;
+}
+
+highp vec4 litShapeOf(highp int light)
+{
+    if (spec_POINT_LIGHTS_ONLY > 0.0)
+    {
+        return vec4(0.0);
+    }
+    return litTexelOf(light, 2);
+}
+
+highp int casterOf(highp vec4 casters, highp float named)
+{
+    if (casters.x == named)
+    {
+        return 0;
+    }
+    if (casters.y == named)
+    {
+        return 1;
+    }
+    if (casters.z == named)
+    {
+        return 2;
+    }
+    return (casters.w == named) ? 3 : (-1);
+}
+
+highp float spotShadowAt(highp vec3 position, highp vec3 normal, highp int caster)
+{
+    highp vec4 receiver = shadowParams[36 + int(min(uint(caster), 3u))];
+    highp vec3 biased = position + (normal * (receiver.x * length(position - receiver.yzw)));
+    highp vec4 p = mapCoord(biased, mat4(shadowParams[20 + int(min(uint(caster), 3u)) * 4], shadowParams[21 + int(min(uint(caster), 3u)) * 4], shadowParams[22 + int(min(uint(caster), 3u)) * 4], shadowParams[23 + int(min(uint(caster), 3u)) * 4]));
+    if (p.w < 0.5)
+    {
+        return 1.0;
+    }
+    highp int size = int(clamp(shadowParams[40].z + 0.5, -2147483648.0, 2147483520.0));
+    highp float scale = shadowParams[40].w;
+    if (scale <= 0.0)
+    {
+        highp float depth = texelFetch(spotShadowMap_SPIRV_Cross_DummySampler, ivec3(ivec2(min(uvec2(pcfTexelOf(p, size, vec2(0.0))), uvec2(textureSize(spotShadowMap_SPIRV_Cross_DummySampler, 0).xy) - uvec2(1u, 1u))), int(min(uint(caster), uint(textureSize(spotShadowMap_SPIRV_Cross_DummySampler, 0).z) - 1u))), 0).x;
+        return mapLit(p.z, depth, shadowParams[40].x, shadowParams[40].y);
+    }
+    highp vec2 rotation = poissonRotation(biased);
+    highp float lit = 0.0;
+    for (highp int tap = 0; tap < PCF_SAMPLES; tap++)
+    {
+        highp ivec2 at = pcfTexelOf(p, size, poissonOffset(tap, rotation, scale));
+        highp float depth_1 = texelFetch(spotShadowMap_SPIRV_Cross_DummySampler, ivec3(ivec2(min(uvec2(at), uvec2(textureSize(spotShadowMap_SPIRV_Cross_DummySampler, 0).xy) - uvec2(1u, 1u))), int(min(uint(caster), uint(textureSize(spotShadowMap_SPIRV_Cross_DummySampler, 0).z) - 1u))), 0).x;
+        lit = lit + mapLit(p.z, depth_1, shadowParams[40].x, shadowParams[40].y);
+    }
+    return lit / float(PCF_SAMPLES);
+}
+
+highp int cubeFaceOf(highp vec3 toPosition)
+{
+    highp vec3 axes = abs(toPosition);
+    if ((axes.x >= axes.y) && (axes.x >= axes.z))
+    {
+        return (toPosition.x > 0.0) ? 0 : 1;
+    }
+    if (axes.y >= axes.z)
+    {
+        return (toPosition.y > 0.0) ? 2 : 3;
+    }
+    return (toPosition.z > 0.0) ? 4 : 5;
+}
+
+highp vec2 cubeFaceUv(highp vec3 toPosition, highp int face)
+{
+    highp vec3 p = toPosition;
+    highp vec2 across = vec2(p.x, -p.y);
+    if (face == 0)
+    {
+        across = vec2(p.z, -p.y);
+    }
+    else
+    {
+        if (face == 1)
+        {
+            across = vec2(-p.z, -p.y);
+        }
+        else
+        {
+            if (face == 2)
+            {
+                across = vec2(-p.x, p.z);
+            }
+            else
+            {
+                if (face == 3)
+                {
+                    across = vec2(-p.x, -p.z);
+                }
+                else
+                {
+                    if (face == 4)
+                    {
+                        across = vec2(-p.x, -p.y);
+                    }
+                }
+            }
+        }
+    }
+    highp vec3 axes = abs(p);
+    return ((across / max(axes.x, max(axes.y, axes.z))) * 0.5) + 0.5;
+}
+
+highp float cubeTapAt(highp vec3 position, highp int caster)
+{
+    highp vec3 toPosition = position - shadowParams[41 + int(min(uint(caster), 3u))].xyz;
+    highp float near = shadowParams[41 + int(min(uint(caster), 3u))].w;
+    highp float far = shadowParams[45 + int(min(uint(caster), 3u))].x;
+    highp vec3 axes = abs(toPosition);
+    highp float axis = max(axes.x, max(axes.y, axes.z));
+    if (axis <= 0.0)
+    {
+        return 1.0;
+    }
+    highp int face = cubeFaceOf(toPosition);
+    highp int size = int(clamp(shadowParams[49].z + 0.5, -2147483648.0, 2147483520.0));
+    highp ivec2 at = pcfTexelOf(vec4(cubeFaceUv(toPosition, face), 0.0, 1.0), size, vec2(0.0));
+    highp float depth = texelFetch(cubeShadowMap_SPIRV_Cross_DummySampler, ivec3(ivec2(min(uvec2(at), uvec2(textureSize(cubeShadowMap_SPIRV_Cross_DummySampler, 0).xy) - uvec2(1u, 1u))), int(min(uint((caster * 6) + face), uint(textureSize(cubeShadowMap_SPIRV_Cross_DummySampler, 0).z) - 1u))), 0).x;
+    highp float distance_1 = length(toPosition);
+    highp float along = ((near * far) / (far - (depth * (far - near)))) * (distance_1 / axis);
+    return mapLit(distance_1 / far, along / far, shadowParams[49].x / far, shadowParams[49].y);
+}
+
+highp float cubeShadowAt(highp vec3 position, highp vec3 normal, highp int caster)
+{
+    highp float scale = shadowParams[49].w / shadowParams[49].z;
+    highp vec3 light = shadowParams[41 + int(min(uint(caster), 3u))].xyz;
+    highp vec3 at = position + (normal * (shadowParams[45 + int(min(uint(caster), 3u))].y * length(position - light)));
+    highp vec3 toPosition = at - light;
+    highp float distance_1 = length(toPosition);
+    highp float lit = 0.0;
+    if ((!(scale > 0.0)) || (!(distance_1 > 0.0)))
+    {
+        lit = cubeTapAt(at, caster);
+    }
+    else
+    {
+        {
+            highp vec3 direction = toPosition / distance_1;
+            for (highp int tap = 0; tap < CUBE_PCF_SAMPLES; tap++)
+            {
+                highp vec3 turned = normalize(direction + (CUBE_PCF_OFFSETS[min(uint(tap), 19u)] * scale));
+                lit = lit + cubeTapAt(light + (turned * distance_1), caster);
+            }
+            lit = lit / float(CUBE_PCF_SAMPLES);
+        }
+    }
+    return lit;
+}
+
+highp float recordShadowAt(highp vec3 position, highp vec3 normal, highp int i)
+{
+    highp float lit = 1.0;
+    if (spec_NO_RECORD_MAPS > 0.0)
+    {
+        return lit;
+    }
+    else
+    {
+        highp float named = float(i + 1);
+        highp int spot = casterOf(lightParams[27], named);
+        highp int cube = casterOf(lightParams[28], named);
+        if (spot >= 0)
+        {
+            lit = spotShadowAt(position, normal, spot);
+        }
+        else
+        {
+            if (cube >= 0)
+            {
+                lit = cubeShadowAt(position, normal, cube);
+            }
+        }
+    }
+    return lit;
+}
+
+highp vec3 recordDiffuse(highp vec3 n, highp vec3 position, highp vec3 albedo, highp vec4 at, highp vec4 tint, highp float shadow, highp vec3 diffuse)
+{
+    LightIncoming incoming = LightIncoming(n, position, albedo, normalize(at.xyz - position), srgbToLinear(tint.xyz) * at.w, shadow, at.xyz, abs(tint.w), diffuse);
+    return lightDiffuse(incoming);
+}
+
+highp vec3 linearToSrgb(highp vec3 rgb)
+{
+    highp vec3 low = rgb * 12.92;
+    highp vec3 high = (vec3(1.055) * pow(max(rgb, vec3(0.0)), vec3(0.41666))) - vec3(0.055);
+    return vec3((rgb.x <= 0.0031308) ? low.x : high.x, (rgb.y <= 0.0031308) ? low.y : high.y, (rgb.z <= 0.0031308) ? low.z : high.z);
+}
+
+highp vec4 litShade(SurfaceIncoming surface, highp vec3 surfaceNormal, highp vec2 frag)
+{
+    highp vec3 n = surface.normal;
+    highp vec3 position = surface.position;
+    highp vec3 albedo = surface.albedo;
+    highp vec4 dir = lightParams[1];
+    highp float shadow = 1.0;
+    shadow = dirShadowAt(position, surfaceNormal);
+    highp float sun = dir.w * shadow;
+    highp vec3 light = ambientLight(n, position, albedo, srgbToLinear(lightParams[0].xyz) * occlusionAt(frag)) + sunDiffuse(n, position, albedo, dir.xyz, srgbToLinear(lightParams[2].xyz), dir.w, shadow);
+    light = light + fillLight(n, position, albedo);
+    highp ivec4 cluster = litClusterOf(frag, position);
+    for (highp int k = 0; k < (cluster.y + cluster.z); k++)
+    {
+        highp int i = litLightOf(cluster, k);
+        highp vec4 at = litTexelOf(i, 0);
+        highp vec4 tint = litTexelOf(i, 1);
+        highp vec4 cookie = recordCookieAt(position, i);
+        highp vec3 lit = vec3(0.0);
+        if (cookie.w > 0.5)
+        {
+            highp vec4 sample_1 = cookieSpotSample(position, at, tint);
+            lit = (srgbToLinear(tint.xyz) * cookie.xyz) * ((sample_1.w * max(dot(n, sample_1.xyz), 0.0)) * at.w);
+        }
+        else
+        {
+            {
+                lit = lightAt(position, n, at, tint, litShapeOf(i), litTexelOf(i, 3), litTexelOf(i, 4), litTexelOf(i, 5));
+            }
+        }
+        highp float shadow_1 = recordShadowAt(position, surfaceNormal, i);
+        light = light + recordDiffuse(n, position, albedo, at, tint, shadow_1, lit * shadow_1);
+    }
+    return vec4(linearToSrgb((albedo * light) + surface.emission), surface.alpha);
+}
+
+bool unfogged(highp float flags)
+{
+    return flags > 3.5;
+}
+
+highp vec3 fogGlowOf(highp vec3 ray, highp vec4 toward, highp vec4 color_1, highp float exponent)
+{
+    return srgbToLinear(color_1.xyz) * (toward.w * pow(max(dot(ray, toward.xyz), 0.0), exponent));
+}
+
+highp vec3 fogOver(highp vec3 rgb, highp float distance_1, highp vec4 color_1, highp vec3 glow, highp vec4 range, highp vec3 inscattering)
+{
+    highp vec3 fog = color_1.xyz + glow;
+    if (range.w > 3.5)
+    {
+        highp vec3 extinguished = vec3(1.0) - exp(range.xyz * (-distance_1));
+        highp vec3 scattered = vec3(1.0) - exp(inscattering * (-distance_1));
+        return (rgb * (vec3(1.0) - (extinguished * color_1.w))) + ((fog * scattered) * color_1.w);
+    }
+    highp float amount = 0.0;
+    if (range.w < 1.5)
+    {
+        amount = 1.0 - clamp((range.y - distance_1) / (range.y - range.x), 0.0, 1.0);
+    }
+    else
+    {
+        {
+            highp float reach = distance_1 * range.x;
+            amount = 1.0 - exp((range.w < 2.5) ? (-reach) : ((-reach) * reach));
+        }
+    }
+    return mix(rgb, fog, amount * color_1.w);
+}
+
+highp vec3 fogged(highp vec3 rgb, highp vec3 position, highp float flags)
+{
+    highp vec4 range = frameParams[5];
+    if ((range.w == 0.0) || unfogged(flags))
+    {
+        return rgb;
+    }
+    highp vec3 away = position - frameParams[1].xyz;
+    highp float distance_1 = length(away);
+    highp vec4 tint = frameParams[4];
+    highp vec3 glow = vec3(0.0);
+    if (((tint.x + tint.y) + tint.z) > 0.0)
+    {
+        highp vec3 ray = away / max(distance_1, 0.0001);
+        glow = fogGlowOf(ray, lightParams[1], lightParams[2], tint.w);
+        glow = glow * dirShadowAt(position, -ray);
+        for (highp int k = 0; k < int(clamp(lightParams[12].x, -2147483648.0, 2147483520.0)); k++)
+        {
+            glow = glow + fogGlowOf(ray, lightParams[13 + int(min(uint(k), 6u))], lightParams[20 + int(min(uint(k), 6u))], tint.w);
+        }
+    }
+    return linearToSrgb(fogOver(srgbToLinear(rgb), distance_1, frameParams[3], glow * tint.xyz, range, frameParams[6].xyz));
+}
+
+highp vec3 toneCurved(highp vec3 exposed, highp float mode)
+{
+    if (mode == 1.0)
+    {
+        return exposed / (exposed + vec3(1.0));
+    }
+    if (mode == 2.0)
+    {
+        highp vec3 a = exposed * ((2.51 * exposed) + 0.03);
+        highp vec3 b = (exposed * ((2.43 * exposed) + 0.59)) + 0.14;
+        return clamp(a / b, vec3(0.0), vec3(1.0));
+    }
+    if (mode == 3.0)
+    {
+        highp float startCompression = 0.76;
+        highp float desaturation = 0.15;
+        highp float x = min(exposed.x, min(exposed.y, exposed.z));
+        highp float offset = (x < 0.08) ? (x - ((6.25 * x) * x)) : 0.04;
+        highp vec3 color_1 = exposed - offset;
+        highp float peak = max(color_1.x, max(color_1.y, color_1.z));
+        if (peak >= startCompression)
+        {
+            highp float d = 1.0 - startCompression;
+            highp float newPeak = 1.0 - ((d * d) / ((peak + d) - startCompression));
+            color_1 = color_1 * (newPeak / peak);
+            highp float g = 1.0 - (1.0 / ((desaturation * (peak - newPeak)) + 1.0));
+            color_1 = mix(color_1, vec3(newPeak), g);
+        }
+        return color_1;
+    }
+    return clamp(exposed, vec3(0.0), vec3(1.0));
+}
+
+highp vec3 toneMapped(highp vec3 rgb, highp vec4 tone)
+{
+    if (tone.z == 1.0)
+    {
+        return srgbToLinear(rgb);
+    }
+    if ((tone.y == 1.0) && (tone.w == 0.0))
+    {
+        return rgb;
+    }
+    return linearToSrgb(toneCurved(srgbToLinear(rgb) * tone.y, tone.w));
+}
+
+highp float writtenAlpha(highp float flags, highp float alpha)
+{
+    return (fract(flags * 0.25) > 0.375) ? 1.0 : alpha;
+}
+
+void main()
+{
+    pixelPosition = vec4(gl_FragCoord.x, targetRows.y - targetRows.x * gl_FragCoord.y, gl_FragCoord.zw);
+    highp vec4 params = materialOf();
+    highp vec3 n = facingNormal(normalize(worldNormal), params.z, gl_FrontFacing);
+    highp vec3 surfaceNormal = n;
+    highp vec4 surfaceColor = tintedSurface(baseColor);
+    SurfaceIncoming shaped = surfaceOf(n, worldPosition, surfaceColor);
+    highp vec4 shaded = vec4(0.0);
+    shaded = litShade(shaped, surfaceNormal, pixelPosition.xy);
+    if (shaded.w < params.w)
+    {
+        demoted = true;
+    }
+    highp vec3 rgb = fogged(shaded.xyz, worldPosition, params.z);
+    color = vec4(toneMapped(rgb, frameParams[0]), writtenAlpha(params.z, shaded.w));
+    if (demoted)
+    {
+        discard;
+    }
+    return;
+}

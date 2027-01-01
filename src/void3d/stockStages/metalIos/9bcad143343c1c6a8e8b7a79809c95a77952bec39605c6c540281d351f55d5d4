@@ -1,0 +1,40 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct BlitParams {
+  float4 pixel;
+  float4 coverage;
+};
+
+struct main0_out {
+  float4 fragColor [[color(0)]];
+};
+
+static inline __attribute__((always_inline)) float sceneCoverage(float4 color, float opaqueCoverage) {
+  return ((opaqueCoverage > 0.5) ? 1.0 : clamp(color.w, 0.0, 1.0));
+}
+
+static inline __attribute__((always_inline)) void blitFs(thread main0_out& out, thread float4& position, constant BlitParams& blitParams, texture2d<float> sceneTexture, texture2d<float> coverageTexture) {
+  int2 size = int2(sceneTexture.get_width(uint(0)), sceneTexture.get_height(uint(0)));
+  int2 p = int2(clamp(floor(((position.xy + blitParams.pixel.zw) / blitParams.pixel.x)), float2((-2147483648.0)), float2(2147483520.0)));
+  int2 q = clamp(p, int2(0, 0), (size - int2(1, 1)));
+  float4 texel = sceneTexture.read(uint2(min(uint2(q), (uint2(sceneTexture.get_width(uint(0)), sceneTexture.get_height(uint(0))) - uint2(1u, 1u)))), uint(0));
+  if ((blitParams.coverage.x < 0.5)) {
+    out.fragColor = float4(texel.xyz, 1.0);
+    return;
+  }
+  if ((blitParams.coverage.y > 0.5)) {
+    out.fragColor = texel;
+    return;
+  }
+  float coverage = sceneCoverage(texel, coverageTexture.read(uint2(min(uint2(q), (uint2(coverageTexture.get_width(uint(0)), coverageTexture.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)).x);
+  out.fragColor = float4(texel.xyz, coverage);
+  return;
+}
+
+fragment main0_out main0(float4 position [[position]], constant BlitParams& blitParams [[buffer(0)]], texture2d<float> sceneTexture [[texture(0)]], texture2d<float> coverageTexture [[texture(1)]]) {
+  main0_out out = {};
+  blitFs(out, position, blitParams, sceneTexture, coverageTexture);
+  return out;
+}

@@ -1,3 +1,4 @@
+import { registerStockRows } from "../stockRows";
 import { Vec4 } from "../../math/math3d";
 import { stop } from "../stop";
 import {
@@ -94,6 +95,7 @@ function make(
 	if (!core.ok) {
 		return Result.err(fromCore(core.error));
 	}
+	registerStockRows(["copy"]);
 	const copy: MaterialId =
 		addScreenMaterial(context, Program.Copy, screenState(), NO_UNIFORMS, MAKE);
 	const over: MaterialId = addScreenMaterial(

@@ -1,0 +1,172 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct BillboardParams {
+  float4 billboardColor;
+  float4 billboard;
+};
+
+struct LightParams {
+  float4 ambient;
+  float4 dirLight;
+  float4 dirColor;
+  float4 clusterGrid;
+  float4 clusterFactors;
+  float4 clusterView;
+  float4 clusterScreen;
+  float4 cookie;
+  float4x4 cookieMatrix;
+  float4 dirCount;
+  float4 fillLights[7];
+  float4 fillColors[7];
+  float4 spotCasters;
+  float4 cubeCasters;
+};
+
+struct FrameParams {
+  float4 frame;
+  float4 cameraPosition;
+  float4 envParams;
+  float4 fogColor;
+  float4 fogGlow;
+  float4 fogRange;
+  float4 fogInscattering;
+};
+
+constant uint DATA_ROW = 256u;
+
+constant int RECORD_TEXELS = 6;
+
+struct main0_in {
+  float2 uv [[user(locn0)]];
+  float3 rootPosition [[user(locn1)]];
+  float4 instanceColor [[user(locn2)]];
+  float depth01 [[user(locn3)]];
+};
+
+struct main0_out {
+  float4 color [[color(0)]];
+  float4 normal [[color(1)]];
+  float4 coverage [[color(2)]];
+};
+
+static inline __attribute__((always_inline)) float4 straightTexel(float4 texel) {
+  return ((texel.w > 0.0) ? float4((texel.xyz / texel.w), texel.w) : float4(0.0));
+}
+
+static inline __attribute__((always_inline)) float lightWindow(float distance_1, float range) {
+  if ((range < 0.0)) {
+    float near = (distance_1 / range);
+    float kept = clamp((1.0 - (((near * near) * near) * near)), 0.0, 1.0);
+    return ((kept * kept) / max((distance_1 * distance_1), 0.01));
+  }
+  float window = clamp((1.0 - (distance_1 / range)), 0.0, 1.0);
+  return (window * window);
+}
+
+static inline __attribute__((always_inline)) float3 srgbToLinear(float3 srgb) {
+  float3 low = (srgb * 0.0773993808);
+  float3 high = pow(max(((srgb * 0.9478672986) + float3(0.0521327014)), float3(0.0)), float3(2.4));
+  return float3(((srgb.x <= 0.04045) ? low.x : high.x), ((srgb.y <= 0.04045) ? low.y : high.y), ((srgb.z <= 0.04045) ? low.z : high.z));
+}
+
+static inline __attribute__((always_inline)) float3 toonPointLightAt(float3 position, float3 normal_1, float4 at, float4 tint, float normalWeight, float levels) {
+  float3 toLight = (at.xyz - position);
+  float distance_1 = length(toLight);
+  float facing = mix(1.0, max(dot(normal_1, (toLight / max(distance_1, 0.0001))), 0.0), normalWeight);
+  float energy = ((lightWindow(distance_1, tint.w) * facing) * at.w);
+  float level_1 = energy;
+  if ((levels > 0.0)) {
+    level_1 = (floor(((energy * levels) + 0.35)) / levels);
+  }
+  return (srgbToLinear(tint.xyz) * level_1);
+}
+
+static inline __attribute__((always_inline)) int2 dataTexelOf(int i) {
+  uint at = uint2(int2(i, 0)).x;
+  return int2(uint2((at % DATA_ROW), (at / DATA_ROW)));
+}
+
+static inline __attribute__((always_inline)) int2 recordTexelOf(int light, int texel) {
+  return dataTexelOf(((light * RECORD_TEXELS) + texel));
+}
+
+static inline __attribute__((always_inline)) float4 billboardTexelOf(int light, int texel, texture2d<float> lightRecords) {
+  return lightRecords.read(uint2(min(uint2(recordTexelOf(light, texel)), (uint2(lightRecords.get_width(uint(0)), lightRecords.get_height(uint(0))) - uint2(1u, 1u)))), uint(0));
+}
+
+static inline __attribute__((always_inline)) float3 linearToSrgb(float3 rgb) {
+  float3 low = (rgb * 12.92);
+  float3 high = ((float3(1.055) * pow(max(rgb, float3(0.0)), float3(0.41666))) - float3(0.055));
+  return float3(((rgb.x <= 0.0031308) ? low.x : high.x), ((rgb.y <= 0.0031308) ? low.y : high.y), ((rgb.z <= 0.0031308) ? low.z : high.z));
+}
+
+static inline __attribute__((always_inline)) float3 toneCurved(float3 exposed, float mode) {
+  if ((mode == 1.0)) {
+    return (exposed / (exposed + float3(1.0)));
+  }
+  if ((mode == 2.0)) {
+    float3 a = (exposed * ((2.51 * exposed) + 0.03));
+    float3 b = ((exposed * ((2.43 * exposed) + 0.59)) + 0.14);
+    return clamp((a / b), float3(0.0), float3(1.0));
+  }
+  if ((mode == 3.0)) {
+    float startCompression = 0.76;
+    float desaturation = 0.15;
+    float x = min(exposed.x, min(exposed.y, exposed.z));
+    float offset = ((x < 0.08) ? (x - ((6.25 * x) * x)) : 0.04);
+    float3 color_1 = (exposed - offset);
+    float peak = max(color_1.x, max(color_1.y, color_1.z));
+    if ((peak >= startCompression)) {
+      float d = (1.0 - startCompression);
+      float newPeak = (1.0 - ((d * d) / ((peak + d) - startCompression)));
+      color_1 = (color_1 * (newPeak / peak));
+      float g = (1.0 - (1.0 / ((desaturation * (peak - newPeak)) + 1.0)));
+      color_1 = mix(color_1, float3(newPeak), g);
+    }
+    return color_1;
+  }
+  return clamp(exposed, float3(0.0), float3(1.0));
+}
+
+static inline __attribute__((always_inline)) float3 toneMapped(float3 rgb, float4 tone) {
+  if ((tone.z == 1.0)) {
+    return srgbToLinear(rgb);
+  }
+  if (((tone.y == 1.0) && (tone.w == 0.0))) {
+    return rgb;
+  }
+  return linearToSrgb(toneCurved((srgbToLinear(rgb) * tone.y), tone.w));
+}
+
+static inline __attribute__((always_inline)) void pixelArtBillboardFs(thread main0_in& in, thread main0_out& out, constant BillboardParams& billboardParams, constant LightParams& lightParams, constant FrameParams& frameParams, texture2d<float> billboardTexture, sampler billboardSampler, texture2d<float> lightRecords) {
+  float4 texel = billboardTexture.sample(billboardSampler, in.uv);
+  texel = straightTexel(texel);
+  float4 tint = billboardParams.billboardColor;
+  float alpha = ((tint.w * texel.w) * in.instanceColor.w);
+  float3 rgb = ((tint.xyz * texel.xyz) * in.instanceColor.xyz);
+  float4 shape = billboardParams.billboard;
+  if ((shape.y != 0.0)) {
+    float3 lightPoint = (in.rootPosition + float3(0.0, shape.z, 0.0));
+    float3 points = float3(0.0);
+    for (int i = 0; (i < int(clamp((lightParams.clusterScreen.z + 0.5), (-2147483648.0), 2147483520.0))); i++) {
+      float3 up = float3(0.0, 1.0, 0.0);
+      points = (points + toonPointLightAt(lightPoint, up, billboardTexelOf(i, 0, lightRecords), billboardTexelOf(i, 1, lightRecords), 0.0, shape.x));
+    }
+    rgb = linearToSrgb((srgbToLinear(rgb) + points));
+  }
+  rgb = toneMapped(rgb, frameParams.frame);
+  float4 color_1 = float4(rgb, alpha);
+  color_1 = float4((rgb * alpha), alpha);
+  out.color = color_1;
+  out.normal = float4(0.5, 1.0, 0.5, in.depth01);
+  out.coverage = float4(1.0);
+  return;
+}
+
+fragment main0_out main0(main0_in in [[stage_in]], constant LightParams& lightParams [[buffer(1)]], constant BillboardParams& billboardParams [[buffer(2)]], constant FrameParams& frameParams [[buffer(6)]], texture2d<float> billboardTexture [[texture(0)]], texture2d<float> lightRecords [[texture(1)]], sampler billboardSampler [[sampler(0)]]) {
+  main0_out out = {};
+  pixelArtBillboardFs(in, out, billboardParams, lightParams, frameParams, billboardTexture, billboardSampler, lightRecords);
+  return out;
+}

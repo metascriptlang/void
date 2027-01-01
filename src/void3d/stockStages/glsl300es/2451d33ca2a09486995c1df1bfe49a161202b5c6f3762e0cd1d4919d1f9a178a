@@ -1,0 +1,33 @@
+#version 300 es
+precision highp float;
+precision highp int;
+
+uniform highp vec4 materialParams[2];
+
+in highp vec3 worldPosition;
+in highp vec3 worldNormal;
+in highp vec4 baseColor;
+
+bool demoted = false;
+
+highp vec4 materialColorOf()
+{
+    return materialParams[1];
+}
+
+highp vec4 materialOf()
+{
+    return materialParams[0];
+}
+
+void main()
+{
+    if ((baseColor.w * materialColorOf().w) < materialOf().w)
+    {
+        demoted = true;
+    }
+    if (demoted)
+    {
+        discard;
+    }
+}

@@ -1,6 +1,7 @@
 // Heaps' ScalableAO (h3d/pass/ScalableAO.hx, shader h3d/shader/SAO.hx) as a screen pass over a
 // depth target, into an occlusion target of its own: docs/VOID3D.md "Ambient occlusion".
 
+import { registerStockRows } from "./stockRows";
 import { stop } from "./stop";
 import {
 	Program,
@@ -179,6 +180,7 @@ export interface ScalableAoPass {
 // Reserves the block and adds the material to `context`, whose pool the caller checked fits
 // SAO_UNIFORM_LENGTH. Off until setSettings; no GPU object is made here.
 export function reserve(this typeof ScalableAoPass, context: DrawContext): ScalableAoPass {
+	registerStockRows(["sao"]);
 	const block: UniformBlock = reserveScreenUniforms(
 		context, SAO_UNIFORM_SLOT, SAO_UNIFORM_LENGTH, "ScalableAoPass.reserve",
 	);

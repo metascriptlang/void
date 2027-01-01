@@ -1,0 +1,338 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct MaterialParams {
+  float4 material;
+  float4 materialColor;
+};
+
+struct LightParams {
+  float4 ambient;
+  float4 dirLight;
+  float4 dirColor;
+  float4 clusterGrid;
+  float4 clusterFactors;
+  float4 clusterView;
+  float4 clusterScreen;
+  float4 cookie;
+  float4x4 cookieMatrix;
+  float4 dirCount;
+  float4 fillLights[7];
+  float4 fillColors[7];
+  float4 spotCasters;
+  float4 cubeCasters;
+};
+
+struct FrameParams {
+  float4 frame;
+  float4 cameraPosition;
+  float4 envParams;
+  float4 fogColor;
+  float4 fogGlow;
+  float4 fogRange;
+  float4 fogInscattering;
+};
+
+struct SurfaceIncoming {
+  float3 normal;
+  float3 position;
+  float3 albedo;
+  float alpha;
+  float3 emission;
+};
+
+struct AmbientIncoming {
+  float3 normal;
+  float3 position;
+  float3 albedo;
+  float3 light;
+};
+
+struct LightIncoming {
+  float3 normal;
+  float3 position;
+  float3 albedo;
+  float3 direction;
+  float3 color;
+  float attenuation;
+  float3 lightPosition;
+  float range;
+  float3 diffuse;
+};
+
+constant uint DATA_ROW = 256u;
+
+constant int RECORD_TEXELS = 6;
+
+struct main0_in {
+  float3 worldPosition [[user(locn0)]];
+  float3 worldNormal [[user(locn1)]];
+  float4 baseColor [[user(locn2)]];
+  float depth01 [[user(locn3)]];
+};
+
+struct main0_out {
+  float4 color [[color(0)]];
+  float4 normal [[color(1)]];
+  float4 coverage [[color(2)]];
+};
+
+static inline __attribute__((always_inline)) float4 materialOf(constant MaterialParams& materialParams) {
+  return materialParams.material;
+}
+
+static inline __attribute__((always_inline)) float faceOf(float flags, bool frontFacing_1) {
+  return (((fract((flags * 0.5)) > 0.25) && (!frontFacing_1)) ? (-1.0) : 1.0);
+}
+
+static inline __attribute__((always_inline)) float3 facingNormal(float3 normal_1, float flags, bool frontFacing_1) {
+  return ((faceOf(flags, frontFacing_1) < 0.0) ? (-normal_1) : normal_1);
+}
+
+static inline __attribute__((always_inline)) float4 materialColorOf(constant MaterialParams& materialParams) {
+  return materialParams.materialColor;
+}
+
+static inline __attribute__((always_inline)) float4 tintedSurface(float4 color_1, constant MaterialParams& materialParams) {
+  return (color_1 * materialColorOf(materialParams));
+}
+
+static inline __attribute__((always_inline)) float3 srgbToLinear(float3 srgb) {
+  float3 low = (srgb * 0.0773993808);
+  float3 high = pow(max(((srgb * 0.9478672986) + float3(0.0521327014)), float3(0.0)), float3(2.4));
+  return float3(((srgb.x <= 0.04045) ? low.x : high.x), ((srgb.y <= 0.04045) ? low.y : high.y), ((srgb.z <= 0.04045) ? low.z : high.z));
+}
+
+static inline __attribute__((always_inline)) float3 saturated(float3 rgb, float amount) {
+  if ((amount == 0.0)) {
+    return rgb;
+  }
+  float luma = dot(rgb, float3(0.212671, 0.71516, 0.072169));
+  float keep = (amount + 1.0);
+  return ((rgb * keep) + float3((luma * (1.0 - keep))));
+}
+
+static inline __attribute__((always_inline)) SurfaceIncoming SurfaceIncoming_1(SurfaceIncoming phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) SurfaceIncoming surfaceOf(float3 n, float3 position, float4 surfaceColor, constant MaterialParams& materialParams) {
+  SurfaceIncoming incoming = SurfaceIncoming{n, position, srgbToLinear(saturated(surfaceColor.xyz, materialOf(materialParams).y)), surfaceColor.w, float3(0.0)};
+  return SurfaceIncoming_1(incoming);
+}
+
+static inline __attribute__((always_inline)) AmbientIncoming AmbientIncoming_1(AmbientIncoming phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) float3 ambientLight(float3 n, float3 position, float3 albedo, float3 light) {
+  AmbientIncoming incoming = AmbientIncoming{n, position, albedo, light};
+  return AmbientIncoming_1(incoming).light;
+}
+
+static inline __attribute__((always_inline)) LightIncoming LightIncoming_1(LightIncoming phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) float3 lightDiffuse(LightIncoming incoming) {
+  return LightIncoming_1(incoming).diffuse;
+}
+
+static inline __attribute__((always_inline)) float3 sunDiffuse(float3 n, float3 position, float3 albedo, float3 direction, float3 color_1, float power, float shadow) {
+  LightIncoming incoming = LightIncoming{n, position, albedo, direction, (color_1 * power), shadow, float3(0.0), 0.0, (color_1 * (max(dot(n, direction), 0.0) * (power * shadow)))};
+  return lightDiffuse(incoming);
+}
+
+static inline __attribute__((always_inline)) float3 fillLight(float3 n, float3 position, float3 albedo, constant LightParams& lightParams) {
+  float3 light = float3(0.0);
+  for (int k = 0; (k < int(clamp(lightParams.dirCount.x, (-2147483648.0), 2147483520.0))); k++) {
+    float4 fill = lightParams.fillLights[min(uint(k), 6u)];
+    float3 color_1 = srgbToLinear(lightParams.fillColors[min(uint(k), 6u)].xyz);
+    light = (light + sunDiffuse(n, position, albedo, fill.xyz, color_1, fill.w, 1.0));
+  }
+  return light;
+}
+
+static inline __attribute__((always_inline)) float cellOf(float position, float cells) {
+  return floor(min(max(0.0, position), (cells - 1.0)));
+}
+
+static inline __attribute__((always_inline)) float clusterSliceOf(float depth, float4 grid, float4 factors) {
+  if ((grid.w > 0.5)) {
+    return cellOf(((depth - factors.z) * factors.w), grid.z);
+  }
+  return cellOf((((log(depth) * factors.z) - factors.w) + 1.0), grid.z);
+}
+
+static inline __attribute__((always_inline)) int clusterAtCell(float2 cell, float depth, float4 grid, float4 factors) {
+  float tile = ((cellOf(cell.y, grid.y) * grid.x) + cellOf(cell.x, grid.x));
+  return int(clamp(((tile * grid.z) + clusterSliceOf(depth, grid, factors)), (-2147483648.0), 2147483520.0));
+}
+
+static inline __attribute__((always_inline)) int clusterIndexOf(float2 frag, float depth, float4 grid, float4 factors) {
+  return clusterAtCell((frag * factors.xy), depth, grid, factors);
+}
+
+static inline __attribute__((always_inline)) float clusterDepthOf(float3 position, float4 view) {
+  return (dot(position, view.xyz) + view.w);
+}
+
+static inline __attribute__((always_inline)) int fragmentClusterOf(float2 frag, float3 position, float4 grid, float4 factors, float4 view) {
+  return clusterIndexOf(frag, clusterDepthOf(position, view), grid, factors);
+}
+
+static inline __attribute__((always_inline)) int2 dataTexelOf(int i) {
+  uint at = uint2(int2(i, 0)).x;
+  return int2(uint2((at % DATA_ROW), (at / DATA_ROW)));
+}
+
+static inline __attribute__((always_inline)) int4 litClusterOf(float2 frag, float3 position, constant LightParams& lightParams, texture2d<uint> clusterRecords) {
+  int cluster = fragmentClusterOf(frag, position, lightParams.clusterGrid, lightParams.clusterFactors, lightParams.clusterView);
+  return int4(clusterRecords.read(uint2(min(uint2(dataTexelOf(cluster)), (uint2(clusterRecords.get_width(uint(0)), clusterRecords.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)));
+}
+
+static inline __attribute__((always_inline)) int indexOfWord(uint4 texel, int j) {
+  int4 words = int4(texel);
+  uint channel = (uint2(int2(j, 0)).x % 4u);
+  if ((channel == 0u)) {
+    return words.x;
+  }
+  if ((channel == 1u)) {
+    return words.y;
+  }
+  if ((channel == 2u)) {
+    return words.z;
+  }
+  return words.w;
+}
+
+static inline __attribute__((always_inline)) int2 indexTexelOf(int j) {
+  return dataTexelOf(int2(uint2((uint2(int2(j, 0)).x / 4u), 0u)).x);
+}
+
+static inline __attribute__((always_inline)) int litLightOf(int4 cluster, int k, texture2d<uint> clusterRecords) {
+  int j = (cluster.x + k);
+  return indexOfWord(clusterRecords.read(uint2(min(uint2(indexTexelOf(j)), (uint2(clusterRecords.get_width(uint(0)), clusterRecords.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)), j);
+}
+
+static inline __attribute__((always_inline)) int2 recordTexelOf(int light, int texel) {
+  return dataTexelOf(((light * RECORD_TEXELS) + texel));
+}
+
+static inline __attribute__((always_inline)) float4 litTexelOf(int light, int texel, texture2d<float> lightRecords) {
+  return lightRecords.read(uint2(min(uint2(recordTexelOf(light, texel)), (uint2(lightRecords.get_width(uint(0)), lightRecords.get_height(uint(0))) - uint2(1u, 1u)))), uint(0));
+}
+
+static inline __attribute__((always_inline)) float3 recordDiffuse(float3 n, float3 position, float3 albedo, float4 at, float4 tint, float shadow, float3 diffuse) {
+  LightIncoming incoming = LightIncoming{n, position, albedo, normalize((at.xyz - position)), (srgbToLinear(tint.xyz) * at.w), shadow, at.xyz, abs(tint.w), diffuse};
+  return lightDiffuse(incoming);
+}
+
+static inline __attribute__((always_inline)) float lightWindow(float distance_1, float range) {
+  if ((range < 0.0)) {
+    float near = (distance_1 / range);
+    float kept = clamp((1.0 - (((near * near) * near) * near)), 0.0, 1.0);
+    return ((kept * kept) / max((distance_1 * distance_1), 0.01));
+  }
+  float window = clamp((1.0 - (distance_1 / range)), 0.0, 1.0);
+  return (window * window);
+}
+
+static inline __attribute__((always_inline)) float3 toonPointLightAt(float3 position, float3 normal_1, float4 at, float4 tint, float normalWeight, float levels) {
+  float3 toLight = (at.xyz - position);
+  float distance_1 = length(toLight);
+  float facing = mix(1.0, max(dot(normal_1, (toLight / max(distance_1, 0.0001))), 0.0), normalWeight);
+  float energy = ((lightWindow(distance_1, tint.w) * facing) * at.w);
+  float level_1 = energy;
+  if ((levels > 0.0)) {
+    level_1 = (floor(((energy * levels) + 0.35)) / levels);
+  }
+  return (srgbToLinear(tint.xyz) * level_1);
+}
+
+static inline __attribute__((always_inline)) float3 linearToSrgb(float3 rgb) {
+  float3 low = (rgb * 12.92);
+  float3 high = ((float3(1.055) * pow(max(rgb, float3(0.0)), float3(0.41666))) - float3(0.055));
+  return float3(((rgb.x <= 0.0031308) ? low.x : high.x), ((rgb.y <= 0.0031308) ? low.y : high.y), ((rgb.z <= 0.0031308) ? low.z : high.z));
+}
+
+static inline __attribute__((always_inline)) float4 toonShade(SurfaceIncoming surface, float3 surfaceNormal, float2 frag, constant MaterialParams& materialParams, constant LightParams& lightParams, texture2d<float> lightRecords, texture2d<uint> clusterRecords) {
+  float4 params = materialOf(materialParams);
+  float3 n = surface.normal;
+  float3 position = surface.position;
+  float3 albedo = surface.albedo;
+  float4 dir = lightParams.dirLight;
+  float shadow = 1.0;
+  float sun = (dir.w * shadow);
+  float3 light = (ambientLight(n, position, albedo, srgbToLinear(lightParams.ambient.xyz)) + sunDiffuse(n, position, albedo, dir.xyz, srgbToLinear(lightParams.dirColor.xyz), dir.w, shadow));
+  light = (light + fillLight(n, position, albedo, lightParams));
+  int4 cluster = litClusterOf(frag, position, lightParams, clusterRecords);
+  for (int k = 0; (k < (cluster.y + cluster.z)); k++) {
+    int i = litLightOf(cluster, k, clusterRecords);
+    float4 at = litTexelOf(i, 0, lightRecords);
+    float4 tint = litTexelOf(i, 1, lightRecords);
+    light = (light + recordDiffuse(n, position, albedo, at, tint, 1.0, toonPointLightAt(position, n, at, tint, 1.0, params.x)));
+  }
+  return float4(linearToSrgb(((albedo * light) + surface.emission)), surface.alpha);
+}
+
+static inline __attribute__((always_inline)) float3 toneCurved(float3 exposed, float mode) {
+  if ((mode == 1.0)) {
+    return (exposed / (exposed + float3(1.0)));
+  }
+  if ((mode == 2.0)) {
+    float3 a = (exposed * ((2.51 * exposed) + 0.03));
+    float3 b = ((exposed * ((2.43 * exposed) + 0.59)) + 0.14);
+    return clamp((a / b), float3(0.0), float3(1.0));
+  }
+  if ((mode == 3.0)) {
+    float startCompression = 0.76;
+    float desaturation = 0.15;
+    float x = min(exposed.x, min(exposed.y, exposed.z));
+    float offset = ((x < 0.08) ? (x - ((6.25 * x) * x)) : 0.04);
+    float3 color_1 = (exposed - offset);
+    float peak = max(color_1.x, max(color_1.y, color_1.z));
+    if ((peak >= startCompression)) {
+      float d = (1.0 - startCompression);
+      float newPeak = (1.0 - ((d * d) / ((peak + d) - startCompression)));
+      color_1 = (color_1 * (newPeak / peak));
+      float g = (1.0 - (1.0 / ((desaturation * (peak - newPeak)) + 1.0)));
+      color_1 = mix(color_1, float3(newPeak), g);
+    }
+    return color_1;
+  }
+  return clamp(exposed, float3(0.0), float3(1.0));
+}
+
+static inline __attribute__((always_inline)) float3 toneMapped(float3 rgb, float4 tone) {
+  if ((tone.z == 1.0)) {
+    return srgbToLinear(rgb);
+  }
+  if (((tone.y == 1.0) && (tone.w == 0.0))) {
+    return rgb;
+  }
+  return linearToSrgb(toneCurved((srgbToLinear(rgb) * tone.y), tone.w));
+}
+
+static inline __attribute__((always_inline)) float writtenAlpha(float flags, float alpha) {
+  return ((fract((flags * 0.25)) > 0.375) ? 1.0 : alpha);
+}
+
+static inline __attribute__((always_inline)) void pixelArtLitFs(thread main0_in& in, thread main0_out& out, thread bool& frontFacing, thread float4& fragCoord, constant MaterialParams& materialParams, constant LightParams& lightParams, constant FrameParams& frameParams, texture2d<float> lightRecords, texture2d<uint> clusterRecords) {
+  float4 params = materialOf(materialParams);
+  float3 n = facingNormal(normalize(in.worldNormal), params.z, frontFacing);
+  float4 surfaceColor = tintedSurface(in.baseColor, materialParams);
+  SurfaceIncoming shaped = surfaceOf(n, in.worldPosition, surfaceColor, materialParams);
+  float4 shaded = toonShade(shaped, n, fragCoord.xy, materialParams, lightParams, lightRecords, clusterRecords);
+  out.color = float4(toneMapped(shaded.xyz, frameParams.frame), writtenAlpha(params.z, shaded.w));
+  out.normal = float4(((shaped.normal * 0.5) + 0.5), in.depth01);
+  out.coverage = float4(1.0);
+  return;
+}
+
+fragment main0_out main0(main0_in in [[stage_in]], bool frontFacing [[front_facing]], float4 fragCoord [[position]], constant LightParams& lightParams [[buffer(1)]], constant MaterialParams& materialParams [[buffer(3)]], constant FrameParams& frameParams [[buffer(6)]], texture2d<float> lightRecords [[texture(0)]], texture2d<uint> clusterRecords [[texture(1)]]) {
+  main0_out out = {};
+  pixelArtLitFs(in, out, frontFacing, fragCoord, materialParams, lightParams, frameParams, lightRecords, clusterRecords);
+  return out;
+}

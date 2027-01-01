@@ -1,0 +1,74 @@
+#version 300 es
+precision highp float;
+precision highp int;
+
+uniform highp vec4 frameParams[7];
+
+in highp vec4 flatColor;
+layout(location = 0) out highp vec4 fragColor;
+
+highp vec3 srgbToLinear(highp vec3 srgb)
+{
+    highp vec3 low = srgb * 0.0773993808;
+    highp vec3 high = pow(max((srgb * 0.9478672986) + vec3(0.0521327014), vec3(0.0)), vec3(2.4));
+    return vec3((srgb.x <= 0.04045) ? low.x : high.x, (srgb.y <= 0.04045) ? low.y : high.y, (srgb.z <= 0.04045) ? low.z : high.z);
+}
+
+highp vec3 linearToSrgb(highp vec3 rgb)
+{
+    highp vec3 low = rgb * 12.92;
+    highp vec3 high = (vec3(1.055) * pow(max(rgb, vec3(0.0)), vec3(0.41666))) - vec3(0.055);
+    return vec3((rgb.x <= 0.0031308) ? low.x : high.x, (rgb.y <= 0.0031308) ? low.y : high.y, (rgb.z <= 0.0031308) ? low.z : high.z);
+}
+
+highp vec3 toneCurved(highp vec3 exposed, highp float mode)
+{
+    if (mode == 1.0)
+    {
+        return exposed / (exposed + vec3(1.0));
+    }
+    if (mode == 2.0)
+    {
+        highp vec3 a = exposed * ((2.51 * exposed) + 0.03);
+        highp vec3 b = (exposed * ((2.43 * exposed) + 0.59)) + 0.14;
+        return clamp(a / b, vec3(0.0), vec3(1.0));
+    }
+    if (mode == 3.0)
+    {
+        highp float startCompression = 0.76;
+        highp float desaturation = 0.15;
+        highp float x = min(exposed.x, min(exposed.y, exposed.z));
+        highp float offset = (x < 0.08) ? (x - ((6.25 * x) * x)) : 0.04;
+        highp vec3 color = exposed - offset;
+        highp float peak = max(color.x, max(color.y, color.z));
+        if (peak >= startCompression)
+        {
+            highp float d = 1.0 - startCompression;
+            highp float newPeak = 1.0 - ((d * d) / ((peak + d) - startCompression));
+            color = color * (newPeak / peak);
+            highp float g = 1.0 - (1.0 / ((desaturation * (peak - newPeak)) + 1.0));
+            color = mix(color, vec3(newPeak), g);
+        }
+        return color;
+    }
+    return clamp(exposed, vec3(0.0), vec3(1.0));
+}
+
+highp vec3 toneMapped(highp vec3 rgb, highp vec4 tone)
+{
+    if (tone.z == 1.0)
+    {
+        return srgbToLinear(rgb);
+    }
+    if ((tone.y == 1.0) && (tone.w == 0.0))
+    {
+        return rgb;
+    }
+    return linearToSrgb(toneCurved(srgbToLinear(rgb) * tone.y, tone.w));
+}
+
+void main()
+{
+    fragColor = vec4(toneMapped(flatColor.xyz, frameParams[0]), flatColor.w);
+    return;
+}

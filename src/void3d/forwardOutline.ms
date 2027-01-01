@@ -2,6 +2,7 @@
 // opaque surfaces (Heaps fwd.Renderer); mask edges reuse pixelArt postFs. Grayscale coverage
 // is an ordinary RGB input to Heaps pass/FXAA; only the final mix supplies canvas alpha.
 
+import { registerStockRows } from "./stockRows";
 import { Vec4 } from "../math/math3d";
 import { PixelFormat, LoadAction, StoreAction } from "../gpu/door";
 import { FilterMode, Wrap } from "../gpu/state";
@@ -204,6 +205,7 @@ export function reserve(this typeof ForwardOutlinePass, context: DrawContext): F
 		reserveScreenBlock<OutlineMixParams>(context, 0, call);
 	const width: TypedBlock<OutlineWidthParams> =
 		reserveScreenBlock<OutlineWidthParams>(context, 0, call);
+	registerStockRows(["outlineMask", "outlineMix", "outlineWidth"]);
 	return {
 		normal: RenderTarget.unallocated(PixelFormat.Rgba8, true),
 		depth: RenderTarget.unallocated(PixelFormat.Depth, true),

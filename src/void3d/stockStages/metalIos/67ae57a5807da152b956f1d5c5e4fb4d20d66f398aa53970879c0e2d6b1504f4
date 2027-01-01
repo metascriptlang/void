@@ -1,0 +1,178 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct VertexParams {
+  float4x4 viewProj;
+  float4 cameraRight;
+  float4 cameraUp;
+  float4 cameraPosition;
+};
+
+constant float2 PARTICLE_CORNERS[6] = {float2((-0.5), (-0.5)), float2(0.5, (-0.5)), float2(0.5, 0.5), float2((-0.5), (-0.5)), float2(0.5, 0.5), float2((-0.5), 0.5)};
+
+struct main0_in {
+  float4 root [[attribute(0)]];
+  float4 shape [[attribute(1)]];
+  float4 tile [[attribute(2)]];
+  float4 color [[attribute(3)]];
+  float3 velocity [[attribute(4)]];
+  float4 look [[attribute(5)]];
+  float4 scale [[attribute(6)]];
+  float3 pull [[attribute(7)]];
+  float3 emitterRight [[attribute(8)]];
+  float3 emitterUp [[attribute(9)]];
+};
+
+struct main0_out {
+  float3 worldPosition [[user(locn0)]];
+  float3 towardCamera [[user(locn1)]];
+  float2 uv [[user(locn2)]];
+  float4 instanceColor [[user(locn3)]];
+  float4 clip [[position]];
+};
+
+static inline __attribute__((always_inline)) float3 particleVisualPoint(float2 corner, thread main0_in& in, constant VertexParams& vertexParams) {
+  float4 root_1 = in.root;
+  float4 shape_1 = in.shape;
+  float3 velocity_1 = in.velocity;
+  float3 pos = root_1.xyz;
+  float3 eye = vertexParams.cameraPosition.xyz;
+  float3 camRight = vertexParams.cameraRight.xyz;
+  float3 camUp = vertexParams.cameraUp.xyz;
+  float3 camToward = cross(camRight, camUp);
+  float4 kind = in.look;
+  float4 scale_1 = in.scale;
+  float3 emitterRight_1 = in.emitterRight;
+  float3 emitterUp_1 = in.emitterUp;
+  float flags = kind.w;
+  bool rotateWith = (flags >= 3.5);
+  if (rotateWith) {
+    flags = (flags - 4.0);
+  }
+  bool freeform = (flags >= 1.5);
+  if (freeform) {
+    flags = (flags - 2.0);
+  }
+  bool noRoll = (flags >= 0.5);
+  bool stretch = (kind.x == 1.0);
+  float pivotX = (-shape_1.y);
+  float pivotY = (-shape_1.z);
+  float pivotZ = kind.z;
+  float theta = shape_1.w;
+  float c = cos(theta);
+  float s = sin(theta);
+  float root2 = 0.70710678;
+  float w = root_1.w;
+  float h = shape_1.x;
+  float4 clipCentre = (vertexParams.viewProj * float4(pos, 1.0));
+  float4 clipRight = (vertexParams.viewProj * float4((pos + camRight), 1.0));
+  float viewportWidth = ((2.0 * clipCentre.w) / (clipRight.x - clipCentre.x));
+  float big = max(w, h);
+  float fit = 1.0;
+  if (((scale_1.w > 0.0) && (big > (scale_1.w * viewportWidth)))) {
+    fit = ((scale_1.w * viewportWidth) / big);
+  }
+  if ((((scale_1.z > 0.0) && (big > 0.0)) && (big < (scale_1.z * viewportWidth)))) {
+    fit = ((scale_1.z * viewportWidth) / big);
+  }
+  float speed = length(velocity_1);
+  float3 along = (velocity_1 / max(speed, 0.000001));
+  float3 toParticle = (pos - eye);
+  if (stretch) {
+    if (freeform) {
+      float3 f = normalize(toParticle);
+      float3 right = normalize(cross(f, camUp));
+      float3 up = cross(right, f);
+      float angle = theta;
+      if ((rotateWith && (speed > 0.000001))) {
+        angle = (angle + atan2(dot(along, up), (-dot(along, right))));
+      }
+      float ca = cos(angle);
+      float sa = sin(angle);
+      float fw = (w * fit);
+      float fh = (h * fit);
+      float3 o = (((((right * ca) - (up * sa)) * ((corner.x + pivotX) * fw)) + (((up * ca) + (right * sa)) * ((corner.y + pivotY) * fh))) + (f * (pivotZ * fw)));
+      float grow = ((scale_1.x + ((speed * scale_1.y) / max(fh, 0.000001))) - 1.0);
+      o = (o + (along * (grow * dot(o, along))));
+      return (pos + o);
+    }
+    if ((speed < 0.000001)) {
+      return pos;
+    }
+    float3 pull_1 = (((along * (h * scale_1.x)) + (velocity_1 * scale_1.y)) - in.pull);
+    float length3 = length(pull_1);
+    float3 axis = (pull_1 / max(length3, 0.000001));
+    float3 forward = (-camToward);
+    float3 across = cross(toParticle, axis);
+    float3 flat = (across - (forward * dot(across, forward)));
+    float3 width = (flat / max(length(flat), 0.000001));
+    float fw_1 = (w * fit);
+    float3 head = ((pos + (width * (pivotX * fw_1))) + (axis * ((2.0 * pivotY) * h)));
+    return ((head + (width * (corner.y * fw_1))) - (axis * ((corner.x + 0.5) * length3)));
+  }
+  w = (w * fit);
+  h = (h * fit);
+  if (((kind.x == 2.0) || (kind.x == 3.0))) {
+    float3 right_1 = float3(1.0, 0.0, 0.0);
+    float3 up_1 = float3(0.0, 0.0, (-1.0));
+    float3 normal = float3(0.0, 1.0, 0.0);
+    if ((kind.x == 3.0)) {
+      right_1 = normalize(float3(camToward.z, 0.0, camRight.z));
+      up_1 = float3(0.0, 1.0, 0.0);
+      normal = cross(right_1, up_1);
+    }
+    float x = (2.0 * corner.x);
+    float y = (2.0 * corner.y);
+    float ox = ((((0.5 * w) * ((x * c) + (y * s))) * root2) + (((pivotX * w) * (c - s)) * root2));
+    float oy = ((((0.5 * h) * ((y * c) - (x * s))) * root2) + (((pivotY * h) * (c + s)) * root2));
+    return (((pos + (right_1 * ox)) + (up_1 * oy)) + (normal * (pivotZ * w)));
+  }
+  float3 right_2 = camRight;
+  float3 up_2 = camUp;
+  float3 normal_1 = camToward;
+  if (((kind.y == 0.0) && noRoll)) {
+    right_2 = normalize(cross((-camToward), float3(0.0, 1.0, 0.0)));
+    up_2 = cross(right_2, (-camToward));
+  }
+  if ((kind.y == 1.0)) {
+    right_2 = float3(1.0, 0.0, 0.0);
+    up_2 = float3(0.0, 1.0, 0.0);
+    normal_1 = float3(0.0, 0.0, (-1.0));
+  }
+  if ((kind.y == 2.0)) {
+    right_2 = emitterRight_1;
+    up_2 = emitterUp_1;
+    normal_1 = (-cross(right_2, up_2));
+  }
+  if ((kind.y == 3.0)) {
+    normal_1 = normalize(toParticle);
+    right_2 = normalize(cross(normal_1, camUp));
+    up_2 = cross(right_2, normal_1);
+  }
+  if ((kind.y == 4.0)) {
+    normal_1 = along;
+    right_2 = normalize(cross(float3(0.0, 0.0, 1.0), normal_1));
+    up_2 = cross(right_2, normal_1);
+  }
+  float x_1 = ((corner.x + pivotX) * w);
+  float y_1 = ((corner.y + pivotY) * h);
+  return (((pos + (((right_2 * c) - (up_2 * s)) * x_1)) + (((up_2 * c) + (right_2 * s)) * y_1)) + (normal_1 * (pivotZ * w)));
+}
+
+static inline __attribute__((always_inline)) void particleVisualVs(thread main0_in& in, thread main0_out& out, thread uint& index, constant VertexParams& vertexParams) {
+  float2 corner = PARTICLE_CORNERS[(index % 6u)];
+  float3 world = particleVisualPoint(corner, in, vertexParams);
+  out.worldPosition = world;
+  out.towardCamera = cross(vertexParams.cameraRight.xyz, vertexParams.cameraUp.xyz);
+  out.uv = float2(((corner.x > 0.0) ? in.tile.z : in.tile.x), ((corner.y > 0.0) ? in.tile.y : in.tile.w));
+  out.instanceColor = in.color;
+  out.clip = (vertexParams.viewProj * float4(world, 1.0));
+  return;
+}
+
+vertex main0_out main0(main0_in in [[stage_in]], uint index [[vertex_id]], constant VertexParams& vertexParams [[buffer(0)]]) {
+  main0_out out = {};
+  particleVisualVs(in, out, index, vertexParams);
+  return out;
+}

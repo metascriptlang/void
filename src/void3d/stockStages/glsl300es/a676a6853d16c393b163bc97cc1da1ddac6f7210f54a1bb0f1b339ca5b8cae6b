@@ -1,0 +1,359 @@
+#version 300 es
+precision highp float;
+precision highp int;
+
+struct SurfaceTexel
+{
+    highp vec4 texel;
+    highp vec2 surfaceUv;
+    highp float noise;
+};
+
+uniform highp vec4 movingUnlitMaterialParams[13];
+uniform highp vec4 frameParams[7];
+uniform highp vec4 shadowParams[50];
+uniform highp vec4 lightParams[29];
+uniform highp sampler2D baseTexture_baseSampler;
+uniform highp sampler2D dissolveTexture_dissolveSampler;
+uniform highp sampler2DArrayShadow shadowDepthMap_shadowCompareSampler;
+
+in highp vec3 worldNormal;
+in highp vec3 worldPosition;
+in highp vec2 surfaceUv;
+in highp vec4 baseColor;
+layout(location = 0) out highp vec4 color;
+layout(location = 1) out highp vec4 normal;
+
+bool demoted = false;
+
+highp vec4 materialOf()
+{
+    return movingUnlitMaterialParams[0];
+}
+
+SurfaceTexel SurfaceTexel_1(SurfaceTexel phase)
+{
+    return phase;
+}
+
+highp float cascadeDepthOf(highp vec3 position, highp vec3 eye, highp vec4 view)
+{
+    return dot(position - eye, view.xyz);
+}
+
+highp int cascadeCountOf(highp vec4 info)
+{
+    return int(clamp(info.x + 0.5, -2147483648.0, 2147483520.0));
+}
+
+highp vec3 cascadeReceiverOf(highp vec3 position, highp vec3 normal_1, highp mat4 matrix, highp vec4 view, highp float normalBias)
+{
+    highp vec3 at = position;
+    if (normalBias > 0.0)
+    {
+        highp vec3 across = vec3((matrix * vec4(1.0, 0.0, 0.0, 0.0)).x, (matrix * vec4(0.0, 1.0, 0.0, 0.0)).x, (matrix * vec4(0.0, 0.0, 1.0, 0.0)).x);
+        at = position + (normal_1 * (normalBias / (length(across) * view.w)));
+    }
+    return at;
+}
+
+highp float cascadePcf5At(highp vec4 at, highp int cascade)
+{
+    if (at.w < 0.5)
+    {
+        return 1.0;
+    }
+    highp vec2 uv = at.xy;
+    highp float step_1 = shadowParams[19].x / shadowParams[18].w;
+    highp float reference = clamp(at.z, 0.0, 1.0) - shadowParams[17].z;
+    highp float lit = textureGrad(shadowDepthMap_shadowCompareSampler, vec4(uv, float(cascade), reference), vec2(0.0), vec2(0.0));
+    lit = lit + textureGrad(shadowDepthMap_shadowCompareSampler, vec4(uv + vec2(step_1, 0.0), float(cascade), reference), vec2(0.0), vec2(0.0));
+    lit = lit + textureGrad(shadowDepthMap_shadowCompareSampler, vec4(uv - vec2(step_1, 0.0), float(cascade), reference), vec2(0.0), vec2(0.0));
+    lit = lit + textureGrad(shadowDepthMap_shadowCompareSampler, vec4(uv + vec2(0.0, step_1), float(cascade), reference), vec2(0.0), vec2(0.0));
+    lit = lit + textureGrad(shadowDepthMap_shadowCompareSampler, vec4(uv - vec2(0.0, step_1), float(cascade), reference), vec2(0.0), vec2(0.0));
+    return mix(1.0, lit / 5.0, shadowParams[17].w);
+}
+
+highp vec4 mapCoord(highp vec3 position, highp mat4 matrix)
+{
+    highp vec4 q = matrix * vec4(position, 1.0);
+    if (q.w <= 0.0)
+    {
+        return vec4(0.0, 0.0, 0.0, 0.0);
+    }
+    highp vec3 p = q.xyz / q.w;
+    if ((((p.x <= 0.0) || (p.x >= 1.0)) || (p.y <= 0.0)) || (p.y >= 1.0))
+    {
+        return vec4(0.0, 0.0, 0.0, 0.0);
+    }
+    return vec4(p, 1.0);
+}
+
+highp float cascadeShadowAt(highp vec3 position, highp vec3 normal_1, highp int cascade)
+{
+    highp vec3 at = cascadeReceiverOf(position, normal_1, mat4(shadowParams[int(min(uint(cascade), 3u)) * 4], shadowParams[1 + int(min(uint(cascade), 3u)) * 4], shadowParams[2 + int(min(uint(cascade), 3u)) * 4], shadowParams[3 + int(min(uint(cascade), 3u)) * 4]), shadowParams[18], shadowParams[19].y);
+    return cascadePcf5At(mapCoord(at, mat4(shadowParams[int(min(uint(cascade), 3u)) * 4], shadowParams[1 + int(min(uint(cascade), 3u)) * 4], shadowParams[2 + int(min(uint(cascade), 3u)) * 4], shadowParams[3 + int(min(uint(cascade), 3u)) * 4])), cascade);
+}
+
+highp float farOf(highp vec4 far, highp int cascade)
+{
+    if (cascade == 0)
+    {
+        return far.x;
+    }
+    if (cascade == 1)
+    {
+        return far.y;
+    }
+    if (cascade == 2)
+    {
+        return far.z;
+    }
+    return far.w;
+}
+
+highp int cascadeIndexOf(highp float depth, highp vec4 far, highp vec4 info)
+{
+    highp int count = cascadeCountOf(info);
+    for (highp int i = 0; i < count; i++)
+    {
+        if (depth < farOf(far, i))
+        {
+            return i;
+        }
+    }
+    return count;
+}
+
+highp float cascadeBlendOf(highp float depth, highp int cascade, highp vec4 far, highp vec4 info)
+{
+    if ((cascade + 1) >= cascadeCountOf(info))
+    {
+        return 0.0;
+    }
+    highp float bound = farOf(far, cascade);
+    highp float nextNear = (1.0 - info.y) * bound;
+    if (depth < nextNear)
+    {
+        return 0.0;
+    }
+    return (depth - nextNear) / (bound - nextNear);
+}
+
+highp float dirShadowAt(highp vec3 position, highp vec3 normal_1)
+{
+    highp float depth = cascadeDepthOf(position, frameParams[1].xyz, shadowParams[18]);
+    highp int count = cascadeCountOf(shadowParams[17]);
+    if (count == 1)
+    {
+        if (depth >= shadowParams[16].x)
+        {
+            return 1.0;
+        }
+        return cascadeShadowAt(position, normal_1, 0);
+    }
+    highp int cascade = cascadeIndexOf(depth, shadowParams[16], shadowParams[17]);
+    if (cascade >= count)
+    {
+        return 1.0;
+    }
+    highp float lit = cascadeShadowAt(position, normal_1, cascade);
+    highp float blend = cascadeBlendOf(depth, cascade, shadowParams[16], shadowParams[17]);
+    if (blend > 0.0)
+    {
+        return mix(lit, cascadeShadowAt(position, normal_1, cascade + 1), blend);
+    }
+    return lit;
+}
+
+highp float faceOf(highp float flags, bool frontFacing)
+{
+    return ((fract(flags * 0.5) > 0.25) && (!frontFacing)) ? (-1.0) : 1.0;
+}
+
+highp vec3 facingNormal(highp vec3 normal_1, highp float flags, bool frontFacing)
+{
+    return (faceOf(flags, frontFacing) < 0.0) ? (-normal_1) : normal_1;
+}
+
+highp vec3 unlitNormal(highp vec4 params)
+{
+    return facingNormal(normalize(worldNormal), params.z, gl_FrontFacing);
+}
+
+highp vec3 srgbToLinear(highp vec3 srgb)
+{
+    highp vec3 low = srgb * 0.0773993808;
+    highp vec3 high = pow(max((srgb * 0.9478672986) + vec3(0.0521327014), vec3(0.0)), vec3(2.4));
+    return vec3((srgb.x <= 0.04045) ? low.x : high.x, (srgb.y <= 0.04045) ? low.y : high.y, (srgb.z <= 0.04045) ? low.z : high.z);
+}
+
+highp vec3 linearToSrgb(highp vec3 rgb)
+{
+    highp vec3 low = rgb * 12.92;
+    highp vec3 high = (vec3(1.055) * pow(max(rgb, vec3(0.0)), vec3(0.41666))) - vec3(0.055);
+    return vec3((rgb.x <= 0.0031308) ? low.x : high.x, (rgb.y <= 0.0031308) ? low.y : high.y, (rgb.z <= 0.0031308) ? low.z : high.z);
+}
+
+highp vec4 unlitShade(highp vec4 texel, highp vec4 baseColor_1, highp vec4 materialColor, highp float shadow)
+{
+    highp vec3 surface = srgbToLinear(baseColor_1.xyz) * srgbToLinear(materialColor.xyz);
+    surface = (surface * srgbToLinear(texel.xyz)) * shadow;
+    return vec4(linearToSrgb(surface), (baseColor_1.w * materialColor.w) * texel.w);
+}
+
+highp vec4 materialColorOf()
+{
+    return movingUnlitMaterialParams[1];
+}
+
+highp vec4 dissolveEdgeOver(highp vec4 color_1, highp float noise, highp vec4 dissolve, highp vec4 edge)
+{
+    bool onEdge = (dissolve.x > 0.0) && (noise < (dissolve.x + dissolve.y));
+    return onEdge ? vec4(mix(color_1.xyz, edge.xyz, edge.w), color_1.w) : color_1;
+}
+
+bool unfogged(highp float flags)
+{
+    return flags > 3.5;
+}
+
+highp vec3 fogGlowOf(highp vec3 ray, highp vec4 toward, highp vec4 color_1, highp float exponent)
+{
+    return srgbToLinear(color_1.xyz) * (toward.w * pow(max(dot(ray, toward.xyz), 0.0), exponent));
+}
+
+highp vec3 fogOver(highp vec3 rgb, highp float distance_1, highp vec4 color_1, highp vec3 glow, highp vec4 range, highp vec3 inscattering)
+{
+    highp vec3 fog = color_1.xyz + glow;
+    if (range.w > 3.5)
+    {
+        highp vec3 extinguished = vec3(1.0) - exp(range.xyz * (-distance_1));
+        highp vec3 scattered = vec3(1.0) - exp(inscattering * (-distance_1));
+        return (rgb * (vec3(1.0) - (extinguished * color_1.w))) + ((fog * scattered) * color_1.w);
+    }
+    highp float amount = 0.0;
+    if (range.w < 1.5)
+    {
+        amount = 1.0 - clamp((range.y - distance_1) / (range.y - range.x), 0.0, 1.0);
+    }
+    else
+    {
+        {
+            highp float reach = distance_1 * range.x;
+            amount = 1.0 - exp((range.w < 2.5) ? (-reach) : ((-reach) * reach));
+        }
+    }
+    return mix(rgb, fog, amount * color_1.w);
+}
+
+highp vec3 fogged(highp vec3 rgb, highp vec3 position, highp float flags)
+{
+    highp vec4 range = frameParams[5];
+    if ((range.w == 0.0) || unfogged(flags))
+    {
+        return rgb;
+    }
+    highp vec3 away = position - frameParams[1].xyz;
+    highp float distance_1 = length(away);
+    highp vec4 tint = frameParams[4];
+    highp vec3 glow = vec3(0.0);
+    if (((tint.x + tint.y) + tint.z) > 0.0)
+    {
+        highp vec3 ray = away / max(distance_1, 0.0001);
+        glow = fogGlowOf(ray, lightParams[1], lightParams[2], tint.w);
+        glow = glow * dirShadowAt(position, -ray);
+        for (highp int k = 0; k < int(clamp(lightParams[12].x, -2147483648.0, 2147483520.0)); k++)
+        {
+            glow = glow + fogGlowOf(ray, lightParams[13 + int(min(uint(k), 6u))], lightParams[20 + int(min(uint(k), 6u))], tint.w);
+        }
+    }
+    return linearToSrgb(fogOver(srgbToLinear(rgb), distance_1, frameParams[3], glow * tint.xyz, range, frameParams[6].xyz));
+}
+
+highp vec3 toneCurved(highp vec3 exposed, highp float mode)
+{
+    if (mode == 1.0)
+    {
+        return exposed / (exposed + vec3(1.0));
+    }
+    if (mode == 2.0)
+    {
+        highp vec3 a = exposed * ((2.51 * exposed) + 0.03);
+        highp vec3 b = (exposed * ((2.43 * exposed) + 0.59)) + 0.14;
+        return clamp(a / b, vec3(0.0), vec3(1.0));
+    }
+    if (mode == 3.0)
+    {
+        highp float startCompression = 0.76;
+        highp float desaturation = 0.15;
+        highp float x = min(exposed.x, min(exposed.y, exposed.z));
+        highp float offset = (x < 0.08) ? (x - ((6.25 * x) * x)) : 0.04;
+        highp vec3 color_1 = exposed - offset;
+        highp float peak = max(color_1.x, max(color_1.y, color_1.z));
+        if (peak >= startCompression)
+        {
+            highp float d = 1.0 - startCompression;
+            highp float newPeak = 1.0 - ((d * d) / ((peak + d) - startCompression));
+            color_1 = color_1 * (newPeak / peak);
+            highp float g = 1.0 - (1.0 / ((desaturation * (peak - newPeak)) + 1.0));
+            color_1 = mix(color_1, vec3(newPeak), g);
+        }
+        return color_1;
+    }
+    return clamp(exposed, vec3(0.0), vec3(1.0));
+}
+
+highp vec3 toneMapped(highp vec3 rgb, highp vec4 tone)
+{
+    if (tone.z == 1.0)
+    {
+        return srgbToLinear(rgb);
+    }
+    if ((tone.y == 1.0) && (tone.w == 0.0))
+    {
+        return rgb;
+    }
+    return linearToSrgb(toneCurved(srgbToLinear(rgb) * tone.y, tone.w));
+}
+
+highp float writtenAlpha(highp float flags, highp float alpha)
+{
+    return (fract(flags * 0.25) > 0.375) ? 1.0 : alpha;
+}
+
+void main()
+{
+    highp vec4 params = materialOf();
+    highp vec2 uv = surfaceUv;
+    highp vec2 baseUv = uv;
+    highp vec2 nextUv = uv;
+    highp float blend = 0.0;
+    highp vec4 texel = texture(baseTexture_baseSampler, baseUv);
+    if (blend > 0.0)
+    {
+        texel = mix(texel, texture(baseTexture_baseSampler, nextUv), blend);
+    }
+    SurfaceTexel surfaceTexel = SurfaceTexel(texel, surfaceUv, 0.0);
+    texel = SurfaceTexel_1(surfaceTexel).texel;
+    highp float noise = 0.0;
+    noise = texture(dissolveTexture_dissolveSampler, surfaceUv).x;
+    if (noise < movingUnlitMaterialParams[6].x)
+    {
+        demoted = true;
+    }
+    highp float shadow = 1.0;
+    shadow = dirShadowAt(worldPosition, unlitNormal(params));
+    highp vec4 shaded = unlitShade(texel, baseColor, materialColorOf(), shadow);
+    highp vec4 edge = movingUnlitMaterialParams[7];
+    shaded = dissolveEdgeOver(shaded, noise, movingUnlitMaterialParams[6], edge);
+    highp vec3 rgb = fogged(shaded.xyz, worldPosition, params.z);
+    highp vec4 color_1 = vec4(toneMapped(rgb, frameParams[0]), writtenAlpha(params.z, shaded.w));
+    color = color_1;
+    normal = vec4((unlitNormal(params) * 0.5) + 0.5, 1.0);
+    if (demoted)
+    {
+        discard;
+    }
+    return;
+}

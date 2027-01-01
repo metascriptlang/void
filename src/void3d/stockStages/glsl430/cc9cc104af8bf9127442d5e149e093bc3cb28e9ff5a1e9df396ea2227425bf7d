@@ -1,0 +1,26 @@
+#version 430
+uniform highp vec4 targetRows;
+
+vec4 pixelPosition;
+
+uniform vec4 blurParams[17];
+layout(binding = 0) uniform sampler2D blurSource_blurSampler;
+
+layout(location = 0) out vec4 fragColor;
+
+void main()
+{
+    pixelPosition = vec4(gl_FragCoord.x, targetRows.y - targetRows.x * gl_FragCoord.y, gl_FragCoord.zw);
+    ivec2 size = textureSize(blurSource_blurSampler, 0);
+    vec2 uv = pixelPosition.xy / vec2(float(size.x), float(size.y));
+    int count = int(clamp(blurParams[0].z, -2147483648.0, 2147483520.0));
+    vec4 color = vec4(0.0, 0.0, 0.0, 0.0);
+    for (int i = 1 - count; i < count; i++)
+    {
+        vec4 tap = blurParams[1 + int(min(uint((i < 0) ? (-i) : i), 15u))];
+        vec2 at = uv + (blurParams[0].xy * (tap.y * float(i)));
+        color = color + (texture(blurSource_blurSampler, at) * tap.x);
+    }
+    fragColor = color;
+    return;
+}

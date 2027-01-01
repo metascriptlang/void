@@ -4,6 +4,7 @@
 // last onto the HDR target, blended by mod.rs compute_blend_factor. Heaps has no 3D bloom (only
 // h2d.filter.Bloom): docs/VOID3D.md "Bloom, as built".
 
+import { registerStockRows } from "./stockRows";
 import { stop } from "./stop";
 import { Program } from "./gpu3d";
 import { PixelFormat, LoadAction } from "../gpu/door";
@@ -187,6 +188,7 @@ function addScreen(
 // Reserves the three blocks and adds the three materials to `context`, whose pool the caller
 // checked fits BLOOM_PASS_UNIFORM_LENGTH. Off until setSettings; no GPU object is made here.
 export function reserve(this typeof BloomPass, context: DrawContext): BloomPass {
+	registerStockRows(["bloomDownsampleFirst", "bloomDownsample", "bloomUpsample"]);
 	const firstBlock: TypedBlock<BloomParams> = reserveParams(context);
 	const downBlock: TypedBlock<BloomParams> = reserveParams(context);
 	const upBlock: TypedBlock<BloomParams> = reserveParams(context);

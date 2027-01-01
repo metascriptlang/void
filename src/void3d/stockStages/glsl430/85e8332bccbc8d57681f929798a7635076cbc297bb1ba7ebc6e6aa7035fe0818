@@ -1,0 +1,58 @@
+#version 430
+
+struct SurfaceTexel
+{
+    vec4 texel;
+    vec2 surfaceUv;
+    float noise;
+};
+
+struct SurfaceUv
+{
+    vec2 uv;
+};
+
+struct SampleUv
+{
+    vec2 baseUv;
+    vec2 nextUv;
+    float blend;
+};
+
+uniform vec4 movingMaterialParams[13];
+layout(binding = 0) uniform sampler2D dissolveTexture_dissolveSampler;
+
+layout(location = 0) in vec2 surfaceUv;
+
+bool demoted = false;
+
+vec4 dissolveParamsOf()
+{
+    return movingMaterialParams[6];
+}
+
+SurfaceTexel dissolveDiscard(SurfaceTexel surface)
+{
+    float noise = texture(dissolveTexture_dissolveSampler, surface.surfaceUv).x;
+    if (noise < dissolveParamsOf().x)
+    {
+        demoted = true;
+    }
+    return SurfaceTexel(surface.texel, surface.surfaceUv, noise);
+}
+
+SurfaceTexel SurfaceTexel_1(SurfaceTexel phase)
+{
+    return dissolveDiscard(phase);
+}
+
+void main()
+{
+    vec4 texel = vec4(1.0);
+    SurfaceTexel surfaceTexel = SurfaceTexel(texel, surfaceUv, 0.0);
+    SurfaceTexel surface = SurfaceTexel_1(surfaceTexel);
+    if (demoted)
+    {
+        discard;
+    }
+}

@@ -52,3 +52,24 @@ export function tableDescriptor(
 	for (let i = 0; i < attributeCount; i++) { out.attributes[i] = attributes[rows[at + 1 + i]]; }
 	return out;
 }
+
+// What the door is asked about program `index` of a table that holds no stage: its bindings, as
+// one of the distinct sets of distinct bindings (tools/irPrograms.ms slotsArm).
+export function slotDescriptor(
+	index: int32,
+	bindings: Readonly<Span<GPUShaderBinding>>,
+	sets: Readonly<Span<uint8>>,
+	starts: Readonly<Span<uint16>>,
+	rows: Readonly<Span<uint16>>,
+): GPUShaderModuleDescriptor {
+	if (index < 0 || index >= (rows.length as int32)) {
+		console.error(`no generated shader program at index ${index}`);
+		unreachable;
+	}
+	let out: GPUShaderModuleDescriptor = { label: "" };
+	const set = rows[index] as int32;
+	for (let i = starts[set] as int32; i < (starts[set + 1] as int32); i++) {
+		out.bindings.push(bindings[sets[i] as int32]);
+	}
+	return out;
+}

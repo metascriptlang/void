@@ -1,0 +1,53 @@
+#version 430
+uniform highp vec4 targetRows;
+
+struct KeptRow
+{
+    vec4 row0;
+    vec4 row1;
+    vec4 row2;
+    vec4 color;
+};
+
+uniform vec4 vertexParams[7];
+layout(std430, binding = 0) readonly buffer keptRows_buffer
+{
+    KeptRow data[];
+} keptRows;
+
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec3 normal;
+layout(location = 2) in vec4 color;
+layout(location = 3) in uint rowSlot;
+layout(location = 0) out vec3 worldPosition;
+layout(location = 1) out vec3 worldNormal;
+layout(location = 2) out vec4 baseColor;
+
+mat4 instanceWorld(vec4 row0, vec4 row1, vec4 row2)
+{
+    return transpose(mat4(row0, row1, row2, vec4(0.0, 0.0, 0.0, 1.0)));
+}
+
+vec3 skinNormal(mat4 world, vec3 normal_1)
+{
+    mat3 linear = mat3(world);
+    vec3 a = cross(linear[1], linear[2]);
+    vec3 b = cross(linear[2], linear[0]);
+    vec3 c = cross(linear[0], linear[1]);
+    float direction = (dot(linear[0], a) < 0.0) ? (-1.0) : 1.0;
+    return (((a * normal_1.x) + (b * normal_1.y)) + (c * normal_1.z)) * direction;
+}
+
+void main()
+{
+    KeptRow row = keptRows.data[min(rowSlot, uint(keptRows.data.length()) - 1u)];
+    mat4 matrix = instanceWorld(row.row0, row.row1, row.row2);
+    vec4 world = matrix * vec4(position, 1.0);
+    worldPosition = world.xyz;
+    worldNormal = skinNormal(matrix, normal);
+    baseColor = color * row.color;
+    gl_Position = mat4(vertexParams[0], vertexParams[1], vertexParams[2], vertexParams[3]) * world;
+    gl_Position.y *= targetRows.x;
+    gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;
+    return;
+}

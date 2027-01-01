@@ -1,0 +1,142 @@
+#version 430
+
+uniform vec4 unlitMaterialParams[2];
+uniform vec4 frameParams[7];
+layout(binding = 0) uniform sampler2D baseTexture_baseSampler;
+layout(binding = 1) uniform samplerCube reflectionTexture_reflectionSampler;
+
+layout(location = 0) in vec3 worldNormal;
+layout(location = 1) in vec3 worldPosition;
+layout(location = 2) in vec2 surfaceUv;
+layout(location = 3) in vec4 baseColor;
+layout(location = 4) in float depth01;
+layout(location = 0) out vec4 color;
+layout(location = 1) out vec4 normal;
+layout(location = 2) out vec4 coverage;
+
+vec4 materialOf()
+{
+    return unlitMaterialParams[0];
+}
+
+float faceOf(float flags, bool frontFacing)
+{
+    return ((fract(flags * 0.5) > 0.25) && (!frontFacing)) ? (-1.0) : 1.0;
+}
+
+vec3 facingNormal(vec3 normal_1, float flags, bool frontFacing)
+{
+    return (faceOf(flags, frontFacing) < 0.0) ? (-normal_1) : normal_1;
+}
+
+vec3 cubeDirection(vec3 n, vec3 position, vec3 eye)
+{
+    return n;
+}
+
+vec4 cubeMapped(vec4 color_1, vec3 n, vec3 position)
+{
+    vec3 at = cubeDirection(n, position, frameParams[1].xyz);
+    return vec4(color_1.xyz * texture(reflectionTexture_reflectionSampler, at).xyz, color_1.w);
+}
+
+vec3 srgbToLinear(vec3 srgb)
+{
+    vec3 low = srgb * 0.0773993808;
+    vec3 high = pow(max((srgb * 0.9478672986) + vec3(0.0521327014), vec3(0.0)), vec3(2.4));
+    return vec3((srgb.x <= 0.04045) ? low.x : high.x, (srgb.y <= 0.04045) ? low.y : high.y, (srgb.z <= 0.04045) ? low.z : high.z);
+}
+
+vec3 linearToSrgb(vec3 rgb)
+{
+    vec3 low = rgb * 12.92;
+    vec3 high = (vec3(1.055) * pow(max(rgb, vec3(0.0)), vec3(0.41666))) - vec3(0.055);
+    return vec3((rgb.x <= 0.0031308) ? low.x : high.x, (rgb.y <= 0.0031308) ? low.y : high.y, (rgb.z <= 0.0031308) ? low.z : high.z);
+}
+
+vec4 unlitShade(vec4 texel, vec4 baseColor_1, vec4 materialColor, float shadow)
+{
+    vec3 surface = srgbToLinear(baseColor_1.xyz) * srgbToLinear(materialColor.xyz);
+    surface = (surface * srgbToLinear(texel.xyz)) * shadow;
+    return vec4(linearToSrgb(surface), (baseColor_1.w * materialColor.w) * texel.w);
+}
+
+vec4 materialColorOf()
+{
+    return unlitMaterialParams[1];
+}
+
+vec3 toneCurved(vec3 exposed, float mode)
+{
+    if (mode == 1.0)
+    {
+        return exposed / (exposed + vec3(1.0));
+    }
+    if (mode == 2.0)
+    {
+        vec3 a = exposed * ((2.51 * exposed) + 0.03);
+        vec3 b = (exposed * ((2.43 * exposed) + 0.59)) + 0.14;
+        return clamp(a / b, vec3(0.0), vec3(1.0));
+    }
+    if (mode == 3.0)
+    {
+        float startCompression = 0.76;
+        float desaturation = 0.15;
+        float x = min(exposed.x, min(exposed.y, exposed.z));
+        float offset = (x < 0.08) ? (x - ((6.25 * x) * x)) : 0.04;
+        vec3 color_1 = exposed - offset;
+        float peak = max(color_1.x, max(color_1.y, color_1.z));
+        if (peak >= startCompression)
+        {
+            float d = 1.0 - startCompression;
+            float newPeak = 1.0 - ((d * d) / ((peak + d) - startCompression));
+            color_1 = color_1 * (newPeak / peak);
+            float g = 1.0 - (1.0 / ((desaturation * (peak - newPeak)) + 1.0));
+            color_1 = mix(color_1, vec3(newPeak), g);
+        }
+        return color_1;
+    }
+    return clamp(exposed, vec3(0.0), vec3(1.0));
+}
+
+vec3 toneMapped(vec3 rgb, vec4 tone)
+{
+    if (tone.z == 1.0)
+    {
+        return srgbToLinear(rgb);
+    }
+    if ((tone.y == 1.0) && (tone.w == 0.0))
+    {
+        return rgb;
+    }
+    return linearToSrgb(toneCurved(srgbToLinear(rgb) * tone.y, tone.w));
+}
+
+float writtenAlpha(float flags, float alpha)
+{
+    return (fract(flags * 0.25) > 0.375) ? 1.0 : alpha;
+}
+
+void main()
+{
+    vec4 params = materialOf();
+    vec2 uv = surfaceUv;
+    vec2 baseUv = uv;
+    vec2 nextUv = uv;
+    float blend = 0.0;
+    vec4 texel = texture(baseTexture_baseSampler, baseUv);
+    if (blend > 0.0)
+    {
+        texel = mix(texel, texture(baseTexture_baseSampler, nextUv), blend);
+    }
+    float noise = 0.0;
+    vec3 n = facingNormal(normalize(worldNormal), params.z, gl_FrontFacing);
+    texel = cubeMapped(texel, n, worldPosition);
+    float shadow = 1.0;
+    vec4 shaded = unlitShade(texel, baseColor, materialColorOf(), shadow);
+    vec4 color_1 = vec4(toneMapped(shaded.xyz, frameParams[0]), writtenAlpha(params.z, shaded.w));
+    color = color_1;
+    normal = vec4((n * 0.5) + 0.5, depth01);
+    coverage = vec4(1.0);
+    return;
+}

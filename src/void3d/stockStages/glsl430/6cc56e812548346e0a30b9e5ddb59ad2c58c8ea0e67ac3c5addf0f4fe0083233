@@ -1,0 +1,128 @@
+#version 430
+
+struct SurfaceTexel
+{
+    vec4 texel;
+    vec2 surfaceUv;
+    float noise;
+};
+
+uniform vec4 movingUnlitMaterialParams[13];
+uniform vec4 frameParams[7];
+layout(binding = 0) uniform sampler2D baseTexture_baseSampler;
+
+layout(location = 0) in vec3 worldPosition;
+layout(location = 1) in vec2 surfaceUv;
+layout(location = 2) in vec4 baseColor;
+
+bool demoted = false;
+
+vec2 movedUv(vec2 uv, vec4 matrix, vec4 motion, float time)
+{
+    return ((mat2(matrix.xy, matrix.zw) * uv) + motion.xy) + (motion.zw * time);
+}
+
+vec2 sinusUv(vec2 uv, vec4 deform, float time)
+{
+    return vec2(uv.x + (sin((uv.y * deform.y) + (time * deform.x)) * deform.z), uv.y);
+}
+
+vec2 wholeDivide(float a, float b)
+{
+    uvec2 whole = uvec2(ivec2(int(clamp(a, -2147483648.0, 2147483520.0)), int(clamp(b, -2147483648.0, 2147483520.0))));
+    return vec2(float(whole.x / max(whole.y, 1u)), float(whole.x % max(whole.y, 1u)));
+}
+
+float wholeMod(float a, float b)
+{
+    return (a < 0.0) ? ((b - 1.0) - wholeDivide((-1.0) - a, b).y) : wholeDivide(a, b).y;
+}
+
+vec2 sheetCell(float frame, float columns)
+{
+    float row = wholeDivide(abs(frame), columns).x;
+    return vec2(wholeMod(frame, columns), (frame < 0.0) ? (-row) : row);
+}
+
+vec4 flipbookCells(vec4 grid, vec4 play, float time)
+{
+    float frame = floor(((time - play.x) * grid.w) + trunc(play.y));
+    float at = (play.z == 1.0) ? wholeMod(frame, grid.z) : min(frame, grid.z - 1.0);
+    float next = (play.z == 1.0) ? wholeMod(frame + 1.0, grid.z) : min(frame + 1.0, grid.z - 1.0);
+    return vec4(sheetCell(at, grid.x) / grid.xy, sheetCell(next, grid.x) / grid.xy);
+}
+
+vec4 flipbookUvs(vec2 uv, vec4 grid, vec4 play, float time)
+{
+    vec2 cell = uv / grid.xy;
+    vec4 cells = flipbookCells(grid, play, time);
+    return vec4(cell + cells.xy, cell + cells.zw);
+}
+
+float flipbookBlend(vec4 grid, vec4 play, float time)
+{
+    return (play.w == 1.0) ? fract(((time - play.x) * grid.w) + trunc(play.y)) : 0.0;
+}
+
+SurfaceTexel SurfaceTexel_1(SurfaceTexel phase)
+{
+    return phase;
+}
+
+bool colorKeyed(vec4 texel, vec4 colorKey)
+{
+    vec4 difference = texel - colorKey;
+    return (colorKey.w > 0.0) && (dot(difference, difference) < 0.00001);
+}
+
+vec4 materialColorOf()
+{
+    return movingUnlitMaterialParams[1];
+}
+
+vec4 materialOf()
+{
+    return movingUnlitMaterialParams[0];
+}
+
+void main()
+{
+    vec4 texel = vec4(1.0);
+    vec2 uv = surfaceUv;
+    vec4 matrix = movingUnlitMaterialParams[2];
+    vec4 motion = movingUnlitMaterialParams[3];
+    uv = movedUv(surfaceUv, matrix, motion, frameParams[0].x);
+    uv = sinusUv(uv, movingUnlitMaterialParams[12], frameParams[0].x);
+    vec2 nextUv = uv;
+    float blend = 0.0;
+    vec4 grid = movingUnlitMaterialParams[8];
+    vec4 play = movingUnlitMaterialParams[9];
+    if (grid.z > 0.0)
+    {
+        float time = frameParams[0].x;
+        vec4 frames = flipbookUvs(uv, grid, play, time);
+        uv = frames.xy;
+        nextUv = frames.zw;
+        blend = flipbookBlend(grid, play, time);
+    }
+    texel = texture(baseTexture_baseSampler, uv);
+    if (blend > 0.0)
+    {
+        texel = mix(texel, texture(baseTexture_baseSampler, nextUv), blend);
+    }
+    SurfaceTexel surfaceTexel = SurfaceTexel(texel, surfaceUv, 0.0);
+    SurfaceTexel surface = SurfaceTexel_1(surfaceTexel);
+    if (colorKeyed(surface.texel, movingUnlitMaterialParams[11]))
+    {
+        demoted = true;
+    }
+    vec4 tint = materialColorOf();
+    if (((baseColor.w * tint.w) * surface.texel.w) < materialOf().w)
+    {
+        demoted = true;
+    }
+    if (demoted)
+    {
+        discard;
+    }
+}

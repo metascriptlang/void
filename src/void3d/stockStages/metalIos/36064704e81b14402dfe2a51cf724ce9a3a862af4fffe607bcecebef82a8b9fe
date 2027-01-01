@@ -1,0 +1,582 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct MaterialParams {
+  float4 material;
+  float4 materialColor;
+};
+
+struct LightParams {
+  float4 ambient;
+  float4 dirLight;
+  float4 dirColor;
+  float4 clusterGrid;
+  float4 clusterFactors;
+  float4 clusterView;
+  float4 clusterScreen;
+  float4 cookie;
+  float4x4 cookieMatrix;
+  float4 dirCount;
+  float4 fillLights[7];
+  float4 fillColors[7];
+  float4 spotCasters;
+  float4 cubeCasters;
+};
+
+struct FrameParams {
+  float4 frame;
+  float4 cameraPosition;
+  float4 envParams;
+  float4 fogColor;
+  float4 fogGlow;
+  float4 fogRange;
+  float4 fogInscattering;
+};
+
+struct SurfaceIncoming {
+  float3 normal;
+  float3 position;
+  float3 albedo;
+  float alpha;
+  float3 emission;
+};
+
+struct AmbientIncoming {
+  float3 normal;
+  float3 position;
+  float3 albedo;
+  float3 light;
+};
+
+struct LightIncoming {
+  float3 normal;
+  float3 position;
+  float3 albedo;
+  float3 direction;
+  float3 color;
+  float attenuation;
+  float3 lightPosition;
+  float range;
+  float3 diffuse;
+};
+
+struct SurfaceUv {
+  float2 uv;
+};
+
+struct SampleUv {
+  float2 baseUv;
+  float2 nextUv;
+  float blend;
+};
+
+struct SurfaceTexel {
+  float4 texel;
+  float2 surfaceUv;
+  float noise;
+};
+
+struct LitShaded {
+  float4 color;
+  float2 uv;
+  float noise;
+};
+
+struct LitFaded {
+  float4 color;
+  float3 worldPosition;
+};
+
+constant uint DATA_ROW = 256u;
+
+constant int RECORD_TEXELS = 6;
+
+struct main0_in {
+  float3 worldPosition [[user(locn0)]];
+  float3 worldNormal [[user(locn1)]];
+  float2 surfaceUv [[user(locn2)]];
+  float4 baseColor [[user(locn3)]];
+};
+
+struct main0_out {
+  float4 color [[color(0)]];
+};
+
+static inline __attribute__((always_inline)) float4 materialOf(constant MaterialParams& materialParams) {
+  return materialParams.material;
+}
+
+static inline __attribute__((always_inline)) SurfaceUv SurfaceUv_1(SurfaceUv phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) SampleUv SampleUv_1(SampleUv phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) SurfaceTexel SurfaceTexel_1(SurfaceTexel phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) float4 straightTexel(float4 texel) {
+  return ((texel.w > 0.0) ? float4((texel.xyz / texel.w), texel.w) : float4(0.0));
+}
+
+static inline __attribute__((always_inline)) float faceOf(float flags, bool frontFacing_1) {
+  return (((fract((flags * 0.5)) > 0.25) && (!frontFacing_1)) ? (-1.0) : 1.0);
+}
+
+static inline __attribute__((always_inline)) float3 facingNormal(float3 normal, float flags, bool frontFacing_1) {
+  return ((faceOf(flags, frontFacing_1) < 0.0) ? (-normal) : normal);
+}
+
+static inline __attribute__((always_inline)) float4 materialColorOf(constant MaterialParams& materialParams) {
+  return materialParams.materialColor;
+}
+
+static inline __attribute__((always_inline)) float4 tintedSurface(float4 color_1, constant MaterialParams& materialParams) {
+  return (color_1 * materialColorOf(materialParams));
+}
+
+static inline __attribute__((always_inline)) float3 srgbToLinear(float3 srgb) {
+  float3 low = (srgb * 0.0773993808);
+  float3 high = pow(max(((srgb * 0.9478672986) + float3(0.0521327014)), float3(0.0)), float3(2.4));
+  return float3(((srgb.x <= 0.04045) ? low.x : high.x), ((srgb.y <= 0.04045) ? low.y : high.y), ((srgb.z <= 0.04045) ? low.z : high.z));
+}
+
+static inline __attribute__((always_inline)) float3 saturated(float3 rgb, float amount) {
+  if ((amount == 0.0)) {
+    return rgb;
+  }
+  float luma = dot(rgb, float3(0.212671, 0.71516, 0.072169));
+  float keep = (amount + 1.0);
+  return ((rgb * keep) + float3((luma * (1.0 - keep))));
+}
+
+static inline __attribute__((always_inline)) SurfaceIncoming SurfaceIncoming_1(SurfaceIncoming phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) SurfaceIncoming surfaceOf(float3 n, float3 position, float4 surfaceColor, constant MaterialParams& materialParams) {
+  SurfaceIncoming incoming = SurfaceIncoming{n, position, srgbToLinear(saturated(surfaceColor.xyz, materialOf(materialParams).y)), surfaceColor.w, float3(0.0)};
+  return SurfaceIncoming_1(incoming);
+}
+
+static inline __attribute__((always_inline)) AmbientIncoming AmbientIncoming_1(AmbientIncoming phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) float3 ambientLight(float3 n, float3 position, float3 albedo, float3 light) {
+  AmbientIncoming incoming = AmbientIncoming{n, position, albedo, light};
+  return AmbientIncoming_1(incoming).light;
+}
+
+static inline __attribute__((always_inline)) float occlusionAt(float2 frag, constant FrameParams& frameParams, texture2d<float> ambientOcclusion) {
+  if ((frameParams.cameraPosition.w != 1.0)) {
+    return 1.0;
+  }
+  return ambientOcclusion.read(uint2(min(uint2(int2(clamp(frag, float2((-2147483648.0)), float2(2147483520.0)))), (uint2(ambientOcclusion.get_width(uint(0)), ambientOcclusion.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)).x;
+}
+
+static inline __attribute__((always_inline)) LightIncoming LightIncoming_1(LightIncoming phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) float3 lightDiffuse(LightIncoming incoming) {
+  return LightIncoming_1(incoming).diffuse;
+}
+
+static inline __attribute__((always_inline)) float3 sunDiffuse(float3 n, float3 position, float3 albedo, float3 direction, float3 color_1, float power, float shadow) {
+  LightIncoming incoming = LightIncoming{n, position, albedo, direction, (color_1 * power), shadow, float3(0.0), 0.0, (color_1 * (max(dot(n, direction), 0.0) * (power * shadow)))};
+  return lightDiffuse(incoming);
+}
+
+static inline __attribute__((always_inline)) float3 fillLight(float3 n, float3 position, float3 albedo, constant LightParams& lightParams) {
+  float3 light = float3(0.0);
+  for (int k = 0; (k < int(clamp(lightParams.dirCount.x, (-2147483648.0), 2147483520.0))); k++) {
+    float4 fill = lightParams.fillLights[min(uint(k), 6u)];
+    float3 color_1 = srgbToLinear(lightParams.fillColors[min(uint(k), 6u)].xyz);
+    light = (light + sunDiffuse(n, position, albedo, fill.xyz, color_1, fill.w, 1.0));
+  }
+  return light;
+}
+
+static inline __attribute__((always_inline)) float cellOf(float position, float cells) {
+  return floor(min(max(0.0, position), (cells - 1.0)));
+}
+
+static inline __attribute__((always_inline)) float clusterSliceOf(float depth, float4 grid, float4 factors) {
+  if ((grid.w > 0.5)) {
+    return cellOf(((depth - factors.z) * factors.w), grid.z);
+  }
+  return cellOf((((log(depth) * factors.z) - factors.w) + 1.0), grid.z);
+}
+
+static inline __attribute__((always_inline)) int clusterAtCell(float2 cell, float depth, float4 grid, float4 factors) {
+  float tile = ((cellOf(cell.y, grid.y) * grid.x) + cellOf(cell.x, grid.x));
+  return int(clamp(((tile * grid.z) + clusterSliceOf(depth, grid, factors)), (-2147483648.0), 2147483520.0));
+}
+
+static inline __attribute__((always_inline)) int clusterIndexOf(float2 frag, float depth, float4 grid, float4 factors) {
+  return clusterAtCell((frag * factors.xy), depth, grid, factors);
+}
+
+static inline __attribute__((always_inline)) float clusterDepthOf(float3 position, float4 view) {
+  return (dot(position, view.xyz) + view.w);
+}
+
+static inline __attribute__((always_inline)) int fragmentClusterOf(float2 frag, float3 position, float4 grid, float4 factors, float4 view) {
+  return clusterIndexOf(frag, clusterDepthOf(position, view), grid, factors);
+}
+
+static inline __attribute__((always_inline)) int2 dataTexelOf(int i) {
+  uint at = uint2(int2(i, 0)).x;
+  return int2(uint2((at % DATA_ROW), (at / DATA_ROW)));
+}
+
+static inline __attribute__((always_inline)) int4 litClusterOf(float2 frag, float3 position, constant LightParams& lightParams, texture2d<uint> clusterRecords) {
+  int cluster = fragmentClusterOf(frag, position, lightParams.clusterGrid, lightParams.clusterFactors, lightParams.clusterView);
+  return int4(clusterRecords.read(uint2(min(uint2(dataTexelOf(cluster)), (uint2(clusterRecords.get_width(uint(0)), clusterRecords.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)));
+}
+
+static inline __attribute__((always_inline)) int indexOfWord(uint4 texel, int j) {
+  int4 words = int4(texel);
+  uint channel = (uint2(int2(j, 0)).x % 4u);
+  if ((channel == 0u)) {
+    return words.x;
+  }
+  if ((channel == 1u)) {
+    return words.y;
+  }
+  if ((channel == 2u)) {
+    return words.z;
+  }
+  return words.w;
+}
+
+static inline __attribute__((always_inline)) int2 indexTexelOf(int j) {
+  return dataTexelOf(int2(uint2((uint2(int2(j, 0)).x / 4u), 0u)).x);
+}
+
+static inline __attribute__((always_inline)) int litLightOf(int4 cluster, int k, texture2d<uint> clusterRecords) {
+  int j = (cluster.x + k);
+  return indexOfWord(clusterRecords.read(uint2(min(uint2(indexTexelOf(j)), (uint2(clusterRecords.get_width(uint(0)), clusterRecords.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)), j);
+}
+
+static inline __attribute__((always_inline)) int2 recordTexelOf(int light, int texel) {
+  return dataTexelOf(((light * RECORD_TEXELS) + texel));
+}
+
+static inline __attribute__((always_inline)) float4 litTexelOf(int light, int texel, texture2d<float> lightRecords) {
+  return lightRecords.read(uint2(min(uint2(recordTexelOf(light, texel)), (uint2(lightRecords.get_width(uint(0)), lightRecords.get_height(uint(0))) - uint2(1u, 1u)))), uint(0));
+}
+
+static inline __attribute__((always_inline)) float3 cookieAt(float3 position, constant LightParams& lightParams, texture2d<float> cookieTexture, sampler cookieSampler) {
+  float4 q = (lightParams.cookieMatrix * float4(position, 1.0));
+  if ((q.w <= 0.0)) {
+    return float3(0.0);
+  }
+  float2 uv = (q.xy / q.w);
+  if (((((uv.x < 0.0) || (uv.x > 1.0)) || (uv.y < 0.0)) || (uv.y > 1.0))) {
+    return float3(0.0);
+  }
+  float4 texel = cookieTexture.sample(cookieSampler, uv, level(0.0));
+  return (texel.xyz * texel.w);
+}
+
+static inline __attribute__((always_inline)) float4 recordCookieAt(float3 position, int i, constant LightParams& lightParams, texture2d<float> cookieTexture, sampler cookieSampler) {
+  float named = float((i + 1));
+  if ((lightParams.cookie.x == named)) {
+    return float4(cookieAt(position, lightParams, cookieTexture, cookieSampler), 1.0);
+  }
+  return float4(1.0, 1.0, 1.0, 0.0);
+}
+
+static inline __attribute__((always_inline)) float lightWindow(float distance_1, float range) {
+  if ((range < 0.0)) {
+    float near = (distance_1 / range);
+    float kept = clamp((1.0 - (((near * near) * near) * near)), 0.0, 1.0);
+    return ((kept * kept) / max((distance_1 * distance_1), 0.01));
+  }
+  float window = clamp((1.0 - (distance_1 / range)), 0.0, 1.0);
+  return (window * window);
+}
+
+static inline __attribute__((always_inline)) float4 cookieSpotSample(float3 position, float4 at, float4 tint) {
+  float3 delta = (at.xyz - position);
+  float distance_1 = length(delta);
+  if ((distance_1 < 0.0001)) {
+    return float4(0.0);
+  }
+  return float4((delta / distance_1), lightWindow(distance_1, tint.w));
+}
+
+static inline __attribute__((always_inline)) float3 pointLightAt(float3 position, float3 normal, float4 at, float4 tint) {
+  float3 toLight = (at.xyz - position);
+  float distance_1 = length(toLight);
+  float facing = max(dot(normal, (toLight / max(distance_1, 0.0001))), 0.0);
+  return (srgbToLinear(tint.xyz) * ((lightWindow(distance_1, tint.w) * facing) * at.w));
+}
+
+static inline __attribute__((always_inline)) float4 capsuleSample(float3 position, float4 at, float4 tint, float4 a, float4 b) {
+  float3 start = (at.xyz - (a.xyz * b.x));
+  float3 segment = (a.xyz * (2.0 * b.x));
+  float along = clamp((dot((position - start), segment) / dot(segment, segment)), 0.0, 1.0);
+  float3 delta = ((start + (segment * along)) - position);
+  float distance_1 = length(delta);
+  if ((distance_1 < 0.0001)) {
+    return float4(0.0);
+  }
+  return float4((delta / distance_1), lightWindow(distance_1, tint.w));
+}
+
+static inline __attribute__((always_inline)) float3 rectanglePoint(float3 position, float3 ray, float4 at, float4 a, float4 b, float4 c) {
+  float along = (dot(a.xyz, (at.xyz - position)) / dot(a.xyz, ray));
+  float3 offset = ((position + (ray * along)) - at.xyz);
+  return ((at.xyz + (b.xyz * clamp(dot(offset, b.xyz), (-b.w), b.w))) + (c.xyz * clamp(dot(offset, c.xyz), (-c.w), c.w)));
+}
+
+static inline __attribute__((always_inline)) float rectangleAxisCone(float3 delta, float3 forward, float3 excluded, float outer, float inner) {
+  float3 projectedDelta = (delta - (excluded * dot(delta, excluded)));
+  float3 projectedLight = ((-forward) - (excluded * dot((-forward), excluded)));
+  float deltaLength = length(projectedDelta);
+  float lightLength = length(projectedLight);
+  if (((deltaLength < 0.0001) || (lightLength < 0.0001))) {
+    return 0.0;
+  }
+  float theta = (dot(projectedDelta, projectedLight) / (deltaLength * lightLength));
+  return clamp(((theta - outer) / ((inner - outer) + 0.00001)), 0.0, 1.0);
+}
+
+static inline __attribute__((always_inline)) float4 rectangleSample(float3 position, float4 at, float4 tint, float4 a, float4 b, float4 c, float4 d) {
+  float3 delta = (rectanglePoint(position, a.xyz, at, a, b, c) - position);
+  float distance_1 = length(delta);
+  if ((distance_1 < 0.0001)) {
+    return float4(0.0);
+  }
+  float cone = (rectangleAxisCone(delta, a.xyz, c.xyz, d.x, d.y) * rectangleAxisCone(delta, a.xyz, b.xyz, d.z, d.w));
+  return float4((delta / distance_1), (lightWindow(distance_1, tint.w) * cone));
+}
+
+static inline __attribute__((always_inline)) float4 spotSample(float3 position, float4 at, float4 tint, float4 a, float4 b) {
+  float3 delta = (at.xyz - position);
+  float distance_1 = length(delta);
+  if ((distance_1 < 0.0001)) {
+    return float4(0.0);
+  }
+  float3 toLight = (delta / distance_1);
+  float cone = clamp(((dot(toLight, (-a.xyz)) - b.x) / (b.y - b.x)), 0.0, 1.0);
+  float soft = ((tint.w < 0.0) ? ((cone * cone) * (3.0 - (2.0 * cone))) : cone);
+  return float4(toLight, (lightWindow(distance_1, tint.w) * soft));
+}
+
+static inline __attribute__((always_inline)) float4 shapedSample(float3 position, float4 at, float4 tint, float4 a, float4 b, float4 c, float4 d) {
+  if ((a.w > 2.5)) {
+    return capsuleSample(position, at, tint, a, b);
+  }
+  if ((a.w > 1.5)) {
+    return rectangleSample(position, at, tint, a, b, c, d);
+  }
+  return spotSample(position, at, tint, a, b);
+}
+
+static inline __attribute__((always_inline)) float3 lightAt(float3 position, float3 normal, float4 at, float4 tint, float4 a, float4 b, float4 c, float4 d) {
+  float3 lit = float3(0.0);
+  if ((a.w < 0.5)) {
+    lit = pointLightAt(position, normal, at, tint);
+  } else {
+    {
+      float4 sample = shapedSample(position, at, tint, a, b, c, d);
+      lit = (srgbToLinear(tint.xyz) * ((sample.w * max(dot(normal, sample.xyz), 0.0)) * at.w));
+    }
+  }
+  return lit;
+}
+
+static inline __attribute__((always_inline)) float4 litShapeOf(int light, texture2d<float> lightRecords) {
+  return litTexelOf(light, 2, lightRecords);
+}
+
+static inline __attribute__((always_inline)) float recordShadowAt(float3 position, float3 normal, int i) {
+  float lit = 1.0;
+  return lit;
+}
+
+static inline __attribute__((always_inline)) float3 recordDiffuse(float3 n, float3 position, float3 albedo, float4 at, float4 tint, float shadow, float3 diffuse) {
+  LightIncoming incoming = LightIncoming{n, position, albedo, normalize((at.xyz - position)), (srgbToLinear(tint.xyz) * at.w), shadow, at.xyz, abs(tint.w), diffuse};
+  return lightDiffuse(incoming);
+}
+
+static inline __attribute__((always_inline)) float3 linearToSrgb(float3 rgb) {
+  float3 low = (rgb * 12.92);
+  float3 high = ((float3(1.055) * pow(max(rgb, float3(0.0)), float3(0.41666))) - float3(0.055));
+  return float3(((rgb.x <= 0.0031308) ? low.x : high.x), ((rgb.y <= 0.0031308) ? low.y : high.y), ((rgb.z <= 0.0031308) ? low.z : high.z));
+}
+
+static inline __attribute__((always_inline)) float4 litShade(SurfaceIncoming surface, float3 surfaceNormal, float2 frag, constant LightParams& lightParams, constant FrameParams& frameParams, texture2d<float> cookieTexture, sampler cookieSampler, texture2d<float> ambientOcclusion, texture2d<float> lightRecords, texture2d<uint> clusterRecords) {
+  float3 n = surface.normal;
+  float3 position = surface.position;
+  float3 albedo = surface.albedo;
+  float4 dir = lightParams.dirLight;
+  float shadow = 1.0;
+  float sun = (dir.w * shadow);
+  float3 light = (ambientLight(n, position, albedo, (srgbToLinear(lightParams.ambient.xyz) * occlusionAt(frag, frameParams, ambientOcclusion))) + sunDiffuse(n, position, albedo, dir.xyz, srgbToLinear(lightParams.dirColor.xyz), dir.w, shadow));
+  light = (light + fillLight(n, position, albedo, lightParams));
+  int4 cluster = litClusterOf(frag, position, lightParams, clusterRecords);
+  for (int k = 0; (k < (cluster.y + cluster.z)); k++) {
+    int i = litLightOf(cluster, k, clusterRecords);
+    float4 at = litTexelOf(i, 0, lightRecords);
+    float4 tint = litTexelOf(i, 1, lightRecords);
+    float4 cookie = recordCookieAt(position, i, lightParams, cookieTexture, cookieSampler);
+    float3 lit = float3(0.0);
+    if ((cookie.w > 0.5)) {
+      float4 sample = cookieSpotSample(position, at, tint);
+      lit = ((srgbToLinear(tint.xyz) * cookie.xyz) * ((sample.w * max(dot(n, sample.xyz), 0.0)) * at.w));
+    } else {
+      {
+        lit = lightAt(position, n, at, tint, litShapeOf(i, lightRecords), litTexelOf(i, 3, lightRecords), litTexelOf(i, 4, lightRecords), litTexelOf(i, 5, lightRecords));
+      }
+    }
+    float shadow_1 = recordShadowAt(position, surfaceNormal, i);
+    light = (light + recordDiffuse(n, position, albedo, at, tint, shadow_1, (lit * shadow_1)));
+  }
+  return float4(linearToSrgb(((albedo * light) + surface.emission)), surface.alpha);
+}
+
+static inline __attribute__((always_inline)) LitShaded LitShaded_1(LitShaded phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) LitFaded LitFaded_1(LitFaded phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) bool unfogged(float flags) {
+  return (flags > 3.5);
+}
+
+static inline __attribute__((always_inline)) float3 fogGlowOf(float3 ray, float4 toward, float4 color_1, float exponent) {
+  return (srgbToLinear(color_1.xyz) * (toward.w * pow(max(dot(ray, toward.xyz), 0.0), exponent)));
+}
+
+static inline __attribute__((always_inline)) float3 fogOver(float3 rgb, float distance_1, float4 color_1, float3 glow, float4 range, float3 inscattering) {
+  float3 fog = (color_1.xyz + glow);
+  if ((range.w > 3.5)) {
+    float3 extinguished = (float3(1.0) - exp((range.xyz * (-distance_1))));
+    float3 scattered = (float3(1.0) - exp((inscattering * (-distance_1))));
+    return ((rgb * (float3(1.0) - (extinguished * color_1.w))) + ((fog * scattered) * color_1.w));
+  }
+  float amount = 0.0;
+  if ((range.w < 1.5)) {
+    amount = (1.0 - clamp(((range.y - distance_1) / (range.y - range.x)), 0.0, 1.0));
+  } else {
+    {
+      float reach = (distance_1 * range.x);
+      amount = (1.0 - exp(((range.w < 2.5) ? (-reach) : ((-reach) * reach))));
+    }
+  }
+  return mix(rgb, fog, (amount * color_1.w));
+}
+
+static inline __attribute__((always_inline)) float3 fogged(float3 rgb, float3 position, float flags, constant LightParams& lightParams, constant FrameParams& frameParams) {
+  float4 range = frameParams.fogRange;
+  if (((range.w == 0.0) || unfogged(flags))) {
+    return rgb;
+  }
+  float3 away = (position - frameParams.cameraPosition.xyz);
+  float distance_1 = length(away);
+  float4 tint = frameParams.fogGlow;
+  float3 glow = float3(0.0);
+  if ((((tint.x + tint.y) + tint.z) > 0.0)) {
+    float3 ray = (away / max(distance_1, 0.0001));
+    glow = fogGlowOf(ray, lightParams.dirLight, lightParams.dirColor, tint.w);
+    for (int k = 0; (k < int(clamp(lightParams.dirCount.x, (-2147483648.0), 2147483520.0))); k++) {
+      glow = (glow + fogGlowOf(ray, lightParams.fillLights[min(uint(k), 6u)], lightParams.fillColors[min(uint(k), 6u)], tint.w));
+    }
+  }
+  return linearToSrgb(fogOver(srgbToLinear(rgb), distance_1, frameParams.fogColor, (glow * tint.xyz), range, frameParams.fogInscattering.xyz));
+}
+
+static inline __attribute__((always_inline)) float3 toneCurved(float3 exposed, float mode) {
+  if ((mode == 1.0)) {
+    return (exposed / (exposed + float3(1.0)));
+  }
+  if ((mode == 2.0)) {
+    float3 a = (exposed * ((2.51 * exposed) + 0.03));
+    float3 b = ((exposed * ((2.43 * exposed) + 0.59)) + 0.14);
+    return clamp((a / b), float3(0.0), float3(1.0));
+  }
+  if ((mode == 3.0)) {
+    float startCompression = 0.76;
+    float desaturation = 0.15;
+    float x = min(exposed.x, min(exposed.y, exposed.z));
+    float offset = ((x < 0.08) ? (x - ((6.25 * x) * x)) : 0.04);
+    float3 color_1 = (exposed - offset);
+    float peak = max(color_1.x, max(color_1.y, color_1.z));
+    if ((peak >= startCompression)) {
+      float d = (1.0 - startCompression);
+      float newPeak = (1.0 - ((d * d) / ((peak + d) - startCompression)));
+      color_1 = (color_1 * (newPeak / peak));
+      float g = (1.0 - (1.0 / ((desaturation * (peak - newPeak)) + 1.0)));
+      color_1 = mix(color_1, float3(newPeak), g);
+    }
+    return color_1;
+  }
+  return clamp(exposed, float3(0.0), float3(1.0));
+}
+
+static inline __attribute__((always_inline)) float3 toneMapped(float3 rgb, float4 tone) {
+  if ((tone.z == 1.0)) {
+    return srgbToLinear(rgb);
+  }
+  if (((tone.y == 1.0) && (tone.w == 0.0))) {
+    return rgb;
+  }
+  return linearToSrgb(toneCurved((srgbToLinear(rgb) * tone.y), tone.w));
+}
+
+static inline __attribute__((always_inline)) float writtenAlpha(float flags, float alpha) {
+  return ((fract((flags * 0.25)) > 0.375) ? 1.0 : alpha);
+}
+
+static inline __attribute__((always_inline)) void litTexturedFs(thread main0_in& in, thread main0_out& out, thread bool& frontFacing, thread float4& fragCoord, constant MaterialParams& materialParams, constant LightParams& lightParams, constant FrameParams& frameParams, texture2d<float> cookieTexture, sampler cookieSampler, texture2d<float> ambientOcclusion, texture2d<float> baseTexture, sampler baseSampler, texture2d<float> lightRecords, texture2d<uint> clusterRecords) {
+  float4 params = materialOf(materialParams);
+  float2 moved = in.surfaceUv;
+  SurfaceUv surfaceUv_1 = SurfaceUv{moved};
+  float2 uv = SurfaceUv_1(surfaceUv_1).uv;
+  SampleUv sampleUv = SampleUv{uv, uv, 0.0};
+  SampleUv sampled = SampleUv_1(sampleUv);
+  float4 texel = baseTexture.sample(baseSampler, sampled.baseUv);
+  if ((sampled.blend > 0.0)) {
+    texel = mix(texel, baseTexture.sample(baseSampler, sampled.nextUv), sampled.blend);
+  }
+  SurfaceTexel surfaceTexel = SurfaceTexel{texel, in.surfaceUv, 0.0};
+  SurfaceTexel surface = SurfaceTexel_1(surfaceTexel);
+  texel = surface.texel;
+  float noise = surface.noise;
+  texel = straightTexel(texel);
+  float3 surfaceNormal = facingNormal(normalize(in.worldNormal), params.z, frontFacing);
+  float3 n = surfaceNormal;
+  float4 surfaceColor = tintedSurface(float4((in.baseColor.xyz * texel.xyz), (in.baseColor.w * texel.w)), materialParams);
+  SurfaceIncoming shaped = surfaceOf(n, in.worldPosition, surfaceColor, materialParams);
+  float4 shaded = float4(0.0);
+  shaded = litShade(shaped, surfaceNormal, fragCoord.xy, lightParams, frameParams, cookieTexture, cookieSampler, ambientOcclusion, lightRecords, clusterRecords);
+  LitShaded litShaded = LitShaded{shaded, uv, noise};
+  LitShaded lit = LitShaded_1(litShaded);
+  shaded = lit.color;
+  LitFaded litFaded = LitFaded{shaded, in.worldPosition};
+  LitFaded faded = LitFaded_1(litFaded);
+  shaded = faded.color;
+  float3 rgb = fogged(shaded.xyz, in.worldPosition, params.z, lightParams, frameParams);
+  float4 color_1 = float4(toneMapped(rgb, frameParams.frame), writtenAlpha(params.z, shaded.w));
+  color_1 = float4((color_1.xyz * color_1.w), color_1.w);
+  out.color = color_1;
+  return;
+}
+
+fragment main0_out main0(main0_in in [[stage_in]], bool frontFacing [[front_facing]], float4 fragCoord [[position]], constant LightParams& lightParams [[buffer(1)]], constant MaterialParams& materialParams [[buffer(3)]], constant FrameParams& frameParams [[buffer(6)]], texture2d<float> baseTexture [[texture(0)]], texture2d<float> lightRecords [[texture(1)]], texture2d<uint> clusterRecords [[texture(2)]], texture2d<float> ambientOcclusion [[texture(3)]], texture2d<float> cookieTexture [[texture(4)]], sampler baseSampler [[sampler(0)]], sampler cookieSampler [[sampler(6)]]) {
+  main0_out out = {};
+  litTexturedFs(in, out, frontFacing, fragCoord, materialParams, lightParams, frameParams, cookieTexture, cookieSampler, ambientOcclusion, baseTexture, baseSampler, lightRecords, clusterRecords);
+  return out;
+}

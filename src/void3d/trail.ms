@@ -1,3 +1,4 @@
+import { registerStockRows } from "./stockRows";
 import { Mat4, Quat, Vec3, vec3, identityQuat, slerp, normalized } from "../math/math3d";
 import { cross, transformDirection, toMatrix } from "../math/math3d";
 import {
@@ -6,7 +7,7 @@ import {
 } from "./meshData";
 import { Face } from "../gpu/state";
 import { Program } from "./gpu3d";
-import { Material, MaterialKind, ShadowCasting } from "./material";
+import { Material, MaterialKind, ShadowCasting, materialOfKind } from "./material";
 import { TextureId } from "./texture";
 import {
 	DrawContext, MeshId, MaterialId, addDynamicMeshData, setMeshVertices, releaseMesh,
@@ -276,7 +277,8 @@ export function trailMeshData(vertices: int32): Result<MeshData, TrailError> {
 
 // PENDING3D: trail-texture-required
 export function trail(this typeof Material, texture: TextureId): Material {
-	const alpha: Material = Material.ofKind(Program.LitTextured, MaterialKind.Alpha)
+	registerStockRows(["litTextured"]);
+	const alpha: Material = materialOfKind(Program.LitTextured, MaterialKind.Alpha)
 		.withShadows(ShadowCasting.Off, false);
 	return { ...alpha, pass: alpha.pass.withCulling(Face.None), texture: texture };
 }

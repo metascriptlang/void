@@ -1,8 +1,9 @@
 // Heaps' DecalOverlay (h3d/shader/pbr/VolumeDecal.hx:68-128) as a material of Program.Decal: its
 // params and constants, written into the decal's block, and the pass a decal phase draws it with.
 
+import { registerStockRows } from "./stockRows";
 import { RenderState, BlendMode, Compare, Face } from "../gpu/state";
-import { Program, DECAL_UNIFORM_LENGTH } from "./gpu3d";
+import { Program, ProgramKey, DECAL_UNIFORM_LENGTH } from "./gpu3d";
 import { DecalParams } from "./shader3d";
 import { writeUniform } from "../shader/uniform";
 import { Material, Phase } from "./material";
@@ -104,10 +105,11 @@ export function decalBlock(
 // Blended over the colour of `pass` with no depth, its box's back faces drawn so a camera inside
 // the box still sees the decal.
 export function decal(this typeof Material, pass: DecalPass): Material {
+	registerStockRows(["decal"]);
 	const state: RenderState = RenderState.defaults()
 		.withDepth(false, Compare.Always)
 		.withBlendMode(BlendMode.Alpha)
 		.withCulling(Face.Front);
 	const phase: Phase = pass == DecalPass.BeforeToneMap ? Phase.Decal : Phase.DecalAfterToneMap;
-	return Material.plain(Program.Decal, state, phase);
+	return Material.keyed(ProgramKey.of(Program.Decal), state, phase);
 }

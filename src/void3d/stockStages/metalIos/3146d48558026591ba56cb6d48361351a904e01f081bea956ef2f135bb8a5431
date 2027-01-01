@@ -1,0 +1,226 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct LightParams {
+  float4 ambient;
+  float4 dirLight;
+  float4 dirColor;
+  float4 clusterGrid;
+  float4 clusterFactors;
+  float4 clusterView;
+  float4 clusterScreen;
+  float4 cookie;
+  float4x4 cookieMatrix;
+  float4 dirCount;
+  float4 fillLights[7];
+  float4 fillColors[7];
+  float4 spotCasters;
+  float4 cubeCasters;
+};
+
+struct DecalParams {
+  float4 decalColor;
+  float4 decalFade;
+  float4 decalMode;
+  float4 decalNormalFade;
+};
+
+struct FrameParams {
+  float4 frame;
+  float4 cameraPosition;
+  float4 envParams;
+  float4 fogColor;
+  float4 fogGlow;
+  float4 fogRange;
+  float4 fogInscattering;
+};
+
+struct main0_in {
+  float4 screenToLocal0 [[user(locn0)]];
+  float4 screenToLocal1 [[user(locn1)]];
+  float4 screenToLocal2 [[user(locn2)]];
+  float4 screenToLocal3 [[user(locn3)]];
+  float4 boxWorld0 [[user(locn4)]];
+  float4 boxWorld1 [[user(locn5)]];
+  float4 boxWorld2 [[user(locn6)]];
+  float4 boxWorld3 [[user(locn7)]];
+  float4 baseColor [[user(locn8)]];
+  float4 screen [[user(locn9)]];
+};
+
+struct main0_out {
+  float4 fragColor [[color(0)]];
+};
+
+static inline __attribute__((always_inline)) float3 decalLocalAt(float2 screen_1, float depth, float4x4 screenToLocal) {
+  float4 local = (screenToLocal * float4(screen_1.x, screen_1.y, depth, 1.0));
+  return (local.xyz / local.w);
+}
+
+static inline __attribute__((always_inline)) float3 decalLocalAtPixel(int2 pixel, float2 ndc, float4x4 toLocal, texture2d<float> sceneDepth) {
+  return decalLocalAt(ndc, sceneDepth.read(uint2(min(uint2(pixel), (uint2(sceneDepth.get_width(uint(0)), sceneDepth.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)).x, toLocal);
+}
+
+static inline __attribute__((always_inline)) bool outsideDecal(float3 local) {
+  return (((abs(local.x) > 0.5) || (abs(local.y) > 0.5)) || (abs(local.z) > 0.5));
+}
+
+static inline __attribute__((always_inline)) float decalFade(float z, float start, float end, float power) {
+  return (1.0 - clamp(pow((max(0.0, (abs((z * 2.0)) - start)) / (end - start)), power), 0.0, 1.0));
+}
+
+static inline __attribute__((always_inline)) float3 decalSurfaceNormal(float3 at, float3 alongX, float3 alongY, float3 eye) {
+  float3 n = normalize(cross((alongY - at), (alongX - at)));
+  return ((dot(n, (eye - at)) < 0.0) ? (n * (-1.0)) : n);
+}
+
+static inline __attribute__((always_inline)) float decalNormalFade(float3 boxZ, float3 normal, float start, float end) {
+  float angle = (1.0 - (abs(acos(clamp(dot(boxZ, normal), (-1.0), 1.0))) / 3.14159265358979));
+  return clamp(((angle - start) / (end - start)), 0.0, 1.0);
+}
+
+static inline __attribute__((always_inline)) float4 decalOverlayColor(float4 tint, float4 texel, float emissive, bool gammaCorrect, bool autoAlpha, float fade) {
+  float3 rgb = (tint.xyz * texel.xyz);
+  if (gammaCorrect) {
+    rgb = (rgb * rgb);
+  }
+  rgb = (rgb + (rgb * emissive));
+  float alpha = (autoAlpha ? clamp(max(max(rgb.x, rgb.y), rgb.z), 0.0, 1.0) : texel.w);
+  return float4(rgb, (alpha * fade));
+}
+
+static inline __attribute__((always_inline)) float3 srgbToLinear(float3 srgb) {
+  float3 low = (srgb * 0.0773993808);
+  float3 high = pow(max(((srgb * 0.9478672986) + float3(0.0521327014)), float3(0.0)), float3(2.4));
+  return float3(((srgb.x <= 0.04045) ? low.x : high.x), ((srgb.y <= 0.04045) ? low.y : high.y), ((srgb.z <= 0.04045) ? low.z : high.z));
+}
+
+static inline __attribute__((always_inline)) float3 linearToSrgb(float3 rgb) {
+  float3 low = (rgb * 12.92);
+  float3 high = ((float3(1.055) * pow(max(rgb, float3(0.0)), float3(0.41666))) - float3(0.055));
+  return float3(((rgb.x <= 0.0031308) ? low.x : high.x), ((rgb.y <= 0.0031308) ? low.y : high.y), ((rgb.z <= 0.0031308) ? low.z : high.z));
+}
+
+static inline __attribute__((always_inline)) float3 toneCurved(float3 exposed, float mode) {
+  if ((mode == 1.0)) {
+    return (exposed / (exposed + float3(1.0)));
+  }
+  if ((mode == 2.0)) {
+    float3 a = (exposed * ((2.51 * exposed) + 0.03));
+    float3 b = ((exposed * ((2.43 * exposed) + 0.59)) + 0.14);
+    return clamp((a / b), float3(0.0), float3(1.0));
+  }
+  if ((mode == 3.0)) {
+    float startCompression = 0.76;
+    float desaturation = 0.15;
+    float x = min(exposed.x, min(exposed.y, exposed.z));
+    float offset = ((x < 0.08) ? (x - ((6.25 * x) * x)) : 0.04);
+    float3 color = (exposed - offset);
+    float peak = max(color.x, max(color.y, color.z));
+    if ((peak >= startCompression)) {
+      float d = (1.0 - startCompression);
+      float newPeak = (1.0 - ((d * d) / ((peak + d) - startCompression)));
+      color = (color * (newPeak / peak));
+      float g = (1.0 - (1.0 / ((desaturation * (peak - newPeak)) + 1.0)));
+      color = mix(color, float3(newPeak), g);
+    }
+    return color;
+  }
+  return clamp(exposed, float3(0.0), float3(1.0));
+}
+
+static inline __attribute__((always_inline)) float3 toneMapped(float3 rgb, float4 tone) {
+  if ((tone.z == 1.0)) {
+    return srgbToLinear(rgb);
+  }
+  if (((tone.y == 1.0) && (tone.w == 0.0))) {
+    return rgb;
+  }
+  return linearToSrgb(toneCurved((srgbToLinear(rgb) * tone.y), tone.w));
+}
+
+static inline __attribute__((always_inline)) float3 fogGlowOf(float3 ray, float4 toward, float4 color, float exponent) {
+  return (srgbToLinear(color.xyz) * (toward.w * pow(max(dot(ray, toward.xyz), 0.0), exponent)));
+}
+
+static inline __attribute__((always_inline)) float3 fogOver(float3 rgb, float distance_1, float4 color, float3 glow, float4 range, float3 inscattering) {
+  float3 fog = (color.xyz + glow);
+  if ((range.w > 3.5)) {
+    float3 extinguished = (float3(1.0) - exp((range.xyz * (-distance_1))));
+    float3 scattered = (float3(1.0) - exp((inscattering * (-distance_1))));
+    return ((rgb * (float3(1.0) - (extinguished * color.w))) + ((fog * scattered) * color.w));
+  }
+  float amount = 0.0;
+  if ((range.w < 1.5)) {
+    amount = (1.0 - clamp(((range.y - distance_1) / (range.y - range.x)), 0.0, 1.0));
+  } else {
+    {
+      float reach = (distance_1 * range.x);
+      amount = (1.0 - exp(((range.w < 2.5) ? (-reach) : ((-reach) * reach))));
+    }
+  }
+  return mix(rgb, fog, (amount * color.w));
+}
+
+static inline __attribute__((always_inline)) float3 fogged(float3 rgb, float3 position, constant LightParams& lightParams, constant FrameParams& frameParams) {
+  float4 range = frameParams.fogRange;
+  if ((range.w == 0.0)) {
+    return rgb;
+  }
+  float3 away = (position - frameParams.cameraPosition.xyz);
+  float distance_1 = length(away);
+  float4 tint = frameParams.fogGlow;
+  float3 glow = float3(0.0);
+  if ((((tint.x + tint.y) + tint.z) > 0.0)) {
+    float3 ray = (away / max(distance_1, 0.0001));
+    glow = fogGlowOf(ray, lightParams.dirLight, lightParams.dirColor, tint.w);
+    for (int k = 0; (k < int(clamp(lightParams.dirCount.x, (-2147483648.0), 2147483520.0))); k++) {
+      glow = (glow + fogGlowOf(ray, lightParams.fillLights[min(uint(k), 6u)], lightParams.fillColors[min(uint(k), 6u)], tint.w));
+    }
+  }
+  return linearToSrgb(fogOver(srgbToLinear(rgb), distance_1, frameParams.fogColor, (glow * tint.xyz), range, frameParams.fogInscattering.xyz));
+}
+
+static inline __attribute__((always_inline)) void decalFs(thread main0_in& in, thread main0_out& out, thread float4& fragCoord, constant LightParams& lightParams, constant DecalParams& decalParams, constant FrameParams& frameParams, texture2d<float> decalTexture, sampler decalSampler, texture2d<float> sceneDepth) {
+  float2 ndc = (in.screen.xy / in.screen.w);
+  float2 ndcDx = dfdx(ndc);
+  float2 ndcDy = dfdy(ndc);
+  int2 pixel = int2(clamp(fragCoord.xy, float2((-2147483648.0)), float2(2147483520.0)));
+  float4x4 toLocal = float4x4(in.screenToLocal0, in.screenToLocal1, in.screenToLocal2, in.screenToLocal3);
+  float3 local = decalLocalAtPixel(pixel, ndc, toLocal, sceneDepth);
+  if (outsideDecal(local)) {
+    discard_fragment();
+  }
+  float4 fade = decalParams.decalFade;
+  float4 mode = decalParams.decalMode;
+  float faded = decalFade(local.z, fade.x, fade.y, fade.z);
+  float4 normalFade = decalParams.decalNormalFade;
+  if ((normalFade.z == 1.0)) {
+    float4x4 world = float4x4(in.boxWorld0, in.boxWorld1, in.boxWorld2, in.boxWorld3);
+    int2 last = (int2(sceneDepth.get_width(uint(0)), sceneDepth.get_height(uint(0))) - int2(1, 1));
+    int2 right = clamp((pixel + int2(1, 0)), int2(0, 0), last);
+    int2 below = clamp((pixel + int2(0, 1)), int2(0, 0), last);
+    float3 alongX = decalLocalAtPixel(right, (ndc + ndcDx), toLocal, sceneDepth);
+    float3 alongY = decalLocalAtPixel(below, (ndc + ndcDy), toLocal, sceneDepth);
+    float3 normal = decalSurfaceNormal((world * float4(local, 1.0)).xyz, (world * float4(alongX, 1.0)).xyz, (world * float4(alongY, 1.0)).xyz, frameParams.cameraPosition.xyz);
+    faded = (faded * decalNormalFade(normalize(world[2].xyz), normal, normalFade.x, normalFade.y));
+  }
+  float2 uv = ((mode.x == 1.0) ? (local.xy + float2(0.5, 0.5)) : local.xy);
+  float4 texel = decalTexture.sample(decalSampler, uv);
+  float4 tint = (decalParams.decalColor * in.baseColor);
+  float4 shaded = decalOverlayColor(tint, texel, fade.w, (mode.y == 1.0), (mode.z == 1.0), faded);
+  if ((mode.w != 1.0)) {
+    out.fragColor = shaded;
+    return;
+  }
+  float4 at = ((((in.boxWorld0 * local.x) + (in.boxWorld1 * local.y)) + (in.boxWorld2 * local.z)) + in.boxWorld3);
+  out.fragColor = float4(toneMapped(fogged(shaded.xyz, at.xyz, lightParams, frameParams), frameParams.frame), shaded.w);
+  return;
+}
+
+fragment main0_out main0(main0_in in [[stage_in]], float4 fragCoord [[position]], constant LightParams& lightParams [[buffer(1)]], constant DecalParams& decalParams [[buffer(3)]], constant FrameParams& frameParams [[buffer(6)]], texture2d<float> decalTexture [[texture(0)]], texture2d<float> sceneDepth [[texture(1)]], sampler decalSampler [[sampler(0)]]) {
+  main0_out out = {};
+  decalFs(in, out, fragCoord, lightParams, decalParams, frameParams, decalTexture, decalSampler, sceneDepth);
+  return out;
+}

@@ -1,0 +1,19 @@
+#version 300 es
+uniform highp vec4 targetRows;
+precision highp float;
+precision highp int;
+
+vec4 pixelPosition;
+
+uniform highp sampler2D sourceTexture_SPIRV_Cross_DummySampler;
+
+layout(location = 0) out highp vec4 fragColor;
+
+void main()
+{
+    pixelPosition = vec4(gl_FragCoord.x, targetRows.y - targetRows.x * gl_FragCoord.y, gl_FragCoord.zw);
+    highp ivec2 size = textureSize(sourceTexture_SPIRV_Cross_DummySampler, 0);
+    highp ivec2 p = clamp(ivec2(clamp(pixelPosition.xy, vec2(-2147483648.0), vec2(2147483520.0))), ivec2(0, 0), size - ivec2(1, 1));
+    fragColor = texelFetch(sourceTexture_SPIRV_Cross_DummySampler, ivec2(min(uvec2(p), uvec2(textureSize(sourceTexture_SPIRV_Cross_DummySampler, 0)) - uvec2(1u, 1u))), 0);
+    return;
+}

@@ -93,13 +93,9 @@ export function drawnIn(
 	return Result.ok(drawn);
 }
 
-// Depth output has no colour, so premultiplied input and shadow receiving do not reach it; a
-// dissolve cuts depth as it cuts colour. A cut reads its texel at the UV the colour program
-// reads it at, so a cutout keeps its UV features, a pbr one's being in the pbr block; one that no
-// caster is declared for is refused as not cast rather than cut at the wrong texel.
-export function castIn(key: ProgramKey): Result<ProgramKey, ProgramError> {
-	if (key.preset != Preset.Core) { return Result.err(ProgramError.NotDrawn); }
-	const cast: ProgramKey = {
+// The key `key`'s shadow is drawn with, declared or not.
+export function casterKey(key: ProgramKey): ProgramKey {
+	return {
 		...key.withPreset(Preset.Shadow), premultiplied: false, shadowed: false, shadowPcf5: false,
 		uvTransform: key.uvTransform && key.cutout, backTexture: key.backTexture && key.cutout,
 		emissive: false, normalMrt: false, pbrMaps: false,
@@ -107,6 +103,15 @@ export function castIn(key: ProgramKey): Result<ProgramKey, ProgramError> {
 		parallax: key.parallax && key.cutout, colorTransform: false, cubeMap: false,
 		cubeReflection: false, lodBias: false, specularTexture: false, forwardSpecular: false,
 	};
+}
+
+// Depth output has no colour, so premultiplied input and shadow receiving do not reach it; a
+// dissolve cuts depth as it cuts colour. A cut reads its texel at the UV the colour program
+// reads it at, so a cutout keeps its UV features, a pbr one's being in the pbr block; one that no
+// caster is declared for is refused as not cast rather than cut at the wrong texel.
+export function castIn(key: ProgramKey): Result<ProgramKey, ProgramError> {
+	if (key.preset != Preset.Core) { return Result.err(ProgramError.NotDrawn); }
+	const cast: ProgramKey = casterKey(key);
 	if (!declares(cast)) { return Result.err(ProgramError.NotDrawn); }
 	return Result.ok(cast);
 }

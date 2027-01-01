@@ -1,0 +1,142 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct ColorTransformMaterialParams {
+  float4 material;
+  float4 materialColor;
+  float4x4 colorMatrix;
+  float4 colorAdd;
+};
+
+struct FrameParams {
+  float4 frame;
+  float4 cameraPosition;
+  float4 envParams;
+  float4 fogColor;
+  float4 fogGlow;
+  float4 fogRange;
+  float4 fogInscattering;
+};
+
+struct main0_in {
+  float3 worldNormal [[user(locn0)]];
+  float2 surfaceUv [[user(locn1)]];
+  float4 baseColor [[user(locn2)]];
+  float depth01 [[user(locn3)]];
+};
+
+struct main0_out {
+  float4 color [[color(0)]];
+  float4 normal [[color(1)]];
+  float4 coverage [[color(2)]];
+};
+
+static inline __attribute__((always_inline)) float4 materialOf(constant ColorTransformMaterialParams& colorTransformUnlitMaterialParams) {
+  return colorTransformUnlitMaterialParams.material;
+}
+
+static inline __attribute__((always_inline)) float faceOf(float flags, bool frontFacing_1) {
+  return (((fract((flags * 0.5)) > 0.25) && (!frontFacing_1)) ? (-1.0) : 1.0);
+}
+
+static inline __attribute__((always_inline)) float3 facingNormal(float3 normal_1, float flags, bool frontFacing_1) {
+  return ((faceOf(flags, frontFacing_1) < 0.0) ? (-normal_1) : normal_1);
+}
+
+static inline __attribute__((always_inline)) float3 srgbToLinear(float3 srgb) {
+  float3 low = (srgb * 0.0773993808);
+  float3 high = pow(max(((srgb * 0.9478672986) + float3(0.0521327014)), float3(0.0)), float3(2.4));
+  return float3(((srgb.x <= 0.04045) ? low.x : high.x), ((srgb.y <= 0.04045) ? low.y : high.y), ((srgb.z <= 0.04045) ? low.z : high.z));
+}
+
+static inline __attribute__((always_inline)) float3 linearToSrgb(float3 rgb) {
+  float3 low = (rgb * 12.92);
+  float3 high = ((float3(1.055) * pow(max(rgb, float3(0.0)), float3(0.41666))) - float3(0.055));
+  return float3(((rgb.x <= 0.0031308) ? low.x : high.x), ((rgb.y <= 0.0031308) ? low.y : high.y), ((rgb.z <= 0.0031308) ? low.z : high.z));
+}
+
+static inline __attribute__((always_inline)) float4 unlitShade(float4 texel, float4 baseColor_1, float4 materialColor, float shadow) {
+  float3 surface = (srgbToLinear(baseColor_1.xyz) * srgbToLinear(materialColor.xyz));
+  surface = ((surface * srgbToLinear(texel.xyz)) * shadow);
+  return float4(linearToSrgb(surface), ((baseColor_1.w * materialColor.w) * texel.w));
+}
+
+static inline __attribute__((always_inline)) float4 materialColorOf(constant ColorTransformMaterialParams& colorTransformUnlitMaterialParams) {
+  return colorTransformUnlitMaterialParams.materialColor;
+}
+
+static inline __attribute__((always_inline)) float4 colorTransformed(float4 color_1, float4x4 matrix_1, float4 add) {
+  float3 rgb = ((matrix_1 * float4(color_1.xyz, 1.0)).xyz + add.xyz);
+  return float4(rgb, (matrix_1 * color_1).w);
+}
+
+static inline __attribute__((always_inline)) float3 toneCurved(float3 exposed, float mode) {
+  if ((mode == 1.0)) {
+    return (exposed / (exposed + float3(1.0)));
+  }
+  if ((mode == 2.0)) {
+    float3 a = (exposed * ((2.51 * exposed) + 0.03));
+    float3 b = ((exposed * ((2.43 * exposed) + 0.59)) + 0.14);
+    return clamp((a / b), float3(0.0), float3(1.0));
+  }
+  if ((mode == 3.0)) {
+    float startCompression = 0.76;
+    float desaturation = 0.15;
+    float x = min(exposed.x, min(exposed.y, exposed.z));
+    float offset = ((x < 0.08) ? (x - ((6.25 * x) * x)) : 0.04);
+    float3 color_1 = (exposed - offset);
+    float peak = max(color_1.x, max(color_1.y, color_1.z));
+    if ((peak >= startCompression)) {
+      float d = (1.0 - startCompression);
+      float newPeak = (1.0 - ((d * d) / ((peak + d) - startCompression)));
+      color_1 = (color_1 * (newPeak / peak));
+      float g = (1.0 - (1.0 / ((desaturation * (peak - newPeak)) + 1.0)));
+      color_1 = mix(color_1, float3(newPeak), g);
+    }
+    return color_1;
+  }
+  return clamp(exposed, float3(0.0), float3(1.0));
+}
+
+static inline __attribute__((always_inline)) float3 toneMapped(float3 rgb, float4 tone) {
+  if ((tone.z == 1.0)) {
+    return srgbToLinear(rgb);
+  }
+  if (((tone.y == 1.0) && (tone.w == 0.0))) {
+    return rgb;
+  }
+  return linearToSrgb(toneCurved((srgbToLinear(rgb) * tone.y), tone.w));
+}
+
+static inline __attribute__((always_inline)) float writtenAlpha(float flags, float alpha) {
+  return ((fract((flags * 0.25)) > 0.375) ? 1.0 : alpha);
+}
+
+static inline __attribute__((always_inline)) void pixelArtUnlitTexturedFs(thread main0_in& in, thread main0_out& out, thread bool& frontFacing, constant ColorTransformMaterialParams& colorTransformUnlitMaterialParams, constant FrameParams& frameParams, texture2d<float> baseTexture, sampler baseSampler) {
+  float4 params = materialOf(colorTransformUnlitMaterialParams);
+  float2 uv = in.surfaceUv;
+  float2 baseUv = uv;
+  float2 nextUv = uv;
+  float blend = 0.0;
+  float4 texel = baseTexture.sample(baseSampler, baseUv);
+  if ((blend > 0.0)) {
+    texel = mix(texel, baseTexture.sample(baseSampler, nextUv), blend);
+  }
+  float noise = 0.0;
+  float3 n = facingNormal(normalize(in.worldNormal), params.z, frontFacing);
+  float shadow = 1.0;
+  float4 shaded = unlitShade(texel, in.baseColor, materialColorOf(colorTransformUnlitMaterialParams), shadow);
+  shaded = colorTransformed(shaded, colorTransformUnlitMaterialParams.colorMatrix, colorTransformUnlitMaterialParams.colorAdd);
+  float4 color_1 = float4(toneMapped(shaded.xyz, frameParams.frame), writtenAlpha(params.z, shaded.w));
+  out.color = color_1;
+  out.normal = float4(((n * 0.5) + 0.5), in.depth01);
+  out.coverage = float4(1.0);
+  return;
+}
+
+fragment main0_out main0(main0_in in [[stage_in]], bool frontFacing [[front_facing]], constant ColorTransformMaterialParams& colorTransformUnlitMaterialParams [[buffer(3)]], constant FrameParams& frameParams [[buffer(6)]], texture2d<float> baseTexture [[texture(0)]], sampler baseSampler [[sampler(0)]]) {
+  main0_out out = {};
+  pixelArtUnlitTexturedFs(in, out, frontFacing, colorTransformUnlitMaterialParams, frameParams, baseTexture, baseSampler);
+  return out;
+}

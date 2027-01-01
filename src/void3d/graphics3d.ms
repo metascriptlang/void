@@ -1,3 +1,4 @@
+import { registerStockRows } from "./stockRows";
 import { Vec3, vec3 } from "../math/math3d";
 import {
 	MeshData,
@@ -40,6 +41,7 @@ export enum GraphicsError {
 }
 
 export function create(this typeof Graphics3D): Graphics3D {
+	registerStockRows(["line"]);
 	return {
 		data: MeshData.withUvs(), current: vec3(0, 0, 0), width: 1.5, lineSize: 0,
 		color: { red: 0, green: 0, blue: 0, alpha: 1 }, is3D: false, points: [],

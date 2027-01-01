@@ -1,0 +1,130 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct SaoParams {
+  float4x4 saoInverseViewProj;
+  float4 saoViewDepth;
+  float4 saoRadius;
+  float4 saoTaps;
+  float4 saoNoise;
+  float4 saoEye;
+  float4 saoFade;
+};
+
+struct main0_in {
+  float4 ndc [[user(locn0)]];
+};
+
+struct main0_out {
+  float4 fragColor [[color(0)]];
+};
+
+static inline __attribute__((always_inline)) float3 saoPositionOf(float2 ndc_1, float depth, constant SaoParams& saoParams) {
+  float4 world = (saoParams.saoInverseViewProj * float4(ndc_1.x, ndc_1.y, depth, 1.0));
+  return (world.xyz / world.w);
+}
+
+static inline __attribute__((always_inline)) float3 saoPositionAt(int2 pixel, float2 ndc_1, texture2d<float> saoDepth, constant SaoParams& saoParams) {
+  return saoPositionOf(ndc_1, saoDepth.read(uint2(min(uint2(pixel), (uint2(saoDepth.get_width(uint(0)), saoDepth.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)).x, saoParams);
+}
+
+static inline __attribute__((always_inline)) float3 saoSlope(int2 pixel, int2 step_1, float2 ndc_1, float2 ndcStep, texture2d<float> saoDepth, constant SaoParams& saoParams) {
+  int2 last = (int2(saoDepth.get_width(uint(0)), saoDepth.get_height(uint(0))) - int2(1, 1));
+  int2 back = (pixel - step_1);
+  int2 ahead = (pixel + step_1);
+  float depth = saoDepth.read(uint2(min(uint2(pixel), (uint2(saoDepth.get_width(uint(0)), saoDepth.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)).x;
+  float backDepth = saoDepth.read(uint2(min(uint2(clamp(back, int2(0, 0), last)), (uint2(saoDepth.get_width(uint(0)), saoDepth.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)).x;
+  float aheadDepth = saoDepth.read(uint2(min(uint2(clamp(ahead, int2(0, 0), last)), (uint2(saoDepth.get_width(uint(0)), saoDepth.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)).x;
+  float farBack = saoDepth.read(uint2(min(uint2(clamp((back - step_1), int2(0, 0), last)), (uint2(saoDepth.get_width(uint(0)), saoDepth.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)).x;
+  float farAhead = saoDepth.read(uint2(min(uint2(clamp((ahead + step_1), int2(0, 0), last)), (uint2(saoDepth.get_width(uint(0)), saoDepth.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)).x;
+  bool backward = (abs((((2.0 * backDepth) - farBack) - depth)) < abs((((2.0 * aheadDepth) - farAhead) - depth)));
+  if (((back.x < 0) || (back.y < 0))) {
+    backward = false;
+  } else {
+    if (((ahead.x > last.x) || (ahead.y > last.y))) {
+      backward = true;
+    }
+  }
+  float3 here = saoPositionOf(ndc_1, depth, saoParams);
+  if (backward) {
+    return (here - saoPositionOf((ndc_1 - ndcStep), backDepth, saoParams));
+  }
+  return (saoPositionOf((ndc_1 + ndcStep), aheadDepth, saoParams) - here);
+}
+
+static inline __attribute__((always_inline)) float3 saoNormalAt(int2 pixel, float2 ndc_1, float2 ndcDx, float2 ndcDy, texture2d<float> saoDepth, constant SaoParams& saoParams) {
+  return normalize(cross(saoSlope(pixel, int2(0, 1), ndc_1, ndcDy, saoDepth, saoParams), saoSlope(pixel, int2(1, 0), ndc_1, ndcDx, saoDepth, saoParams)));
+}
+
+static inline __attribute__((always_inline)) float saoScreenRadius(float sampleRadius, float fovTan, float viewDepth) {
+  return ((sampleRadius * fovTan) / viewDepth);
+}
+
+static inline __attribute__((always_inline)) float saoViewDepthOf(float3 at, constant SaoParams& saoParams) {
+  return dot(saoParams.saoViewDepth, float4(at, 1.0));
+}
+
+static inline __attribute__((always_inline)) float2 saoTapOffset(int tap, int samples, int spiralTurns, float rotation) {
+  float alpha = ((float(tap) + 0.5) / float(samples));
+  float angle = ((alpha * (float(spiralTurns) * 6.28)) + rotation);
+  return (float2(cos(angle), sin(angle)) * alpha);
+}
+
+static inline __attribute__((always_inline)) float saoScalableRadius(float sampleRadius, float viewDepth) {
+  return (sampleRadius * (max(0.0, log((1.0 + viewDepth))) + 1.0));
+}
+
+static inline __attribute__((always_inline)) float saoTap(float3 offset, float3 normal, float radius, float bias_1) {
+  float vv = dot(offset, offset);
+  float vn = (dot(offset, normal) - (bias_1 * radius));
+  float radius2 = (radius * radius);
+  float f = (max((radius2 - vv), 0.0) / radius2);
+  return (((f * f) * f) * max((vn / (0.01 + vv)), 0.0));
+}
+
+static inline __attribute__((always_inline)) float saoFaded(float occlusion, float distance_1, float startFadeStart, float startFadeEnd, float fadeStart, float fadeEnd) {
+  float started = mix(1.0, occlusion, saturate(((distance_1 - startFadeStart) / (startFadeEnd - startFadeStart))));
+  return mix(started, 1.0, saturate(((distance_1 - fadeStart) / (fadeEnd - fadeStart))));
+}
+
+static inline __attribute__((always_inline)) float saoOcclusion(float sum, int samples, float intensity) {
+  return pow(saturate((1.0 - (sum / float(samples)))), (1.0 + intensity));
+}
+
+static inline __attribute__((always_inline)) void saoFs(thread main0_in& in, thread main0_out& out, thread float4& position, texture2d<float> saoDepth, texture2d<float> saoNoiseTexture, sampler saoNoiseSampler, constant SaoParams& saoParams) {
+  int2 size = int2(saoDepth.get_width(uint(0)), saoDepth.get_height(uint(0)));
+  int2 pixel = int2(clamp(position.xy, float2((-2147483648.0)), float2(2147483520.0)));
+  float2 ndc_1 = in.ndc.xy;
+  float2 ndcDx = dfdx(ndc_1);
+  float2 ndcDy = dfdy(ndc_1);
+  float3 origin = saoPositionAt(pixel, ndc_1, saoDepth, saoParams);
+  float3 normal = saoNormalAt(pixel, ndc_1, ndcDx, ndcDy, saoDepth, saoParams);
+  float height = float(size.y);
+  float2 noiseUv = ((position.xy / height) * saoParams.saoNoise.xy);
+  float noise = saoNoiseTexture.sample(saoNoiseSampler, noiseUv).x;
+  float rotation = (6.28318530717958 * noise);
+  float4 radius = saoParams.saoRadius;
+  float4 taps = saoParams.saoTaps;
+  float radiusSS = ((taps.z == 1.0) ? (radius.x * radius.w) : saoScreenRadius(radius.x, radius.w, saoViewDepthOf(origin, saoParams)));
+  int samples = int(clamp(taps.x, (-2147483648.0), 2147483520.0));
+  int turns = int(clamp(taps.y, (-2147483648.0), 2147483520.0));
+  float sum = 0.0;
+  for (int tap = 0; (tap < samples); tap++) {
+    float2 offset = rint((saoTapOffset(tap, samples, turns, rotation) * (radiusSS * height)));
+    int2 at = clamp((pixel + int2(clamp(offset, float2((-2147483648.0)), float2(2147483520.0)))), int2(0, 0), (size - int2(1, 1)));
+    float3 q = saoPositionAt(at, ((ndc_1 + (ndcDx * offset.x)) + (ndcDy * offset.y)), saoDepth, saoParams);
+    float tapRadius = ((taps.w == 1.0) ? saoScalableRadius(radius.x, saoViewDepthOf(q, saoParams)) : radius.x);
+    sum = (sum + saoTap((q - origin), normal, tapRadius, radius.z));
+  }
+  float4 fade = saoParams.saoFade;
+  float occlusion = saoFaded(saoOcclusion(sum, samples, radius.y), distance(origin, saoParams.saoEye.xyz), fade.x, fade.y, fade.z, fade.w);
+  out.fragColor = float4(occlusion, occlusion, occlusion, 1.0);
+  return;
+}
+
+fragment main0_out main0(main0_in in [[stage_in]], float4 position [[position]], constant SaoParams& saoParams [[buffer(0)]], texture2d<float> saoDepth [[texture(0)]], texture2d<float> saoNoiseTexture [[texture(1)]], sampler saoNoiseSampler [[sampler(1)]]) {
+  main0_out out = {};
+  saoFs(in, out, position, saoDepth, saoNoiseTexture, saoNoiseSampler, saoParams);
+  return out;
+}

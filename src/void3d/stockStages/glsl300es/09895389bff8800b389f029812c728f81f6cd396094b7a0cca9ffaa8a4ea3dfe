@@ -1,0 +1,41 @@
+#version 300 es
+uniform highp vec4 targetRows;
+precision highp float;
+precision highp int;
+
+vec4 pixelPosition;
+
+uniform highp vec4 colorMatrixParams[12];
+uniform highp sampler2D colorSource_colorSampler;
+uniform highp sampler2D colorMask_colorMaskSampler;
+
+layout(location = 0) out highp vec4 fragColor;
+
+highp vec4 colorMatrixApplied(highp vec4 color, highp mat4 matrix, bool useAlpha)
+{
+    return useAlpha ? (matrix * color) : (matrix * vec4(color.xyz, 1.0));
+}
+
+void main()
+{
+    pixelPosition = vec4(gl_FragCoord.x, targetRows.y - targetRows.x * gl_FragCoord.y, gl_FragCoord.zw);
+    highp ivec2 size = textureSize(colorSource_colorSampler, 0);
+    highp vec2 uv = pixelPosition.xy / vec2(float(size.x), float(size.y));
+    highp vec4 flags = colorMatrixParams[11];
+    bool useAlpha = flags.x > 0.5;
+    highp vec4 color = texture(colorSource_colorSampler, uv);
+    highp vec4 first = colorMatrixApplied(color, mat4(colorMatrixParams[0], colorMatrixParams[1], colorMatrixParams[2], colorMatrixParams[3]), useAlpha);
+    if (flags.y < 0.5)
+    {
+        fragColor = first;
+        return;
+    }
+    highp vec3 at = vec3(uv, 1.0);
+    highp vec4 maskA = colorMatrixParams[8];
+    highp vec2 maskUv = vec2(dot(at, maskA.xyz), dot(at, colorMatrixParams[9].xyz));
+    highp vec4 texel = texture(colorMask_colorMaskSampler, maskUv);
+    highp float weight = pow(dot(texel, colorMatrixParams[10]), maskA.w);
+    highp vec4 second = (flags.w > 0.5) ? colorMatrixApplied(color, mat4(colorMatrixParams[4], colorMatrixParams[5], colorMatrixParams[6], colorMatrixParams[7]), useAlpha) : color;
+    fragColor = (flags.z > 0.5) ? mix(second, first, weight) : mix(first, second, weight);
+    return;
+}

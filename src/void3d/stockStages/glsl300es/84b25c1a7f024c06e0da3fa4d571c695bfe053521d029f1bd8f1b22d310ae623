@@ -1,0 +1,41 @@
+#version 300 es
+uniform highp vec4 targetRows;
+
+struct VertexWorld
+{
+    vec3 local;
+    vec3 position;
+    vec3 normal;
+};
+
+uniform vec4 vertexParams[7];
+
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec3 normal;
+layout(location = 2) in vec2 uv;
+layout(location = 3) in vec4 color;
+layout(location = 4) in vec4 instanceRow0;
+layout(location = 5) in vec4 instanceRow1;
+layout(location = 6) in vec4 instanceRow2;
+layout(location = 7) in vec4 instanceColor;
+out vec3 worldPosition;
+out vec2 surfaceUv;
+out vec4 baseColor;
+
+mat4 instanceWorld(vec4 row0, vec4 row1, vec4 row2)
+{
+    return transpose(mat4(row0, row1, row2, vec4(0.0, 0.0, 0.0, 1.0)));
+}
+
+void main()
+{
+    mat4 matrix_2 = instanceWorld(instanceRow0, instanceRow1, instanceRow2);
+    vec4 world_1 = matrix_2 * vec4(position, 1.0);
+    gl_Position = mat4(vertexParams[0], vertexParams[1], vertexParams[2], vertexParams[3]) * world_1;
+    worldPosition = world_1.xyz;
+    surfaceUv = uv;
+    baseColor = color * instanceColor;
+    gl_Position.y *= targetRows.x;
+    gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;
+    return;
+}

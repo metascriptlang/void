@@ -1,3 +1,4 @@
+import { registerStockRows } from "../stockRows";
 import { Vec3, vec3 } from "../../math/math3d";
 import { SimTarget, TextureSheetAnimationModule } from "../../particles/asset";
 import {
@@ -21,6 +22,7 @@ import { sheetTiles, shown, writeParticlePoints, writeParticles } from "./partic
 export function addParticleStream(
 	context: DrawContext, sys: ParticleSystem, layout: VertexLayout = VertexLayout.Particle,
 ): Result<MeshId, ParticleWriteError> {
+	registerStockRows(["particle", "particleCutout"]);
 	const writer = sys.simTarget == SimTarget.Gpu ? StreamWriter.Gpu : StreamWriter.Cpu;
 	return streamed(addStreamMesh(context, sys.capacity, layout, writer));
 }

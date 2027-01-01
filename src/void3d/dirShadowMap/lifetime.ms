@@ -1,3 +1,4 @@
+import { registerStockGroup } from "../stockRows";
 import { stop } from "../stop";
 import { ShadowSamplingKind } from "../shadowSamplingKind";
 import { identity } from "../../math/math3d";
@@ -43,6 +44,7 @@ export function create(
 	context: DrawContext,
 	size: int32,
 ): Result<DirShadowMap, ShadowError> {
+	registerShadowRows();
 	return buildMap(context, size, ShadowKind.Sun);
 }
 
@@ -51,6 +53,7 @@ export function createSpot(
 	context: DrawContext,
 	size: int32,
 ): Result<DirShadowMap, ShadowError> {
+	registerShadowRows();
 	return buildMap(context, size, ShadowKind.Spot);
 }
 
@@ -59,7 +62,18 @@ export function createCube(
 	context: DrawContext,
 	size: int32,
 ): Result<DirShadowMap, ShadowError> {
+	registerShadowRows();
 	return buildMap(context, size, ShadowKind.Cube);
+}
+
+// What a frame with a shadow map draws beside its materials: every caster, and the shadowed twins
+// of the plain and cut rows.
+function registerShadowRows(): void {
+	// A file's skinned and morphed casters are its own rows (gltfRows.ms).
+	registerStockGroup("*", "SHADOW",
+		"CUTOUT:PBR:UV_TRANSFORM:BACK_TEXTURE:DISSOLVE:PARALLAX:OCCLUSION_UV_B");
+	registerStockGroup("*", "CORE", "SHADOWED!:SHADOW_PCF5:CUTOUT");
+	registerStockGroup("*", "PIXEL_ART", "SHADOWED!:SHADOW_PCF5:CUTOUT");
 }
 
 function zeroed(length: int32): Vec<float32> {

@@ -1,3 +1,4 @@
+import { registerStockGroup } from "../../void3d/stockRows";
 import { gfxSetup } from "../../host/gpu";
 import { MATERIAL_UNIFORM_SLOT } from "../../void3d/gpu3d";
 import { rootId } from "../../void3d/scene";
@@ -42,6 +43,8 @@ function setupDraws(): Result<void, CampfireError> {
 }
 
 export function initCampfire(): void {
+	// Until a macro can answer Material.keyed (compiler card 2027-01-02), the rows are named here.
+	registerStockGroup("*", "*", "CUTOUT:SHADOWED:SHADOW_PCF5");
 	gfxSetup();
 	campfireReady = setupDraws().ok;
 	applySettings();

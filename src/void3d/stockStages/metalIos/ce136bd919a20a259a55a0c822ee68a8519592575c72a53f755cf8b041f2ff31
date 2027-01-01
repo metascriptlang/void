@@ -1,0 +1,40 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct SurfaceUv {
+  float2 uv;
+};
+
+struct SampleUv {
+  float2 baseUv;
+  float2 nextUv;
+  float blend;
+};
+
+struct SurfaceTexel {
+  float4 texel;
+  float2 surfaceUv;
+  float noise;
+};
+
+struct main0_in {
+  float3 worldPosition [[user(locn0)]];
+  float3 worldNormal [[user(locn1)]];
+  float2 surfaceUv [[user(locn2)]];
+  float4 baseColor [[user(locn3)]];
+};
+
+static inline __attribute__((always_inline)) SurfaceTexel SurfaceTexel_1(SurfaceTexel phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) void shadowLitTexturedFs(thread main0_in& in) {
+  float4 texel = float4(1.0);
+  SurfaceTexel surfaceTexel = SurfaceTexel{texel, in.surfaceUv, 0.0};
+  SurfaceTexel surface = SurfaceTexel_1(surfaceTexel);
+}
+
+fragment void main0(main0_in in [[stage_in]], bool frontFacing [[front_facing]], float4 fragCoord [[position]]) {
+  shadowLitTexturedFs(in);
+}

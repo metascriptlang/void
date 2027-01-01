@@ -1,6 +1,7 @@
 // Heaps' h3d.pass.Blur: a separable blur whose taps fall between texels, so the linear filter
 // reads two texels per tap. docs/VOID3D.md "Ambient occlusion".
 
+import { registerStockRows } from "./stockRows";
 import { stop } from "./stop";
 import { Program } from "./gpu3d";
 import { PixelFormat, LoadAction } from "../gpu/door";
@@ -151,6 +152,7 @@ export function reserve(
 	context: DrawContext,
 	settings: BlurSettings,
 ): BlurPass {
+	registerStockRows(["blur"]);
 	if (!settings.valid()) { stopOnSettings(settings); }
 	const block: UniformBlock =
 		reserveScreenUniforms(context, BLUR_UNIFORM_SLOT, BLUR_UNIFORM_LENGTH, "BlurPass.reserve");

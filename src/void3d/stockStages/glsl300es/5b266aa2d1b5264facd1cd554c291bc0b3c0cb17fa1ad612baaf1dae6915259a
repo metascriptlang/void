@@ -1,0 +1,50 @@
+#version 300 es
+uniform highp vec4 targetRows;
+precision highp float;
+precision highp int;
+
+vec4 pixelPosition;
+
+uniform highp vec4 outlineMixParams[2];
+uniform highp sampler2D outlineLit_SPIRV_Cross_DummySampler;
+uniform highp sampler2D outlineMask_outlineLinearSampler;
+
+layout(location = 0) out highp vec4 fragColor;
+
+highp vec3 maskTap(highp vec2 uv)
+{
+    return texture(outlineMask_outlineLinearSampler, uv).xyz;
+}
+
+void main()
+{
+    pixelPosition = vec4(gl_FragCoord.x, targetRows.y - targetRows.x * gl_FragCoord.y, gl_FragCoord.zw);
+    highp ivec2 size = textureSize(outlineMask_outlineLinearSampler, 0);
+    highp vec2 delta = 1.0 / vec2(size);
+    highp vec2 tuv = pixelPosition.xy * delta;
+    highp vec3 nw = maskTap(tuv + (vec2(-1.0, -1.0) * delta));
+    highp vec3 ne = maskTap(tuv + (vec2(1.0, -1.0) * delta));
+    highp vec3 sw = maskTap(tuv + (vec2(-1.0, 1.0) * delta));
+    highp vec3 se = maskTap(tuv + (vec2(1.0, 1.0) * delta));
+    highp vec3 mid = maskTap(tuv);
+    highp vec3 lumA = vec3(0.299, 0.587, 0.114);
+    highp float lumNW = dot(nw, lumA);
+    highp float lumNE = dot(ne, lumA);
+    highp float lumSW = dot(sw, lumA);
+    highp float lumSE = dot(se, lumA);
+    highp float lumMid = dot(mid, lumA);
+    highp float lumMin = min(lumMid, min(min(lumNW, lumNE), min(lumSW, lumSE)));
+    highp float lumMax = max(lumMid, max(max(lumNW, lumNE), max(lumSW, lumSE)));
+    highp vec2 dir = vec2(-((lumNW + lumNE) - (lumSW + lumSE)), (lumNW + lumSW) - (lumNE + lumSE));
+    highp float dirReduce = max((((lumNW + lumNE) + lumSW) + lumSE) * 0.001953125, 0.125);
+    highp float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+    dir = min(vec2(8.0), max(vec2(-8.0), dir * rcpDirMin)) * delta;
+    highp vec3 rgbA = (maskTap(tuv + (dir * (-0.16666666666666669))) + maskTap(tuv + (dir * 0.16666666666666663))) * 0.5;
+    highp vec3 rgbB = (rgbA * 0.5) + ((maskTap(tuv + (dir * (-0.5))) + maskTap(tuv + (dir * 0.5))) * 0.25);
+    highp float lumB = dot(rgbB, lumA);
+    highp float inRange = ((lumB > lumMin) && ((-lumB) > (-lumMax))) ? 1.0 : 0.0;
+    highp vec3 filtered = mix(rgbA, rgbB, inRange);
+    highp vec4 lit = texelFetch(outlineLit_SPIRV_Cross_DummySampler, ivec2(min(uvec2(ivec2(clamp(pixelPosition.xy, vec2(-2147483648.0), vec2(2147483520.0)))), uvec2(textureSize(outlineLit_SPIRV_Cross_DummySampler, 0)) - uvec2(1u, 1u))), 0);
+    fragColor = mix(lit, outlineMixParams[0] * filtered.x, outlineMixParams[1].x);
+    return;
+}

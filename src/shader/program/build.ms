@@ -37,7 +37,7 @@ import {
 } from "../nodes";
 import { blobBase64, stageBlob } from "./stageBlob";
 
-function buildArmIndex(): int32 {
+export function buildArmIndex(): int32 {
 	const arms = targetArms();
 	for (let i = 0; i < arms.length; i++) {
 		for (const all of arms[i].anyOfAll) {
@@ -49,11 +49,11 @@ function buildArmIndex(): int32 {
 	return -1;
 }
 
-function twoBackendBuild(): boolean {
+export function twoBackendBuild(): boolean {
 	return define("android") != "" && define("voidVulkan") == "" && define("voidGles3") == "";
 }
 
-function armOfLanguage(language: string): int32 {
+export function armOfLanguage(language: string): int32 {
 	const arms = targetArms();
 	for (let i = 0; i < arms.length; i++) { if (arms[i].language == language) { return i; } }
 	return -1;

@@ -1,0 +1,22 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct main0_in {
+  float2 position [[attribute(0)]];
+};
+
+struct main0_out {
+  float4 clip [[position]];
+};
+
+static inline __attribute__((always_inline)) void fullscreenVs(thread main0_in& in, thread main0_out& out) {
+  out.clip = float4(in.position, 0.5, 1.0);
+  return;
+}
+
+vertex main0_out main0(main0_in in [[stage_in]]) {
+  main0_out out = {};
+  fullscreenVs(in, out);
+  return out;
+}

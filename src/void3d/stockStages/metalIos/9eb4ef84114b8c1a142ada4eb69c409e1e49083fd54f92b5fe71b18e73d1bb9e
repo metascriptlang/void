@@ -1,0 +1,45 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct main0_out {
+  float4 fragColor [[color(0)]];
+};
+
+static inline __attribute__((always_inline)) float lumaOf(float3 rgb) {
+  return dot(rgb, float3(0.299, 0.587, 0.114));
+}
+
+static inline __attribute__((always_inline)) void fxaaFs(thread main0_out& out, thread float4& position, texture2d<float> fxaaSource, sampler fxaaSampler) {
+  int2 size = int2(fxaaSource.get_width(uint(0)), fxaaSource.get_height(uint(0)));
+  float2 delta = float2((1.0 / float(size.x)), (1.0 / float(size.y)));
+  float2 uv = (position.xy * delta);
+  float3 nw = fxaaSource.sample(fxaaSampler, (uv + (float2((-1.0), (-1.0)) * delta))).xyz;
+  float3 ne = fxaaSource.sample(fxaaSampler, (uv + (float2(1.0, (-1.0)) * delta))).xyz;
+  float3 sw = fxaaSource.sample(fxaaSampler, (uv + (float2((-1.0), 1.0) * delta))).xyz;
+  float3 se = fxaaSource.sample(fxaaSampler, (uv + (float2(1.0, 1.0) * delta))).xyz;
+  float4 origin = fxaaSource.sample(fxaaSampler, uv);
+  float lumNW = lumaOf(nw);
+  float lumNE = lumaOf(ne);
+  float lumSW = lumaOf(sw);
+  float lumSE = lumaOf(se);
+  float lumMid = lumaOf(origin.xyz);
+  float lumMin = min(lumMid, min(min(lumNW, lumNE), min(lumSW, lumSE)));
+  float lumMax = max(lumMid, max(max(lumNW, lumNE), max(lumSW, lumSE)));
+  float2 edge = float2((-((lumNW + lumNE) - (lumSW + lumSE))), ((lumNW + lumSW) - (lumNE + lumSE)));
+  float dirReduce = max(((((lumNW + lumNE) + lumSW) + lumSE) * 0.001953125), 0.125);
+  float rcpDirMin = (1.0 / (min(abs(edge.x), abs(edge.y)) + dirReduce));
+  float2 dir = (min(float2(8.0, 8.0), max(float2((-8.0), (-8.0)), (edge * rcpDirMin))) * delta);
+  float3 rgbA = ((fxaaSource.sample(fxaaSampler, (uv + (dir * (-0.16666666666666669)))).xyz + fxaaSource.sample(fxaaSampler, (uv + (dir * 0.16666666666666663))).xyz) * 0.5);
+  float3 rgbB = ((rgbA * 0.5) + ((fxaaSource.sample(fxaaSampler, (uv + (dir * (-0.5)))).xyz + fxaaSource.sample(fxaaSampler, (uv + (dir * 0.5))).xyz) * 0.25));
+  float lumB = lumaOf(rgbB);
+  float inside = (((lumB > lumMin) && (lumB < lumMax)) ? 1.0 : 0.0);
+  out.fragColor = float4(mix(rgbA, rgbB, float3(inside)), origin.w);
+  return;
+}
+
+fragment main0_out main0(float4 position [[position]], texture2d<float> fxaaSource [[texture(0)]], sampler fxaaSampler [[sampler(0)]]) {
+  main0_out out = {};
+  fxaaFs(out, position, fxaaSource, fxaaSampler);
+  return out;
+}

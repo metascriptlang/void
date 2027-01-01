@@ -1,0 +1,20 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct main0_out {
+  float4 fragColor [[color(0)]];
+};
+
+static inline __attribute__((always_inline)) void copyFs(thread main0_out& out, thread float4& position, texture2d<float> sourceTexture) {
+  int2 size = int2(sourceTexture.get_width(uint(0)), sourceTexture.get_height(uint(0)));
+  int2 p = clamp(int2(clamp(position.xy, float2((-2147483648.0)), float2(2147483520.0))), int2(0, 0), (size - int2(1, 1)));
+  out.fragColor = sourceTexture.read(uint2(min(uint2(p), (uint2(sourceTexture.get_width(uint(0)), sourceTexture.get_height(uint(0))) - uint2(1u, 1u)))), uint(0));
+  return;
+}
+
+fragment main0_out main0(float4 position [[position]], texture2d<float> sourceTexture [[texture(0)]]) {
+  main0_out out = {};
+  copyFs(out, position, sourceTexture);
+  return out;
+}

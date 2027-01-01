@@ -1,0 +1,57 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct OutlineMaskParams {
+  float4 outlineEdge;
+};
+
+constant int2 OUTLINE_OFFSETS[4] = {int2(1, 0), int2((-1), 0), int2(0, 1), int2(0, (-1))};
+
+struct main0_out {
+  float4 fragColor [[color(0)]];
+};
+
+static inline __attribute__((always_inline)) float4 outlineNormalAt(int2 p, texture2d<float> outlineNormal) {
+  return outlineNormal.read(uint2(min(uint2(p), (uint2(outlineNormal.get_width(uint(0)), outlineNormal.get_height(uint(0))) - uint2(1u, 1u)))), uint(0));
+}
+
+static inline __attribute__((always_inline)) int2 outlinePixel(int2 p, int2 size) {
+  return clamp(p, int2(0, 0), (size - int2(1, 1)));
+}
+
+static inline __attribute__((always_inline)) float outlineDepthAt(int2 p, int2 size, texture2d<float> outlineDepth) {
+  return outlineDepth.read(uint2(min(uint2(outlinePixel(p, size)), (uint2(outlineDepth.get_width(uint(0)), outlineDepth.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)).x;
+}
+
+static inline __attribute__((always_inline)) void outlineMaskFs(thread main0_out& out, thread float4& position, texture2d<float> outlineNormal, texture2d<float> outlineDepth, constant OutlineMaskParams& outlineMaskParams) {
+  float4 edge = outlineMaskParams.outlineEdge;
+  int2 size = int2(outlineNormal.get_width(uint(0)), outlineNormal.get_height(uint(0)));
+  int2 p = int2(clamp(position.xy, float2((-2147483648.0)), float2(2147483520.0)));
+  float4 center = outlineNormalAt(p, outlineNormal);
+  float coverage = 0.0;
+  float3 n = ((center.w > 0.5) ? normalize(((center.xyz * 2.0) - 1.0)) : float3(0.0));
+  float depth = outlineDepthAt(p, size, outlineDepth);
+  float farther = (1.0 - (2.0 * edge.w));
+  for (int i = 0; (i < 4); i++) {
+    int2 silhouette = (p + int2(clamp(rint((float2(OUTLINE_OFFSETS[min(uint(i), 3u)]) * edge.x)), float2((-2147483648.0)), float2(2147483520.0))));
+    float silhouetteDelta = ((outlineDepthAt(silhouette, size, outlineDepth) - depth) * farther);
+    float4 silhouetteNormal = outlineNormalAt(outlinePixel(silhouette, size), outlineNormal);
+    int2 crease = (p + int2(clamp(rint((float2(OUTLINE_OFFSETS[min(uint(i), 3u)]) * max(1.0, (edge.x * 0.5)))), float2((-2147483648.0)), float2(2147483520.0))));
+    float4 neighbor = outlineNormalAt(outlinePixel(crease, size), outlineNormal);
+    float creaseDelta = (outlineDepthAt(crease, size, outlineDepth) - depth);
+    float3 nq = ((neighbor.w > 0.5) ? normalize(((neighbor.xyz * 2.0) - 1.0)) : float3(0.0));
+    bool distinctNormal = (((center.x != neighbor.x) || (center.y != neighbor.y)) || (center.z != neighbor.z));
+    if (((center.w > 0.5) && (((silhouetteNormal.w < 0.5) || (silhouetteDelta > edge.y)) || ((((neighbor.w > 0.5) && (abs(creaseDelta) < edge.y)) && distinctNormal) && (dot(n, nq) < edge.z))))) {
+      coverage = 1.0;
+    }
+  }
+  out.fragColor = float4(coverage);
+  return;
+}
+
+fragment main0_out main0(float4 position [[position]], constant OutlineMaskParams& outlineMaskParams [[buffer(0)]], texture2d<float> outlineNormal [[texture(0)]], texture2d<float> outlineDepth [[texture(1)]]) {
+  main0_out out = {};
+  outlineMaskFs(out, position, outlineNormal, outlineDepth, outlineMaskParams);
+  return out;
+}

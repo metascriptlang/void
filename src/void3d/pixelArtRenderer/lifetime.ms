@@ -1,3 +1,4 @@
+import { registerStockGroup, registerStockRows } from "../stockRows";
 import { stop } from "../stop";
 import {
 	Program,
@@ -120,6 +121,9 @@ function make(
 		reserveScreenUniforms(context, BLIT_UNIFORM_SLOT, BLIT_UNIFORM_LENGTH, MAKE);
 	const overBlock: UniformBlock =
 		reserveScreenUniforms(context, BLIT_UNIFORM_SLOT, BLIT_UNIFORM_LENGTH, MAKE);
+	registerStockRows(["pixelArtPost", "pixelArtBlit"]);
+	// What a plain or particle material is drawn with by this renderer.
+	registerStockGroup("*", "PIXEL_ART", "CUTOUT");
 	const posted: ProgramKey = ProgramKey.of(Program.Post).withPreset(Preset.PixelArt);
 	const blitted: ProgramKey = ProgramKey.of(Program.Blit).withPreset(Preset.PixelArt);
 	const over: MaterialId = addScreenProgram(

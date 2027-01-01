@@ -1,0 +1,659 @@
+#version 430
+uniform highp vec4 targetRows;
+
+struct SurfaceUv
+{
+    vec2 uv;
+};
+
+struct SampleUv
+{
+    vec2 baseUv;
+    vec2 nextUv;
+    float blend;
+};
+
+struct SurfaceTexel
+{
+    vec4 texel;
+    vec2 surfaceUv;
+    float noise;
+};
+
+struct SurfaceIncoming
+{
+    vec3 normal;
+    vec3 position;
+    vec3 albedo;
+    float alpha;
+    vec3 emission;
+};
+
+struct AmbientIncoming
+{
+    vec3 normal;
+    vec3 position;
+    vec3 albedo;
+    vec3 light;
+};
+
+struct LightIncoming
+{
+    vec3 normal;
+    vec3 position;
+    vec3 albedo;
+    vec3 direction;
+    vec3 color;
+    float attenuation;
+    vec3 lightPosition;
+    float range;
+    vec3 diffuse;
+};
+
+struct LitShaded
+{
+    vec4 color;
+    vec2 uv;
+    float noise;
+};
+
+struct LitFaded
+{
+    vec4 color;
+    vec3 worldPosition;
+};
+
+vec4 pixelPosition;
+
+const uint DATA_ROW = 256u;
+const int RECORD_TEXELS = 6;
+const float spec_NO_RECORD_MAPS = 0.0;
+const float spec_POINT_LIGHTS_ONLY = 0.0;
+
+uniform vec4 materialParams[2];
+uniform vec4 lightParams[29];
+uniform vec4 frameParams[7];
+layout(binding = 0) uniform sampler2D baseTexture_baseSampler;
+layout(binding = 1) uniform sampler2D lightRecords_SPIRV_Cross_DummySampler;
+layout(binding = 2) uniform usampler2D clusterRecords_SPIRV_Cross_DummySampler;
+layout(binding = 3) uniform sampler2D ambientOcclusion_SPIRV_Cross_DummySampler;
+layout(binding = 4) uniform sampler2D cookieTexture_cookieSampler;
+
+layout(location = 0) in vec3 worldPosition;
+layout(location = 1) in vec3 worldNormal;
+layout(location = 2) in vec2 surfaceUv;
+layout(location = 3) in vec4 baseColor;
+layout(location = 0) out vec4 color;
+
+vec4 materialOf()
+{
+    return materialParams[0];
+}
+
+SurfaceUv SurfaceUv_1(SurfaceUv phase)
+{
+    return phase;
+}
+
+SampleUv SampleUv_1(SampleUv phase)
+{
+    return phase;
+}
+
+SurfaceTexel SurfaceTexel_1(SurfaceTexel phase)
+{
+    return phase;
+}
+
+float faceOf(float flags, bool frontFacing)
+{
+    return ((fract(flags * 0.5) > 0.25) && (!frontFacing)) ? (-1.0) : 1.0;
+}
+
+vec3 facingNormal(vec3 normal, float flags, bool frontFacing)
+{
+    return (faceOf(flags, frontFacing) < 0.0) ? (-normal) : normal;
+}
+
+vec4 materialColorOf()
+{
+    return materialParams[1];
+}
+
+vec4 tintedSurface(vec4 color_1)
+{
+    return color_1 * materialColorOf();
+}
+
+vec3 srgbToLinear(vec3 srgb)
+{
+    vec3 low = srgb * 0.0773993808;
+    vec3 high = pow(max((srgb * 0.9478672986) + vec3(0.0521327014), vec3(0.0)), vec3(2.4));
+    return vec3((srgb.x <= 0.04045) ? low.x : high.x, (srgb.y <= 0.04045) ? low.y : high.y, (srgb.z <= 0.04045) ? low.z : high.z);
+}
+
+vec3 saturated(vec3 rgb, float amount)
+{
+    if (amount == 0.0)
+    {
+        return rgb;
+    }
+    float luma = dot(rgb, vec3(0.212671, 0.71516, 0.072169));
+    float keep = amount + 1.0;
+    return (rgb * keep) + vec3(luma * (1.0 - keep));
+}
+
+SurfaceIncoming SurfaceIncoming_1(SurfaceIncoming phase)
+{
+    return phase;
+}
+
+SurfaceIncoming surfaceOf(vec3 n, vec3 position, vec4 surfaceColor)
+{
+    SurfaceIncoming incoming = SurfaceIncoming(n, position, srgbToLinear(saturated(surfaceColor.xyz, materialOf().y)), surfaceColor.w, vec3(0.0));
+    return SurfaceIncoming_1(incoming);
+}
+
+AmbientIncoming AmbientIncoming_1(AmbientIncoming phase)
+{
+    return phase;
+}
+
+vec3 ambientLight(vec3 n, vec3 position, vec3 albedo, vec3 light)
+{
+    AmbientIncoming incoming = AmbientIncoming(n, position, albedo, light);
+    return AmbientIncoming_1(incoming).light;
+}
+
+float occlusionAt(vec2 frag)
+{
+    if (frameParams[1].w != 1.0)
+    {
+        return 1.0;
+    }
+    return texelFetch(ambientOcclusion_SPIRV_Cross_DummySampler, ivec2(min(uvec2(ivec2(clamp(frag, vec2(-2147483648.0), vec2(2147483520.0)))), uvec2(textureSize(ambientOcclusion_SPIRV_Cross_DummySampler, 0)) - uvec2(1u, 1u))), 0).x;
+}
+
+LightIncoming LightIncoming_1(LightIncoming phase)
+{
+    return phase;
+}
+
+vec3 lightDiffuse(LightIncoming incoming)
+{
+    return LightIncoming_1(incoming).diffuse;
+}
+
+vec3 sunDiffuse(vec3 n, vec3 position, vec3 albedo, vec3 direction, vec3 color_1, float power, float shadow)
+{
+    LightIncoming incoming = LightIncoming(n, position, albedo, direction, color_1 * power, shadow, vec3(0.0), 0.0, color_1 * (max(dot(n, direction), 0.0) * (power * shadow)));
+    return lightDiffuse(incoming);
+}
+
+vec3 fillLight(vec3 n, vec3 position, vec3 albedo)
+{
+    vec3 light = vec3(0.0);
+    for (int k = 0; k < int(clamp(lightParams[12].x, -2147483648.0, 2147483520.0)); k++)
+    {
+        vec4 fill = lightParams[13 + int(min(uint(k), 6u))];
+        vec3 color_1 = srgbToLinear(lightParams[20 + int(min(uint(k), 6u))].xyz);
+        light = light + sunDiffuse(n, position, albedo, fill.xyz, color_1, fill.w, 1.0);
+    }
+    return light;
+}
+
+float cellOf(float position, float cells)
+{
+    return floor(min(max(0.0, position), cells - 1.0));
+}
+
+float clusterSliceOf(float depth, vec4 grid, vec4 factors)
+{
+    if (grid.w > 0.5)
+    {
+        return cellOf((depth - factors.z) * factors.w, grid.z);
+    }
+    return cellOf(((log(depth) * factors.z) - factors.w) + 1.0, grid.z);
+}
+
+int clusterAtCell(vec2 cell, float depth, vec4 grid, vec4 factors)
+{
+    float tile = (cellOf(cell.y, grid.y) * grid.x) + cellOf(cell.x, grid.x);
+    return int(clamp((tile * grid.z) + clusterSliceOf(depth, grid, factors), -2147483648.0, 2147483520.0));
+}
+
+int clusterIndexOf(vec2 frag, float depth, vec4 grid, vec4 factors)
+{
+    return clusterAtCell(frag * factors.xy, depth, grid, factors);
+}
+
+float clusterDepthOf(vec3 position, vec4 view)
+{
+    return dot(position, view.xyz) + view.w;
+}
+
+int fragmentClusterOf(vec2 frag, vec3 position, vec4 grid, vec4 factors, vec4 view)
+{
+    return clusterIndexOf(frag, clusterDepthOf(position, view), grid, factors);
+}
+
+ivec2 dataTexelOf(int i)
+{
+    uint at = uvec2(ivec2(i, 0)).x;
+    return ivec2(uvec2(at % DATA_ROW, at / DATA_ROW));
+}
+
+ivec4 litClusterOf(vec2 frag, vec3 position)
+{
+    int cluster = fragmentClusterOf(frag, position, lightParams[3], lightParams[4], lightParams[5]);
+    return ivec4(texelFetch(clusterRecords_SPIRV_Cross_DummySampler, ivec2(min(uvec2(dataTexelOf(cluster)), uvec2(textureSize(clusterRecords_SPIRV_Cross_DummySampler, 0)) - uvec2(1u, 1u))), 0));
+}
+
+int indexOfWord(uvec4 texel, int j)
+{
+    ivec4 words = ivec4(texel);
+    uint channel = uvec2(ivec2(j, 0)).x % 4u;
+    if (channel == 0u)
+    {
+        return words.x;
+    }
+    if (channel == 1u)
+    {
+        return words.y;
+    }
+    if (channel == 2u)
+    {
+        return words.z;
+    }
+    return words.w;
+}
+
+ivec2 indexTexelOf(int j)
+{
+    return dataTexelOf(ivec2(uvec2(uvec2(ivec2(j, 0)).x / 4u, 0u)).x);
+}
+
+int litLightOf(ivec4 cluster, int k)
+{
+    int j = cluster.x + k;
+    return indexOfWord(texelFetch(clusterRecords_SPIRV_Cross_DummySampler, ivec2(min(uvec2(indexTexelOf(j)), uvec2(textureSize(clusterRecords_SPIRV_Cross_DummySampler, 0)) - uvec2(1u, 1u))), 0), j);
+}
+
+ivec2 recordTexelOf(int light, int texel)
+{
+    return dataTexelOf((light * RECORD_TEXELS) + texel);
+}
+
+vec4 litTexelOf(int light, int texel)
+{
+    return texelFetch(lightRecords_SPIRV_Cross_DummySampler, ivec2(min(uvec2(recordTexelOf(light, texel)), uvec2(textureSize(lightRecords_SPIRV_Cross_DummySampler, 0)) - uvec2(1u, 1u))), 0);
+}
+
+vec3 cookieAt(vec3 position)
+{
+    vec4 q = mat4(lightParams[8], lightParams[9], lightParams[10], lightParams[11]) * vec4(position, 1.0);
+    if (q.w <= 0.0)
+    {
+        return vec3(0.0);
+    }
+    vec2 uv = q.xy / q.w;
+    if ((((uv.x < 0.0) || (uv.x > 1.0)) || (uv.y < 0.0)) || (uv.y > 1.0))
+    {
+        return vec3(0.0);
+    }
+    vec4 texel = textureLod(cookieTexture_cookieSampler, uv, 0.0);
+    return texel.xyz * texel.w;
+}
+
+vec4 recordCookieAt(vec3 position, int i)
+{
+    if (spec_NO_RECORD_MAPS > 0.0)
+    {
+        return vec4(1.0, 1.0, 1.0, 0.0);
+    }
+    float named = float(i + 1);
+    if (lightParams[7].x == named)
+    {
+        return vec4(cookieAt(position), 1.0);
+    }
+    return vec4(1.0, 1.0, 1.0, 0.0);
+}
+
+float lightWindow(float distance_1, float range)
+{
+    if (range < 0.0)
+    {
+        float near = distance_1 / range;
+        float kept = clamp(1.0 - (((near * near) * near) * near), 0.0, 1.0);
+        return (kept * kept) / max(distance_1 * distance_1, 0.01);
+    }
+    float window = clamp(1.0 - (distance_1 / range), 0.0, 1.0);
+    return window * window;
+}
+
+vec4 cookieSpotSample(vec3 position, vec4 at, vec4 tint)
+{
+    vec3 delta = at.xyz - position;
+    float distance_1 = length(delta);
+    if (distance_1 < 0.0001)
+    {
+        return vec4(0.0);
+    }
+    return vec4(delta / distance_1, lightWindow(distance_1, tint.w));
+}
+
+vec3 pointLightAt(vec3 position, vec3 normal, vec4 at, vec4 tint)
+{
+    vec3 toLight = at.xyz - position;
+    float distance_1 = length(toLight);
+    float facing = max(dot(normal, toLight / max(distance_1, 0.0001)), 0.0);
+    return srgbToLinear(tint.xyz) * ((lightWindow(distance_1, tint.w) * facing) * at.w);
+}
+
+vec4 capsuleSample(vec3 position, vec4 at, vec4 tint, vec4 a, vec4 b)
+{
+    vec3 start = at.xyz - (a.xyz * b.x);
+    vec3 segment = a.xyz * (2.0 * b.x);
+    float along = clamp(dot(position - start, segment) / dot(segment, segment), 0.0, 1.0);
+    vec3 delta = (start + (segment * along)) - position;
+    float distance_1 = length(delta);
+    if (distance_1 < 0.0001)
+    {
+        return vec4(0.0);
+    }
+    return vec4(delta / distance_1, lightWindow(distance_1, tint.w));
+}
+
+vec3 rectanglePoint(vec3 position, vec3 ray, vec4 at, vec4 a, vec4 b, vec4 c)
+{
+    float along = dot(a.xyz, at.xyz - position) / dot(a.xyz, ray);
+    vec3 offset = (position + (ray * along)) - at.xyz;
+    return (at.xyz + (b.xyz * clamp(dot(offset, b.xyz), -b.w, b.w))) + (c.xyz * clamp(dot(offset, c.xyz), -c.w, c.w));
+}
+
+float rectangleAxisCone(vec3 delta, vec3 forward, vec3 excluded, float outer, float inner)
+{
+    vec3 projectedDelta = delta - (excluded * dot(delta, excluded));
+    vec3 projectedLight = (-forward) - (excluded * dot(-forward, excluded));
+    float deltaLength = length(projectedDelta);
+    float lightLength = length(projectedLight);
+    if ((deltaLength < 0.0001) || (lightLength < 0.0001))
+    {
+        return 0.0;
+    }
+    float theta = dot(projectedDelta, projectedLight) / (deltaLength * lightLength);
+    return clamp((theta - outer) / ((inner - outer) + 0.00001), 0.0, 1.0);
+}
+
+vec4 rectangleSample(vec3 position, vec4 at, vec4 tint, vec4 a, vec4 b, vec4 c, vec4 d)
+{
+    vec3 delta = rectanglePoint(position, a.xyz, at, a, b, c) - position;
+    float distance_1 = length(delta);
+    if (distance_1 < 0.0001)
+    {
+        return vec4(0.0);
+    }
+    float cone = rectangleAxisCone(delta, a.xyz, c.xyz, d.x, d.y) * rectangleAxisCone(delta, a.xyz, b.xyz, d.z, d.w);
+    return vec4(delta / distance_1, lightWindow(distance_1, tint.w) * cone);
+}
+
+vec4 spotSample(vec3 position, vec4 at, vec4 tint, vec4 a, vec4 b)
+{
+    vec3 delta = at.xyz - position;
+    float distance_1 = length(delta);
+    if (distance_1 < 0.0001)
+    {
+        return vec4(0.0);
+    }
+    vec3 toLight = delta / distance_1;
+    float cone = clamp((dot(toLight, -a.xyz) - b.x) / (b.y - b.x), 0.0, 1.0);
+    float soft = (tint.w < 0.0) ? ((cone * cone) * (3.0 - (2.0 * cone))) : cone;
+    return vec4(toLight, lightWindow(distance_1, tint.w) * soft);
+}
+
+vec4 shapedSample(vec3 position, vec4 at, vec4 tint, vec4 a, vec4 b, vec4 c, vec4 d)
+{
+    if (a.w > 2.5)
+    {
+        return capsuleSample(position, at, tint, a, b);
+    }
+    if (a.w > 1.5)
+    {
+        return rectangleSample(position, at, tint, a, b, c, d);
+    }
+    return spotSample(position, at, tint, a, b);
+}
+
+vec3 lightAt(vec3 position, vec3 normal, vec4 at, vec4 tint, vec4 a, vec4 b, vec4 c, vec4 d)
+{
+    vec3 lit = vec3(0.0);
+    if (a.w < 0.5)
+    {
+        lit = pointLightAt(position, normal, at, tint);
+    }
+    else
+    {
+        {
+            vec4 sample_1 = shapedSample(position, at, tint, a, b, c, d);
+            lit = srgbToLinear(tint.xyz) * ((sample_1.w * max(dot(normal, sample_1.xyz), 0.0)) * at.w);
+        }
+    }
+    return lit;
+}
+
+vec4 litShapeOf(int light)
+{
+    if (spec_POINT_LIGHTS_ONLY > 0.0)
+    {
+        return vec4(0.0);
+    }
+    return litTexelOf(light, 2);
+}
+
+float recordShadowAt(vec3 position, vec3 normal, int i)
+{
+    float lit = 1.0;
+    return lit;
+}
+
+vec3 recordDiffuse(vec3 n, vec3 position, vec3 albedo, vec4 at, vec4 tint, float shadow, vec3 diffuse)
+{
+    LightIncoming incoming = LightIncoming(n, position, albedo, normalize(at.xyz - position), srgbToLinear(tint.xyz) * at.w, shadow, at.xyz, abs(tint.w), diffuse);
+    return lightDiffuse(incoming);
+}
+
+vec3 linearToSrgb(vec3 rgb)
+{
+    vec3 low = rgb * 12.92;
+    vec3 high = (vec3(1.055) * pow(max(rgb, vec3(0.0)), vec3(0.41666))) - vec3(0.055);
+    return vec3((rgb.x <= 0.0031308) ? low.x : high.x, (rgb.y <= 0.0031308) ? low.y : high.y, (rgb.z <= 0.0031308) ? low.z : high.z);
+}
+
+vec4 litShade(SurfaceIncoming surface, vec3 surfaceNormal, vec2 frag)
+{
+    vec3 n = surface.normal;
+    vec3 position = surface.position;
+    vec3 albedo = surface.albedo;
+    vec4 dir = lightParams[1];
+    float shadow = 1.0;
+    float sun = dir.w * shadow;
+    vec3 light = ambientLight(n, position, albedo, srgbToLinear(lightParams[0].xyz) * occlusionAt(frag)) + sunDiffuse(n, position, albedo, dir.xyz, srgbToLinear(lightParams[2].xyz), dir.w, shadow);
+    light = light + fillLight(n, position, albedo);
+    ivec4 cluster = litClusterOf(frag, position);
+    for (int k = 0; k < (cluster.y + cluster.z); k++)
+    {
+        int i = litLightOf(cluster, k);
+        vec4 at = litTexelOf(i, 0);
+        vec4 tint = litTexelOf(i, 1);
+        vec4 cookie = recordCookieAt(position, i);
+        vec3 lit = vec3(0.0);
+        if (cookie.w > 0.5)
+        {
+            vec4 sample_1 = cookieSpotSample(position, at, tint);
+            lit = (srgbToLinear(tint.xyz) * cookie.xyz) * ((sample_1.w * max(dot(n, sample_1.xyz), 0.0)) * at.w);
+        }
+        else
+        {
+            {
+                lit = lightAt(position, n, at, tint, litShapeOf(i), litTexelOf(i, 3), litTexelOf(i, 4), litTexelOf(i, 5));
+            }
+        }
+        float shadow_1 = recordShadowAt(position, surfaceNormal, i);
+        light = light + recordDiffuse(n, position, albedo, at, tint, shadow_1, lit * shadow_1);
+    }
+    return vec4(linearToSrgb((albedo * light) + surface.emission), surface.alpha);
+}
+
+LitShaded LitShaded_1(LitShaded phase)
+{
+    return phase;
+}
+
+LitFaded LitFaded_1(LitFaded phase)
+{
+    return phase;
+}
+
+bool unfogged(float flags)
+{
+    return flags > 3.5;
+}
+
+vec3 fogGlowOf(vec3 ray, vec4 toward, vec4 color_1, float exponent)
+{
+    return srgbToLinear(color_1.xyz) * (toward.w * pow(max(dot(ray, toward.xyz), 0.0), exponent));
+}
+
+vec3 fogOver(vec3 rgb, float distance_1, vec4 color_1, vec3 glow, vec4 range, vec3 inscattering)
+{
+    vec3 fog = color_1.xyz + glow;
+    if (range.w > 3.5)
+    {
+        vec3 extinguished = vec3(1.0) - exp(range.xyz * (-distance_1));
+        vec3 scattered = vec3(1.0) - exp(inscattering * (-distance_1));
+        return (rgb * (vec3(1.0) - (extinguished * color_1.w))) + ((fog * scattered) * color_1.w);
+    }
+    float amount = 0.0;
+    if (range.w < 1.5)
+    {
+        amount = 1.0 - clamp((range.y - distance_1) / (range.y - range.x), 0.0, 1.0);
+    }
+    else
+    {
+        {
+            float reach = distance_1 * range.x;
+            amount = 1.0 - exp((range.w < 2.5) ? (-reach) : ((-reach) * reach));
+        }
+    }
+    return mix(rgb, fog, amount * color_1.w);
+}
+
+vec3 fogged(vec3 rgb, vec3 position, float flags)
+{
+    vec4 range = frameParams[5];
+    if ((range.w == 0.0) || unfogged(flags))
+    {
+        return rgb;
+    }
+    vec3 away = position - frameParams[1].xyz;
+    float distance_1 = length(away);
+    vec4 tint = frameParams[4];
+    vec3 glow = vec3(0.0);
+    if (((tint.x + tint.y) + tint.z) > 0.0)
+    {
+        vec3 ray = away / max(distance_1, 0.0001);
+        glow = fogGlowOf(ray, lightParams[1], lightParams[2], tint.w);
+        for (int k = 0; k < int(clamp(lightParams[12].x, -2147483648.0, 2147483520.0)); k++)
+        {
+            glow = glow + fogGlowOf(ray, lightParams[13 + int(min(uint(k), 6u))], lightParams[20 + int(min(uint(k), 6u))], tint.w);
+        }
+    }
+    return linearToSrgb(fogOver(srgbToLinear(rgb), distance_1, frameParams[3], glow * tint.xyz, range, frameParams[6].xyz));
+}
+
+vec3 toneCurved(vec3 exposed, float mode)
+{
+    if (mode == 1.0)
+    {
+        return exposed / (exposed + vec3(1.0));
+    }
+    if (mode == 2.0)
+    {
+        vec3 a = exposed * ((2.51 * exposed) + 0.03);
+        vec3 b = (exposed * ((2.43 * exposed) + 0.59)) + 0.14;
+        return clamp(a / b, vec3(0.0), vec3(1.0));
+    }
+    if (mode == 3.0)
+    {
+        float startCompression = 0.76;
+        float desaturation = 0.15;
+        float x = min(exposed.x, min(exposed.y, exposed.z));
+        float offset = (x < 0.08) ? (x - ((6.25 * x) * x)) : 0.04;
+        vec3 color_1 = exposed - offset;
+        float peak = max(color_1.x, max(color_1.y, color_1.z));
+        if (peak >= startCompression)
+        {
+            float d = 1.0 - startCompression;
+            float newPeak = 1.0 - ((d * d) / ((peak + d) - startCompression));
+            color_1 = color_1 * (newPeak / peak);
+            float g = 1.0 - (1.0 / ((desaturation * (peak - newPeak)) + 1.0));
+            color_1 = mix(color_1, vec3(newPeak), g);
+        }
+        return color_1;
+    }
+    return clamp(exposed, vec3(0.0), vec3(1.0));
+}
+
+vec3 toneMapped(vec3 rgb, vec4 tone)
+{
+    if (tone.z == 1.0)
+    {
+        return srgbToLinear(rgb);
+    }
+    if ((tone.y == 1.0) && (tone.w == 0.0))
+    {
+        return rgb;
+    }
+    return linearToSrgb(toneCurved(srgbToLinear(rgb) * tone.y, tone.w));
+}
+
+float writtenAlpha(float flags, float alpha)
+{
+    return (fract(flags * 0.25) > 0.375) ? 1.0 : alpha;
+}
+
+void main()
+{
+    pixelPosition = vec4(gl_FragCoord.x, targetRows.y - targetRows.x * gl_FragCoord.y, gl_FragCoord.zw);
+    vec4 params = materialOf();
+    vec2 moved = surfaceUv;
+    SurfaceUv surfaceUv_1 = SurfaceUv(moved);
+    vec2 uv = SurfaceUv_1(surfaceUv_1).uv;
+    SampleUv sampleUv = SampleUv(uv, uv, 0.0);
+    SampleUv sampled = SampleUv_1(sampleUv);
+    vec4 texel = texture(baseTexture_baseSampler, sampled.baseUv);
+    if (sampled.blend > 0.0)
+    {
+        texel = mix(texel, texture(baseTexture_baseSampler, sampled.nextUv), sampled.blend);
+    }
+    SurfaceTexel surfaceTexel = SurfaceTexel(texel, surfaceUv, 0.0);
+    SurfaceTexel surface = SurfaceTexel_1(surfaceTexel);
+    texel = surface.texel;
+    float noise = surface.noise;
+    vec3 surfaceNormal = facingNormal(normalize(worldNormal), params.z, gl_FrontFacing);
+    vec3 n = surfaceNormal;
+    vec4 surfaceColor = tintedSurface(vec4(baseColor.xyz * texel.xyz, baseColor.w * texel.w));
+    SurfaceIncoming shaped = surfaceOf(n, worldPosition, surfaceColor);
+    vec4 shaded = vec4(0.0);
+    shaded = litShade(shaped, surfaceNormal, pixelPosition.xy);
+    LitShaded litShaded = LitShaded(shaded, uv, noise);
+    LitShaded lit = LitShaded_1(litShaded);
+    shaded = lit.color;
+    LitFaded litFaded = LitFaded(shaded, worldPosition);
+    LitFaded faded = LitFaded_1(litFaded);
+    shaded = faded.color;
+    vec3 rgb = fogged(shaded.xyz, worldPosition, params.z);
+    vec4 color_1 = vec4(toneMapped(rgb, frameParams[0]), writtenAlpha(params.z, shaded.w));
+    color = color_1;
+    return;
+}

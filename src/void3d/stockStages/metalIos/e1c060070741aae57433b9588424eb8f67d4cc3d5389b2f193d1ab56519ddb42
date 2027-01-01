@@ -1,0 +1,35 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct OutlineWidthParams {
+  float4 outlineWidth;
+};
+
+struct main0_out {
+  float4 fragColor [[color(0)]];
+};
+
+static inline __attribute__((always_inline)) void outlineWidthFs(thread main0_out& out, thread float4& position, texture2d<float> outlineWidthMask, sampler outlineWidthSampler, constant OutlineWidthParams& outlineWidthParams) {
+  float4 width = outlineWidthParams.outlineWidth;
+  float2 delta = (1.0 / float2(int2(outlineWidthMask.get_width(uint(0)), outlineWidthMask.get_height(uint(0)))));
+  float2 uv = (position.xy * delta);
+  float own = outlineWidthMask.sample(outlineWidthSampler, uv).x;
+  float maximum = ((width.y > 0.5) ? (1.0 - own) : own);
+  float angle = 0.0;
+  for (int i = 0; (i < 48); i++) {
+    angle += 0.1308996938995747;
+    float2 displacement = ((float2(cos(angle), sin(angle)) * width.x) * delta);
+    float current = outlineWidthMask.sample(outlineWidthSampler, (uv + displacement)).x;
+    maximum = max(maximum, ((width.y > 0.5) ? (1.0 - current) : current));
+  }
+  float coverage = ((width.y > 0.5) ? (1.0 - maximum) : maximum);
+  out.fragColor = float4(coverage);
+  return;
+}
+
+fragment main0_out main0(float4 position [[position]], constant OutlineWidthParams& outlineWidthParams [[buffer(0)]], texture2d<float> outlineWidthMask [[texture(0)]], sampler outlineWidthSampler [[sampler(0)]]) {
+  main0_out out = {};
+  outlineWidthFs(out, position, outlineWidthMask, outlineWidthSampler, outlineWidthParams);
+  return out;
+}

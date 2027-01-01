@@ -4,6 +4,7 @@
 // Uniform values live in the DrawContext's pool (draw.ms), a Vec<float32> allocated once;
 // a material holds the block's position in it, so materials stay plain values in a table.
 
+import { registerStockGroup } from "./stockRows";
 import { stop } from "./stop";
 import { AppMaterialFamily, blockSlot } from "./appMaterial";
 import { RenderState, Face } from "../gpu/state";
@@ -155,6 +156,13 @@ function culledByDefault(program: Program): boolean {
 
 // The caller writes alphaKillFor(kind) into the material block, as every other uniform value.
 export function ofKind(this typeof Material, program: Program, kind: MaterialKind): Material {
+	registerStockGroup("*", "CORE", "CUTOUT");
+	registerStockGroup("*", "SHADOW", "CUTOUT");
+	return materialOfKind(program, kind);
+}
+
+// ofKind for void's own callers, which register the rows they draw.
+export function materialOfKind(program: Program, kind: MaterialKind): Material {
 	const key: ProgramKey =
 		kind == MaterialKind.AlphaKill ? cutoutOf(program) : ProgramKey.of(program);
 	const lit: boolean = receivesShadowsByDefault(program);
@@ -245,6 +253,8 @@ export function plain(
 	pass: RenderState,
 	phase: Phase,
 ): Material {
+	registerStockGroup("*", "CORE", "-");
+	registerStockGroup("*", "SHADOW", "-");
 	return Material.keyed(ProgramKey.of(program), pass, phase);
 }
 

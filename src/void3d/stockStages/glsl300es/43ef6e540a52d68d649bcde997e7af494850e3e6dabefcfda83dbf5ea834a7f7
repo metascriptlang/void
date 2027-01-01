@@ -1,0 +1,40 @@
+#version 300 es
+precision highp float;
+precision highp int;
+
+struct SurfaceTexel
+{
+    highp vec4 texel;
+    highp vec2 surfaceUv;
+    highp float noise;
+};
+
+uniform highp vec4 movingUnlitMaterialParams[13];
+uniform highp sampler2D dissolveTexture_dissolveSampler;
+
+in highp vec3 worldPosition;
+in highp vec2 surfaceUv;
+in highp vec4 baseColor;
+
+bool demoted = false;
+
+SurfaceTexel SurfaceTexel_1(SurfaceTexel phase)
+{
+    return phase;
+}
+
+void main()
+{
+    highp float noise = texture(dissolveTexture_dissolveSampler, surfaceUv).x;
+    if (noise < movingUnlitMaterialParams[6].x)
+    {
+        demoted = true;
+    }
+    highp vec4 texel = vec4(1.0);
+    SurfaceTexel surfaceTexel = SurfaceTexel(texel, surfaceUv, 0.0);
+    SurfaceTexel surface = SurfaceTexel_1(surfaceTexel);
+    if (demoted)
+    {
+        discard;
+    }
+}

@@ -1,0 +1,49 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct MovingUnlitMaterialParams {
+  float4 material;
+  float4 materialColor;
+  float4 uvMatrix;
+  float4 uvMotion;
+  float4 backUvMatrix;
+  float4 backUvOffset;
+  float4 dissolve;
+  float4 dissolveEdge;
+  float4 flipbookGrid;
+  float4 flipbookPlay;
+  float4 distanceFade;
+  float4 colorKey;
+  float4 sinusDeform;
+};
+
+struct SurfaceTexel {
+  float4 texel;
+  float2 surfaceUv;
+  float noise;
+};
+
+struct main0_in {
+  float3 worldPosition [[user(locn0)]];
+  float2 surfaceUv [[user(locn1)]];
+  float4 baseColor [[user(locn2)]];
+};
+
+static inline __attribute__((always_inline)) SurfaceTexel SurfaceTexel_1(SurfaceTexel phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) void shadowUnlitTexturedFs(thread main0_in& in, constant MovingUnlitMaterialParams& movingUnlitMaterialParams, texture2d<float> dissolveTexture, sampler dissolveSampler) {
+  float noise = dissolveTexture.sample(dissolveSampler, in.surfaceUv).x;
+  if ((noise < movingUnlitMaterialParams.dissolve.x)) {
+    discard_fragment();
+  }
+  float4 texel = float4(1.0);
+  SurfaceTexel surfaceTexel = SurfaceTexel{texel, in.surfaceUv, 0.0};
+  SurfaceTexel surface = SurfaceTexel_1(surfaceTexel);
+}
+
+fragment void main0(main0_in in [[stage_in]], bool frontFacing [[front_facing]], constant MovingUnlitMaterialParams& movingUnlitMaterialParams [[buffer(3)]], texture2d<float> dissolveTexture [[texture(0)]], sampler dissolveSampler [[sampler(1)]]) {
+  shadowUnlitTexturedFs(in, movingUnlitMaterialParams, dissolveTexture, dissolveSampler);
+}

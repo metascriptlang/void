@@ -1,0 +1,32 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct MaterialParams {
+  float4 material;
+  float4 materialColor;
+};
+
+struct main0_in {
+  float3 worldPosition [[user(locn0)]];
+  float3 worldNormal [[user(locn1)]];
+  float4 baseColor [[user(locn2)]];
+};
+
+static inline __attribute__((always_inline)) float4 materialColorOf(constant MaterialParams& materialParams) {
+  return materialParams.materialColor;
+}
+
+static inline __attribute__((always_inline)) float4 materialOf(constant MaterialParams& materialParams) {
+  return materialParams.material;
+}
+
+static inline __attribute__((always_inline)) void shadowLitFs(thread main0_in& in, constant MaterialParams& materialParams) {
+  if (((in.baseColor.w * materialColorOf(materialParams).w) < materialOf(materialParams).w)) {
+    discard_fragment();
+  }
+}
+
+fragment void main0(main0_in in [[stage_in]], bool frontFacing [[front_facing]], float4 fragCoord [[position]], constant MaterialParams& materialParams [[buffer(3)]]) {
+  shadowLitFs(in, materialParams);
+}

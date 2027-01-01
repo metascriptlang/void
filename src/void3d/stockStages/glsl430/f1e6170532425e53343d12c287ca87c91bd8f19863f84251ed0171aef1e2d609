@@ -1,0 +1,400 @@
+#version 430
+uniform highp vec4 targetRows;
+
+struct SurfaceIncoming
+{
+    vec3 normal;
+    vec3 position;
+    vec3 albedo;
+    float alpha;
+    vec3 emission;
+};
+
+struct AmbientIncoming
+{
+    vec3 normal;
+    vec3 position;
+    vec3 albedo;
+    vec3 light;
+};
+
+struct LightIncoming
+{
+    vec3 normal;
+    vec3 position;
+    vec3 albedo;
+    vec3 direction;
+    vec3 color;
+    float attenuation;
+    vec3 lightPosition;
+    float range;
+    vec3 diffuse;
+};
+
+vec4 pixelPosition;
+
+const uint DATA_ROW = 256u;
+const int RECORD_TEXELS = 6;
+
+uniform vec4 movingMaterialParams[13];
+uniform vec4 lightParams[29];
+uniform vec4 frameParams[7];
+layout(binding = 0) uniform sampler2D baseTexture_baseSampler;
+layout(binding = 1) uniform sampler2D dissolveTexture_dissolveSampler;
+layout(binding = 2) uniform sampler2D lightRecords_SPIRV_Cross_DummySampler;
+layout(binding = 3) uniform usampler2D clusterRecords_SPIRV_Cross_DummySampler;
+
+layout(location = 0) in vec3 worldPosition;
+layout(location = 1) in vec3 worldNormal;
+layout(location = 2) in vec2 surfaceUv;
+layout(location = 3) in vec4 baseColor;
+layout(location = 4) in float depth01;
+layout(location = 0) out vec4 color;
+layout(location = 1) out vec4 normal;
+layout(location = 2) out vec4 coverage;
+
+bool demoted = false;
+
+vec4 materialOf()
+{
+    return movingMaterialParams[0];
+}
+
+vec4 dissolveOf()
+{
+    return movingMaterialParams[6];
+}
+
+float faceOf(float flags, bool frontFacing)
+{
+    return ((fract(flags * 0.5) > 0.25) && (!frontFacing)) ? (-1.0) : 1.0;
+}
+
+vec3 facingNormal(vec3 normal_1, float flags, bool frontFacing)
+{
+    return (faceOf(flags, frontFacing) < 0.0) ? (-normal_1) : normal_1;
+}
+
+vec4 materialColorOf()
+{
+    return movingMaterialParams[1];
+}
+
+vec4 tintedSurface(vec4 color_1)
+{
+    return color_1 * materialColorOf();
+}
+
+vec3 srgbToLinear(vec3 srgb)
+{
+    vec3 low = srgb * 0.0773993808;
+    vec3 high = pow(max((srgb * 0.9478672986) + vec3(0.0521327014), vec3(0.0)), vec3(2.4));
+    return vec3((srgb.x <= 0.04045) ? low.x : high.x, (srgb.y <= 0.04045) ? low.y : high.y, (srgb.z <= 0.04045) ? low.z : high.z);
+}
+
+vec3 saturated(vec3 rgb, float amount)
+{
+    if (amount == 0.0)
+    {
+        return rgb;
+    }
+    float luma = dot(rgb, vec3(0.212671, 0.71516, 0.072169));
+    float keep = amount + 1.0;
+    return (rgb * keep) + vec3(luma * (1.0 - keep));
+}
+
+SurfaceIncoming SurfaceIncoming_1(SurfaceIncoming phase)
+{
+    return phase;
+}
+
+SurfaceIncoming surfaceOf(vec3 n, vec3 position, vec4 surfaceColor)
+{
+    SurfaceIncoming incoming = SurfaceIncoming(n, position, srgbToLinear(saturated(surfaceColor.xyz, materialOf().y)), surfaceColor.w, vec3(0.0));
+    return SurfaceIncoming_1(incoming);
+}
+
+AmbientIncoming AmbientIncoming_1(AmbientIncoming phase)
+{
+    return phase;
+}
+
+vec3 ambientLight(vec3 n, vec3 position, vec3 albedo, vec3 light)
+{
+    AmbientIncoming incoming = AmbientIncoming(n, position, albedo, light);
+    return AmbientIncoming_1(incoming).light;
+}
+
+LightIncoming LightIncoming_1(LightIncoming phase)
+{
+    return phase;
+}
+
+vec3 lightDiffuse(LightIncoming incoming)
+{
+    return LightIncoming_1(incoming).diffuse;
+}
+
+vec3 sunDiffuse(vec3 n, vec3 position, vec3 albedo, vec3 direction, vec3 color_1, float power, float shadow)
+{
+    LightIncoming incoming = LightIncoming(n, position, albedo, direction, color_1 * power, shadow, vec3(0.0), 0.0, color_1 * (max(dot(n, direction), 0.0) * (power * shadow)));
+    return lightDiffuse(incoming);
+}
+
+vec3 fillLight(vec3 n, vec3 position, vec3 albedo)
+{
+    vec3 light = vec3(0.0);
+    for (int k = 0; k < int(clamp(lightParams[12].x, -2147483648.0, 2147483520.0)); k++)
+    {
+        vec4 fill = lightParams[13 + int(min(uint(k), 6u))];
+        vec3 color_1 = srgbToLinear(lightParams[20 + int(min(uint(k), 6u))].xyz);
+        light = light + sunDiffuse(n, position, albedo, fill.xyz, color_1, fill.w, 1.0);
+    }
+    return light;
+}
+
+float cellOf(float position, float cells)
+{
+    return floor(min(max(0.0, position), cells - 1.0));
+}
+
+float clusterSliceOf(float depth, vec4 grid, vec4 factors)
+{
+    if (grid.w > 0.5)
+    {
+        return cellOf((depth - factors.z) * factors.w, grid.z);
+    }
+    return cellOf(((log(depth) * factors.z) - factors.w) + 1.0, grid.z);
+}
+
+int clusterAtCell(vec2 cell, float depth, vec4 grid, vec4 factors)
+{
+    float tile = (cellOf(cell.y, grid.y) * grid.x) + cellOf(cell.x, grid.x);
+    return int(clamp((tile * grid.z) + clusterSliceOf(depth, grid, factors), -2147483648.0, 2147483520.0));
+}
+
+int clusterIndexOf(vec2 frag, float depth, vec4 grid, vec4 factors)
+{
+    return clusterAtCell(frag * factors.xy, depth, grid, factors);
+}
+
+float clusterDepthOf(vec3 position, vec4 view)
+{
+    return dot(position, view.xyz) + view.w;
+}
+
+int fragmentClusterOf(vec2 frag, vec3 position, vec4 grid, vec4 factors, vec4 view)
+{
+    return clusterIndexOf(frag, clusterDepthOf(position, view), grid, factors);
+}
+
+ivec2 dataTexelOf(int i)
+{
+    uint at = uvec2(ivec2(i, 0)).x;
+    return ivec2(uvec2(at % DATA_ROW, at / DATA_ROW));
+}
+
+ivec4 litClusterOf(vec2 frag, vec3 position)
+{
+    int cluster = fragmentClusterOf(frag, position, lightParams[3], lightParams[4], lightParams[5]);
+    return ivec4(texelFetch(clusterRecords_SPIRV_Cross_DummySampler, ivec2(min(uvec2(dataTexelOf(cluster)), uvec2(textureSize(clusterRecords_SPIRV_Cross_DummySampler, 0)) - uvec2(1u, 1u))), 0));
+}
+
+int indexOfWord(uvec4 texel, int j)
+{
+    ivec4 words = ivec4(texel);
+    uint channel = uvec2(ivec2(j, 0)).x % 4u;
+    if (channel == 0u)
+    {
+        return words.x;
+    }
+    if (channel == 1u)
+    {
+        return words.y;
+    }
+    if (channel == 2u)
+    {
+        return words.z;
+    }
+    return words.w;
+}
+
+ivec2 indexTexelOf(int j)
+{
+    return dataTexelOf(ivec2(uvec2(uvec2(ivec2(j, 0)).x / 4u, 0u)).x);
+}
+
+int litLightOf(ivec4 cluster, int k)
+{
+    int j = cluster.x + k;
+    return indexOfWord(texelFetch(clusterRecords_SPIRV_Cross_DummySampler, ivec2(min(uvec2(indexTexelOf(j)), uvec2(textureSize(clusterRecords_SPIRV_Cross_DummySampler, 0)) - uvec2(1u, 1u))), 0), j);
+}
+
+ivec2 recordTexelOf(int light, int texel)
+{
+    return dataTexelOf((light * RECORD_TEXELS) + texel);
+}
+
+vec4 litTexelOf(int light, int texel)
+{
+    return texelFetch(lightRecords_SPIRV_Cross_DummySampler, ivec2(min(uvec2(recordTexelOf(light, texel)), uvec2(textureSize(lightRecords_SPIRV_Cross_DummySampler, 0)) - uvec2(1u, 1u))), 0);
+}
+
+vec3 recordDiffuse(vec3 n, vec3 position, vec3 albedo, vec4 at, vec4 tint, float shadow, vec3 diffuse)
+{
+    LightIncoming incoming = LightIncoming(n, position, albedo, normalize(at.xyz - position), srgbToLinear(tint.xyz) * at.w, shadow, at.xyz, abs(tint.w), diffuse);
+    return lightDiffuse(incoming);
+}
+
+float lightWindow(float distance_1, float range)
+{
+    if (range < 0.0)
+    {
+        float near = distance_1 / range;
+        float kept = clamp(1.0 - (((near * near) * near) * near), 0.0, 1.0);
+        return (kept * kept) / max(distance_1 * distance_1, 0.01);
+    }
+    float window = clamp(1.0 - (distance_1 / range), 0.0, 1.0);
+    return window * window;
+}
+
+vec3 toonPointLightAt(vec3 position, vec3 normal_1, vec4 at, vec4 tint, float normalWeight, float levels)
+{
+    vec3 toLight = at.xyz - position;
+    float distance_1 = length(toLight);
+    float facing = mix(1.0, max(dot(normal_1, toLight / max(distance_1, 0.0001)), 0.0), normalWeight);
+    float energy = (lightWindow(distance_1, tint.w) * facing) * at.w;
+    float level = energy;
+    if (levels > 0.0)
+    {
+        level = floor((energy * levels) + 0.35) / levels;
+    }
+    return srgbToLinear(tint.xyz) * level;
+}
+
+vec3 linearToSrgb(vec3 rgb)
+{
+    vec3 low = rgb * 12.92;
+    vec3 high = (vec3(1.055) * pow(max(rgb, vec3(0.0)), vec3(0.41666))) - vec3(0.055);
+    return vec3((rgb.x <= 0.0031308) ? low.x : high.x, (rgb.y <= 0.0031308) ? low.y : high.y, (rgb.z <= 0.0031308) ? low.z : high.z);
+}
+
+vec4 toonShade(SurfaceIncoming surface, vec3 surfaceNormal, vec2 frag)
+{
+    vec4 params = materialOf();
+    vec3 n = surface.normal;
+    vec3 position = surface.position;
+    vec3 albedo = surface.albedo;
+    vec4 dir = lightParams[1];
+    float shadow = 1.0;
+    float sun = dir.w * shadow;
+    vec3 light = ambientLight(n, position, albedo, srgbToLinear(lightParams[0].xyz)) + sunDiffuse(n, position, albedo, dir.xyz, srgbToLinear(lightParams[2].xyz), dir.w, shadow);
+    light = light + fillLight(n, position, albedo);
+    ivec4 cluster = litClusterOf(frag, position);
+    for (int k = 0; k < (cluster.y + cluster.z); k++)
+    {
+        int i = litLightOf(cluster, k);
+        vec4 at = litTexelOf(i, 0);
+        vec4 tint = litTexelOf(i, 1);
+        light = light + recordDiffuse(n, position, albedo, at, tint, 1.0, toonPointLightAt(position, n, at, tint, 1.0, params.x));
+    }
+    return vec4(linearToSrgb((albedo * light) + surface.emission), surface.alpha);
+}
+
+vec4 dissolveEdgeOver(vec4 color_1, float noise, vec4 dissolve, vec4 edge)
+{
+    bool onEdge = (dissolve.x > 0.0) && (noise < (dissolve.x + dissolve.y));
+    return onEdge ? vec4(mix(color_1.xyz, edge.xyz, edge.w), color_1.w) : color_1;
+}
+
+vec4 dissolveEdgeOf()
+{
+    return movingMaterialParams[7];
+}
+
+vec3 toneCurved(vec3 exposed, float mode)
+{
+    if (mode == 1.0)
+    {
+        return exposed / (exposed + vec3(1.0));
+    }
+    if (mode == 2.0)
+    {
+        vec3 a = exposed * ((2.51 * exposed) + 0.03);
+        vec3 b = (exposed * ((2.43 * exposed) + 0.59)) + 0.14;
+        return clamp(a / b, vec3(0.0), vec3(1.0));
+    }
+    if (mode == 3.0)
+    {
+        float startCompression = 0.76;
+        float desaturation = 0.15;
+        float x = min(exposed.x, min(exposed.y, exposed.z));
+        float offset = (x < 0.08) ? (x - ((6.25 * x) * x)) : 0.04;
+        vec3 color_1 = exposed - offset;
+        float peak = max(color_1.x, max(color_1.y, color_1.z));
+        if (peak >= startCompression)
+        {
+            float d = 1.0 - startCompression;
+            float newPeak = 1.0 - ((d * d) / ((peak + d) - startCompression));
+            color_1 = color_1 * (newPeak / peak);
+            float g = 1.0 - (1.0 / ((desaturation * (peak - newPeak)) + 1.0));
+            color_1 = mix(color_1, vec3(newPeak), g);
+        }
+        return color_1;
+    }
+    return clamp(exposed, vec3(0.0), vec3(1.0));
+}
+
+vec3 toneMapped(vec3 rgb, vec4 tone)
+{
+    if (tone.z == 1.0)
+    {
+        return srgbToLinear(rgb);
+    }
+    if ((tone.y == 1.0) && (tone.w == 0.0))
+    {
+        return rgb;
+    }
+    return linearToSrgb(toneCurved(srgbToLinear(rgb) * tone.y, tone.w));
+}
+
+float writtenAlpha(float flags, float alpha)
+{
+    return (fract(flags * 0.25) > 0.375) ? 1.0 : alpha;
+}
+
+void main()
+{
+    pixelPosition = vec4(gl_FragCoord.x, targetRows.y - targetRows.x * gl_FragCoord.y, gl_FragCoord.zw);
+    vec4 params = materialOf();
+    vec2 uv = surfaceUv;
+    vec2 baseUv = uv;
+    vec2 nextUv = uv;
+    float blend = 0.0;
+    vec4 texel = texture(baseTexture_baseSampler, baseUv);
+    if (blend > 0.0)
+    {
+        texel = mix(texel, texture(baseTexture_baseSampler, nextUv), blend);
+    }
+    float noise = 0.0;
+    noise = texture(dissolveTexture_dissolveSampler, surfaceUv).x;
+    if (noise < dissolveOf().x)
+    {
+        demoted = true;
+    }
+    vec3 surfaceNormal = facingNormal(normalize(worldNormal), params.z, gl_FrontFacing);
+    vec3 n = surfaceNormal;
+    vec4 surfaceColor = tintedSurface(vec4(baseColor.xyz * texel.xyz, baseColor.w * texel.w));
+    SurfaceIncoming shaped = surfaceOf(n, worldPosition, surfaceColor);
+    vec4 shaded = toonShade(shaped, surfaceNormal, pixelPosition.xy);
+    shaded = dissolveEdgeOver(shaded, noise, dissolveOf(), dissolveEdgeOf());
+    vec4 color_1 = vec4(toneMapped(shaded.xyz, frameParams[0]), writtenAlpha(params.z, shaded.w));
+    color = color_1;
+    normal = vec4((shaped.normal * 0.5) + 0.5, depth01);
+    coverage = vec4(1.0);
+    if (demoted)
+    {
+        discard;
+    }
+    return;
+}

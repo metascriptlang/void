@@ -1,3 +1,4 @@
+import { registerStockRows } from "./stockRows";
 import {
 	Vec3, Mat4, Quat, vec3, quatOfRotation, composeTransform, identityQuat,
 } from "../math/math3d";
@@ -225,6 +226,9 @@ export function create(
 	const written: Result<int32, UniformError> =
 		writeBlock(context, reserved.value, labelParams(uv, WHITE));
 	if (!written.ok) { stopOnFailedWrite("WorldLabel.create", written.error); }
+	registerStockRows([
+		"unlitTexturedUvTransformPremultiplied", "pixelArtUnlitTexturedUvTransformPremultiplied",
+	]);
 	const material: Result<MaterialId, MaterialError> = addMaterial(context, {
 		...Material.keyed(labelKey(), premultipliedPass(), Phase.Alpha),
 		texture: shown.value, uniforms: reserved.value.block,

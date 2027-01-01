@@ -1,0 +1,65 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct MovingMaterialParams {
+  float4 material;
+  float4 materialColor;
+  float4 uvMatrix;
+  float4 uvMotion;
+  float4 backUvMatrix;
+  float4 backUvOffset;
+  float4 dissolve;
+  float4 dissolveEdge;
+  float4 flipbookGrid;
+  float4 flipbookPlay;
+  float4 distanceFade;
+  float4 colorKey;
+  float4 sinusDeform;
+};
+
+struct SurfaceUv {
+  float2 uv;
+};
+
+struct SampleUv {
+  float2 baseUv;
+  float2 nextUv;
+  float blend;
+};
+
+struct SurfaceTexel {
+  float4 texel;
+  float2 surfaceUv;
+  float noise;
+};
+
+struct main0_in {
+  float2 surfaceUv [[user(locn0)]];
+};
+
+static inline __attribute__((always_inline)) float4 dissolveParamsOf(constant MovingMaterialParams& movingMaterialParams) {
+  return movingMaterialParams.dissolve;
+}
+
+static inline __attribute__((always_inline)) SurfaceTexel dissolveDiscard(SurfaceTexel surface, constant MovingMaterialParams& movingMaterialParams, texture2d<float> dissolveTexture, sampler dissolveSampler) {
+  float noise = dissolveTexture.sample(dissolveSampler, surface.surfaceUv).x;
+  if ((noise < dissolveParamsOf(movingMaterialParams).x)) {
+    discard_fragment();
+  }
+  return SurfaceTexel{surface.texel, surface.surfaceUv, noise};
+}
+
+static inline __attribute__((always_inline)) SurfaceTexel SurfaceTexel_1(SurfaceTexel phase, constant MovingMaterialParams& movingMaterialParams, texture2d<float> dissolveTexture, sampler dissolveSampler) {
+  return dissolveDiscard(phase, movingMaterialParams, dissolveTexture, dissolveSampler);
+}
+
+static inline __attribute__((always_inline)) void shadowLitTexturedFs(thread main0_in& in, constant MovingMaterialParams& movingMaterialParams, texture2d<float> dissolveTexture, sampler dissolveSampler) {
+  float4 texel = float4(1.0);
+  SurfaceTexel surfaceTexel = SurfaceTexel{texel, in.surfaceUv, 0.0};
+  SurfaceTexel surface = SurfaceTexel_1(surfaceTexel, movingMaterialParams, dissolveTexture, dissolveSampler);
+}
+
+fragment void main0(main0_in in [[stage_in]], bool frontFacing [[front_facing]], float4 fragCoord [[position]], constant MovingMaterialParams& movingMaterialParams [[buffer(3)]], texture2d<float> dissolveTexture [[texture(0)]], sampler dissolveSampler [[sampler(1)]]) {
+  shadowLitTexturedFs(in, movingMaterialParams, dissolveTexture, dissolveSampler);
+}

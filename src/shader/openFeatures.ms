@@ -9,6 +9,7 @@ import {
 	ExprKind,
 	FeatureCondition,
 	IoDirection,
+	ShaderConstant,
 	ShaderDeclaration,
 	ShaderExpr,
 	ShaderField,
@@ -27,6 +28,7 @@ import {
 	stmtOf,
 	structType,
 } from "./ir";
+import { SPEC_PREFIX } from "./specNames";
 import { stmtWith } from "./ir/copy";
 import { irFromText, irText } from "./irText";
 
@@ -37,6 +39,8 @@ const OPEN_BINDING = 7;
 class Opening {
 	features: string[] = [];
 	resource: int32 = -1;
+	// The module constant of each flag where a pipeline fixes them (specializedStage).
+	constants: int32[] = [];
 }
 
 function memberName(feature: string): string {
@@ -56,6 +60,10 @@ function flagOf(o: Opening, feature: string): ShaderExpr {
 		return literal(boolean, 0.0);
 	}
 	const float = scalarType(ScalarKind.F32);
+	if (o.constants.length > 0) {
+		const held = exprOf(ExprKind.Constant, float, o.constants[member], []);
+		return binaryOf(BinaryOp.Greater, boolean, held, literal(float, 0.0));
+	}
 	const flag = exprOf(ExprKind.BlockMember, float, o.resource, []);
 	flag.member = member;
 	return binaryOf(BinaryOp.Greater, boolean, flag, literal(float, 0.0));
@@ -122,10 +130,25 @@ function openBlock(m: ShaderModule, o: Opening): void {
 	m.resources.push(held);
 }
 
-function opened(m: ShaderModule, features: string[]): Opening {
+function declareConstants(m: ShaderModule, o: Opening): void {
+	for (const feature of o.features) {
+		const flag = new ShaderConstant();
+		flag.name = SPEC_PREFIX + feature;
+		flag.type = scalarType(ScalarKind.F32);
+		flag.value = literal(flag.type, 0.0);
+		const place = new ShaderDeclaration();
+		place.kind = DeclarationKind.Constant;
+		place.index = m.constants.length as int32;
+		o.constants.push(place.index);
+		m.constants.push(flag);
+		m.declarations = [place].concat(m.declarations);
+	}
+}
+
+function opened(m: ShaderModule, features: string[], specialized: boolean = false): Opening {
 	const o = new Opening();
 	o.features = features;
-	openBlock(m, o);
+	if (specialized) { declareConstants(m, o); } else { openBlock(m, o); }
 	for (const f of m.functions) {
 		f.body = openedStmts(o, f.body);
 		f.condition = declared(o, f.condition);
@@ -142,6 +165,14 @@ function opened(m: ShaderModule, features: string[]): Opening {
 export function openedStage(text: string, features: string[]): Result<string, string> {
 	const m = try irFromText(text);
 	opened(m, features);
+	return Result.ok(irText(m));
+}
+
+// A stage whose `features` branches test a constant the pipeline fixes: one stored text serves
+// every combination of them, and the driver folds the branch.
+export function specializedStage(text: string, features: string[]): Result<string, string> {
+	const m = try irFromText(text);
+	opened(m, features, true);
 	return Result.ok(irText(m));
 }
 

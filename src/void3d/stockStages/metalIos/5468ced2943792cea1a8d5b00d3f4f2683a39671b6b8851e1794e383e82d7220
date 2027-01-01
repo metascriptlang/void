@@ -1,0 +1,129 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct VertexParams {
+  float4x4 viewProj;
+  float4 cameraRight;
+  float4 cameraUp;
+  float4 cameraPosition;
+};
+
+struct LightParams {
+  float4 ambient;
+  float4 dirLight;
+  float4 dirColor;
+  float4 clusterGrid;
+  float4 clusterFactors;
+  float4 clusterView;
+  float4 clusterScreen;
+  float4 cookie;
+  float4x4 cookieMatrix;
+  float4 dirCount;
+  float4 fillLights[7];
+  float4 fillColors[7];
+  float4 spotCasters;
+  float4 cubeCasters;
+};
+
+struct LineParams {
+  float4 lineShape;
+  float4 lineDepth;
+  float4 lineColor;
+};
+
+struct main0_in {
+  float3 position [[attribute(0)]];
+  float3 normal [[attribute(1)]];
+  float2 uv [[attribute(2)]];
+  float4 color [[attribute(3)]];
+  float4 instanceRow0 [[attribute(4)]];
+  float4 instanceRow1 [[attribute(5)]];
+  float4 instanceRow2 [[attribute(6)]];
+  float4 instanceColor [[attribute(7)]];
+};
+
+struct main0_out {
+  float4 baseColor [[user(locn0)]];
+  float4 clip [[position]];
+};
+
+static inline __attribute__((always_inline)) float3x3 upperLeft3x3(float4x4 m) {
+  return float3x3(m[0].xyz, m[1].xyz, m[2].xyz);
+}
+
+static inline __attribute__((always_inline)) float4x4 instanceWorld(float4 row0, float4 row1, float4 row2) {
+  return transpose(float4x4(row0, row1, row2, float4(0.0, 0.0, 0.0, 1.0)));
+}
+
+static inline __attribute__((always_inline)) float2 lineScreenDirection(float3 direction, float4 right, float4 up) {
+  float2 projected = float2((dot(direction, right.xyz) * right.w), (dot(direction, up.xyz) * up.w));
+  return (projected * (1.0 / length(projected)));
+}
+
+static inline __attribute__((always_inline)) float2 lineClipOffset(float2 screenDirection, float side, float viewDepth, float2 pixelSize, float width) {
+  return ((float2(screenDirection.y, (-screenDirection.x)) * pixelSize) * (((side - 0.5) * viewDepth) * width));
+}
+
+static inline __attribute__((always_inline)) float lineViewDepth(float depth, float zNear, float zFar) {
+  return (((2.0 * zNear) * zFar) / ((zFar + zNear) - (((2.0 * depth) - 1.0) * (zFar - zNear))));
+}
+
+static inline __attribute__((always_inline)) float3 srgbToLinear(float3 srgb) {
+  float3 low = (srgb * 0.0773993808);
+  float3 high = pow(max(((srgb * 0.9478672986) + float3(0.0521327014)), float3(0.0)), float3(2.4));
+  return float3(((srgb.x <= 0.04045) ? low.x : high.x), ((srgb.y <= 0.04045) ? low.y : high.y), ((srgb.z <= 0.04045) ? low.z : high.z));
+}
+
+static inline __attribute__((always_inline)) float3 linearToSrgb(float3 rgb) {
+  float3 low = (rgb * 12.92);
+  float3 high = ((float3(1.055) * pow(max(rgb, float3(0.0)), float3(0.41666))) - float3(0.055));
+  return float3(((rgb.x <= 0.0031308) ? low.x : high.x), ((rgb.y <= 0.0031308) ? low.y : high.y), ((rgb.z <= 0.0031308) ? low.z : high.z));
+}
+
+static inline __attribute__((always_inline)) float4 unlitShade(float4 texel, float4 baseColor_1, float4 materialColor, float shadow) {
+  float3 surface = (srgbToLinear(baseColor_1.xyz) * srgbToLinear(materialColor.xyz));
+  surface = ((surface * srgbToLinear(texel.xyz)) * shadow);
+  return float4(linearToSrgb(surface), ((baseColor_1.w * materialColor.w) * texel.w));
+}
+
+static inline __attribute__((always_inline)) void lineVs(thread main0_in& in, thread main0_out& out, constant VertexParams& vertexParams, constant LightParams& lightParams, constant LineParams& lineParams) {
+  float4x4 matrix_1 = instanceWorld(in.instanceRow0, in.instanceRow1, in.instanceRow2);
+  float4 shape = lineParams.lineShape;
+  float4 depthRange = lineParams.lineDepth;
+  float3 direction = (upperLeft3x3(matrix_1) * in.normal);
+  float4 root = (matrix_1 * float4(in.position, 1.0));
+  float3 world = (root.xyz + (direction * (in.uv.x * shape.y)));
+  float4 clip_1 = (vertexParams.viewProj * float4(world, 1.0));
+  float2 offset = float2(0.0, 0.0);
+  if ((shape.z == 0.0)) {
+    float rows = lightParams.clusterScreen.y;
+    float2 pixel = (float2((vertexParams.cameraRight.w / vertexParams.cameraUp.w), 1.0) * (2.0 / ((rows > 0.0) ? rows : 1080.0)));
+    if ((dot(direction, direction) == 0.0)) {
+      offset = (((in.uv - float2(0.5, 0.5)) * pixel) * (clip_1.w * shape.x));
+    } else {
+      {
+        float2 across = lineScreenDirection(direction, vertexParams.cameraRight, vertexParams.cameraUp);
+        offset = lineClipOffset(across, in.uv.y, clip_1.w, pixel, shape.x);
+      }
+    }
+  } else {
+    {
+      float2 across_1 = lineScreenDirection(direction, vertexParams.cameraRight, vertexParams.cameraUp);
+      float stored = (clip_1.z / clip_1.w);
+      bool reversed = (vertexParams.cameraPosition.w < 0.0);
+      float depth = lineViewDepth(select(stored, (1.0 - stored), reversed), depthRange.x, depthRange.y);
+      offset = lineClipOffset(across_1, in.uv.y, depth, shape.zw, shape.x);
+    }
+  }
+  float4 color_1 = (in.color * in.instanceColor);
+  out.baseColor = unlitShade(float4(1.0, 1.0, 1.0, 1.0), color_1, lineParams.lineColor, 1.0);
+  out.clip = float4((clip_1.xy + offset), clip_1.z, clip_1.w);
+  return;
+}
+
+vertex main0_out main0(main0_in in [[stage_in]], uint vertexIndex [[vertex_id]], constant VertexParams& vertexParams [[buffer(0)]], constant LightParams& lightParams [[buffer(1)]], constant LineParams& lineParams [[buffer(3)]]) {
+  main0_out out = {};
+  lineVs(in, out, vertexParams, lightParams, lineParams);
+  return out;
+}

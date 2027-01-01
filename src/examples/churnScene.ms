@@ -1,5 +1,6 @@
 // The scene of tests/integration/levelChurn.ms, releasing or not releasing what it loads.
 
+import { registerStockGroup } from "../void3d/stockRows";
 import { gfxSetup } from "../host/gpu";
 import { vec3, identityQuat } from "../math/math3d";
 import {
@@ -235,6 +236,9 @@ export function configureChurn(release: boolean): void {
 }
 
 export function initChurn(): void {
+	// Until a macro can answer Material.keyed (compiler card 2027-01-02), the rows are named here.
+	registerStockGroup("*", "*",
+		"CUTOUT:UV_TRANSFORM:SHADOWED:SHADOW_PCF5");
 	gfxSetup();
 }
 

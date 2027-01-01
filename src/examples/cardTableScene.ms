@@ -17,6 +17,7 @@
 // The entry (mainCardTable.ms) and the readback test (tests/integration/cardTable.ms) share
 // both. A featureless setup keeps every object and turns each feature off.
 
+import { registerStockGroup } from "../void3d/stockRows";
 import { gfxSetup } from "../host/gpu";
 import { Vec3, Vec4, vec3, quatBetween } from "../math/math3d";
 import { RenderState } from "../gpu/state";
@@ -182,6 +183,9 @@ function turnLabel(): WorldLabel {
 // ---- Setup ---------------------------------------------------------------------------------
 
 export function setupCardTable(withoutFeatures: boolean): void {
+	// Until a macro can answer Material.keyed (compiler card 2027-01-02), the rows are named here.
+	registerStockGroup("*", "*",
+		"PREMULTIPLIED:CUTOUT:DISSOLVE:NORMAL_MAP:EMISSIVE:SHADOWED:SHADOW_PCF5");
 	featureless = withoutFeatures;
 	gfxSetup();
 	setup2d();

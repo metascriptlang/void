@@ -1,0 +1,160 @@
+#version 300 es
+precision highp float;
+precision highp int;
+
+struct SurfaceUv
+{
+    highp vec2 uv;
+};
+
+struct SampleUv
+{
+    highp vec2 baseUv;
+    highp vec2 nextUv;
+    highp float blend;
+};
+
+struct FlipbookFrames
+{
+    highp vec2 animatedUv;
+    highp vec2 animatedUv2;
+    highp float blend;
+};
+
+struct SurfaceTexel
+{
+    highp vec4 texel;
+    highp vec2 surfaceUv;
+    highp float noise;
+};
+
+uniform highp vec4 movingMaterialParams[13];
+uniform highp vec4 frameParams[7];
+uniform highp sampler2D baseTexture_baseSampler;
+
+in highp vec2 surfaceUv;
+in highp vec4 baseColor;
+in highp vec2 animatedUv;
+in highp vec2 animatedUv2;
+in highp float blend;
+
+bool demoted = false;
+
+highp vec2 movedUv(highp vec2 uv, highp vec4 matrix, highp vec4 motion, highp float time)
+{
+    return ((mat2(matrix.xy, matrix.zw) * uv) + motion.xy) + (motion.zw * time);
+}
+
+highp vec4 uvMatrixOf()
+{
+    return movingMaterialParams[2];
+}
+
+highp vec4 uvMotionOf()
+{
+    return movingMaterialParams[3];
+}
+
+highp vec2 sinusUv(highp vec2 uv, highp vec4 deform, highp float time)
+{
+    return vec2(uv.x + (sin((uv.y * deform.y) + (time * deform.x)) * deform.z), uv.y);
+}
+
+highp vec4 uvSinusDeformOf()
+{
+    return movingMaterialParams[12];
+}
+
+SurfaceUv uvSinus(SurfaceUv surface)
+{
+    return SurfaceUv(sinusUv(surface.uv, uvSinusDeformOf(), frameParams[0].x));
+}
+
+SurfaceUv SurfaceUv_1(SurfaceUv phase)
+{
+    return uvSinus(phase);
+}
+
+highp vec4 uvFlipbookGridOf()
+{
+    return movingMaterialParams[8];
+}
+
+SampleUv uvFlipbook(SampleUv sample_1, FlipbookFrames frames)
+{
+    highp vec4 grid = uvFlipbookGridOf();
+    SampleUv flipped = sample_1;
+    if (grid.z > 0.0)
+    {
+        highp vec2 cell = sample_1.baseUv / grid.xy;
+        flipped = SampleUv(cell + frames.animatedUv, cell + frames.animatedUv2, frames.blend);
+    }
+    return flipped;
+}
+
+SampleUv SampleUv_1(SampleUv phase)
+{
+    return uvFlipbook(phase, FlipbookFrames(animatedUv, animatedUv2, blend));
+}
+
+bool colorKeyed(highp vec4 texel, highp vec4 colorKey)
+{
+    highp vec4 difference = texel - colorKey;
+    return (colorKey.w > 0.0) && (dot(difference, difference) < 0.00001);
+}
+
+highp vec4 uvColorKeyOf()
+{
+    return movingMaterialParams[11];
+}
+
+SurfaceTexel uvColorKey(SurfaceTexel surface)
+{
+    if (colorKeyed(surface.texel, uvColorKeyOf()))
+    {
+        demoted = true;
+    }
+    return surface;
+}
+
+SurfaceTexel SurfaceTexel_1(SurfaceTexel phase)
+{
+    return uvColorKey(phase);
+}
+
+highp vec4 materialColorOf()
+{
+    return movingMaterialParams[1];
+}
+
+highp vec4 materialOf()
+{
+    return movingMaterialParams[0];
+}
+
+void main()
+{
+    highp vec4 texel = vec4(1.0);
+    highp vec2 moved = surfaceUv;
+    moved = movedUv(surfaceUv, uvMatrixOf(), uvMotionOf(), frameParams[0].x);
+    SurfaceUv surfaceUv_1 = SurfaceUv(moved);
+    highp vec2 uv = SurfaceUv_1(surfaceUv_1).uv;
+    SampleUv sampleUv = SampleUv(uv, uv, 0.0);
+    SampleUv sampled = SampleUv_1(sampleUv);
+    texel = texture(baseTexture_baseSampler, sampled.baseUv);
+    if (sampled.blend > 0.0)
+    {
+        texel = mix(texel, texture(baseTexture_baseSampler, sampled.nextUv), sampled.blend);
+    }
+    SurfaceTexel surfaceTexel = SurfaceTexel(texel, surfaceUv, 0.0);
+    SurfaceTexel surface = SurfaceTexel_1(surfaceTexel);
+    highp vec4 tint = materialColorOf();
+    if (((baseColor.w * tint.w) * surface.texel.w) < materialOf().w)
+    {
+        demoted = true;
+    }
+    if (demoted)
+    {
+        discard;
+    }
+}

@@ -1,0 +1,766 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct PbrMaterialParams {
+  float4 material;
+  float4 materialColor;
+  float4 pbr;
+  float4 uvMatrix;
+  float4 uvMotion;
+  float4 parallax;
+  float4 specular;
+};
+
+struct LightParams {
+  float4 ambient;
+  float4 dirLight;
+  float4 dirColor;
+  float4 clusterGrid;
+  float4 clusterFactors;
+  float4 clusterView;
+  float4 clusterScreen;
+  float4 cookie;
+  float4x4 cookieMatrix;
+  float4 dirCount;
+  float4 fillLights[7];
+  float4 fillColors[7];
+  float4 spotCasters;
+  float4 cubeCasters;
+};
+
+struct FrameParams {
+  float4 frame;
+  float4 cameraPosition;
+  float4 envParams;
+  float4 fogColor;
+  float4 fogGlow;
+  float4 fogRange;
+  float4 fogInscattering;
+};
+
+struct SurfaceIncoming {
+  float3 normal;
+  float3 position;
+  float3 albedo;
+  float alpha;
+  float3 emission;
+};
+
+struct AmbientIncoming {
+  float3 normal;
+  float3 position;
+  float3 albedo;
+  float3 light;
+};
+
+struct PbrLightIncoming {
+  float3 normal;
+  float3 position;
+  float3 albedo;
+  float metalness;
+  float roughness;
+  float3 view;
+  float3 direction;
+  float3 radiance;
+  float attenuation;
+  float3 light;
+};
+
+struct SurfaceUv {
+  float2 uv;
+};
+
+struct SampleUv {
+  float2 baseUv;
+  float2 nextUv;
+  float blend;
+};
+
+struct SurfaceTexel {
+  float4 texel;
+  float2 surfaceUv;
+  float noise;
+};
+
+struct LitShaded {
+  float4 color;
+  float2 uv;
+  float noise;
+};
+
+struct LitFaded {
+  float4 color;
+  float3 worldPosition;
+};
+
+constant uint DATA_ROW = 256u;
+
+constant int RECORD_TEXELS = 6;
+
+struct main0_in {
+  float4 worldTangent [[user(locn0)]];
+  float3 worldPosition [[user(locn1)]];
+  float3 worldNormal [[user(locn2)]];
+  float2 surfaceUv [[user(locn3)]];
+  float2 surfaceUvB [[user(locn4)]];
+  float4 baseColor [[user(locn5)]];
+};
+
+struct main0_out {
+  float4 color [[color(0)]];
+};
+
+static inline __attribute__((always_inline)) float4 materialOf(constant PbrMaterialParams& pbrMaterialParams) {
+  return pbrMaterialParams.material;
+}
+
+static inline __attribute__((always_inline)) float2 movedUv(float2 uv, float4 matrix_1, float4 motion, float time) {
+  return (((float2x2(matrix_1.xy, matrix_1.zw) * uv) + motion.xy) + (motion.zw * time));
+}
+
+static inline __attribute__((always_inline)) float4 uvMatrixOf(constant PbrMaterialParams& pbrMaterialParams) {
+  return pbrMaterialParams.uvMatrix;
+}
+
+static inline __attribute__((always_inline)) float4 uvMotionOf(constant PbrMaterialParams& pbrMaterialParams) {
+  return pbrMaterialParams.uvMotion;
+}
+
+static inline __attribute__((always_inline)) SurfaceUv SurfaceUv_1(SurfaceUv phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) float parallaxLayers(float viewZ, float steps) {
+  float most = ((steps > 0.0) ? steps : 24.0);
+  return mix(most, 6.0, clamp(abs(viewZ), 0.0, 1.0));
+}
+
+static inline __attribute__((always_inline)) float2 parallaxUv(float2 uv, float3 view, float3 normal, float4 tangent, float amount, float steps, sampler baseSampler, texture2d<float> metalRoughTexture) {
+  float3 t = normalize(tangent.xyz);
+  float sign = ((tangent.w < 0.0) ? (-1.0) : 1.0);
+  float3 bitangent = (normalize(cross(normal, t)) * (-sign));
+  float3 viewNs = normalize(float3(dot(view, t), dot(view, bitangent), dot(view, normal)));
+  float layers = parallaxLayers(viewNs.z, steps);
+  float layerDepth = (1.0 / layers);
+  float2 delta = (viewNs.xy * ((-amount) / (viewNs.z * layers)));
+  float2 at = uv;
+  float depth = (1.0 - metalRoughTexture.sample(baseSampler, at, level(0.0)).w);
+  float layer = 0.0;
+  while ((layer < depth)) {
+    at = (at + delta);
+    depth = (1.0 - metalRoughTexture.sample(baseSampler, at, level(0.0)).w);
+    layer = (layer + layerDepth);
+  }
+  float2 previous = (at - delta);
+  float after = (depth - layer);
+  float before = (((1.0 - metalRoughTexture.sample(baseSampler, previous).w) - layer) + layerDepth);
+  return mix(at, previous, (after / (after - before)));
+}
+
+static inline __attribute__((always_inline)) float parallaxStepsOf(constant PbrMaterialParams& pbrMaterialParams) {
+  return pbrMaterialParams.parallax.x;
+}
+
+static inline __attribute__((always_inline)) SampleUv SampleUv_1(SampleUv phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) SurfaceTexel SurfaceTexel_1(SurfaceTexel phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) float faceOf(float flags, bool frontFacing_1) {
+  return (((fract((flags * 0.5)) > 0.25) && (!frontFacing_1)) ? (-1.0) : 1.0);
+}
+
+static inline __attribute__((always_inline)) float3 facingNormal(float3 normal, float flags, bool frontFacing_1) {
+  return ((faceOf(flags, frontFacing_1) < 0.0) ? (-normal) : normal);
+}
+
+static inline __attribute__((always_inline)) float3 unpackedNormal(float3 texel) {
+  float3 mapped = ((texel * 2.0) - 1.0);
+  float z = ((texel.z > 0.0) ? mapped.z : sqrt(max((1.0 - dot(mapped.xy, mapped.xy)), 0.0)));
+  return float3(mapped.x, mapped.y, z);
+}
+
+static inline __attribute__((always_inline)) float3 mappedNormal(float3 normal, float4 tangent, float face, float3 texel) {
+  float3 t = normalize(tangent.xyz);
+  float sign = ((tangent.w < 0.0) ? (-1.0) : 1.0);
+  float3 bitangent = (normalize(cross(normal, t)) * sign);
+  float3 mapped = unpackedNormal(texel);
+  return (normalize((((mapped.x * t) + (mapped.y * bitangent)) + (mapped.z * normal))) * face);
+}
+
+static inline __attribute__((always_inline)) float4 materialColorOf(constant PbrMaterialParams& pbrMaterialParams) {
+  return pbrMaterialParams.materialColor;
+}
+
+static inline __attribute__((always_inline)) float4 tintedSurface(float4 color_1, constant PbrMaterialParams& pbrMaterialParams) {
+  return (color_1 * materialColorOf(pbrMaterialParams));
+}
+
+static inline __attribute__((always_inline)) float3 srgbToLinear(float3 srgb) {
+  float3 low = (srgb * 0.0773993808);
+  float3 high = pow(max(((srgb * 0.9478672986) + float3(0.0521327014)), float3(0.0)), float3(2.4));
+  return float3(((srgb.x <= 0.04045) ? low.x : high.x), ((srgb.y <= 0.04045) ? low.y : high.y), ((srgb.z <= 0.04045) ? low.z : high.z));
+}
+
+static inline __attribute__((always_inline)) float3 saturated(float3 rgb, float amount) {
+  if ((amount == 0.0)) {
+    return rgb;
+  }
+  float luma = dot(rgb, float3(0.212671, 0.71516, 0.072169));
+  float keep = (amount + 1.0);
+  return ((rgb * keep) + float3((luma * (1.0 - keep))));
+}
+
+static inline __attribute__((always_inline)) SurfaceIncoming SurfaceIncoming_1(SurfaceIncoming phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) SurfaceIncoming surfaceOf(float3 n, float3 position, float4 surfaceColor, constant PbrMaterialParams& pbrMaterialParams) {
+  SurfaceIncoming incoming = SurfaceIncoming{n, position, srgbToLinear(saturated(surfaceColor.xyz, materialOf(pbrMaterialParams).y)), surfaceColor.w, float3(0.0)};
+  return SurfaceIncoming_1(incoming);
+}
+
+static inline __attribute__((always_inline)) float4 pbrOf(constant PbrMaterialParams& pbrMaterialParams) {
+  return pbrMaterialParams.pbr;
+}
+
+static inline __attribute__((always_inline)) float3 pbrMapped(float2 uv, float2 occlusionUv, constant PbrMaterialParams& pbrMaterialParams, sampler baseSampler, texture2d<float> metalRoughTexture, texture2d<float> occlusionTexture) {
+  float4 metalRoughTexel = metalRoughTexture.sample(baseSampler, uv);
+  float occluded = occlusionTexture.sample(baseSampler, occlusionUv).x;
+  float4 values = pbrOf(pbrMaterialParams);
+  return float3((values.x * metalRoughTexel.z), max((values.y * metalRoughTexel.y), 0.089), (values.z * (1.0 + (values.w * (occluded - 1.0)))));
+}
+
+static inline __attribute__((always_inline)) float4 specularOf(constant PbrMaterialParams& pbrMaterialParams) {
+  return pbrMaterialParams.specular;
+}
+
+static inline __attribute__((always_inline)) float3 dielectricF0(float4 specular) {
+  float3 reflectance = (specular.xyz * specular.w);
+  return ((reflectance * reflectance) * 0.16);
+}
+
+static inline __attribute__((always_inline)) float occlusionAt(float2 frag, constant FrameParams& frameParams, texture2d<float> ambientOcclusion) {
+  if ((frameParams.cameraPosition.w != 1.0)) {
+    return 1.0;
+  }
+  return ambientOcclusion.read(uint2(min(uint2(int2(clamp(frag, float2((-2147483648.0)), float2(2147483520.0)))), (uint2(ambientOcclusion.get_width(uint(0)), ambientOcclusion.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)).x;
+}
+
+static inline __attribute__((always_inline)) float3 envTurned(float3 d, float4 turn) {
+  return float3(((d.x * turn.z) - (d.z * turn.w)), d.y, ((d.x * turn.w) + (d.z * turn.z)));
+}
+
+static inline __attribute__((always_inline)) float2 splitSum(float roughness, float nv) {
+  float rx = (1.0 - roughness);
+  float ry = (0.0425 - (0.0275 * roughness));
+  float a004 = ((min((rx * rx), exp2(((-9.28) * nv))) * rx) + ry);
+  return max(float2(((((-1.04) * a004) + 1.04) - (0.572 * roughness)), (((1.04 * a004) - 0.04) + (0.022 * roughness))), float2(0.00005));
+}
+
+static inline __attribute__((always_inline)) float3 pbrIndirectLight(float3 albedo, float metalness, float3 dielectric, float roughness, float nv, float3 irradiance, float3 radiance) {
+  float3 f0 = mix(dielectric, albedo, metalness);
+  float3 fresnel = (f0 + ((max(float3((1.0 - roughness)), f0) - f0) * exp2(((((-5.55473) * nv) - 6.98316) * nv))));
+  float2 lut = splitSum(roughness, nv);
+  return ((((irradiance * albedo) * (1.0 - metalness)) * (1.0 - fresnel)) + (radiance * ((fresnel * lut.x) + lut.y)));
+}
+
+static inline __attribute__((always_inline)) float3 pbrEnvironmentLight(float3 albedo, float metalness, float3 dielectric, float roughness, float3 normal, float3 view, float occlusion, constant FrameParams& frameParams, texturecube<float> envDiffuse, texturecube<float> envSpecular, sampler envSampler) {
+  float3 n = normalize(normal);
+  float3 v = normalize(view);
+  float nv = max(dot(n, v), 0.0);
+  float4 turn = frameParams.envParams;
+  float3 irradiance = envDiffuse.sample(envSampler, envTurned(n, turn), level(0.0)).xyz;
+  float3 radiance = envSpecular.sample(envSampler, envTurned(reflect((-v), n), turn), level((roughness * turn.y))).xyz;
+  return (pbrIndirectLight(albedo, metalness, dielectric, roughness, nv, irradiance, radiance) * (turn.x * occlusion));
+}
+
+static inline __attribute__((always_inline)) float3 pbrAmbient(float3 albedo, float metalness, float3 dielectric, float roughness, float3 normal, float3 view, float3 ambient, float occlusion) {
+  float nv = max(dot(normalize(normal), normalize(view)), 0.0);
+  return (pbrIndirectLight(albedo, metalness, dielectric, roughness, nv, ambient, ambient) * occlusion);
+}
+
+static inline __attribute__((always_inline)) AmbientIncoming AmbientIncoming_1(AmbientIncoming phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) float3 ambientLight(float3 n, float3 position, float3 albedo, float3 light) {
+  AmbientIncoming incoming = AmbientIncoming{n, position, albedo, light};
+  return AmbientIncoming_1(incoming).light;
+}
+
+static inline __attribute__((always_inline)) PbrLightIncoming PbrLightIncoming_1(PbrLightIncoming phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) float3 lightOn(SurfaceIncoming surface, float3 values, float3 view, float3 direction, float3 radiance, float shadow, float3 light) {
+  PbrLightIncoming incoming = PbrLightIncoming{surface.normal, surface.position, surface.albedo, values.x, values.y, normalize(view), direction, radiance, shadow, light};
+  return PbrLightIncoming_1(incoming).light;
+}
+
+static inline __attribute__((always_inline)) float3 pbrDirectSpecular(float3 albedo, float metalness, float3 dielectric, float roughness, float3 normal, float3 view, float3 light, float3 specularLight, float3 radiance, float shadow, float occlusionFactor, float occlusion) {
+  if ((dot(radiance, radiance) <= 0.0001)) {
+    return float3(0.0);
+  }
+  float3 n = normalize(normal);
+  float3 v = normalize(view);
+  float3 l = normalize(light);
+  float nl = clamp(dot(n, l), 0.0, 1.0);
+  if ((nl <= 0.0)) {
+    return float3(0.0);
+  }
+  float3 h = normalize((normalize(specularLight) + v));
+  float nh = clamp(dot(n, h), 0.0, 1.0);
+  float vh = clamp(dot(v, h), 0.0, 1.0);
+  float nv = clamp(dot(n, v), 0.0, 1.0);
+  float alpha = (roughness * roughness);
+  float alpha2 = (alpha * alpha);
+  float denominator = (((nh * nh) * (alpha2 - 1.0)) + 1.0);
+  float distribution = (alpha2 / ((3.14159265358979 * denominator) * denominator));
+  float remapped = (roughness + 1.0);
+  float k = ((remapped * remapped) * 0.125);
+  float visibility = (((1.0 / ((nv * (1.0 - k)) + k)) * (1.0 / ((nl * (1.0 - k)) + k))) * 0.25);
+  float3 f0 = mix(dielectric, albedo, metalness);
+  float3 fresnel = (f0 + ((1.0 - f0) * exp2(((((-5.55473) * vh) - 6.98316) * vh))));
+  float3 specular = max((fresnel * (distribution * visibility)), float3(0.0));
+  float3 diffuse = (((albedo * 0.318309886183791) * (1.0 - metalness)) * (1.0 - fresnel));
+  float reach = ((nl * shadow) * mix(1.0, occlusion, occlusionFactor));
+  return (((diffuse + specular) * radiance) * reach);
+}
+
+static inline __attribute__((always_inline)) float3 pbrDirect(float3 albedo, float metalness, float3 dielectric, float roughness, float3 normal, float3 view, float3 light, float3 radiance, float shadow, float occlusionFactor, float occlusion) {
+  return pbrDirectSpecular(albedo, metalness, dielectric, roughness, normal, view, light, light, radiance, shadow, occlusionFactor, occlusion);
+}
+
+static inline __attribute__((always_inline)) float cellOf(float position, float cells) {
+  return floor(min(max(0.0, position), (cells - 1.0)));
+}
+
+static inline __attribute__((always_inline)) float clusterSliceOf(float depth, float4 grid, float4 factors) {
+  if ((grid.w > 0.5)) {
+    return cellOf(((depth - factors.z) * factors.w), grid.z);
+  }
+  return cellOf((((log(depth) * factors.z) - factors.w) + 1.0), grid.z);
+}
+
+static inline __attribute__((always_inline)) int clusterAtCell(float2 cell, float depth, float4 grid, float4 factors) {
+  float tile = ((cellOf(cell.y, grid.y) * grid.x) + cellOf(cell.x, grid.x));
+  return int(clamp(((tile * grid.z) + clusterSliceOf(depth, grid, factors)), (-2147483648.0), 2147483520.0));
+}
+
+static inline __attribute__((always_inline)) int clusterIndexOf(float2 frag, float depth, float4 grid, float4 factors) {
+  return clusterAtCell((frag * factors.xy), depth, grid, factors);
+}
+
+static inline __attribute__((always_inline)) float clusterDepthOf(float3 position, float4 view) {
+  return (dot(position, view.xyz) + view.w);
+}
+
+static inline __attribute__((always_inline)) int fragmentClusterOf(float2 frag, float3 position, float4 grid, float4 factors, float4 view) {
+  return clusterIndexOf(frag, clusterDepthOf(position, view), grid, factors);
+}
+
+static inline __attribute__((always_inline)) int2 dataTexelOf(int i) {
+  uint at = uint2(int2(i, 0)).x;
+  return int2(uint2((at % DATA_ROW), (at / DATA_ROW)));
+}
+
+static inline __attribute__((always_inline)) int4 litClusterOf(float2 frag, float3 position, constant LightParams& lightParams, texture2d<uint> clusterRecords) {
+  int cluster = fragmentClusterOf(frag, position, lightParams.clusterGrid, lightParams.clusterFactors, lightParams.clusterView);
+  return int4(clusterRecords.read(uint2(min(uint2(dataTexelOf(cluster)), (uint2(clusterRecords.get_width(uint(0)), clusterRecords.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)));
+}
+
+static inline __attribute__((always_inline)) int indexOfWord(uint4 texel, int j) {
+  int4 words = int4(texel);
+  uint channel = (uint2(int2(j, 0)).x % 4u);
+  if ((channel == 0u)) {
+    return words.x;
+  }
+  if ((channel == 1u)) {
+    return words.y;
+  }
+  if ((channel == 2u)) {
+    return words.z;
+  }
+  return words.w;
+}
+
+static inline __attribute__((always_inline)) int2 indexTexelOf(int j) {
+  return dataTexelOf(int2(uint2((uint2(int2(j, 0)).x / 4u), 0u)).x);
+}
+
+static inline __attribute__((always_inline)) int litLightOf(int4 cluster, int k, texture2d<uint> clusterRecords) {
+  int j = (cluster.x + k);
+  return indexOfWord(clusterRecords.read(uint2(min(uint2(indexTexelOf(j)), (uint2(clusterRecords.get_width(uint(0)), clusterRecords.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)), j);
+}
+
+static inline __attribute__((always_inline)) int2 recordTexelOf(int light, int texel) {
+  return dataTexelOf(((light * RECORD_TEXELS) + texel));
+}
+
+static inline __attribute__((always_inline)) float4 litTexelOf(int light, int texel, texture2d<float> lightRecords) {
+  return lightRecords.read(uint2(min(uint2(recordTexelOf(light, texel)), (uint2(lightRecords.get_width(uint(0)), lightRecords.get_height(uint(0))) - uint2(1u, 1u)))), uint(0));
+}
+
+static inline __attribute__((always_inline)) float4 litShapeOf(int light, texture2d<float> lightRecords) {
+  return litTexelOf(light, 2, lightRecords);
+}
+
+static inline __attribute__((always_inline)) float3 cookieAt(float3 position, constant LightParams& lightParams, texture2d<float> cookieTexture, sampler cookieSampler) {
+  float4 q = (lightParams.cookieMatrix * float4(position, 1.0));
+  if ((q.w <= 0.0)) {
+    return float3(0.0);
+  }
+  float2 uv = (q.xy / q.w);
+  if (((((uv.x < 0.0) || (uv.x > 1.0)) || (uv.y < 0.0)) || (uv.y > 1.0))) {
+    return float3(0.0);
+  }
+  float4 texel = cookieTexture.sample(cookieSampler, uv, level(0.0));
+  return (texel.xyz * texel.w);
+}
+
+static inline __attribute__((always_inline)) float4 recordCookieAt(float3 position, int i, constant LightParams& lightParams, texture2d<float> cookieTexture, sampler cookieSampler) {
+  float named = float((i + 1));
+  if ((lightParams.cookie.x == named)) {
+    return float4(cookieAt(position, lightParams, cookieTexture, cookieSampler), 1.0);
+  }
+  return float4(1.0, 1.0, 1.0, 0.0);
+}
+
+static inline __attribute__((always_inline)) float lightWindow(float distance_1, float range) {
+  if ((range < 0.0)) {
+    float near = (distance_1 / range);
+    float kept = clamp((1.0 - (((near * near) * near) * near)), 0.0, 1.0);
+    return ((kept * kept) / max((distance_1 * distance_1), 0.01));
+  }
+  float window = clamp((1.0 - (distance_1 / range)), 0.0, 1.0);
+  return (window * window);
+}
+
+static inline __attribute__((always_inline)) float4 cookieSpotSample(float3 position, float4 at, float4 tint) {
+  float3 delta = (at.xyz - position);
+  float distance_1 = length(delta);
+  if ((distance_1 < 0.0001)) {
+    return float4(0.0);
+  }
+  return float4((delta / distance_1), lightWindow(distance_1, tint.w));
+}
+
+static inline __attribute__((always_inline)) float recordShadowAt(float3 position, float3 normal, int i) {
+  float lit = 1.0;
+  return lit;
+}
+
+static inline __attribute__((always_inline)) float4 capsuleSample(float3 position, float4 at, float4 tint, float4 a, float4 b) {
+  float3 start = (at.xyz - (a.xyz * b.x));
+  float3 segment = (a.xyz * (2.0 * b.x));
+  float along = clamp((dot((position - start), segment) / dot(segment, segment)), 0.0, 1.0);
+  float3 delta = ((start + (segment * along)) - position);
+  float distance_1 = length(delta);
+  if ((distance_1 < 0.0001)) {
+    return float4(0.0);
+  }
+  return float4((delta / distance_1), lightWindow(distance_1, tint.w));
+}
+
+static inline __attribute__((always_inline)) float3 rectanglePoint(float3 position, float3 ray, float4 at, float4 a, float4 b, float4 c) {
+  float along = (dot(a.xyz, (at.xyz - position)) / dot(a.xyz, ray));
+  float3 offset = ((position + (ray * along)) - at.xyz);
+  return ((at.xyz + (b.xyz * clamp(dot(offset, b.xyz), (-b.w), b.w))) + (c.xyz * clamp(dot(offset, c.xyz), (-c.w), c.w)));
+}
+
+static inline __attribute__((always_inline)) float rectangleAxisCone(float3 delta, float3 forward, float3 excluded, float outer, float inner) {
+  float3 projectedDelta = (delta - (excluded * dot(delta, excluded)));
+  float3 projectedLight = ((-forward) - (excluded * dot((-forward), excluded)));
+  float deltaLength = length(projectedDelta);
+  float lightLength = length(projectedLight);
+  if (((deltaLength < 0.0001) || (lightLength < 0.0001))) {
+    return 0.0;
+  }
+  float theta = (dot(projectedDelta, projectedLight) / (deltaLength * lightLength));
+  return clamp(((theta - outer) / ((inner - outer) + 0.00001)), 0.0, 1.0);
+}
+
+static inline __attribute__((always_inline)) float4 rectangleSample(float3 position, float4 at, float4 tint, float4 a, float4 b, float4 c, float4 d) {
+  float3 delta = (rectanglePoint(position, a.xyz, at, a, b, c) - position);
+  float distance_1 = length(delta);
+  if ((distance_1 < 0.0001)) {
+    return float4(0.0);
+  }
+  float cone = (rectangleAxisCone(delta, a.xyz, c.xyz, d.x, d.y) * rectangleAxisCone(delta, a.xyz, b.xyz, d.z, d.w));
+  return float4((delta / distance_1), (lightWindow(distance_1, tint.w) * cone));
+}
+
+static inline __attribute__((always_inline)) float4 spotSample(float3 position, float4 at, float4 tint, float4 a, float4 b) {
+  float3 delta = (at.xyz - position);
+  float distance_1 = length(delta);
+  if ((distance_1 < 0.0001)) {
+    return float4(0.0);
+  }
+  float3 toLight = (delta / distance_1);
+  float cone = clamp(((dot(toLight, (-a.xyz)) - b.x) / (b.y - b.x)), 0.0, 1.0);
+  float soft = ((tint.w < 0.0) ? ((cone * cone) * (3.0 - (2.0 * cone))) : cone);
+  return float4(toLight, (lightWindow(distance_1, tint.w) * soft));
+}
+
+static inline __attribute__((always_inline)) float4 shapedSample(float3 position, float4 at, float4 tint, float4 a, float4 b, float4 c, float4 d) {
+  if ((a.w > 2.5)) {
+    return capsuleSample(position, at, tint, a, b);
+  }
+  if ((a.w > 1.5)) {
+    return rectangleSample(position, at, tint, a, b, c, d);
+  }
+  return spotSample(position, at, tint, a, b);
+}
+
+static inline __attribute__((always_inline)) float3 capsuleSpecularDir(float3 position, float3 reflected, float3 diffuse, float4 at, float4 a, float4 b) {
+  float3 l0 = ((at.xyz - (a.xyz * b.x)) - position);
+  float3 l01 = (a.xyz * (2.0 * b.x));
+  float squared = dot(l01, l01);
+  float alongRay = dot(reflected, l01);
+  float denominator = (squared - (alongRay * alongRay));
+  if ((denominator <= 0.000001)) {
+    return diffuse;
+  }
+  float3 closest = (l0 + (l01 * clamp((dot(l0, ((reflected * alongRay) - l01)) / denominator), 0.0, 1.0)));
+  float3 centerToRay = ((reflected * dot(closest, reflected)) - closest);
+  float offset = length(centerToRay);
+  if ((offset < 0.000001)) {
+    return normalize(closest);
+  }
+  return normalize((closest + (centerToRay * clamp((b.y / offset), 0.0, 1.0))));
+}
+
+static inline __attribute__((always_inline)) float3 rectangleSpecularDir(float3 position, float3 reflected, float3 diffuse, float4 at, float4 a, float4 b, float4 c) {
+  if ((abs(dot(a.xyz, reflected)) < 0.000001)) {
+    return diffuse;
+  }
+  return normalize((rectanglePoint(position, reflected, at, a, b, c) - position));
+}
+
+static inline __attribute__((always_inline)) float3 shapedSpecularDir(float3 position, float3 reflected, float3 diffuse, float4 at, float4 a, float4 b, float4 c) {
+  if ((a.w > 2.5)) {
+    return capsuleSpecularDir(position, reflected, diffuse, at, a, b);
+  }
+  if ((a.w > 1.5)) {
+    return rectangleSpecularDir(position, reflected, diffuse, at, a, b, c);
+  }
+  return diffuse;
+}
+
+static inline __attribute__((always_inline)) float3 linearToSrgb(float3 rgb) {
+  float3 low = (rgb * 12.92);
+  float3 high = ((float3(1.055) * pow(max(rgb, float3(0.0)), float3(0.41666))) - float3(0.055));
+  return float3(((rgb.x <= 0.0031308) ? low.x : high.x), ((rgb.y <= 0.0031308) ? low.y : high.y), ((rgb.z <= 0.0031308) ? low.z : high.z));
+}
+
+static inline __attribute__((always_inline)) float4 pbrShade(SurfaceIncoming surface, float3 surfaceNormal, float2 frag, float3 values, float4 specular, constant LightParams& lightParams, constant FrameParams& frameParams, texture2d<float> cookieTexture, sampler cookieSampler, texture2d<float> ambientOcclusion, texturecube<float> envDiffuse, texturecube<float> envSpecular, sampler envSampler, texture2d<float> lightRecords, texture2d<uint> clusterRecords) {
+  float3 n = surface.normal;
+  float3 position = surface.position;
+  float3 albedo = surface.albedo;
+  float3 dielectric = dielectricF0(specular);
+  float3 view = (frameParams.cameraPosition.xyz - position);
+  float4 dir = lightParams.dirLight;
+  float shadow = 1.0;
+  float3 sun = (srgbToLinear(lightParams.dirColor.xyz) * dir.w);
+  float occlusion = min(values.z, occlusionAt(frag, frameParams, ambientOcclusion));
+  float3 light = float3(0.0);
+  if ((frameParams.envParams.x > 0.0)) {
+    light = pbrEnvironmentLight(albedo, values.x, dielectric, values.y, n, view, occlusion, frameParams, envDiffuse, envSpecular, envSampler);
+  } else {
+    {
+      light = pbrAmbient(albedo, values.x, dielectric, values.y, n, view, ambientLight(n, position, albedo, srgbToLinear(lightParams.ambient.xyz)), occlusion);
+    }
+  }
+  light = (light + lightOn(surface, values, view, dir.xyz, sun, shadow, pbrDirect(albedo, values.x, dielectric, values.y, n, view, dir.xyz, sun, shadow, 0.0, values.z)));
+  for (int k = 0; (k < int(clamp(lightParams.dirCount.x, (-2147483648.0), 2147483520.0))); k++) {
+    float4 fill = lightParams.fillLights[min(uint(k), 6u)];
+    float3 radiance = (srgbToLinear(lightParams.fillColors[min(uint(k), 6u)].xyz) * fill.w);
+    light = (light + lightOn(surface, values, view, fill.xyz, radiance, 1.0, pbrDirect(albedo, values.x, dielectric, values.y, n, view, fill.xyz, radiance, 1.0, 0.0, values.z)));
+  }
+  float3 eye = normalize(view);
+  float3 reflected = ((-eye) - (n * (2.0 * dot((-eye), n))));
+  int4 cluster = litClusterOf(frag, position, lightParams, clusterRecords);
+  for (int k_1 = 0; (k_1 < (cluster.y + cluster.z)); k_1++) {
+    int i = litLightOf(cluster, k_1, clusterRecords);
+    float4 at = litTexelOf(i, 0, lightRecords);
+    float4 tint = litTexelOf(i, 1, lightRecords);
+    float4 a = litShapeOf(i, lightRecords);
+    float4 bb = litTexelOf(i, 3, lightRecords);
+    float4 cookie = recordCookieAt(position, i, lightParams, cookieTexture, cookieSampler);
+    if ((cookie.w > 0.5)) {
+      float4 sample = cookieSpotSample(position, at, tint);
+      float3 radiance_1 = ((srgbToLinear(tint.xyz) * cookie.xyz) * (sample.w * at.w));
+      float lit = recordShadowAt(position, surfaceNormal, i);
+      light = (light + lightOn(surface, values, view, sample.xyz, radiance_1, lit, pbrDirectSpecular(albedo, values.x, dielectric, values.y, n, view, sample.xyz, sample.xyz, radiance_1, lit, 0.0, values.z)));
+    } else {
+      if ((a.w < 0.5)) {
+        float3 toLight = (at.xyz - position);
+        float3 radiance_2 = (srgbToLinear(tint.xyz) * (lightWindow(length(toLight), tint.w) * at.w));
+        float lit_1 = recordShadowAt(position, surfaceNormal, i);
+        light = (light + lightOn(surface, values, view, normalize(toLight), radiance_2, lit_1, pbrDirect(albedo, values.x, dielectric, values.y, n, view, toLight, radiance_2, lit_1, 0.0, values.z)));
+      } else {
+        {
+          float4 cc = litTexelOf(i, 4, lightRecords);
+          float4 sample_1 = shapedSample(position, at, tint, a, bb, cc, litTexelOf(i, 5, lightRecords));
+          float3 radiance_3 = (srgbToLinear(tint.xyz) * (sample_1.w * at.w));
+          float3 specular_1 = shapedSpecularDir(position, reflected, sample_1.xyz, at, a, bb, cc);
+          float lit_2 = recordShadowAt(position, surfaceNormal, i);
+          light = (light + lightOn(surface, values, view, sample_1.xyz, radiance_3, lit_2, pbrDirectSpecular(albedo, values.x, dielectric, values.y, n, view, sample_1.xyz, specular_1, radiance_3, lit_2, 0.0, values.z)));
+        }
+      }
+    }
+  }
+  return float4(linearToSrgb((light + surface.emission)), surface.alpha);
+}
+
+static inline __attribute__((always_inline)) LitShaded LitShaded_1(LitShaded phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) LitFaded LitFaded_1(LitFaded phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) bool unfogged(float flags) {
+  return (flags > 3.5);
+}
+
+static inline __attribute__((always_inline)) float3 fogGlowOf(float3 ray, float4 toward, float4 color_1, float exponent) {
+  return (srgbToLinear(color_1.xyz) * (toward.w * pow(max(dot(ray, toward.xyz), 0.0), exponent)));
+}
+
+static inline __attribute__((always_inline)) float3 fogOver(float3 rgb, float distance_1, float4 color_1, float3 glow, float4 range, float3 inscattering) {
+  float3 fog = (color_1.xyz + glow);
+  if ((range.w > 3.5)) {
+    float3 extinguished = (float3(1.0) - exp((range.xyz * (-distance_1))));
+    float3 scattered = (float3(1.0) - exp((inscattering * (-distance_1))));
+    return ((rgb * (float3(1.0) - (extinguished * color_1.w))) + ((fog * scattered) * color_1.w));
+  }
+  float amount = 0.0;
+  if ((range.w < 1.5)) {
+    amount = (1.0 - clamp(((range.y - distance_1) / (range.y - range.x)), 0.0, 1.0));
+  } else {
+    {
+      float reach = (distance_1 * range.x);
+      amount = (1.0 - exp(((range.w < 2.5) ? (-reach) : ((-reach) * reach))));
+    }
+  }
+  return mix(rgb, fog, (amount * color_1.w));
+}
+
+static inline __attribute__((always_inline)) float3 fogged(float3 rgb, float3 position, float flags, constant LightParams& lightParams, constant FrameParams& frameParams) {
+  float4 range = frameParams.fogRange;
+  if (((range.w == 0.0) || unfogged(flags))) {
+    return rgb;
+  }
+  float3 away = (position - frameParams.cameraPosition.xyz);
+  float distance_1 = length(away);
+  float4 tint = frameParams.fogGlow;
+  float3 glow = float3(0.0);
+  if ((((tint.x + tint.y) + tint.z) > 0.0)) {
+    float3 ray = (away / max(distance_1, 0.0001));
+    glow = fogGlowOf(ray, lightParams.dirLight, lightParams.dirColor, tint.w);
+    for (int k = 0; (k < int(clamp(lightParams.dirCount.x, (-2147483648.0), 2147483520.0))); k++) {
+      glow = (glow + fogGlowOf(ray, lightParams.fillLights[min(uint(k), 6u)], lightParams.fillColors[min(uint(k), 6u)], tint.w));
+    }
+  }
+  return linearToSrgb(fogOver(srgbToLinear(rgb), distance_1, frameParams.fogColor, (glow * tint.xyz), range, frameParams.fogInscattering.xyz));
+}
+
+static inline __attribute__((always_inline)) float3 toneCurved(float3 exposed, float mode) {
+  if ((mode == 1.0)) {
+    return (exposed / (exposed + float3(1.0)));
+  }
+  if ((mode == 2.0)) {
+    float3 a = (exposed * ((2.51 * exposed) + 0.03));
+    float3 b = ((exposed * ((2.43 * exposed) + 0.59)) + 0.14);
+    return clamp((a / b), float3(0.0), float3(1.0));
+  }
+  if ((mode == 3.0)) {
+    float startCompression = 0.76;
+    float desaturation = 0.15;
+    float x = min(exposed.x, min(exposed.y, exposed.z));
+    float offset = ((x < 0.08) ? (x - ((6.25 * x) * x)) : 0.04);
+    float3 color_1 = (exposed - offset);
+    float peak = max(color_1.x, max(color_1.y, color_1.z));
+    if ((peak >= startCompression)) {
+      float d = (1.0 - startCompression);
+      float newPeak = (1.0 - ((d * d) / ((peak + d) - startCompression)));
+      color_1 = (color_1 * (newPeak / peak));
+      float g = (1.0 - (1.0 / ((desaturation * (peak - newPeak)) + 1.0)));
+      color_1 = mix(color_1, float3(newPeak), g);
+    }
+    return color_1;
+  }
+  return clamp(exposed, float3(0.0), float3(1.0));
+}
+
+static inline __attribute__((always_inline)) float3 toneMapped(float3 rgb, float4 tone) {
+  if ((tone.z == 1.0)) {
+    return srgbToLinear(rgb);
+  }
+  if (((tone.y == 1.0) && (tone.w == 0.0))) {
+    return rgb;
+  }
+  return linearToSrgb(toneCurved((srgbToLinear(rgb) * tone.y), tone.w));
+}
+
+static inline __attribute__((always_inline)) float writtenAlpha(float flags, float alpha) {
+  return ((fract((flags * 0.25)) > 0.375) ? 1.0 : alpha);
+}
+
+static inline __attribute__((always_inline)) void litTexturedFs(thread main0_in& in, thread main0_out& out, thread bool& frontFacing, thread float4& fragCoord, constant PbrMaterialParams& pbrMaterialParams, constant LightParams& lightParams, constant FrameParams& frameParams, texture2d<float> cookieTexture, sampler cookieSampler, texture2d<float> ambientOcclusion, texture2d<float> baseTexture, sampler baseSampler, texture2d<float> normalTexture, texture2d<float> metalRoughTexture, texture2d<float> occlusionTexture, texturecube<float> envDiffuse, texturecube<float> envSpecular, sampler envSampler, texture2d<float> lightRecords, texture2d<uint> clusterRecords) {
+  float4 params = materialOf(pbrMaterialParams);
+  float2 moved = in.surfaceUv;
+  float time = frameParams.frame.x;
+  moved = movedUv(in.surfaceUv, uvMatrixOf(pbrMaterialParams), uvMotionOf(pbrMaterialParams), time);
+  SurfaceUv surfaceUv_1 = SurfaceUv{moved};
+  float2 uv = SurfaceUv_1(surfaceUv_1).uv;
+  float3 view = normalize((frameParams.cameraPosition.xyz - in.worldPosition));
+  uv = parallaxUv(uv, view, normalize(in.worldNormal), in.worldTangent, materialOf(pbrMaterialParams).x, parallaxStepsOf(pbrMaterialParams), baseSampler, metalRoughTexture);
+  SampleUv sampleUv = SampleUv{uv, uv, 0.0};
+  SampleUv sampled = SampleUv_1(sampleUv);
+  float4 texel = baseTexture.sample(baseSampler, sampled.baseUv);
+  if ((sampled.blend > 0.0)) {
+    texel = mix(texel, baseTexture.sample(baseSampler, sampled.nextUv), sampled.blend);
+  }
+  SurfaceTexel surfaceTexel = SurfaceTexel{texel, in.surfaceUv, 0.0};
+  SurfaceTexel surface = SurfaceTexel_1(surfaceTexel);
+  texel = surface.texel;
+  float noise = surface.noise;
+  float3 surfaceNormal = facingNormal(normalize(in.worldNormal), params.z, frontFacing);
+  float3 n = surfaceNormal;
+  float3 normalTexel = normalTexture.sample(baseSampler, uv).xyz;
+  float face = faceOf(params.z, frontFacing);
+  n = mappedNormal(normalize(in.worldNormal), in.worldTangent, face, normalTexel);
+  float4 surfaceColor = tintedSurface(float4((in.baseColor.xyz * texel.xyz), (in.baseColor.w * texel.w)), pbrMaterialParams);
+  SurfaceIncoming shaped = surfaceOf(n, in.worldPosition, surfaceColor, pbrMaterialParams);
+  float4 shaded = float4(0.0);
+  float3 pbrValues = pbrOf(pbrMaterialParams).xyz;
+  float2 occlusionUv = uv;
+  occlusionUv = movedUv(in.surfaceUvB, uvMatrixOf(pbrMaterialParams), uvMotionOf(pbrMaterialParams), frameParams.frame.x);
+  pbrValues = pbrMapped(uv, occlusionUv, pbrMaterialParams, baseSampler, metalRoughTexture, occlusionTexture);
+  float4 specular = specularOf(pbrMaterialParams);
+  shaded = pbrShade(shaped, surfaceNormal, fragCoord.xy, pbrValues, specular, lightParams, frameParams, cookieTexture, cookieSampler, ambientOcclusion, envDiffuse, envSpecular, envSampler, lightRecords, clusterRecords);
+  LitShaded litShaded = LitShaded{shaded, uv, noise};
+  LitShaded lit = LitShaded_1(litShaded);
+  shaded = lit.color;
+  LitFaded litFaded = LitFaded{shaded, in.worldPosition};
+  LitFaded faded = LitFaded_1(litFaded);
+  shaded = faded.color;
+  float3 rgb = fogged(shaded.xyz, in.worldPosition, params.z, lightParams, frameParams);
+  float4 color_1 = float4(toneMapped(rgb, frameParams.frame), writtenAlpha(params.z, shaded.w));
+  out.color = color_1;
+  return;
+}
+
+fragment main0_out main0(main0_in in [[stage_in]], bool frontFacing [[front_facing]], float4 fragCoord [[position]], constant LightParams& lightParams [[buffer(1)]], constant PbrMaterialParams& pbrMaterialParams [[buffer(3)]], constant FrameParams& frameParams [[buffer(6)]], texture2d<float> baseTexture [[texture(0)]], texture2d<float> metalRoughTexture [[texture(1)]], texture2d<float> occlusionTexture [[texture(2)]], texture2d<float> normalTexture [[texture(3)]], texturecube<float> envDiffuse [[texture(4)]], texturecube<float> envSpecular [[texture(5)]], texture2d<float> lightRecords [[texture(6)]], texture2d<uint> clusterRecords [[texture(7)]], texture2d<float> ambientOcclusion [[texture(8)]], texture2d<float> cookieTexture [[texture(9)]], sampler baseSampler [[sampler(0)]], sampler envSampler [[sampler(4)]], sampler cookieSampler [[sampler(6)]]) {
+  main0_out out = {};
+  litTexturedFs(in, out, frontFacing, fragCoord, pbrMaterialParams, lightParams, frameParams, cookieTexture, cookieSampler, ambientOcclusion, baseTexture, baseSampler, normalTexture, metalRoughTexture, occlusionTexture, envDiffuse, envSpecular, envSampler, lightRecords, clusterRecords);
+  return out;
+}

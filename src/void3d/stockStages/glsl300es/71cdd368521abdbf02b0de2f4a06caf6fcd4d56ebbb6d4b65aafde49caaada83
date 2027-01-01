@@ -1,0 +1,83 @@
+#version 300 es
+precision highp float;
+precision highp int;
+
+struct SurfaceUv
+{
+    highp vec2 uv;
+};
+
+struct SampleUv
+{
+    highp vec2 baseUv;
+    highp vec2 nextUv;
+    highp float blend;
+};
+
+struct SurfaceTexel
+{
+    highp vec4 texel;
+    highp vec2 surfaceUv;
+    highp float noise;
+};
+
+uniform highp vec4 materialParams[2];
+uniform highp sampler2D baseTexture_baseSampler;
+
+in highp vec3 worldPosition;
+in highp vec3 worldNormal;
+in highp vec2 surfaceUv;
+in highp vec4 baseColor;
+
+bool demoted = false;
+
+SurfaceUv SurfaceUv_1(SurfaceUv phase)
+{
+    return phase;
+}
+
+SampleUv SampleUv_1(SampleUv phase)
+{
+    return phase;
+}
+
+SurfaceTexel SurfaceTexel_1(SurfaceTexel phase)
+{
+    return phase;
+}
+
+highp vec4 materialColorOf()
+{
+    return materialParams[1];
+}
+
+highp vec4 materialOf()
+{
+    return materialParams[0];
+}
+
+void main()
+{
+    highp vec4 texel = vec4(1.0);
+    highp vec2 moved = surfaceUv;
+    SurfaceUv surfaceUv_1 = SurfaceUv(moved);
+    highp vec2 uv = SurfaceUv_1(surfaceUv_1).uv;
+    SampleUv sampleUv = SampleUv(uv, uv, 0.0);
+    SampleUv sampled = SampleUv_1(sampleUv);
+    texel = texture(baseTexture_baseSampler, sampled.baseUv);
+    if (sampled.blend > 0.0)
+    {
+        texel = mix(texel, texture(baseTexture_baseSampler, sampled.nextUv), sampled.blend);
+    }
+    SurfaceTexel surfaceTexel = SurfaceTexel(texel, surfaceUv, 0.0);
+    SurfaceTexel surface = SurfaceTexel_1(surfaceTexel);
+    highp vec4 tint = materialColorOf();
+    if (((baseColor.w * tint.w) * surface.texel.w) < materialOf().w)
+    {
+        demoted = true;
+    }
+    if (demoted)
+    {
+        discard;
+    }
+}

@@ -1,0 +1,385 @@
+#version 300 es
+precision highp float;
+precision highp int;
+
+uniform highp vec4 movingUnlitMaterialParams[13];
+uniform highp vec4 frameParams[7];
+uniform highp vec4 shadowParams[50];
+uniform highp sampler2D baseTexture_baseSampler;
+uniform highp sampler2D backTexture_baseSampler;
+uniform highp sampler2D dissolveTexture_dissolveSampler;
+uniform highp sampler2DArrayShadow shadowDepthMap_shadowCompareSampler;
+
+in highp vec3 worldNormal;
+in highp vec3 worldPosition;
+in highp vec2 surfaceUv;
+in highp vec4 baseColor;
+in highp float depth01;
+layout(location = 0) out highp vec4 color;
+layout(location = 1) out highp vec4 normal;
+layout(location = 2) out highp vec4 coverage;
+
+bool demoted = false;
+
+highp vec4 materialOf()
+{
+    return movingUnlitMaterialParams[0];
+}
+
+highp vec2 movedUv(highp vec2 uv, highp vec4 matrix, highp vec4 motion, highp float time)
+{
+    return ((mat2(matrix.xy, matrix.zw) * uv) + motion.xy) + (motion.zw * time);
+}
+
+highp vec2 sinusUv(highp vec2 uv, highp vec4 deform, highp float time)
+{
+    return vec2(uv.x + (sin((uv.y * deform.y) + (time * deform.x)) * deform.z), uv.y);
+}
+
+highp vec2 wholeDivide(highp float a, highp float b)
+{
+    highp uvec2 whole = uvec2(ivec2(int(clamp(a, -2147483648.0, 2147483520.0)), int(clamp(b, -2147483648.0, 2147483520.0))));
+    return vec2(float(whole.x / max(whole.y, 1u)), float(whole.x % max(whole.y, 1u)));
+}
+
+highp float wholeMod(highp float a, highp float b)
+{
+    return (a < 0.0) ? ((b - 1.0) - wholeDivide((-1.0) - a, b).y) : wholeDivide(a, b).y;
+}
+
+highp vec2 sheetCell(highp float frame, highp float columns)
+{
+    highp float row = wholeDivide(abs(frame), columns).x;
+    return vec2(wholeMod(frame, columns), (frame < 0.0) ? (-row) : row);
+}
+
+highp vec4 flipbookCells(highp vec4 grid, highp vec4 play, highp float time)
+{
+    highp float frame = floor(((time - play.x) * grid.w) + trunc(play.y));
+    highp float at = (play.z == 1.0) ? wholeMod(frame, grid.z) : min(frame, grid.z - 1.0);
+    highp float next = (play.z == 1.0) ? wholeMod(frame + 1.0, grid.z) : min(frame + 1.0, grid.z - 1.0);
+    return vec4(sheetCell(at, grid.x) / grid.xy, sheetCell(next, grid.x) / grid.xy);
+}
+
+highp vec4 flipbookUvs(highp vec2 uv, highp vec4 grid, highp vec4 play, highp float time)
+{
+    highp vec2 cell = uv / grid.xy;
+    highp vec4 cells = flipbookCells(grid, play, time);
+    return vec4(cell + cells.xy, cell + cells.zw);
+}
+
+highp float flipbookBlend(highp vec4 grid, highp vec4 play, highp float time)
+{
+    return (play.w == 1.0) ? fract(((time - play.x) * grid.w) + trunc(play.y)) : 0.0;
+}
+
+highp vec2 backUv(highp vec2 uv, highp vec4 matrix, highp vec4 offset)
+{
+    return (mat2(matrix.xy, matrix.zw) * uv) + offset.xy;
+}
+
+bool colorKeyed(highp vec4 texel, highp vec4 colorKey)
+{
+    highp vec4 difference = texel - colorKey;
+    return (colorKey.w > 0.0) && (dot(difference, difference) < 0.00001);
+}
+
+highp float faceOf(highp float flags, bool frontFacing)
+{
+    return ((fract(flags * 0.5) > 0.25) && (!frontFacing)) ? (-1.0) : 1.0;
+}
+
+highp vec3 facingNormal(highp vec3 normal_1, highp float flags, bool frontFacing)
+{
+    return (faceOf(flags, frontFacing) < 0.0) ? (-normal_1) : normal_1;
+}
+
+highp float cascadeDepthOf(highp vec3 position, highp vec3 eye, highp vec4 view)
+{
+    return dot(position - eye, view.xyz);
+}
+
+highp int cascadeCountOf(highp vec4 info)
+{
+    return int(clamp(info.x + 0.5, -2147483648.0, 2147483520.0));
+}
+
+highp vec3 cascadeReceiverOf(highp vec3 position, highp vec3 normal_1, highp mat4 matrix, highp vec4 view, highp float normalBias)
+{
+    highp vec3 at = position;
+    if (normalBias > 0.0)
+    {
+        highp vec3 across = vec3((matrix * vec4(1.0, 0.0, 0.0, 0.0)).x, (matrix * vec4(0.0, 1.0, 0.0, 0.0)).x, (matrix * vec4(0.0, 0.0, 1.0, 0.0)).x);
+        at = position + (normal_1 * (normalBias / (length(across) * view.w)));
+    }
+    return at;
+}
+
+highp float cascadePcf5At(highp vec4 at, highp int cascade)
+{
+    if (at.w < 0.5)
+    {
+        return 1.0;
+    }
+    highp vec2 uv = at.xy;
+    highp float step_1 = shadowParams[19].x / shadowParams[18].w;
+    highp float reference = clamp(at.z, 0.0, 1.0) - shadowParams[17].z;
+    highp float lit = textureGrad(shadowDepthMap_shadowCompareSampler, vec4(uv, float(cascade), reference), vec2(0.0), vec2(0.0));
+    lit = lit + textureGrad(shadowDepthMap_shadowCompareSampler, vec4(uv + vec2(step_1, 0.0), float(cascade), reference), vec2(0.0), vec2(0.0));
+    lit = lit + textureGrad(shadowDepthMap_shadowCompareSampler, vec4(uv - vec2(step_1, 0.0), float(cascade), reference), vec2(0.0), vec2(0.0));
+    lit = lit + textureGrad(shadowDepthMap_shadowCompareSampler, vec4(uv + vec2(0.0, step_1), float(cascade), reference), vec2(0.0), vec2(0.0));
+    lit = lit + textureGrad(shadowDepthMap_shadowCompareSampler, vec4(uv - vec2(0.0, step_1), float(cascade), reference), vec2(0.0), vec2(0.0));
+    return mix(1.0, lit / 5.0, shadowParams[17].w);
+}
+
+highp vec4 mapCoord(highp vec3 position, highp mat4 matrix)
+{
+    highp vec4 q = matrix * vec4(position, 1.0);
+    if (q.w <= 0.0)
+    {
+        return vec4(0.0, 0.0, 0.0, 0.0);
+    }
+    highp vec3 p = q.xyz / q.w;
+    if ((((p.x <= 0.0) || (p.x >= 1.0)) || (p.y <= 0.0)) || (p.y >= 1.0))
+    {
+        return vec4(0.0, 0.0, 0.0, 0.0);
+    }
+    return vec4(p, 1.0);
+}
+
+highp float cascadeShadowAt(highp vec3 position, highp vec3 normal_1, highp int cascade)
+{
+    highp vec3 at = cascadeReceiverOf(position, normal_1, mat4(shadowParams[int(min(uint(cascade), 3u)) * 4], shadowParams[1 + int(min(uint(cascade), 3u)) * 4], shadowParams[2 + int(min(uint(cascade), 3u)) * 4], shadowParams[3 + int(min(uint(cascade), 3u)) * 4]), shadowParams[18], shadowParams[19].y);
+    return cascadePcf5At(mapCoord(at, mat4(shadowParams[int(min(uint(cascade), 3u)) * 4], shadowParams[1 + int(min(uint(cascade), 3u)) * 4], shadowParams[2 + int(min(uint(cascade), 3u)) * 4], shadowParams[3 + int(min(uint(cascade), 3u)) * 4])), cascade);
+}
+
+highp float farOf(highp vec4 far, highp int cascade)
+{
+    if (cascade == 0)
+    {
+        return far.x;
+    }
+    if (cascade == 1)
+    {
+        return far.y;
+    }
+    if (cascade == 2)
+    {
+        return far.z;
+    }
+    return far.w;
+}
+
+highp int cascadeIndexOf(highp float depth, highp vec4 far, highp vec4 info)
+{
+    highp int count = cascadeCountOf(info);
+    for (highp int i = 0; i < count; i++)
+    {
+        if (depth < farOf(far, i))
+        {
+            return i;
+        }
+    }
+    return count;
+}
+
+highp float cascadeBlendOf(highp float depth, highp int cascade, highp vec4 far, highp vec4 info)
+{
+    if ((cascade + 1) >= cascadeCountOf(info))
+    {
+        return 0.0;
+    }
+    highp float bound = farOf(far, cascade);
+    highp float nextNear = (1.0 - info.y) * bound;
+    if (depth < nextNear)
+    {
+        return 0.0;
+    }
+    return (depth - nextNear) / (bound - nextNear);
+}
+
+highp float dirShadowAt(highp vec3 position, highp vec3 normal_1)
+{
+    highp float depth = cascadeDepthOf(position, frameParams[1].xyz, shadowParams[18]);
+    highp int count = cascadeCountOf(shadowParams[17]);
+    if (count == 1)
+    {
+        if (depth >= shadowParams[16].x)
+        {
+            return 1.0;
+        }
+        return cascadeShadowAt(position, normal_1, 0);
+    }
+    highp int cascade = cascadeIndexOf(depth, shadowParams[16], shadowParams[17]);
+    if (cascade >= count)
+    {
+        return 1.0;
+    }
+    highp float lit = cascadeShadowAt(position, normal_1, cascade);
+    highp float blend = cascadeBlendOf(depth, cascade, shadowParams[16], shadowParams[17]);
+    if (blend > 0.0)
+    {
+        return mix(lit, cascadeShadowAt(position, normal_1, cascade + 1), blend);
+    }
+    return lit;
+}
+
+highp vec3 srgbToLinear(highp vec3 srgb)
+{
+    highp vec3 low = srgb * 0.0773993808;
+    highp vec3 high = pow(max((srgb * 0.9478672986) + vec3(0.0521327014), vec3(0.0)), vec3(2.4));
+    return vec3((srgb.x <= 0.04045) ? low.x : high.x, (srgb.y <= 0.04045) ? low.y : high.y, (srgb.z <= 0.04045) ? low.z : high.z);
+}
+
+highp vec3 linearToSrgb(highp vec3 rgb)
+{
+    highp vec3 low = rgb * 12.92;
+    highp vec3 high = (vec3(1.055) * pow(max(rgb, vec3(0.0)), vec3(0.41666))) - vec3(0.055);
+    return vec3((rgb.x <= 0.0031308) ? low.x : high.x, (rgb.y <= 0.0031308) ? low.y : high.y, (rgb.z <= 0.0031308) ? low.z : high.z);
+}
+
+highp vec4 unlitShade(highp vec4 texel, highp vec4 baseColor_1, highp vec4 materialColor, highp float shadow)
+{
+    highp vec3 surface = srgbToLinear(baseColor_1.xyz) * srgbToLinear(materialColor.xyz);
+    surface = (surface * srgbToLinear(texel.xyz)) * shadow;
+    return vec4(linearToSrgb(surface), (baseColor_1.w * materialColor.w) * texel.w);
+}
+
+highp vec4 materialColorOf()
+{
+    return movingUnlitMaterialParams[1];
+}
+
+highp vec4 dissolveEdgeOver(highp vec4 color_1, highp float noise, highp vec4 dissolve, highp vec4 edge)
+{
+    bool onEdge = (dissolve.x > 0.0) && (noise < (dissolve.x + dissolve.y));
+    return onEdge ? vec4(mix(color_1.xyz, edge.xyz, edge.w), color_1.w) : color_1;
+}
+
+highp float distanceFade(highp float distance_1, highp vec4 range)
+{
+    highp float near = 1.0;
+    highp float far = 1.0;
+    if (range.y > range.x)
+    {
+        near = clamp((distance_1 - range.x) / (range.y - range.x), 0.0, 1.0);
+    }
+    if (range.w > range.z)
+    {
+        far = 1.0 - clamp((distance_1 - range.z) / (range.w - range.z), 0.0, 1.0);
+    }
+    return min(near, far);
+}
+
+highp vec3 toneCurved(highp vec3 exposed, highp float mode)
+{
+    if (mode == 1.0)
+    {
+        return exposed / (exposed + vec3(1.0));
+    }
+    if (mode == 2.0)
+    {
+        highp vec3 a = exposed * ((2.51 * exposed) + 0.03);
+        highp vec3 b = (exposed * ((2.43 * exposed) + 0.59)) + 0.14;
+        return clamp(a / b, vec3(0.0), vec3(1.0));
+    }
+    if (mode == 3.0)
+    {
+        highp float startCompression = 0.76;
+        highp float desaturation = 0.15;
+        highp float x = min(exposed.x, min(exposed.y, exposed.z));
+        highp float offset = (x < 0.08) ? (x - ((6.25 * x) * x)) : 0.04;
+        highp vec3 color_1 = exposed - offset;
+        highp float peak = max(color_1.x, max(color_1.y, color_1.z));
+        if (peak >= startCompression)
+        {
+            highp float d = 1.0 - startCompression;
+            highp float newPeak = 1.0 - ((d * d) / ((peak + d) - startCompression));
+            color_1 = color_1 * (newPeak / peak);
+            highp float g = 1.0 - (1.0 / ((desaturation * (peak - newPeak)) + 1.0));
+            color_1 = mix(color_1, vec3(newPeak), g);
+        }
+        return color_1;
+    }
+    return clamp(exposed, vec3(0.0), vec3(1.0));
+}
+
+highp vec3 toneMapped(highp vec3 rgb, highp vec4 tone)
+{
+    if (tone.z == 1.0)
+    {
+        return srgbToLinear(rgb);
+    }
+    if ((tone.y == 1.0) && (tone.w == 0.0))
+    {
+        return rgb;
+    }
+    return linearToSrgb(toneCurved(srgbToLinear(rgb) * tone.y, tone.w));
+}
+
+highp float writtenAlpha(highp float flags, highp float alpha)
+{
+    return (fract(flags * 0.25) > 0.375) ? 1.0 : alpha;
+}
+
+void main()
+{
+    highp vec4 params = materialOf();
+    highp vec2 uv = surfaceUv;
+    highp vec4 matrix = movingUnlitMaterialParams[2];
+    highp vec4 motion = movingUnlitMaterialParams[3];
+    uv = movedUv(surfaceUv, matrix, motion, frameParams[0].x);
+    uv = sinusUv(uv, movingUnlitMaterialParams[12], frameParams[0].x);
+    highp vec2 baseUv = uv;
+    highp vec2 nextUv = uv;
+    highp float blend = 0.0;
+    highp vec4 grid = movingUnlitMaterialParams[8];
+    highp vec4 play = movingUnlitMaterialParams[9];
+    if (grid.z > 0.0)
+    {
+        highp float time = frameParams[0].x;
+        highp vec4 frames = flipbookUvs(uv, grid, play, time);
+        baseUv = frames.xy;
+        nextUv = frames.zw;
+        blend = flipbookBlend(grid, play, time);
+    }
+    highp vec4 texel = texture(baseTexture_baseSampler, baseUv);
+    if (blend > 0.0)
+    {
+        texel = mix(texel, texture(baseTexture_baseSampler, nextUv), blend);
+    }
+    highp vec4 backMatrix = movingUnlitMaterialParams[4];
+    highp vec4 backOffset = movingUnlitMaterialParams[5];
+    highp vec2 backAt = backUv(surfaceUv, backMatrix, backOffset);
+    highp vec4 backTexel = texture(backTexture_baseSampler, backAt);
+    texel = gl_FrontFacing ? texel : backTexel;
+    if (colorKeyed(texel, movingUnlitMaterialParams[11]))
+    {
+        demoted = true;
+    }
+    highp float noise = 0.0;
+    noise = texture(dissolveTexture_dissolveSampler, surfaceUv).x;
+    if (noise < movingUnlitMaterialParams[6].x)
+    {
+        demoted = true;
+    }
+    highp vec3 n = facingNormal(normalize(worldNormal), params.z, gl_FrontFacing);
+    highp float shadow = 1.0;
+    shadow = dirShadowAt(worldPosition, n);
+    highp vec4 shaded = unlitShade(texel, baseColor, materialColorOf(), shadow);
+    highp vec4 edge = movingUnlitMaterialParams[7];
+    shaded = dissolveEdgeOver(shaded, noise, movingUnlitMaterialParams[6], edge);
+    highp vec3 eye = frameParams[1].xyz;
+    highp vec4 range = movingUnlitMaterialParams[10];
+    highp float fade = distanceFade(length(worldPosition - eye), range);
+    shaded = vec4(shaded.xyz, shaded.w * fade);
+    highp vec4 color_1 = vec4(toneMapped(shaded.xyz, frameParams[0]), writtenAlpha(params.z, shaded.w));
+    color = color_1;
+    normal = vec4((n * 0.5) + 0.5, depth01);
+    coverage = vec4(1.0);
+    if (demoted)
+    {
+        discard;
+    }
+    return;
+}

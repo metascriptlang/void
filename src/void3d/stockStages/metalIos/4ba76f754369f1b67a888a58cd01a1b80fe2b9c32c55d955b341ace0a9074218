@@ -1,0 +1,110 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct PostParams {
+  float4 edge;
+  float4 fog;
+  float4 fogColor;
+  float4 features;
+  float4 colorAdjust;
+};
+
+constant int2 OUTLINE_OFFSETS[4] = {int2(1, 0), int2((-1), 0), int2(0, 1), int2(0, (-1))};
+
+struct main0_out {
+  float4 color [[color(0)]];
+  float4 over [[color(1)]];
+};
+
+static inline __attribute__((always_inline)) float4 postNormalAt(int2 p, int2 size, texture2d<float> normalTexture) {
+  return normalTexture.read(uint2(min(uint2(clamp(p, int2(0, 0), (size - int2(1, 1)))), (uint2(normalTexture.get_width(uint(0)), normalTexture.get_height(uint(0))) - uint2(1u, 1u)))), uint(0));
+}
+
+static inline __attribute__((always_inline)) float postDepthAt(float4 normal, int2 p, int2 size, constant PostParams& postParams, texture2d<float> depthTexture) {
+  float depth = normal.w;
+  if ((postParams.features.z > 0.5)) {
+    int2 q = clamp(p, int2(0, 0), (size - int2(1, 1)));
+    depth = depthTexture.read(uint2(min(uint2(q), (uint2(depthTexture.get_width(uint(0)), depthTexture.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)).x;
+  }
+  return depth;
+}
+
+static inline __attribute__((always_inline)) float3 saturated(float3 rgb, float amount) {
+  if ((amount == 0.0)) {
+    return rgb;
+  }
+  float luma = dot(rgb, float3(0.212671, 0.71516, 0.072169));
+  float keep = (amount + 1.0);
+  return ((rgb * keep) + float3((luma * (1.0 - keep))));
+}
+
+static inline __attribute__((always_inline)) float3 paletteColor(float3 rgb, constant PostParams& postParams, texture2d<float> paletteTexture) {
+  int levels = int(clamp(postParams.features.w, (-2147483648.0), 2147483520.0));
+  int3 q = int3(clamp(((clamp(rgb, float3(0.0), float3(1.0)) * float((levels - 1))) + 0.5), float3((-2147483648.0)), float3(2147483520.0)));
+  return paletteTexture.read(uint2(min(uint2(int2((q.x + (q.z * levels)), q.y)), (uint2(paletteTexture.get_width(uint(0)), paletteTexture.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)).xyz;
+}
+
+static inline __attribute__((always_inline)) float3 postRgb(float3 straight, thread float4& position, constant PostParams& postParams, texture2d<float> colorTexture, texture2d<float> normalTexture, texture2d<float> depthTexture, texture2d<float> paletteTexture) {
+  int2 size = int2(colorTexture.get_width(uint(0)), colorTexture.get_height(uint(0)));
+  int2 p = int2(clamp(position.xy, float2((-2147483648.0)), float2(2147483520.0)));
+  float4 color_1 = colorTexture.read(uint2(min(uint2(p), (uint2(colorTexture.get_width(uint(0)), colorTexture.get_height(uint(0))) - uint2(1u, 1u)))), uint(0));
+  float4 center = postNormalAt(p, size, normalTexture);
+  float centerDepth = postDepthAt(center, p, size, postParams, depthTexture);
+  float4 edge = postParams.edge;
+  float3 rgb = straight;
+  if ((postParams.features.x > 0.5)) {
+    float3 n = ((center.xyz * 2.0) - 1.0);
+    float depthEdge = 0.0;
+    float normalEdge = 0.0;
+    for (int i = 0; (i < 4); i++) {
+      float4 neighbor = postNormalAt((p + OUTLINE_OFFSETS[min(uint(i), 3u)]), size, normalTexture);
+      float depthDelta = (postDepthAt(neighbor, (p + OUTLINE_OFFSETS[min(uint(i), 3u)]), size, postParams, depthTexture) - centerDepth);
+      if ((depthDelta > edge.x)) {
+        depthEdge = 1.0;
+      }
+      float3 nq = ((neighbor.xyz * 2.0) - 1.0);
+      if ((((abs(depthDelta) < edge.x) && (dot(n, nq) < edge.y)) && (n.y > (nq.y + 0.1)))) {
+        normalEdge = 1.0;
+      }
+    }
+    rgb = mix(rgb, (rgb * edge.z), (depthEdge * color_1.w));
+    rgb = mix(rgb, ((rgb * edge.w) + float3(0.02)), ((normalEdge * color_1.w) * (1.0 - depthEdge)));
+  }
+  float4 fog = postParams.fog;
+  float haze = (smoothstep(fog.x, fog.y, centerDepth) * fog.z);
+  rgb = mix(rgb, postParams.fogColor.xyz, haze);
+  rgb = saturated(rgb, postParams.colorAdjust.x);
+  if ((postParams.features.y > 0.5)) {
+    rgb = paletteColor(rgb, postParams, paletteTexture);
+  }
+  return rgb;
+}
+
+static inline __attribute__((always_inline)) float sceneCoverage(float4 color_1, float opaqueCoverage) {
+  return ((opaqueCoverage > 0.5) ? 1.0 : clamp(color_1.w, 0.0, 1.0));
+}
+
+static inline __attribute__((always_inline)) void postFs(thread main0_out& out, thread float4& position, constant PostParams& postParams, texture2d<float> colorTexture, texture2d<float> normalTexture, texture2d<float> depthTexture, texture2d<float> paletteTexture, texture2d<float> coverageTexture) {
+  int2 p = int2(clamp(position.xy, float2((-2147483648.0)), float2(2147483520.0)));
+  float4 color_1 = colorTexture.read(uint2(min(uint2(p), (uint2(colorTexture.get_width(uint(0)), colorTexture.get_height(uint(0))) - uint2(1u, 1u)))), uint(0));
+  float3 legacy = postRgb(color_1.xyz, position, postParams, colorTexture, normalTexture, depthTexture, paletteTexture);
+  float coverage = 1.0;
+  if ((postParams.colorAdjust.y > 0.5)) {
+    coverage = sceneCoverage(color_1, coverageTexture.read(uint2(min(uint2(p), (uint2(coverageTexture.get_width(uint(0)), coverageTexture.get_height(uint(0))) - uint2(1u, 1u)))), uint(0)).x);
+  }
+  float3 straight = color_1.xyz;
+  if (((coverage > 0.0) && (coverage < 1.0))) {
+    straight = (straight / coverage);
+  }
+  float3 over_1 = postRgb(straight, position, postParams, colorTexture, normalTexture, depthTexture, paletteTexture);
+  out.color = float4(legacy, 1.0);
+  out.over = float4((over_1 * coverage), coverage);
+  return;
+}
+
+fragment main0_out main0(float4 position [[position]], constant PostParams& postParams [[buffer(0)]], texture2d<float> colorTexture [[texture(0)]], texture2d<float> normalTexture [[texture(1)]], texture2d<float> depthTexture [[texture(2)]], texture2d<float> paletteTexture [[texture(3)]], texture2d<float> coverageTexture [[texture(4)]]) {
+  main0_out out = {};
+  postFs(out, position, postParams, colorTexture, normalTexture, depthTexture, paletteTexture, coverageTexture);
+  return out;
+}

@@ -1,5 +1,6 @@
 // Heaps' h3d.pass.FXAA: post3d.ms fxaaFs drawn from a texture into a target of its size.
 
+import { registerStockRows } from "./stockRows";
 import { stop } from "./stop";
 import { Program } from "./gpu3d";
 import { LoadAction } from "../gpu/door";
@@ -27,6 +28,7 @@ export interface FxaaPass {
 
 // Adds the material to `context`; no GPU object is made here.
 export function reserve(this typeof FxaaPass, context: DrawContext): FxaaPass {
+	registerStockRows(["fxaa"]);
 	return {
 		sampler: { filter: FilterMode.Linear, wrap: Wrap.Clamp, handle: NO_SAMPLER, generation: 0 },
 		material: addScreenMaterial(

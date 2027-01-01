@@ -1,0 +1,242 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct MovingUnlitMaterialParams {
+  float4 material;
+  float4 materialColor;
+  float4 uvMatrix;
+  float4 uvMotion;
+  float4 backUvMatrix;
+  float4 backUvOffset;
+  float4 dissolve;
+  float4 dissolveEdge;
+  float4 flipbookGrid;
+  float4 flipbookPlay;
+  float4 distanceFade;
+  float4 colorKey;
+  float4 sinusDeform;
+};
+
+struct FrameParams {
+  float4 frame;
+  float4 cameraPosition;
+  float4 envParams;
+  float4 fogColor;
+  float4 fogGlow;
+  float4 fogRange;
+  float4 fogInscattering;
+};
+
+struct main0_in {
+  float3 worldNormal [[user(locn0)]];
+  float3 worldPosition [[user(locn1)]];
+  float2 surfaceUv [[user(locn2)]];
+  float4 baseColor [[user(locn3)]];
+  float depth01 [[user(locn4)]];
+};
+
+struct main0_out {
+  float4 color [[color(0)]];
+  float4 normal [[color(1)]];
+  float4 coverage [[color(2)]];
+};
+
+static inline __attribute__((always_inline)) float4 materialOf(constant MovingUnlitMaterialParams& movingUnlitMaterialParams) {
+  return movingUnlitMaterialParams.material;
+}
+
+static inline __attribute__((always_inline)) float2 movedUv(float2 uv, float4 matrix_1, float4 motion, float time) {
+  return (((float2x2(matrix_1.xy, matrix_1.zw) * uv) + motion.xy) + (motion.zw * time));
+}
+
+static inline __attribute__((always_inline)) float2 sinusUv(float2 uv, float4 deform, float time) {
+  return float2((uv.x + (sin(((uv.y * deform.y) + (time * deform.x))) * deform.z)), uv.y);
+}
+
+static inline __attribute__((always_inline)) float2 wholeDivide(float a, float b) {
+  uint2 whole = uint2(int2(int(clamp(a, (-2147483648.0), 2147483520.0)), int(clamp(b, (-2147483648.0), 2147483520.0))));
+  return float2(float((whole.x / max(whole.y, 1u))), float((whole.x % max(whole.y, 1u))));
+}
+
+static inline __attribute__((always_inline)) float wholeMod(float a, float b) {
+  return ((a < 0.0) ? ((b - 1.0) - wholeDivide(((-1.0) - a), b).y) : wholeDivide(a, b).y);
+}
+
+static inline __attribute__((always_inline)) float2 sheetCell(float frame, float columns) {
+  float row = wholeDivide(abs(frame), columns).x;
+  return float2(wholeMod(frame, columns), ((frame < 0.0) ? (-row) : row));
+}
+
+static inline __attribute__((always_inline)) float4 flipbookCells(float4 grid, float4 play, float time) {
+  float frame = floor((((time - play.x) * grid.w) + trunc(play.y)));
+  float at = ((play.z == 1.0) ? wholeMod(frame, grid.z) : min(frame, (grid.z - 1.0)));
+  float next = ((play.z == 1.0) ? wholeMod((frame + 1.0), grid.z) : min((frame + 1.0), (grid.z - 1.0)));
+  return float4((sheetCell(at, grid.x) / grid.xy), (sheetCell(next, grid.x) / grid.xy));
+}
+
+static inline __attribute__((always_inline)) float4 flipbookUvs(float2 uv, float4 grid, float4 play, float time) {
+  float2 cell = (uv / grid.xy);
+  float4 cells = flipbookCells(grid, play, time);
+  return float4((cell + cells.xy), (cell + cells.zw));
+}
+
+static inline __attribute__((always_inline)) float flipbookBlend(float4 grid, float4 play, float time) {
+  return ((play.w == 1.0) ? fract((((time - play.x) * grid.w) + trunc(play.y))) : 0.0);
+}
+
+static inline __attribute__((always_inline)) float2 backUv(float2 uv, float4 matrix_1, float4 offset) {
+  return ((float2x2(matrix_1.xy, matrix_1.zw) * uv) + offset.xy);
+}
+
+static inline __attribute__((always_inline)) bool colorKeyed(float4 texel, float4 colorKey) {
+  float4 difference = (texel - colorKey);
+  return ((colorKey.w > 0.0) && (dot(difference, difference) < 0.00001));
+}
+
+static inline __attribute__((always_inline)) float faceOf(float flags, bool frontFacing_1) {
+  return (((fract((flags * 0.5)) > 0.25) && (!frontFacing_1)) ? (-1.0) : 1.0);
+}
+
+static inline __attribute__((always_inline)) float3 facingNormal(float3 normal_1, float flags, bool frontFacing_1) {
+  return ((faceOf(flags, frontFacing_1) < 0.0) ? (-normal_1) : normal_1);
+}
+
+static inline __attribute__((always_inline)) float3 srgbToLinear(float3 srgb) {
+  float3 low = (srgb * 0.0773993808);
+  float3 high = pow(max(((srgb * 0.9478672986) + float3(0.0521327014)), float3(0.0)), float3(2.4));
+  return float3(((srgb.x <= 0.04045) ? low.x : high.x), ((srgb.y <= 0.04045) ? low.y : high.y), ((srgb.z <= 0.04045) ? low.z : high.z));
+}
+
+static inline __attribute__((always_inline)) float3 linearToSrgb(float3 rgb) {
+  float3 low = (rgb * 12.92);
+  float3 high = ((float3(1.055) * pow(max(rgb, float3(0.0)), float3(0.41666))) - float3(0.055));
+  return float3(((rgb.x <= 0.0031308) ? low.x : high.x), ((rgb.y <= 0.0031308) ? low.y : high.y), ((rgb.z <= 0.0031308) ? low.z : high.z));
+}
+
+static inline __attribute__((always_inline)) float4 unlitShade(float4 texel, float4 baseColor_1, float4 materialColor, float shadow) {
+  float3 surface = (srgbToLinear(baseColor_1.xyz) * srgbToLinear(materialColor.xyz));
+  surface = ((surface * srgbToLinear(texel.xyz)) * shadow);
+  return float4(linearToSrgb(surface), ((baseColor_1.w * materialColor.w) * texel.w));
+}
+
+static inline __attribute__((always_inline)) float4 materialColorOf(constant MovingUnlitMaterialParams& movingUnlitMaterialParams) {
+  return movingUnlitMaterialParams.materialColor;
+}
+
+static inline __attribute__((always_inline)) float4 dissolveEdgeOver(float4 color_1, float noise, float4 dissolve, float4 edge) {
+  bool onEdge = ((dissolve.x > 0.0) && (noise < (dissolve.x + dissolve.y)));
+  return (onEdge ? float4(mix(color_1.xyz, edge.xyz, edge.w), color_1.w) : color_1);
+}
+
+static inline __attribute__((always_inline)) float distanceFade(float distance_1, float4 range) {
+  float near = 1.0;
+  float far = 1.0;
+  if ((range.y > range.x)) {
+    near = clamp(((distance_1 - range.x) / (range.y - range.x)), 0.0, 1.0);
+  }
+  if ((range.w > range.z)) {
+    far = (1.0 - clamp(((distance_1 - range.z) / (range.w - range.z)), 0.0, 1.0));
+  }
+  return min(near, far);
+}
+
+static inline __attribute__((always_inline)) float3 toneCurved(float3 exposed, float mode) {
+  if ((mode == 1.0)) {
+    return (exposed / (exposed + float3(1.0)));
+  }
+  if ((mode == 2.0)) {
+    float3 a = (exposed * ((2.51 * exposed) + 0.03));
+    float3 b = ((exposed * ((2.43 * exposed) + 0.59)) + 0.14);
+    return clamp((a / b), float3(0.0), float3(1.0));
+  }
+  if ((mode == 3.0)) {
+    float startCompression = 0.76;
+    float desaturation = 0.15;
+    float x = min(exposed.x, min(exposed.y, exposed.z));
+    float offset = ((x < 0.08) ? (x - ((6.25 * x) * x)) : 0.04);
+    float3 color_1 = (exposed - offset);
+    float peak = max(color_1.x, max(color_1.y, color_1.z));
+    if ((peak >= startCompression)) {
+      float d = (1.0 - startCompression);
+      float newPeak = (1.0 - ((d * d) / ((peak + d) - startCompression)));
+      color_1 = (color_1 * (newPeak / peak));
+      float g = (1.0 - (1.0 / ((desaturation * (peak - newPeak)) + 1.0)));
+      color_1 = mix(color_1, float3(newPeak), g);
+    }
+    return color_1;
+  }
+  return clamp(exposed, float3(0.0), float3(1.0));
+}
+
+static inline __attribute__((always_inline)) float3 toneMapped(float3 rgb, float4 tone) {
+  if ((tone.z == 1.0)) {
+    return srgbToLinear(rgb);
+  }
+  if (((tone.y == 1.0) && (tone.w == 0.0))) {
+    return rgb;
+  }
+  return linearToSrgb(toneCurved((srgbToLinear(rgb) * tone.y), tone.w));
+}
+
+static inline __attribute__((always_inline)) float writtenAlpha(float flags, float alpha) {
+  return ((fract((flags * 0.25)) > 0.375) ? 1.0 : alpha);
+}
+
+static inline __attribute__((always_inline)) void pixelArtUnlitTexturedFs(thread main0_in& in, thread main0_out& out, thread bool& frontFacing, constant MovingUnlitMaterialParams& movingUnlitMaterialParams, constant FrameParams& frameParams, texture2d<float> baseTexture, sampler baseSampler, texture2d<float> backTexture, texture2d<float> dissolveTexture, sampler dissolveSampler) {
+  float4 params = materialOf(movingUnlitMaterialParams);
+  float2 uv = in.surfaceUv;
+  float4 matrix_1 = movingUnlitMaterialParams.uvMatrix;
+  float4 motion = movingUnlitMaterialParams.uvMotion;
+  uv = movedUv(in.surfaceUv, matrix_1, motion, frameParams.frame.x);
+  uv = sinusUv(uv, movingUnlitMaterialParams.sinusDeform, frameParams.frame.x);
+  float2 baseUv = uv;
+  float2 nextUv = uv;
+  float blend = 0.0;
+  float4 grid = movingUnlitMaterialParams.flipbookGrid;
+  float4 play = movingUnlitMaterialParams.flipbookPlay;
+  if ((grid.z > 0.0)) {
+    float time = frameParams.frame.x;
+    float4 frames = flipbookUvs(uv, grid, play, time);
+    baseUv = frames.xy;
+    nextUv = frames.zw;
+    blend = flipbookBlend(grid, play, time);
+  }
+  float4 texel = baseTexture.sample(baseSampler, baseUv);
+  if ((blend > 0.0)) {
+    texel = mix(texel, baseTexture.sample(baseSampler, nextUv), blend);
+  }
+  float4 backMatrix = movingUnlitMaterialParams.backUvMatrix;
+  float4 backOffset = movingUnlitMaterialParams.backUvOffset;
+  float2 backAt = backUv(in.surfaceUv, backMatrix, backOffset);
+  float4 backTexel = backTexture.sample(baseSampler, backAt);
+  texel = (frontFacing ? texel : backTexel);
+  if (colorKeyed(texel, movingUnlitMaterialParams.colorKey)) {
+    discard_fragment();
+  }
+  float noise = 0.0;
+  noise = dissolveTexture.sample(dissolveSampler, in.surfaceUv).x;
+  if ((noise < movingUnlitMaterialParams.dissolve.x)) {
+    discard_fragment();
+  }
+  float3 n = facingNormal(normalize(in.worldNormal), params.z, frontFacing);
+  float shadow = 1.0;
+  float4 shaded = unlitShade(texel, in.baseColor, materialColorOf(movingUnlitMaterialParams), shadow);
+  float4 edge = movingUnlitMaterialParams.dissolveEdge;
+  shaded = dissolveEdgeOver(shaded, noise, movingUnlitMaterialParams.dissolve, edge);
+  float3 eye = frameParams.cameraPosition.xyz;
+  float4 range = movingUnlitMaterialParams.distanceFade;
+  float fade = distanceFade(length((in.worldPosition - eye)), range);
+  shaded = float4(shaded.xyz, (shaded.w * fade));
+  float4 color_1 = float4(toneMapped(shaded.xyz, frameParams.frame), writtenAlpha(params.z, shaded.w));
+  out.color = color_1;
+  out.normal = float4(((n * 0.5) + 0.5), in.depth01);
+  out.coverage = float4(1.0);
+  return;
+}
+
+fragment main0_out main0(main0_in in [[stage_in]], bool frontFacing [[front_facing]], constant MovingUnlitMaterialParams& movingUnlitMaterialParams [[buffer(3)]], constant FrameParams& frameParams [[buffer(6)]], texture2d<float> baseTexture [[texture(0)]], texture2d<float> backTexture [[texture(1)]], texture2d<float> dissolveTexture [[texture(2)]], sampler baseSampler [[sampler(0)]], sampler dissolveSampler [[sampler(1)]]) {
+  main0_out out = {};
+  pixelArtUnlitTexturedFs(in, out, frontFacing, movingUnlitMaterialParams, frameParams, baseTexture, baseSampler, backTexture, dissolveTexture, dissolveSampler);
+  return out;
+}

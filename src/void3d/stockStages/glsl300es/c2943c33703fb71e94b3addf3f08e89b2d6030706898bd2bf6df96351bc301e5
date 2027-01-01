@@ -1,0 +1,48 @@
+#version 300 es
+uniform highp vec4 targetRows;
+
+uniform vec4 vertexParams[7];
+
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec3 normal;
+layout(location = 2) in vec4 color;
+layout(location = 3) in vec4 instanceRow0;
+layout(location = 4) in vec4 instanceRow1;
+layout(location = 5) in vec4 instanceRow2;
+layout(location = 6) in vec4 instanceColor;
+out vec4 screenToLocal0;
+out vec4 screenToLocal1;
+out vec4 screenToLocal2;
+out vec4 screenToLocal3;
+out vec4 boxWorld0;
+out vec4 boxWorld1;
+out vec4 boxWorld2;
+out vec4 boxWorld3;
+out vec4 baseColor;
+out vec4 screen;
+
+mat4 instanceWorld(vec4 row0, vec4 row1, vec4 row2)
+{
+    return transpose(mat4(row0, row1, row2, vec4(0.0, 0.0, 0.0, 1.0)));
+}
+
+void main()
+{
+    mat4 world = instanceWorld(instanceRow0, instanceRow1, instanceRow2);
+    vec4 clip = (mat4(vertexParams[0], vertexParams[1], vertexParams[2], vertexParams[3]) * world) * vec4(position, 1.0);
+    mat4 toLocal = inverse(world) * inverse(mat4(vertexParams[0], vertexParams[1], vertexParams[2], vertexParams[3]));
+    screenToLocal0 = toLocal[0];
+    screenToLocal1 = toLocal[1];
+    screenToLocal2 = toLocal[2];
+    screenToLocal3 = toLocal[3];
+    boxWorld0 = world[0];
+    boxWorld1 = world[1];
+    boxWorld2 = world[2];
+    boxWorld3 = world[3];
+    baseColor = color * instanceColor;
+    screen = clip;
+    gl_Position = clip;
+    gl_Position.y *= targetRows.x;
+    gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;
+    return;
+}

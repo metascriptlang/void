@@ -1,0 +1,74 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct MaterialParams {
+  float4 material;
+  float4 materialColor;
+};
+
+struct SurfaceUv {
+  float2 uv;
+};
+
+struct SampleUv {
+  float2 baseUv;
+  float2 nextUv;
+  float blend;
+};
+
+struct SurfaceTexel {
+  float4 texel;
+  float2 surfaceUv;
+  float noise;
+};
+
+struct main0_in {
+  float3 worldPosition [[user(locn0)]];
+  float3 worldNormal [[user(locn1)]];
+  float2 surfaceUv [[user(locn2)]];
+  float4 baseColor [[user(locn3)]];
+};
+
+static inline __attribute__((always_inline)) SurfaceUv SurfaceUv_1(SurfaceUv phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) SampleUv SampleUv_1(SampleUv phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) SurfaceTexel SurfaceTexel_1(SurfaceTexel phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) float4 materialColorOf(constant MaterialParams& materialParams) {
+  return materialParams.materialColor;
+}
+
+static inline __attribute__((always_inline)) float4 materialOf(constant MaterialParams& materialParams) {
+  return materialParams.material;
+}
+
+static inline __attribute__((always_inline)) void shadowLitTexturedFs(thread main0_in& in, constant MaterialParams& materialParams, texture2d<float> baseTexture, sampler baseSampler) {
+  float4 texel = float4(1.0);
+  float2 moved = in.surfaceUv;
+  SurfaceUv surfaceUv_1 = SurfaceUv{moved};
+  float2 uv = SurfaceUv_1(surfaceUv_1).uv;
+  SampleUv sampleUv = SampleUv{uv, uv, 0.0};
+  SampleUv sampled = SampleUv_1(sampleUv);
+  texel = baseTexture.sample(baseSampler, sampled.baseUv);
+  if ((sampled.blend > 0.0)) {
+    texel = mix(texel, baseTexture.sample(baseSampler, sampled.nextUv), sampled.blend);
+  }
+  SurfaceTexel surfaceTexel = SurfaceTexel{texel, in.surfaceUv, 0.0};
+  SurfaceTexel surface = SurfaceTexel_1(surfaceTexel);
+  float4 tint = materialColorOf(materialParams);
+  if ((((in.baseColor.w * tint.w) * surface.texel.w) < materialOf(materialParams).w)) {
+    discard_fragment();
+  }
+}
+
+fragment void main0(main0_in in [[stage_in]], bool frontFacing [[front_facing]], float4 fragCoord [[position]], constant MaterialParams& materialParams [[buffer(3)]], texture2d<float> baseTexture [[texture(0)]], sampler baseSampler [[sampler(0)]]) {
+  shadowLitTexturedFs(in, materialParams, baseTexture, baseSampler);
+}

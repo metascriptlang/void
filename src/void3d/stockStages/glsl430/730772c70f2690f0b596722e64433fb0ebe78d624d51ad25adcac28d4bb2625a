@@ -1,0 +1,56 @@
+#version 430
+
+struct SurfaceTexel
+{
+    vec4 texel;
+    vec2 surfaceUv;
+    float noise;
+};
+
+uniform vec4 unlitMaterialParams[2];
+layout(binding = 0) uniform sampler2D baseTexture_baseSampler;
+
+layout(location = 0) in vec3 worldPosition;
+layout(location = 1) in vec2 surfaceUv;
+layout(location = 2) in vec4 baseColor;
+
+bool demoted = false;
+
+SurfaceTexel SurfaceTexel_1(SurfaceTexel phase)
+{
+    return phase;
+}
+
+vec4 materialColorOf()
+{
+    return unlitMaterialParams[1];
+}
+
+vec4 materialOf()
+{
+    return unlitMaterialParams[0];
+}
+
+void main()
+{
+    vec4 texel = vec4(1.0);
+    vec2 uv = surfaceUv;
+    vec2 nextUv = uv;
+    float blend = 0.0;
+    texel = texture(baseTexture_baseSampler, uv);
+    if (blend > 0.0)
+    {
+        texel = mix(texel, texture(baseTexture_baseSampler, nextUv), blend);
+    }
+    SurfaceTexel surfaceTexel = SurfaceTexel(texel, surfaceUv, 0.0);
+    SurfaceTexel surface = SurfaceTexel_1(surfaceTexel);
+    vec4 tint = materialColorOf();
+    if (((baseColor.w * tint.w) * surface.texel.w) < materialOf().w)
+    {
+        demoted = true;
+    }
+    if (demoted)
+    {
+        discard;
+    }
+}

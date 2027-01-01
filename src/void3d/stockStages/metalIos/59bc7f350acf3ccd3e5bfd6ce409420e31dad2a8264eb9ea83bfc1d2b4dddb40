@@ -1,0 +1,38 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct VertexParams {
+  float4x4 viewProj;
+  float4 cameraRight;
+  float4 cameraUp;
+  float4 cameraPosition;
+};
+
+constant float2 PARTICLE_CORNERS[6] = {float2((-0.5), (-0.5)), float2(0.5, (-0.5)), float2(0.5, 0.5), float2((-0.5), (-0.5)), float2(0.5, 0.5), float2((-0.5), 0.5)};
+
+struct main0_in {
+  float4 root [[attribute(0)]];
+  float4 color [[attribute(1)]];
+};
+
+struct main0_out {
+  float4 particleColor [[user(locn0)]];
+  float4 clip [[position]];
+};
+
+static inline __attribute__((always_inline)) void particleVs(thread main0_in& in, thread main0_out& out, thread uint& index, constant VertexParams& vertexParams) {
+  float2 corner = PARTICLE_CORNERS[(index % 6u)];
+  float3 right = vertexParams.cameraRight.xyz;
+  float3 up = vertexParams.cameraUp.xyz;
+  float3 world = ((in.root.xyz + (right * (corner.x * in.root.w))) + (up * (corner.y * in.root.w)));
+  out.particleColor = in.color;
+  out.clip = (vertexParams.viewProj * float4(world, 1.0));
+  return;
+}
+
+vertex main0_out main0(main0_in in [[stage_in]], uint index [[vertex_id]], constant VertexParams& vertexParams [[buffer(0)]]) {
+  main0_out out = {};
+  particleVs(in, out, index, vertexParams);
+  return out;
+}

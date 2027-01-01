@@ -1,0 +1,165 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct VertexParams {
+  float4x4 viewProj;
+  float4 cameraRight;
+  float4 cameraUp;
+  float4 cameraPosition;
+};
+
+struct JointRow {
+  float4 row0;
+  float4 row1;
+  float4 row2;
+};
+
+struct MorphedVertex {
+  float3 position;
+  float3 normal;
+  float3 tangent;
+};
+
+struct MorphDescriptor {
+  uint firstWeight;
+  uint firstOffset;
+  uint vertexCount;
+  uint targetCount;
+};
+
+struct MorphWeight {
+  float weight;
+};
+
+struct MorphOffset {
+  float4 position;
+  float4 normal;
+  float4 tangent;
+};
+
+struct VertexWorld {
+  float3 local;
+  float3 position;
+  float3 normal;
+};
+
+struct main0_in {
+  float3 position [[attribute(0)]];
+  float3 normal [[attribute(1)]];
+  float2 uv [[attribute(2)]];
+  float4 color [[attribute(3)]];
+  float4 tangent [[attribute(4)]];
+  float4 skinJoints [[attribute(5)]];
+  float4 skinWeights [[attribute(6)]];
+  float4 instanceRow0 [[attribute(7)]];
+  float4 instanceRow1 [[attribute(8)]];
+  float4 instanceRow2 [[attribute(9)]];
+  float4 instanceColor [[attribute(10)]];
+};
+
+struct main0_out {
+  float4 worldTangent [[user(locn0)]];
+  float3 worldPosition [[user(locn1)]];
+  float3 worldNormal [[user(locn2)]];
+  float2 surfaceUv [[user(locn3)]];
+  float4 baseColor [[user(locn4)]];
+  float depth01 [[user(locn5)]];
+  float4 clip [[position]];
+};
+
+static inline __attribute__((always_inline)) float3x3 upperLeft3x3(float4x4 m) {
+  return float3x3(m[0].xyz, m[1].xyz, m[2].xyz);
+}
+
+static inline __attribute__((always_inline)) float4x4 instanceWorld(float4 row0, float4 row1, float4 row2) {
+  return transpose(float4x4(row0, row1, row2, float4(0.0, 0.0, 0.0, 1.0)));
+}
+
+static inline __attribute__((always_inline)) float4 jointStoredRow(int base, float4 joints, float4 weights, int column, const device JointRow* jointRows, constant uint* bufferLengths) {
+  JointRow x = jointRows[min(uint((base + int(clamp(joints.x, (-2147483648.0), 2147483520.0)))), ((bufferLengths[8] / 48u) - 1u))];
+  JointRow y = jointRows[min(uint((base + int(clamp(joints.y, (-2147483648.0), 2147483520.0)))), ((bufferLengths[8] / 48u) - 1u))];
+  JointRow z = jointRows[min(uint((base + int(clamp(joints.z, (-2147483648.0), 2147483520.0)))), ((bufferLengths[8] / 48u) - 1u))];
+  JointRow w = jointRows[min(uint((base + int(clamp(joints.w, (-2147483648.0), 2147483520.0)))), ((bufferLengths[8] / 48u) - 1u))];
+  if ((column == 0)) {
+    return ((((x.row0 * weights.x) + (y.row0 * weights.y)) + (z.row0 * weights.z)) + (w.row0 * weights.w));
+  }
+  if ((column == 1)) {
+    return ((((x.row1 * weights.x) + (y.row1 * weights.y)) + (z.row1 * weights.z)) + (w.row1 * weights.w));
+  }
+  return ((((x.row2 * weights.x) + (y.row2 * weights.y)) + (z.row2 * weights.z)) + (w.row2 * weights.w));
+}
+
+static inline __attribute__((always_inline)) float4x4 skinWorld(float4 row0, float4 joints, float4 weights, const device JointRow* jointRows, constant uint* bufferLengths) {
+  int base = int(clamp(row0.x, (-2147483648.0), 2147483520.0));
+  return transpose(float4x4(jointStoredRow(base, joints, weights, 0, jointRows, bufferLengths), jointStoredRow(base, joints, weights, 1, jointRows, bufferLengths), jointStoredRow(base, joints, weights, 2, jointRows, bufferLengths), float4(0.0, 0.0, 0.0, 1.0)));
+}
+
+static inline __attribute__((always_inline)) float3 skinNormal(float4x4 world, float3 normal_1) {
+  float3x3 linear = upperLeft3x3(world);
+  float3 a = cross(linear[1], linear[2]);
+  float3 b = cross(linear[2], linear[0]);
+  float3 c = cross(linear[0], linear[1]);
+  float direction = ((dot(linear[0], a) < 0.0) ? (-1.0) : 1.0);
+  return ((((a * normal_1.x) + (b * normal_1.y)) + (c * normal_1.z)) * direction);
+}
+
+static inline __attribute__((always_inline)) MorphedVertex morphVertex(float descriptor, uint vertex_1, MorphedVertex base, const device MorphWeight* morphWeights, const device MorphOffset* morphOffsets, const device MorphDescriptor* morphDescriptors, constant uint* bufferLengths) {
+  MorphDescriptor named = morphDescriptors[min(uint(int(clamp(descriptor, (-2147483648.0), 2147483520.0))), ((bufferLengths[11] / 16u) - 1u))];
+  MorphedVertex moved = base;
+  uint offsetRow = (named.firstOffset + vertex_1);
+  uint end = (named.firstWeight + named.targetCount);
+  for (uint at = named.firstWeight; (at < end); at++) {
+    float weight = morphWeights[min(at, ((bufferLengths[9] / 4u) - 1u))].weight;
+    if ((weight != 0.0)) {
+      MorphOffset offset = morphOffsets[min(offsetRow, ((bufferLengths[10] / 48u) - 1u))];
+      moved.position = (moved.position + (offset.position.xyz * weight));
+      moved.normal = (moved.normal + (offset.normal.xyz * weight));
+      moved.tangent = (moved.tangent + (offset.tangent.xyz * weight));
+    }
+    offsetRow = (offsetRow + named.vertexCount);
+  }
+  return moved;
+}
+
+static inline __attribute__((always_inline)) VertexWorld placedIn(float4x4 matrix_1, MorphedVertex shape) {
+  return VertexWorld{shape.position, (matrix_1 * float4(shape.position, 1.0)).xyz, skinNormal(matrix_1, shape.normal)};
+}
+
+static inline __attribute__((always_inline)) VertexWorld VertexWorld_1(VertexWorld phase) {
+  return phase;
+}
+
+static inline __attribute__((always_inline)) float handednessOf(float4x4 matrix_1) {
+  return ((determinant(upperLeft3x3(matrix_1)) < 0.0) ? (-1.0) : 1.0);
+}
+
+static inline __attribute__((always_inline)) void pixelArtLitTexturedVs(thread main0_in& in, thread main0_out& out, thread uint& vertexIndex, constant VertexParams& vertexParams, const device JointRow* jointRows, const device MorphWeight* morphWeights, const device MorphOffset* morphOffsets, const device MorphDescriptor* morphDescriptors, constant uint* bufferLengths) {
+  float4x4 matrix_1 = instanceWorld(in.instanceRow0, in.instanceRow1, in.instanceRow2);
+  float4 color_1 = (in.color * in.instanceColor);
+  matrix_1 = skinWorld(in.instanceRow0, in.skinJoints, in.skinWeights, jointRows, bufferLengths);
+  color_1 = in.color;
+  float3 tangent_1 = float3(0.0);
+  tangent_1 = in.tangent.xyz;
+  VertexWorld placed = VertexWorld{in.position, (matrix_1 * float4(in.position, 1.0)).xyz, skinNormal(matrix_1, in.normal)};
+  MorphedVertex shape = morphVertex(in.instanceColor.x, vertexIndex, MorphedVertex{in.position, in.normal, tangent_1}, morphWeights, morphOffsets, morphDescriptors, bufferLengths);
+  placed = placedIn(matrix_1, shape);
+  tangent_1 = shape.tangent;
+  color_1 = in.color;
+  VertexWorld moved = VertexWorld_1(placed);
+  float4 clip_1 = (vertexParams.viewProj * float4(moved.position, 1.0));
+  out.worldPosition = moved.position;
+  out.worldNormal = moved.normal;
+  out.worldTangent = float4((upperLeft3x3(matrix_1) * tangent_1), (in.tangent.w * handednessOf(matrix_1)));
+  out.surfaceUv = in.uv;
+  out.baseColor = color_1;
+  out.depth01 = clip_1.z;
+  out.clip = clip_1;
+  return;
+}
+
+vertex main0_out main0(main0_in in [[stage_in]], uint vertexIndex [[vertex_id]], constant VertexParams& vertexParams [[buffer(0)]], const device JointRow* jointRows [[buffer(8)]], const device MorphWeight* morphWeights [[buffer(9)]], const device MorphOffset* morphOffsets [[buffer(10)]], const device MorphDescriptor* morphDescriptors [[buffer(11)]], constant uint* bufferLengths [[buffer(22)]]) {
+  main0_out out = {};
+  pixelArtLitTexturedVs(in, out, vertexIndex, vertexParams, jointRows, morphWeights, morphOffsets, morphDescriptors, bufferLengths);
+  return out;
+}

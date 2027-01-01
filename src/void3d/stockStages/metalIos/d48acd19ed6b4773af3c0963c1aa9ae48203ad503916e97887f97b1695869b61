@@ -1,0 +1,88 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct VertexParams {
+  float4x4 viewProj;
+  float4 cameraRight;
+  float4 cameraUp;
+  float4 cameraPosition;
+};
+
+struct SkinParams {
+  float4 skinRows[192];
+};
+
+struct OutlineParams {
+  float4 outlineShape;
+  float4 outlineColor;
+};
+
+struct VertexWorld {
+  float3 local;
+  float3 position;
+  float3 normal;
+};
+
+struct main0_in {
+  float3 position [[attribute(0)]];
+  float3 normal [[attribute(1)]];
+  float4 color [[attribute(2)]];
+  float4 skinJoints [[attribute(3)]];
+  float4 skinWeights [[attribute(4)]];
+  float4 instanceRow0 [[attribute(5)]];
+  float4 instanceRow1 [[attribute(6)]];
+  float4 instanceRow2 [[attribute(7)]];
+  float4 instanceColor [[attribute(8)]];
+};
+
+struct main0_out {
+  float4 flatColor [[user(locn0)]];
+  float4 clip [[position]];
+};
+
+static inline __attribute__((always_inline)) float3x3 upperLeft3x3(float4x4 m) {
+  return float3x3(m[0].xyz, m[1].xyz, m[2].xyz);
+}
+
+static inline __attribute__((always_inline)) float4 skinRow(float4 joints, float4 weights, int column, constant SkinParams& skinParams) {
+  return ((((skinParams.skinRows[min(uint(((int(clamp(joints.x, (-2147483648.0), 2147483520.0)) * 3) + column)), 191u)] * weights.x) + (skinParams.skinRows[min(uint(((int(clamp(joints.y, (-2147483648.0), 2147483520.0)) * 3) + column)), 191u)] * weights.y)) + (skinParams.skinRows[min(uint(((int(clamp(joints.z, (-2147483648.0), 2147483520.0)) * 3) + column)), 191u)] * weights.z)) + (skinParams.skinRows[min(uint(((int(clamp(joints.w, (-2147483648.0), 2147483520.0)) * 3) + column)), 191u)] * weights.w));
+}
+
+static inline __attribute__((always_inline)) float4x4 skinWorld(float4 row0, float4 joints, float4 weights, constant SkinParams& skinParams) {
+  return transpose(float4x4(skinRow(joints, weights, 0, skinParams), skinRow(joints, weights, 1, skinParams), skinRow(joints, weights, 2, skinParams), float4(0.0, 0.0, 0.0, 1.0)));
+}
+
+static inline __attribute__((always_inline)) float4 outlinePosition(float3 world, float3 normal_1, float size) {
+  return float4((world + (normalize(normal_1) * size)), 1.0);
+}
+
+static inline __attribute__((always_inline)) float3 skinNormal(float4x4 world, float3 normal_1) {
+  float3x3 linear = upperLeft3x3(world);
+  float3 a = cross(linear[1], linear[2]);
+  float3 b = cross(linear[2], linear[0]);
+  float3 c = cross(linear[0], linear[1]);
+  float direction = ((dot(linear[0], a) < 0.0) ? (-1.0) : 1.0);
+  return ((((a * normal_1.x) + (b * normal_1.y)) + (c * normal_1.z)) * direction);
+}
+
+static inline __attribute__((always_inline)) float4 outlineDepth(float4 clip_1, float distance_1, bool reversed) {
+  float nearer = select((-distance_1), distance_1, reversed);
+  return float4(clip_1.x, clip_1.y, (clip_1.z + (nearer * clip_1.w)), clip_1.w);
+}
+
+static inline __attribute__((always_inline)) void outlineVs(thread main0_in& in, thread main0_out& out, constant VertexParams& vertexParams, constant SkinParams& skinParams, constant OutlineParams& outlineParams) {
+  float4 shape = outlineParams.outlineShape;
+  float4x4 matrix_2 = skinWorld(in.instanceRow0, in.skinJoints, in.skinWeights, skinParams);
+  float4 world = (matrix_2 * float4(in.position, 1.0));
+  float4 pushed_1 = outlinePosition(world.xyz, skinNormal(matrix_2, in.normal), shape.x);
+  out.flatColor = outlineParams.outlineColor;
+  out.clip = outlineDepth((vertexParams.viewProj * pushed_1), shape.y, (vertexParams.cameraPosition.w < 0.0));
+  return;
+}
+
+vertex main0_out main0(main0_in in [[stage_in]], uint vertexIndex [[vertex_id]], constant VertexParams& vertexParams [[buffer(0)]], constant OutlineParams& outlineParams [[buffer(3)]], constant SkinParams& skinParams [[buffer(7)]]) {
+  main0_out out = {};
+  outlineVs(in, out, vertexParams, skinParams, outlineParams);
+  return out;
+}

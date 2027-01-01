@@ -348,39 +348,5 @@ when (webgpu || webgl2) {
 			gpu3dShaderModuleReflection,
 		} from "./programModules/glsl300esReflection.ms";
 	}
-} else {
-
-when (android && !voidVulkan && !voidGles3) {
-	import { runningVulkan } from "../webgpu/running.ms";
-	import * as vulkanArm from "./programModules/spirv.ms";
-	import * as glesArm from "./programModules/glsl300es.ms";
-
-	export function gpu3dShaderModule(index: int32): GPUShaderModuleDescriptor {
-		return runningVulkan() ? vulkanArm.gpu3dShaderModule(index) : glesArm.gpu3dShaderModule(index);
-	}
-} else when (voidVulkan) {
-	export {
-		gpu3dShaderModule,
-	} from "./programModules/spirv.ms";
-} else when (android || (linux && voidGles3)) {
-	export {
-		gpu3dShaderModule,
-	} from "./programModules/glsl300es.ms";
-} else when (ios) {
-	export {
-		gpu3dShaderModule,
-	} from "./programModules/metalIos.ms";
-} else when (macos) {
-	export {
-		gpu3dShaderModule,
-	} from "./programModules/metalMacos.ms";
-} else when (voidGlCore || linux) {
-	export {
-		gpu3dShaderModule,
-	} from "./programModules/glsl430.ms";
-} else when (windows) {
-	export {
-		gpu3dShaderModule,
-	} from "./programModules/hlsl5.ms";
 }
-}
+

@@ -25,6 +25,7 @@ export enum Op {
 	ConstantFalse = 42,
 	Constant = 43,
 	ConstantComposite = 44,
+	SpecConstant = 50,
 	ConstantNull = 46,
 	Function = 54,
 	FunctionParameter = 55,
@@ -166,6 +167,7 @@ export enum Capability {
 }
 
 export enum Decoration {
+	SpecId = 1,
 	Block = 2,
 	ColMajor = 5,
 	ArrayStride = 6,

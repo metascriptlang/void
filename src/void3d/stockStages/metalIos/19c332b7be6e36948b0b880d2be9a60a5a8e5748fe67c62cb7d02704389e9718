@@ -1,0 +1,157 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct MovingMaterialParams {
+  float4 material;
+  float4 materialColor;
+  float4 uvMatrix;
+  float4 uvMotion;
+  float4 backUvMatrix;
+  float4 backUvOffset;
+  float4 dissolve;
+  float4 dissolveEdge;
+  float4 flipbookGrid;
+  float4 flipbookPlay;
+  float4 distanceFade;
+  float4 colorKey;
+  float4 sinusDeform;
+};
+
+struct FrameParams {
+  float4 frame;
+  float4 cameraPosition;
+  float4 envParams;
+  float4 fogColor;
+  float4 fogGlow;
+  float4 fogRange;
+  float4 fogInscattering;
+};
+
+struct SurfaceUv {
+  float2 uv;
+};
+
+struct SampleUv {
+  float2 baseUv;
+  float2 nextUv;
+  float blend;
+};
+
+struct SurfaceTexel {
+  float4 texel;
+  float2 surfaceUv;
+  float noise;
+};
+
+struct FlipbookFrames {
+  float2 animatedUv;
+  float2 animatedUv2;
+  float blend;
+};
+
+struct main0_in {
+  float2 surfaceUv [[user(locn0)]];
+  float4 baseColor [[user(locn1)]];
+  float2 animatedUv [[user(locn2)]];
+  float2 animatedUv2 [[user(locn3)]];
+  float blend [[user(locn4)]];
+};
+
+static inline __attribute__((always_inline)) float2 movedUv(float2 uv, float4 matrix_1, float4 motion, float time) {
+  return (((float2x2(matrix_1.xy, matrix_1.zw) * uv) + motion.xy) + (motion.zw * time));
+}
+
+static inline __attribute__((always_inline)) float4 uvMatrixOf(constant MovingMaterialParams& movingMaterialParams) {
+  return movingMaterialParams.uvMatrix;
+}
+
+static inline __attribute__((always_inline)) float4 uvMotionOf(constant MovingMaterialParams& movingMaterialParams) {
+  return movingMaterialParams.uvMotion;
+}
+
+static inline __attribute__((always_inline)) float2 sinusUv(float2 uv, float4 deform, float time) {
+  return float2((uv.x + (sin(((uv.y * deform.y) + (time * deform.x))) * deform.z)), uv.y);
+}
+
+static inline __attribute__((always_inline)) float4 uvSinusDeformOf(constant MovingMaterialParams& movingMaterialParams) {
+  return movingMaterialParams.sinusDeform;
+}
+
+static inline __attribute__((always_inline)) SurfaceUv uvSinus(SurfaceUv surface, constant MovingMaterialParams& movingMaterialParams, constant FrameParams& frameParams) {
+  return SurfaceUv{sinusUv(surface.uv, uvSinusDeformOf(movingMaterialParams), frameParams.frame.x)};
+}
+
+static inline __attribute__((always_inline)) SurfaceUv SurfaceUv_1(SurfaceUv phase, constant MovingMaterialParams& movingMaterialParams, constant FrameParams& frameParams) {
+  return uvSinus(phase, movingMaterialParams, frameParams);
+}
+
+static inline __attribute__((always_inline)) float4 uvFlipbookGridOf(constant MovingMaterialParams& movingMaterialParams) {
+  return movingMaterialParams.flipbookGrid;
+}
+
+static inline __attribute__((always_inline)) SampleUv uvFlipbook(SampleUv sample, FlipbookFrames frames, constant MovingMaterialParams& movingMaterialParams) {
+  float4 grid = uvFlipbookGridOf(movingMaterialParams);
+  SampleUv flipped = sample;
+  if ((grid.z > 0.0)) {
+    float2 cell = (sample.baseUv / grid.xy);
+    flipped = SampleUv{(cell + frames.animatedUv), (cell + frames.animatedUv2), frames.blend};
+  }
+  return flipped;
+}
+
+static inline __attribute__((always_inline)) SampleUv SampleUv_1(SampleUv phase, thread main0_in& in, constant MovingMaterialParams& movingMaterialParams) {
+  return uvFlipbook(phase, FlipbookFrames{in.animatedUv, in.animatedUv2, in.blend}, movingMaterialParams);
+}
+
+static inline __attribute__((always_inline)) bool colorKeyed(float4 texel, float4 colorKey) {
+  float4 difference = (texel - colorKey);
+  return ((colorKey.w > 0.0) && (dot(difference, difference) < 0.00001));
+}
+
+static inline __attribute__((always_inline)) float4 uvColorKeyOf(constant MovingMaterialParams& movingMaterialParams) {
+  return movingMaterialParams.colorKey;
+}
+
+static inline __attribute__((always_inline)) SurfaceTexel uvColorKey(SurfaceTexel surface, constant MovingMaterialParams& movingMaterialParams) {
+  if (colorKeyed(surface.texel, uvColorKeyOf(movingMaterialParams))) {
+    discard_fragment();
+  }
+  return surface;
+}
+
+static inline __attribute__((always_inline)) SurfaceTexel SurfaceTexel_1(SurfaceTexel phase, constant MovingMaterialParams& movingMaterialParams) {
+  return uvColorKey(phase, movingMaterialParams);
+}
+
+static inline __attribute__((always_inline)) float4 materialColorOf(constant MovingMaterialParams& movingMaterialParams) {
+  return movingMaterialParams.materialColor;
+}
+
+static inline __attribute__((always_inline)) float4 materialOf(constant MovingMaterialParams& movingMaterialParams) {
+  return movingMaterialParams.material;
+}
+
+static inline __attribute__((always_inline)) void shadowLitTexturedFs(thread main0_in& in, constant MovingMaterialParams& movingMaterialParams, constant FrameParams& frameParams, texture2d<float> baseTexture, sampler baseSampler) {
+  float4 texel = float4(1.0);
+  float2 moved = in.surfaceUv;
+  moved = movedUv(in.surfaceUv, uvMatrixOf(movingMaterialParams), uvMotionOf(movingMaterialParams), frameParams.frame.x);
+  SurfaceUv surfaceUv_1 = SurfaceUv{moved};
+  float2 uv = SurfaceUv_1(surfaceUv_1, movingMaterialParams, frameParams).uv;
+  SampleUv sampleUv = SampleUv{uv, uv, 0.0};
+  SampleUv sampled = SampleUv_1(sampleUv, in, movingMaterialParams);
+  texel = baseTexture.sample(baseSampler, sampled.baseUv);
+  if ((sampled.blend > 0.0)) {
+    texel = mix(texel, baseTexture.sample(baseSampler, sampled.nextUv), sampled.blend);
+  }
+  SurfaceTexel surfaceTexel = SurfaceTexel{texel, in.surfaceUv, 0.0};
+  SurfaceTexel surface = SurfaceTexel_1(surfaceTexel, movingMaterialParams);
+  float4 tint = materialColorOf(movingMaterialParams);
+  if ((((in.baseColor.w * tint.w) * surface.texel.w) < materialOf(movingMaterialParams).w)) {
+    discard_fragment();
+  }
+}
+
+fragment void main0(main0_in in [[stage_in]], bool frontFacing [[front_facing]], float4 fragCoord [[position]], constant MovingMaterialParams& movingMaterialParams [[buffer(3)]], constant FrameParams& frameParams [[buffer(6)]], texture2d<float> baseTexture [[texture(0)]], sampler baseSampler [[sampler(0)]]) {
+  shadowLitTexturedFs(in, movingMaterialParams, frameParams, baseTexture, baseSampler);
+}

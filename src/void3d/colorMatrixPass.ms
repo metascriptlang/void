@@ -2,6 +2,7 @@
 // size, optionally weighted by a mask texture. The material ColorMatrix (h3d.shader.ColorMatrix)
 // is materialColorMatrixRaw's, which no program draws yet.
 
+import { registerStockRows } from "./stockRows";
 import { stop } from "./stop";
 import { Program } from "./gpu3d";
 import { LoadAction } from "../gpu/door";
@@ -162,6 +163,7 @@ export function reserve(
 	context: DrawContext,
 	settings: ColorMatrixSettings,
 ): ColorMatrixPass {
+	registerStockRows(["colorMatrix"]);
 	const valid = settings.validate(null);
 	if (!valid.ok) { stopOnSettings(valid.error); }
 	const call: string = "ColorMatrixPass.reserve";

@@ -2,6 +2,7 @@
 // the scene draws into `target` (Rgba16f, linear, unclamped) and `draw` exposes it, puts it
 // through the core's curve and encodes it into the preset's Rgba8 colour target.
 
+import { registerStockRows } from "./stockRows";
 import { Vec4, srgbToLinear, linearToSrgb } from "../math/math3d";
 import { stop } from "./stop";
 import { Program } from "./gpu3d";
@@ -163,6 +164,7 @@ export interface ToneMapPass {
 // Reserves the blocks and adds the materials to `context`, whose pool the caller checked fits
 // TONE_MAP_PASS_BLOCKS. No GPU object is made here: `target` is allocated by its owner's resize.
 export function reserve(this typeof ToneMapPass, context: DrawContext): ToneMapPass {
+	registerStockRows(["toneMap"]);
 	const block: TypedBlock<ToneMapParams> =
 		reserveScreenBlock<ToneMapParams>(context, TONE_MAP_UNIFORM_SLOT, "ToneMapPass.reserve");
 	const material: MaterialId =

@@ -1,3 +1,4 @@
+import { registerStockRows } from "../stockRows";
 import { RenderState, Face } from "../../gpu/state";
 import { GltfMaterial, NO_TEXTURE_INDEX } from "../gltf";
 import {
@@ -60,6 +61,7 @@ export function madeMaterial(
 	skinned: boolean = false,
 ): Result<MaterialId, GltfSceneError> {
 	const context: DrawContext = assets.context;
+	if (source.lines) { registerStockRows(["line"]); }
 	let program: ProgramKey = gltfProgramOf(source, (setup.receiveShadows ?? true));
 	if (skinned) { program = program.withSkin(); }
 	const doubleSided: boolean = source.doubleSided;

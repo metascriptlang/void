@@ -2,6 +2,7 @@
 // Editor/ShaderGUI/ParticleGUI.cs:539-567) as a material of Program.SoftParticle: its block, with
 // the fade where the particle nears the scene behind it.
 
+import { registerStockRows } from "./stockRows";
 import {
 	BILLBOARD_UNIFORM_LENGTH,
 	BILLBOARD_COLOR,
@@ -29,6 +30,7 @@ export function softParticleBlock(
 	color: Rgba = WHITE,
 	lit: boolean = false,
 ): Result<Vec<float32>, SoftParticleError> {
+	registerStockRows(["softParticle", "softParticlePremultiplied"]);
 	if (!Number.isFinite(near) || !Number.isFinite(far) || !Number.isFinite(color.red) ||
 		!Number.isFinite(color.green) || !Number.isFinite(color.blue) ||
 		!Number.isFinite(color.alpha)) {

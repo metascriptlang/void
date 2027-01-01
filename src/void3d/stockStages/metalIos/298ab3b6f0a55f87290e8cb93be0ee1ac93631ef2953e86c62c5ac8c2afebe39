@@ -1,0 +1,16 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct main0_in {
+  float3 worldPosition [[user(locn0)]];
+  float3 worldNormal [[user(locn1)]];
+  float4 baseColor [[user(locn2)]];
+};
+
+static inline __attribute__((always_inline)) void shadowLitFs() {
+}
+
+fragment void main0(main0_in in [[stage_in]], bool frontFacing [[front_facing]], float4 fragCoord [[position]]) {
+  shadowLitFs();
+}

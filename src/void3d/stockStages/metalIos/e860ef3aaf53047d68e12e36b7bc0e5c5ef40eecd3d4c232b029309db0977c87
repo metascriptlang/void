@@ -1,0 +1,47 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct ColorMatrixParams {
+  float4x4 colorMatrix;
+  float4x4 colorMatrixSecond;
+  float4 colorMaskA;
+  float4 colorMaskB;
+  float4 colorMaskChannel;
+  float4 colorMatrixFlags;
+};
+
+struct main0_out {
+  float4 fragColor [[color(0)]];
+};
+
+static inline __attribute__((always_inline)) float4 colorMatrixApplied(float4 color, float4x4 matrix_1, bool useAlpha) {
+  return (useAlpha ? (matrix_1 * color) : (matrix_1 * float4(color.xyz, 1.0)));
+}
+
+static inline __attribute__((always_inline)) void colorMatrixFs(thread main0_out& out, thread float4& position, texture2d<float> colorSource, texture2d<float> colorMask, sampler colorSampler, sampler colorMaskSampler, constant ColorMatrixParams& colorMatrixParams) {
+  int2 size = int2(colorSource.get_width(uint(0)), colorSource.get_height(uint(0)));
+  float2 uv = (position.xy / float2(float(size.x), float(size.y)));
+  float4 flags = colorMatrixParams.colorMatrixFlags;
+  bool useAlpha = (flags.x > 0.5);
+  float4 color = colorSource.sample(colorSampler, uv);
+  float4 first = colorMatrixApplied(color, colorMatrixParams.colorMatrix, useAlpha);
+  if ((flags.y < 0.5)) {
+    out.fragColor = first;
+    return;
+  }
+  float3 at = float3(uv, 1.0);
+  float4 maskA = colorMatrixParams.colorMaskA;
+  float2 maskUv = float2(dot(at, maskA.xyz), dot(at, colorMatrixParams.colorMaskB.xyz));
+  float4 texel = colorMask.sample(colorMaskSampler, maskUv);
+  float weight = pow(dot(texel, colorMatrixParams.colorMaskChannel), maskA.w);
+  float4 second = ((flags.w > 0.5) ? colorMatrixApplied(color, colorMatrixParams.colorMatrixSecond, useAlpha) : color);
+  out.fragColor = ((flags.z > 0.5) ? mix(second, first, weight) : mix(first, second, weight));
+  return;
+}
+
+fragment main0_out main0(float4 position [[position]], constant ColorMatrixParams& colorMatrixParams [[buffer(0)]], texture2d<float> colorSource [[texture(0)]], texture2d<float> colorMask [[texture(1)]], sampler colorSampler [[sampler(0)]], sampler colorMaskSampler [[sampler(1)]]) {
+  main0_out out = {};
+  colorMatrixFs(out, position, colorSource, colorMask, colorSampler, colorMaskSampler, colorMatrixParams);
+  return out;
+}

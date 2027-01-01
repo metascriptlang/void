@@ -1,3 +1,4 @@
+import { registerStockRows } from "./stockRows";
 import { RenderState, Face } from "../gpu/state";
 import { Program, ProgramKey, OUTLINE_UNIFORM_LENGTH } from "./gpu3d";
 import { OutlineParams } from "./shader3d";
@@ -41,6 +42,13 @@ export function outlineKey(skinned: boolean): ProgramKey {
 }
 
 export function outline(this typeof Material, skinned: boolean): Material {
+	registerStockRows([
+		"outline",
+		"skinOutline",
+		"skinOutlineJointStorage",
+		"outlineMorphed",
+		"skinOutlineJointStorageMorphed",
+	]);
 	const state: RenderState = RenderState.defaults().withCulling(Face.Front);
 	return Material.keyed(outlineKey(skinned), state, Phase.Opaque);
 }

@@ -205,12 +205,13 @@ blobCache() {
 [ "$CHECK" = 1 ] || echo "Regenerating shader modules..."
 irModules
 programTable
-for module in programModules programIrRows programStageTexts shader2dModules gpuCopyModules timestampModules; do
+for module in programModules programReflection programIrRows programStageTexts shader2dModules gpuCopyModules timestampModules; do
 	cp "$IR/$module.ms" "$SCRATCH/$module.ms"
 done
 settle "$SCRATCH/programModules.ms" src/void3d/programModules.ms
 settle "$SCRATCH/programIrRows.ms" src/void3d/programIrRows.ms
 settle "$SCRATCH/programStageTexts.ms" src/void3d/programStageTexts.ms
+settle "$SCRATCH/programReflection.ms" src/void3d/programReflection.ms
 settle "$SCRATCH/shader2dModules.ms" src/void2d/shader2dModules.ms
 settle "$SCRATCH/gpuCopyModules.ms" tests/integration/gpuCopyModules.ms
 settle "$SCRATCH/timestampModules.ms" src/webgpu/timestampModules.ms
@@ -218,6 +219,13 @@ settleArms programModules src/void3d/programModules
 settleArms shader2dModules src/void2d/shader2dModules
 settleArms gpuCopyModules tests/integration/gpuCopyModules
 settleArms timestampModules src/webgpu/timestampModules
+STOCK=src/void3d/stockStages
+if [ "$CHECK" = 1 ]; then
+	diff -rq --strip-trailing-cr "$IR/stockStages" "$STOCK" || { echo "stale $STOCK"; STALE=1; }
+else
+	rm -rf "$STOCK"
+	cp -R "$IR/stockStages" "$STOCK"
+fi
 blobCache "$DXBC" dxbc
 blobCache "$METALLIB" metallib
 

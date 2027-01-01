@@ -1,0 +1,30 @@
+#version 430
+uniform highp vec4 targetRows;
+
+vec4 pixelPosition;
+
+uniform vec4 outlineWidthParams[1];
+layout(binding = 0) uniform sampler2D outlineWidthMask_outlineWidthSampler;
+
+layout(location = 0) out vec4 fragColor;
+
+void main()
+{
+    pixelPosition = vec4(gl_FragCoord.x, targetRows.y - targetRows.x * gl_FragCoord.y, gl_FragCoord.zw);
+    vec4 width = outlineWidthParams[0];
+    vec2 delta = 1.0 / vec2(textureSize(outlineWidthMask_outlineWidthSampler, 0));
+    vec2 uv = pixelPosition.xy * delta;
+    float own = texture(outlineWidthMask_outlineWidthSampler, uv).x;
+    float maximum = (width.y > 0.5) ? (1.0 - own) : own;
+    float angle = 0.0;
+    for (int i = 0; i < 48; i++)
+    {
+        angle += 0.1308996938995747;
+        vec2 displacement = (vec2(cos(angle), sin(angle)) * width.x) * delta;
+        float current = texture(outlineWidthMask_outlineWidthSampler, uv + displacement).x;
+        maximum = max(maximum, (width.y > 0.5) ? (1.0 - current) : current);
+    }
+    float coverage = (width.y > 0.5) ? (1.0 - maximum) : maximum;
+    fragColor = vec4(coverage);
+    return;
+}

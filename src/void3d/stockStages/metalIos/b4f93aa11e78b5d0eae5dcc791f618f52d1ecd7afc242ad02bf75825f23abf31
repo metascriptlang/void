@@ -1,0 +1,34 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct BloomParams {
+  float4 bloomTexel;
+  float4 bloomBlend;
+  float4 bloomThreshold;
+};
+
+struct main0_out {
+  float4 fragColor [[color(0)]];
+};
+
+static inline __attribute__((always_inline)) float3 bloomTap(float2 uv, float2 offset, texture2d<float> bloomSource, sampler bloomSampler, constant BloomParams& bloomParams) {
+  float2 at = (uv + (offset * bloomParams.bloomTexel.xy));
+  return bloomSource.sample(bloomSampler, at).xyz;
+}
+
+static inline __attribute__((always_inline)) void bloomUpsampleFs(thread main0_out& out, thread float4& position, texture2d<float> bloomSource, sampler bloomSampler, constant BloomParams& bloomParams) {
+  float2 uv = (position.xy * bloomParams.bloomTexel.zw);
+  float3 sum = (bloomTap(uv, float2(0.0, 0.0), bloomSource, bloomSampler, bloomParams) * 0.25);
+  sum = (sum + ((((bloomTap(uv, float2(0.0, 1.0), bloomSource, bloomSampler, bloomParams) + bloomTap(uv, float2((-1.0), 0.0), bloomSource, bloomSampler, bloomParams)) + bloomTap(uv, float2(1.0, 0.0), bloomSource, bloomSampler, bloomParams)) + bloomTap(uv, float2(0.0, (-1.0)), bloomSource, bloomSampler, bloomParams)) * 0.125));
+  sum = (sum + ((((bloomTap(uv, float2((-1.0), 1.0), bloomSource, bloomSampler, bloomParams) + bloomTap(uv, float2(1.0, 1.0), bloomSource, bloomSampler, bloomParams)) + bloomTap(uv, float2((-1.0), (-1.0)), bloomSource, bloomSampler, bloomParams)) + bloomTap(uv, float2(1.0, (-1.0)), bloomSource, bloomSampler, bloomParams)) * 0.0625));
+  float factor = bloomParams.bloomBlend.x;
+  out.fragColor = float4((sum * factor), factor);
+  return;
+}
+
+fragment main0_out main0(float4 position [[position]], constant BloomParams& bloomParams [[buffer(0)]], texture2d<float> bloomSource [[texture(0)]], sampler bloomSampler [[sampler(0)]]) {
+  main0_out out = {};
+  bloomUpsampleFs(out, position, bloomSource, bloomSampler, bloomParams);
+  return out;
+}

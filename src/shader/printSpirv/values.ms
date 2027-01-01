@@ -1,4 +1,6 @@
+import { SPEC_PREFIX, specIdOf } from "../specNames";
 import {
+	ShaderConstant,
 	ExprKind,
 	Intrinsic,
 	ResourceKind,
@@ -12,8 +14,8 @@ import {
 } from "../ir";
 import { componentCompare, isComponentCompare, isMath } from "../spelling";
 import { isSquareMatrix } from "../print/shaderPrinter";
-import { GlslStd, Op } from "./instructions";
-import { Spirv, fail, nullConstant } from "./spirv";
+import { Decoration, GlslStd, Op, inst } from "./instructions";
+import { Spirv, decorate, fail, fresh, nullConstant, scalarTypeId } from "./spirv";
 import { typeId } from "./types";
 import { ext, typed } from "./code";
 import { composite, literalId, rowsOf, splat } from "./constants";
@@ -40,9 +42,22 @@ function resourceValue(this p: Spirv, e: ShaderExpr): int32 {
 	return p.typed(Op.Load, p.typeId(e.type), [p.resourceVars[e.index]]);
 }
 
+// A flag the pipeline fixes (openFeatures.ms specializedStage), 0.0 until it does.
+function specConstant(this p: Spirv, c: ShaderConstant): int32 {
+	const id = p.fresh();
+	inst(p.globals, Op.SpecConstant, [p.scalarTypeId(ScalarKind.F32), id, 0]);
+	p.decorate(id, Decoration.SpecId, [specIdOf(c.name)]);
+	return id;
+}
+
 function moduleConstant(this p: Spirv, index: int32): int32 {
 	if (p.constantValues[index] != 0) { return p.constantValues[index]; }
 	const c = p.module.constants[index];
+	if (c.name.startsWith(SPEC_PREFIX)) {
+		const held = p.specConstant(c);
+		p.constantValues[index] = held;
+		return held;
+	}
 	const outer = p.constantOwner;
 	p.constantOwner = c.name;
 	const id = p.value(c.value);

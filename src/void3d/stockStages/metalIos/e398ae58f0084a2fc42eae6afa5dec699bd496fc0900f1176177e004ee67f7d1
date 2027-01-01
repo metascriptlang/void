@@ -1,0 +1,52 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct VertexParams {
+  float4x4 viewProj;
+  float4 cameraRight;
+  float4 cameraUp;
+  float4 cameraPosition;
+};
+
+constant float2 PARTICLE_CORNERS[6] = {float2((-0.5), (-0.5)), float2(0.5, (-0.5)), float2(0.5, 0.5), float2((-0.5), (-0.5)), float2(0.5, 0.5), float2((-0.5), 0.5)};
+
+struct main0_in {
+  float3 position [[attribute(0)]];
+  float2 size [[attribute(1)]];
+  float2 anchor [[attribute(2)]];
+  float4 tile [[attribute(3)]];
+  float4 color [[attribute(4)]];
+};
+
+struct main0_out {
+  float3 worldPosition [[user(locn0)]];
+  float3 towardCamera [[user(locn1)]];
+  float2 uv [[user(locn2)]];
+  float4 instanceColor [[user(locn3)]];
+  float4 clip [[position]];
+};
+
+static inline __attribute__((always_inline)) float3 billboardPoint(float3 position_1, float2 size_1, float2 anchor_1, float2 corner, float3 right, float3 up) {
+  float2 offset = (corner - anchor_1);
+  return ((position_1 + (right * (offset.x * size_1.x))) + (up * (offset.y * size_1.y)));
+}
+
+static inline __attribute__((always_inline)) void billboardVs(thread main0_in& in, thread main0_out& out, thread uint& index, constant VertexParams& vertexParams) {
+  float2 corner = PARTICLE_CORNERS[(index % 6u)];
+  float3 right = vertexParams.cameraRight.xyz;
+  float3 up = vertexParams.cameraUp.xyz;
+  float3 world = billboardPoint(in.position, in.size, in.anchor, corner, right, up);
+  out.worldPosition = world;
+  out.towardCamera = cross(right, up);
+  out.uv = float2(((corner.x > 0.0) ? in.tile.z : in.tile.x), ((corner.y > 0.0) ? in.tile.y : in.tile.w));
+  out.instanceColor = in.color;
+  out.clip = (vertexParams.viewProj * float4(world, 1.0));
+  return;
+}
+
+vertex main0_out main0(main0_in in [[stage_in]], uint index [[vertex_id]], constant VertexParams& vertexParams [[buffer(0)]]) {
+  main0_out out = {};
+  billboardVs(in, out, index, vertexParams);
+  return out;
+}

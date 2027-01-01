@@ -10,11 +10,11 @@ import { PipelineCache, IndexType, pipelineFor as pipelineForIds } from "../../g
 import { RenderState } from "../../gpu/state";
 import { TargetLayout } from "../../gpu/target";
 import { stop } from "../stop";
-import { programModuleFor } from "../programIr.ms";
 import { ShaderTarget } from "../../shader/layout";
 import { buildTarget } from "../../shader/buildTarget";
 import { GPUShaderModuleDescriptor } from "../../webgpu/types.ms";
 import { GPU3D_PROGRAM_TABLE_LENGTH, PROGRAM_KEYS, PROGRAM_LAYOUTS } from "../programTableData.ms";
+import { PROGRAM_IR_ROWS } from "../programIrRows.ms";
 import { LAYOUT_COUNT, gpu3dVertexLayout } from "../vertexLayouts.ms";
 import {
 	DoorLayout,
@@ -28,11 +28,19 @@ import { PipelineId } from "../../gpu/handles";
 when (voidCpu) {
 	import { gpu3dShaderModule } from "../cpuPrograms.ms";
 } else {
-	import { gpu3dShaderModule } from "../programModules.ms";
+	import { gpu3dShaderModuleReflection } from "../programReflection.ms";
 }
 
 when (webgpu || webgl2) {
-	import { gpu3dShaderModuleReflection } from "../programModules.ms";
+	import { gpu3dShaderModule } from "../programModules.ms";
+}
+
+// Only a web build links a program while running; a native one holds what is registered.
+when (webgpu || webgl2) {
+	import { programModuleFor } from "../programIr.ms";
+}
+when (!voidCpu && !webgpu && !webgl2) {
+	import { specialized } from "../specialized";
 }
 
 function registerLayouts(): int32 {
@@ -43,17 +51,36 @@ function registerLayouts(): int32 {
 
 let layoutBase: int32 = registerLayouts();
 
+when (voidCpu || webgpu || webgl2) {
+	function rowModule(row: int32): GPUShaderModuleDescriptor { return gpu3dShaderModule(row); }
+} else {
+	const rowSources: Map<int32, () => GPUShaderModuleDescriptor> = new Map();
+
+	// A native build carries the shaders of the rows registered here and of no other.
+	export function registerProgramRow(row: int32, source: () => GPUShaderModuleDescriptor): void {
+		rowSources.set(row, source);
+	}
+
+	function rowModule(row: int32): GPUShaderModuleDescriptor {
+		const source = rowSources.get(row);
+		if (source === undefined) {
+			stop(`programKeys.txt row ${row} (${PROGRAM_IR_ROWS[row]}) was not registered`);
+		}
+		return source();
+	}
+}
+
 function registerPrograms(): int32 {
 	let layouts: Vec<int32> = [];
 	for (let i = 0; i < GPU3D_PROGRAM_TABLE_LENGTH; i++) {
 		layouts.push(layoutBase + PROGRAM_LAYOUTS[i]);
 	}
-	when (webgpu || webgl2) {
-		return doorRegisterReflectedPrograms(
-			gpu3dShaderModule, gpu3dShaderModuleReflection, layouts,
-		);
+	when (voidCpu) {
+		return doorRegisterPrograms(rowModule, layouts);
 	} else {
-		return doorRegisterPrograms(gpu3dShaderModule, layouts);
+		return doorRegisterReflectedPrograms(
+			rowModule, gpu3dShaderModuleReflection, layouts,
+		);
 	}
 }
 
@@ -190,15 +217,31 @@ function frameProgram(key: ProgramKey, row: int32): int32 {
 	return held !== undefined ? held : linkFrameProgram(key, row, slot);
 }
 
-function linkFrameProgram(key: ProgramKey, row: int32, slot: int32): int32 {
-	let features: string[] = [];
-	if (key.noRecordMaps) { features.push("NO_RECORD_MAPS"); }
-	if (key.pointLightsOnly) { features.push("POINT_LIGHTS_ONLY"); }
-	const made: GPUShaderModuleDescriptor = programModuleFor(row, buildTarget(), features);
+// The door id of the form of row `row` that `slot` names, registered at its first draw on the
+// row's own layout.
+function registerFrameProgram(made: GPUShaderModuleDescriptor, row: int32, slot: int32): int32 {
 	const id: int32 = doorRegisterPrograms((index: int32): GPUShaderModuleDescriptor => made,
 		[layoutBase + PROGRAM_LAYOUTS[row]]);
 	framePrograms.set(slot, id);
 	return id;
+}
+
+when (voidCpu) {
+	function linkFrameProgram(key: ProgramKey, row: int32, slot: int32): int32 {
+		stop(`a CPU build draws the whole program: ${key.describe()}`);
+	}
+} else when (webgpu || webgl2) {
+	function linkFrameProgram(key: ProgramKey, row: int32, slot: int32): int32 {
+		let features: string[] = [];
+		if (key.noRecordMaps) { features.push("NO_RECORD_MAPS"); }
+		if (key.pointLightsOnly) { features.push("POINT_LIGHTS_ONLY"); }
+		return registerFrameProgram(programModuleFor(row, buildTarget(), features), row, slot);
+	}
+} else {
+	function linkFrameProgram(key: ProgramKey, row: int32, slot: int32): int32 {
+		return registerFrameProgram(
+			specialized(rowModule(row), key.noRecordMaps, key.pointLightsOnly), row, slot);
+	}
 }
 
 export function doorLayout(layout: VertexLayout): int32 {

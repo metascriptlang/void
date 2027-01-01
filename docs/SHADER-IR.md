@@ -239,6 +239,17 @@ are the oracle; the GLSL 450 printer's text is only a regression pin.
   printer core (it would leave Mach's split), f16 or mediump (no measured need) and deflated stage
   text. Text dedupe saves source size only: one arm held 652 stage texts, 199 distinct, and the
   linker already merges identical literals (`goldenRunnerGl.exe`, 167 strings = 159 + 8 distinct).
+- **Reopened for two flags** (the person, 2027-01-02): a lit row's `NO_RECORD_MAPS` and
+  `POINT_LIGHTS_ONLY` are specialization constants (`OpSpecConstant`, a `const` of the GLSL text),
+  set before the module is made (`void3d/specialized.ms`), and no other feature is. A native
+  build no longer links a shader while running, and storing the four forms of every lit row added
+  about 10 MB to an app. The rejection's GLES reason does not hold for them: Godot @a7f39f7 puts
+  `#[specializations]` defines in front of GLES text (`drivers/gles3/shader_gles3.cpp:180-182`,
+  `scene.glsl`) and declares `constant_id` light switches on Vulkan
+  (`scene_forward_mobile_inc.glsl:58-60`), and Filament @e617d5e does the same on GLES
+  (`ShaderCompilerService.cpp:772-796`). Unity URP builds variants instead. The D3D11 reason left
+  with sokol's D3D11 backend, and Metal and D3D12 builds draw a lit row whole: `linksWhileRunning`
+  (`void3d/gpu3d/programs.ms`) is false for their targets, `Msl` and `Hlsl5`.
 - **Dropped as a NEW MECHANISM no consumer needs.** A shared effect hoist for HLSL and GLSL: the
   IR has no statement-insertion slot and void2d's real arms would change bytes on every target,
   so HLSL keeps its refusal. A CPU grid-dispatch helper (shady's `runComputeOnCpu`): honouring

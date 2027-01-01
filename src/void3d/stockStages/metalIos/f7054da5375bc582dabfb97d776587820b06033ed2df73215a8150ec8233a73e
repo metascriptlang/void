@@ -1,0 +1,24 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct main0_in {
+  float2 position [[attribute(0)]];
+};
+
+struct main0_out {
+  float4 ndc [[user(locn0)]];
+  float4 clip [[position]];
+};
+
+static inline __attribute__((always_inline)) void saoVs(thread main0_in& in, thread main0_out& out) {
+  out.ndc = float4(in.position, 0.0, 0.0);
+  out.clip = float4(in.position, 0.5, 1.0);
+  return;
+}
+
+vertex main0_out main0(main0_in in [[stage_in]]) {
+  main0_out out = {};
+  saoVs(in, out);
+  return out;
+}

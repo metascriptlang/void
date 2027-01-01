@@ -1,0 +1,67 @@
+#include <metal_stdlib>
+
+using namespace metal;
+
+struct BloomParams {
+  float4 bloomTexel;
+  float4 bloomBlend;
+  float4 bloomThreshold;
+};
+
+struct main0_out {
+  float4 fragColor [[color(0)]];
+};
+
+static inline __attribute__((always_inline)) float3 bloomTap(float2 uv, float2 offset, texture2d<float> bloomSource, sampler bloomSampler, constant BloomParams& bloomParams) {
+  float2 at = (uv + (offset * bloomParams.bloomTexel.xy));
+  return bloomSource.sample(bloomSampler, at).xyz;
+}
+
+static inline __attribute__((always_inline)) float bloomKaris(float3 color) {
+  float luma = (dot(color, float3(0.2126, 0.7152, 0.0722)) / 4.0);
+  return (1.0 / (1.0 + luma));
+}
+
+static inline __attribute__((always_inline)) float3 bloom13(float2 uv, bool karis, texture2d<float> bloomSource, sampler bloomSampler, constant BloomParams& bloomParams) {
+  float3 a = bloomTap(uv, float2((-2.0), 2.0), bloomSource, bloomSampler, bloomParams);
+  float3 bb = bloomTap(uv, float2(0.0, 2.0), bloomSource, bloomSampler, bloomParams);
+  float3 c = bloomTap(uv, float2(2.0, 2.0), bloomSource, bloomSampler, bloomParams);
+  float3 d = bloomTap(uv, float2((-2.0), 0.0), bloomSource, bloomSampler, bloomParams);
+  float3 e = bloomTap(uv, float2(0.0, 0.0), bloomSource, bloomSampler, bloomParams);
+  float3 f = bloomTap(uv, float2(2.0, 0.0), bloomSource, bloomSampler, bloomParams);
+  float3 g = bloomTap(uv, float2((-2.0), (-2.0)), bloomSource, bloomSampler, bloomParams);
+  float3 h = bloomTap(uv, float2(0.0, (-2.0)), bloomSource, bloomSampler, bloomParams);
+  float3 i = bloomTap(uv, float2(2.0, (-2.0)), bloomSource, bloomSampler, bloomParams);
+  float3 j = bloomTap(uv, float2((-1.0), 1.0), bloomSource, bloomSampler, bloomParams);
+  float3 k = bloomTap(uv, float2(1.0, 1.0), bloomSource, bloomSampler, bloomParams);
+  float3 l = bloomTap(uv, float2((-1.0), (-1.0)), bloomSource, bloomSampler, bloomParams);
+  float3 m = bloomTap(uv, float2(1.0, (-1.0)), bloomSource, bloomSampler, bloomParams);
+  if (karis) {
+    float3 group0 = ((((a + bb) + d) + e) * 0.03125);
+    float3 group1 = ((((bb + c) + e) + f) * 0.03125);
+    float3 group2 = ((((d + e) + g) + h) * 0.03125);
+    float3 group3 = ((((e + f) + h) + i) * 0.03125);
+    float3 group4 = ((((j + k) + l) + m) * 0.125);
+    group0 = (group0 * bloomKaris(group0));
+    group1 = (group1 * bloomKaris(group1));
+    group2 = (group2 * bloomKaris(group2));
+    group3 = (group3 * bloomKaris(group3));
+    group4 = (group4 * bloomKaris(group4));
+    return ((((group0 + group1) + group2) + group3) + group4);
+  }
+  float3 sum = ((((a + c) + g) + i) * 0.03125);
+  sum = (sum + ((((bb + d) + f) + h) * 0.0625));
+  sum = (sum + (((((e + j) + k) + l) + m) * 0.125));
+  return sum;
+}
+
+static inline __attribute__((always_inline)) void bloomDownsampleFs(thread main0_out& out, thread float4& position, texture2d<float> bloomSource, sampler bloomSampler, constant BloomParams& bloomParams) {
+  out.fragColor = float4(bloom13((position.xy * bloomParams.bloomTexel.zw), false, bloomSource, bloomSampler, bloomParams), 1.0);
+  return;
+}
+
+fragment main0_out main0(float4 position [[position]], constant BloomParams& bloomParams [[buffer(0)]], texture2d<float> bloomSource [[texture(0)]], sampler bloomSampler [[sampler(0)]]) {
+  main0_out out = {};
+  bloomDownsampleFs(out, position, bloomSource, bloomSampler, bloomParams);
+  return out;
+}
