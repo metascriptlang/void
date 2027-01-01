@@ -371,7 +371,9 @@ finds.
 A part that opens a window draws with the system's own backend: GL core on Linux, into `xvfb-run`'s
 display, which Mesa's software device draws; Metal on a Mac; D3D12 on Windows, from the console session
 only, because ssh there has no display. So build with `run-remote.sh --windows` and run the step from
-the same folder with `desk.sh run`, once nobody uses that screen. A change in one backend, one
+the same folder with `desk.sh run`, once nobody uses that screen. Give `desk.sh` the step through Git's
+`"C:\Program Files\Git\bin\bash.exe" -lc`, with `/usr/bin` ahead on `PATH`: the console session finds WSL's `bash` first, and every check
+that calls `bash` is then red (2027-01-02). A change in one backend, one
 system's window code or one shader printer runs its window parts on that system. Windows has no GL core
 run, because d87's AMD driver lacks `WGL_ARB_create_context_robustness` and Void stops there by name.
 
