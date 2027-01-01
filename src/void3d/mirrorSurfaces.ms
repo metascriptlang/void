@@ -46,7 +46,11 @@ export function refusal(
 			continue;
 		}
 		const material: Borrow<Material> = context.materials[items[i].material.index];
-		if (mirrors(context, material) && !drawsNormals(material.program, items[i].morph !== null)) {
+		if (!mirrors(context, material)) {
+			continue;
+		}
+		const program: ProgramKey = material.program;
+		if (!drawsNormals(program, items[i].morph !== null)) {
 			return ProgramError.NotDrawn;
 		}
 	}
