@@ -1,4 +1,10 @@
-import { GPUCpuStage, GPURenderPipelineDescriptor, GPU_MAX_COLOR_ATTACHMENTS } from "../types.ms";
+import {
+	GPUColorTargetState,
+	GPUCpuProgram,
+	GPUCpuStage,
+	GPURenderPipelineDescriptor,
+	GPU_MAX_COLOR_ATTACHMENTS,
+} from "../types.ms";
 import { boundFacts } from "../validate.ms";
 import { pipelineRecords, shaderRecords, slotIndex, textureRecords, viewRecords } from "../pool.ms";
 import { shaders } from "../dummy/shader";
@@ -7,9 +13,21 @@ import { isPlainOver } from "./blend";
 import { HEAD, clipTriangle, clippedVertex, isInside } from "./clip";
 import { biasOf, depthTestOf } from "./depth";
 import { NO_EDGE, SUBPIXELS, edgeFrom, snapped } from "./edges";
-import { Ink, Shape, fill, starts, stepsX, stepsY } from "./fill";
+import { Ink, Shape, Target, fill, starts, stepsX, stepsY } from "./fill";
+import { Texels, isDrawable, texelLayout } from "./format";
 import { descriptors } from "./pipeline";
-import { bindImages, heightOf, load, sample, widthOf } from "./sample";
+import {
+	bindResources,
+	floatAt,
+	heightOf,
+	layersOf,
+	levelsOf,
+	widthOf,
+	wordAt,
+	wordsOf,
+} from "./image";
+import { slopeX, slopeY } from "./quad";
+import { compare, load, sample, sampleBias, sampleLevel } from "./sample";
 import { programs } from "./shader";
 import { levelSide, texelOffset, texelSlot } from "./texture";
 import { readAttributes, readUniforms, vertexAt } from "./vertices";
@@ -29,8 +47,23 @@ struct Bounds {
 	y1: int32;
 }
 
-const stage = new GPUCpuStage(sample, load, widthOf, heightOf);
-let view: uint32 = 0;
+const stage = new GPUCpuStage({
+	sample,
+	sampleBias,
+	sampleLevel,
+	compare,
+	load,
+	widthOf,
+	heightOf,
+	layersOf,
+	levelsOf,
+	wordsOf,
+	wordAt,
+	floatAt,
+	slopeX,
+	slopeY,
+});
+let views: uint32[GPU_MAX_COLOR_ATTACHMENTS] = [];
 let area: Area = { width: 0.0 };
 let bounds: Bounds = { x0: 0 };
 let nearest: float32 = 0.0;
@@ -42,8 +75,12 @@ const shares: float32[] = [1.0, 1.0, 1.0, 1.0];
 // Corners 0 to 3 as the vertex stage gave them, laid out as clip.ms says.
 const vertices: float32[] = [];
 
-export function openTarget(color: uint32, width: int32, height: int32): void {
-	view = color;
+export function openTargets(
+	colors: uint32[GPU_MAX_COLOR_ATTACHMENTS],
+	width: int32,
+	height: int32,
+): void {
+	views = colors;
 	area = { left: 0.0, top: 0.0, width: width as float32, height: height as float32 };
 	bounds = { x0: 0, y0: 0, x1: width, y1: height };
 	nearest = 0.0;
@@ -67,21 +104,11 @@ export function setScissorRect(x: int32, y: int32, width: int32, height: int32):
 	bounds = { x0: x, y0: y, x1: x + width, y1: y + height };
 }
 
-// Where the draw writes: a pass without a colour target writes depth alone.
-function inkOf(
-	fragment: (stage: GPUCpuStage) => boolean,
-	area: ((stage: GPUCpuStage) => int32) | null,
-	descriptor: GPURenderPipelineDescriptor,
-): Ink {
-	const state = descriptor.fragment.targets[0];
-	const depth = depthTestOf(descriptor.depthStencil);
-	if (view == 0) {
-		return { slot: -1, fragment, area: null, state, plain: false, depth };
-	}
-	const seen = viewRecords.slots[viewRecords.slotIndex(view)];
+function targetOf(color: uint32, state: GPUColorTargetState, lane: int32): Target {
+	const seen = viewRecords.slots[viewRecords.slotIndex(color)];
 	const slot = texelSlot("a draw", seen.texture);
 	const texture = textureRecords.slots[slot];
-	if (texture.format != "rgba8unorm" && texture.format != "bgra8unorm") {
+	if (!isDrawable(texture.format)) {
 		stop(`a draw into GPUTexture ${texture.id}, which is ${texture.format}`);
 	}
 	return {
@@ -89,24 +116,61 @@ function inkOf(
 		level: seen.baseMip,
 		first: texelOffset(texture, seen.baseMip, 0, 0, seen.baseLayer) as int32,
 		width: levelSide(texture.width, seen.baseMip),
-		blueFirst: texture.format == "bgra8unorm",
-		fragment,
-		area,
+		layout: texelLayout(texture.format),
 		state,
-		plain: isPlainOver(state) && !depth.used,
+		lane,
+	};
+}
+
+// Where the draw writes: a pass without a colour target writes depth alone.
+function inkOf(
+	program: GPUCpuProgram,
+	fragment: (stage: GPUCpuStage) => boolean,
+	descriptor: GPURenderPipelineDescriptor,
+	quads: boolean,
+): Ink {
+	const states = descriptor.fragment.targets;
+	const depth = depthTestOf(descriptor.depthStencil);
+	let targets: Vec<Target> = [];
+	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
+		if (views[i] != 0 && states[i].format != null) {
+			targets.push(targetOf(views[i], states[i], (i * 4) as int32));
+		}
+	}
+	const target: Target = targets.length > 0 ? targets[0] : { slot: -1 };
+	let others: Vec<Target> = [];
+	for (let i = 1; i < targets.length; i++) {
+		others.push(targets[i]);
+	}
+	const isBytes =
+		target.layout.channels == 4 &&
+		(target.layout.texels == Texels.Unorm8 || target.layout.texels == Texels.Blue8);
+	return {
+		target,
+		others,
+		setsDepth: program.setsDepth,
+		quads,
+		fragment,
+		area: program.area,
+		plain:
+			targets.length == 1 &&
+			target.lane == 0 &&
+			isBytes &&
+			isPlainOver(states[0]) &&
+			!depth.used &&
+			!program.setsDepth,
 		depth,
 	};
 }
 
+function isRestart(index: int32): boolean {
+	return index == (boundFacts.indexFormat == "uint32" ? -1 : 65535);
+}
+
 function refuseUnported(descriptor: GPURenderPipelineDescriptor): void {
 	const topology = descriptor.primitive.topology ?? "triangle-list";
-	if (topology != "triangle-list") {
+	if (topology != "triangle-list" && topology != "triangle-strip") {
 		stopOnMember("primitive.topology", topology);
-	}
-	for (let i = 1; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
-		if (descriptor.fragment.targets[i].format != null) {
-			stop("a draw into more than one colour target");
-		}
 	}
 }
 
@@ -127,7 +191,6 @@ export function drawTriangles(
 		stop(`a draw with shader ${pipelineRecords.slots[p].shader}, which holds no CPU function`);
 	}
 	refuseUnported(descriptors[p]);
-	const ink = inkOf(fragment, program.area, descriptors[p]);
 	const primitive = descriptors[p].primitive;
 	const cull = primitive.cullMode ?? "none";
 	const draw: Draw = {
@@ -143,7 +206,8 @@ export function drawTriangles(
 		frontTurn: (primitive.frontFace ?? "ccw") == "ccw" ? -1 : 1,
 	};
 	readUniforms(stage, program);
-	bindImages(shaders[s]);
+	const leveled = bindResources(shaders[s]);
+	const ink = inkOf(program, fragment, descriptors[p], leveled || program.derives);
 	while (vertices.length < draw.size * 4) {
 		vertices.push(0.0);
 	}
@@ -154,10 +218,10 @@ export function drawTriangles(
 	}
 	for (let i = firstInstance; i < firstInstance + instanceCount; i++) {
 		stage.instanceIndex = i;
-		readAttributes(stage, descriptors[p], true, i);
+		readAttributes(stage, program, descriptors[p], true, i);
 		const load = (corner: int32, index: int32): void => {
 			stage.vertexIndex = index;
-			readAttributes(stage, descriptors[p], false, index);
+			readAttributes(stage, program, descriptors[p], false, index);
 			vertex(stage);
 			for (let lane = 0; lane < HEAD; lane++) {
 				vertices[corner * draw.size + lane] = stage.position[lane];
@@ -166,6 +230,24 @@ export function drawTriangles(
 				vertices[corner * draw.size + HEAD + k] = stage.varyings[k];
 			}
 		};
+		if (descriptors[p].primitive.topology == "triangle-strip") {
+			// Every other triangle takes its first two corners turned, so all face one way. The
+			// largest index starts a new strip.
+			let begun = 0;
+			for (let v = 0; v + 2 < count; v++) {
+				if (indexed && isRestart(vertexAt(indexed, first + v + 2))) {
+					v += 2;
+					begun = v + 1;
+					continue;
+				}
+				const odd = (v - begun) & 1;
+				load(0, vertexAt(indexed, first + v + odd) + baseVertex);
+				load(1, vertexAt(indexed, first + v + 1 - odd) + baseVertex);
+				load(2, vertexAt(indexed, first + v + 2) + baseVertex);
+				drawTriangle(draw, ink);
+			}
+			continue;
+		}
 		for (let v = 0; v + 2 < count; v += 3) {
 			const at = first + v;
 			const a = vertexAt(indexed, at);

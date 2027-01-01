@@ -16,7 +16,7 @@ import {
 } from "../dummy/pass";
 import { stop } from "../dummy/stop";
 import { closeDepth, openDepth } from "./depth";
-import { drawTriangles, openTarget } from "./raster";
+import { drawTriangles, openTargets } from "./raster";
 import { clearLayer, texelOffset, texelSlot, textures } from "./texture";
 
 struct Resolve {
@@ -33,8 +33,10 @@ export function beginRenderPass(
 	extent: GPUExtent3D,
 ): GPURenderPassEncoder {
 	const pass = beginCheckedPass(passEncoder, descriptor, extent);
+	let colors: uint32[GPU_MAX_COLOR_ATTACHMENTS] = [];
 	for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS; i++) {
 		const attachment = descriptor.colorAttachments[i];
+		colors[i] = attachment.view.id;
 		resolves[i] = { from: attachment.view.id, to: attachment.resolveTarget.id };
 		if (attachment.view.id == 0 || attachment.loadOp != "clear") { continue; }
 		const view = viewRecords.slots[viewRecords.slotIndex(attachment.view.id)];
@@ -42,7 +44,7 @@ export function beginRenderPass(
 	}
 	depthAttachment = descriptor.depthStencilAttachment;
 	openDepth(depthAttachment);
-	openTarget(descriptor.colorAttachments[0].view.id, encoder.width, encoder.height);
+	openTargets(colors, encoder.width, encoder.height);
 	return pass;
 }
 

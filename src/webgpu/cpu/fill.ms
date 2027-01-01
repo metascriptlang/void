@@ -4,8 +4,10 @@
 import { GPUColorTargetState, GPUCpuStage } from "../types.ms";
 import { BOTH_AXES, AXIS_X, AXIS_Y, NOTHING, TEXELS, askArea } from "../../shader/printCpu/range";
 import { blendTexel } from "./blend";
-import { DepthTest, held, passes, putDepth } from "./depth";
+import { DepthTest, held, passesDepth, passesStencil, putDepth, putStencil } from "./depth";
 import { Edge, Run, cut, reaches } from "./edges";
+import { TexelLayout, Texels } from "./format";
+import { QuadRun, startRun } from "./quad";
 import { textures } from "./texture";
 
 // A rectangle this small costs less to shade than to ask about.
@@ -30,17 +32,30 @@ export struct Shape {
 	edges: Edge[4];
 }
 
-// Where a draw writes, and with what. No colour is written where slot is -1.
-export struct Ink {
+// A colour target of a draw; nothing is written where slot is -1.
+export struct Target {
 	slot: int32;
 	level: int32;
 	first: int32;
 	width: int32;
-	blueFirst: boolean;
+	layout: TexelLayout;
+	state: GPUColorTargetState;
+	// Where its colour lies among the fragment's.
+	lane: int32;
+}
+
+// Where a draw writes, and with what.
+export struct Ink {
+	target: Target;
+	// The targets after the first.
+	others: Vec<Target>;
+	// Whether the fragment gives the depth its pixel is tested by.
+	setsDepth: boolean;
+	// Whether the fragment is run over quads for the slopes it asks (quad.ms).
+	quads: boolean;
 	fragment: (stage: GPUCpuStage) => boolean;
 	area: ((stage: GPUCpuStage) => int32) | null;
-	state: GPUColorTargetState;
-	// Whether isPlainOver holds for `state`.
+	// Whether the first target alone is written, by isPlainOver and untested.
 	plain: boolean;
 	depth: DepthTest;
 }
@@ -118,9 +133,9 @@ function shade(stage: GPUCpuStage, shape: Shape, ink: Ink, x: int32, y: int32, t
 		return;
 	}
 	const one: float32 = 255.0 * 65536.0;
-	row[at] = fixed(stage.color[ink.blueFirst ? 2 : 0], one);
+	row[at] = fixed(stage.color[(ink.target.layout.texels == Texels.Blue8) ? 2 : 0], one);
 	row[at + 1] = fixed(stage.color[1], one);
-	row[at + 2] = fixed(stage.color[ink.blueFirst ? 0 : 2], one);
+	row[at + 2] = fixed(stage.color[(ink.target.layout.texels == Texels.Blue8) ? 0 : 2], one);
 	row[at + 3] = fixed(stage.color[3], one);
 	row[at + 4] = ALL - fixed(stage.color[3], 65536.0);
 }
@@ -190,7 +205,7 @@ function shadeRows(
 		if (count <= 0) {
 			continue;
 		}
-		const at = ink.first + (y * ink.width + run.from) * 4;
+		const at = ink.target.first + (y * ink.target.width + run.from) * 4;
 		if (axes == AXIS_Y) {
 			shade(stage, shape, ink, x0, y, 0);
 		} else if (axes == BOTH_AXES) {
@@ -199,11 +214,15 @@ function shadeRows(
 			}
 		}
 		if ((axes & AXIS_X) == 0) {
-			blendSame(textures[ink.slot].levels[ink.level][at .. at + count * 4], row, count);
+			blendSame(
+				textures[ink.target.slot].levels[ink.target.level][at .. at + count * 4],
+				row,
+				count,
+			);
 		} else {
 			const from = axes == AXIS_X ? (run.from - x0) * LANES : 0;
 			blendRow(
-				textures[ink.slot].levels[ink.level][at .. at + count * 4],
+				textures[ink.target.slot].levels[ink.target.level][at .. at + count * 4],
 				row[from .. from + count * LANES],
 				count,
 			);
@@ -250,6 +269,80 @@ function walk(
 	}
 }
 
+// Whether a pixel's stencil and depth let it through; one they do not is still told to the stencil.
+function isSeen(
+	stage: GPUCpuStage,
+	shape: Shape,
+	ink: Ink,
+	x: int32,
+	y: int32,
+	depth: float32,
+): boolean {
+	const test = ink.depth;
+	if (!test.used || ink.setsDepth) {
+		return true;
+	}
+	const stencilPassed = !test.stencil.used || passesStencil(test, stage.frontFacing, x, y);
+	const depthPassed = stencilPassed && passesDepth(test, x, y, depth);
+	if (depthPassed) {
+		return true;
+	}
+	if (test.stencil.used) {
+		// A discarded pixel changes no stencil, so the fragment is asked even for one that is hidden.
+		setPixel(stage, shape, x, y);
+		stage.pixelDepth = depth;
+		if (ink.fragment(stage)) {
+			putStencil(test, stage.frontFacing, x, y, stencilPassed, depthPassed);
+		}
+	}
+	return false;
+}
+
+function putColour(stage: GPUCpuStage, target: Target, x: int32, y: int32): void {
+	if (target.slot < 0) {
+		return;
+	}
+	blendTexel(
+		textures[target.slot].levels[target.level],
+		target.first + (y * target.width + x) * target.layout.bytes,
+		target.layout,
+		target.state,
+		stage.color,
+		target.lane,
+	);
+}
+
+function shadeSeen(
+	stage: GPUCpuStage,
+	shape: Shape,
+	ink: Ink,
+	x: int32,
+	y: int32,
+	depth: float32,
+): void {
+	setPixel(stage, shape, x, y);
+	stage.pixelDepth = depth;
+	if (!ink.fragment(stage)) {
+		return;
+	}
+	if (ink.setsDepth && ink.depth.used) {
+		depth = held(ink.depth, stage.depth);
+		if (!passesDepth(ink.depth, x, y, depth)) {
+			return;
+		}
+	}
+	if (ink.depth.used) {
+		putDepth(ink.depth, x, y, depth);
+		if (ink.depth.stencil.used) {
+			putStencil(ink.depth, stage.frontFacing, x, y, true, true);
+		}
+	}
+	putColour(stage, ink.target, x, y);
+	for (const target of ink.others) {
+		putColour(stage, target, x, y);
+	}
+}
+
 function shadeEachPixel(
 	stage: GPUCpuStage,
 	shape: Shape,
@@ -263,29 +356,69 @@ function shadeEachPixel(
 		const run = runOf(shape, x0, x1, y);
 		for (let x = run.from; x < run.to; x++) {
 			const depth = depthAt(shape, ink.depth, x, y);
-			if (ink.depth.used && !passes(ink.depth, x, y, depth)) {
-				continue;
-			}
-			setPixel(stage, shape, x, y);
-			stage.pixelDepth = depth;
-			if (!ink.fragment(stage)) {
-				continue;
-			}
-			if (ink.depth.used) {
-				putDepth(ink.depth, x, y, depth);
-			}
-			if (ink.slot >= 0) {
-				const at = ink.first + (y * ink.width + x) * 4;
-				blendTexel(
-					textures[ink.slot].levels[ink.level],
-					at,
-					ink.blueFirst,
-					ink.state,
-					stage.color,
-				);
+			if (isSeen(stage, shape, ink, x, y, depth)) {
+				shadeSeen(stage, shape, ink, x, y, depth);
 			}
 		}
 	}
+}
+
+function helpQuad(
+	stage: GPUCpuStage,
+	shape: Shape,
+	ink: Ink,
+	x: int32,
+	y: int32,
+	run: QuadRun,
+): void {
+	startRun(stage, run);
+	setPixel(stage, shape, x, y);
+	stage.pixelDepth = depthAt(shape, ink.depth, x, y);
+	ink.fragment(stage);
+}
+
+function shadeQuads(
+	stage: GPUCpuStage,
+	shape: Shape,
+	ink: Ink,
+	x0: int32,
+	y0: int32,
+	x1: int32,
+	y1: int32,
+): void {
+	for (let top = y0 & ~1; top < y1; top += 2) {
+		const rows: Run[2] = [
+			top >= y0 ? runOf(shape, x0, x1, top) : { from: x1, to: x0 },
+			top + 1 < y1 ? runOf(shape, x0, x1, top + 1) : { from: x1, to: x0 },
+		];
+		const from = Math.min(rows[0].from, rows[1].from) & ~1;
+		const to = Math.max(rows[0].to, rows[1].to);
+		for (let left = from; left < to; left += 2) {
+			let helped = false;
+			for (let pixel = 0; pixel < 4; pixel++) {
+				const x = left + (pixel & 1);
+				const row = pixel >> 1;
+				if (x < rows[row].from || x >= rows[row].to) {
+					continue;
+				}
+				const y = top + row;
+				const depth = depthAt(shape, ink.depth, x, y);
+				startRun(stage, QuadRun.None);
+				if (!isSeen(stage, shape, ink, x, y, depth)) {
+					continue;
+				}
+				if (!helped) {
+					helpQuad(stage, shape, ink, left, top, QuadRun.First);
+					helpQuad(stage, shape, ink, left + 1, top, QuadRun.Right);
+					helpQuad(stage, shape, ink, left, top + 1, QuadRun.Below);
+					helped = true;
+				}
+				startRun(stage, QuadRun.Colour);
+				shadeSeen(stage, shape, ink, x, y, depth);
+			}
+		}
+	}
+	startRun(stage, QuadRun.None);
 }
 
 function depthAt(shape: Shape, test: DepthTest, x: int32, y: int32): float32 {
@@ -320,6 +453,10 @@ export function fill(
 		stage.axes[k] = 0;
 	}
 	stage.pixelShare = 1.0;
+	if (ink.quads) {
+		shadeQuads(stage, shape, ink, x0, y0, x1, y1);
+		return;
+	}
 	if (!ink.plain) {
 		shadeEachPixel(stage, shape, ink, x0, y0, x1, y1);
 		return;

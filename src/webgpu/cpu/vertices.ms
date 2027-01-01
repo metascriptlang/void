@@ -11,12 +11,21 @@ import { bindGroupRecords, bufferRecords, slotIndex } from "../pool.ms";
 import { bindGroups } from "../dummy/bindGroup";
 import { buffers } from "../dummy/buffer";
 import { floatAt } from "../dummy/bytes.ms";
-import { stopOnMember } from "../dummy/stop";
+import { readAttribute } from "./attributes";
 
 function grow(list: float32[], length: int32): void {
 	while (list.length < length) {
 		list.push(0.0);
 	}
+}
+
+function holds(g: int32, binding: int32): boolean {
+	for (let e = 0; e < bindGroups[g].entryCount; e++) {
+		if (bindGroups[g].entries[e].binding == binding) {
+			return true;
+		}
+	}
+	return false;
 }
 
 export function readUniforms(stage: GPUCpuStage, program: GPUCpuProgram): void {
@@ -29,12 +38,20 @@ export function readUniforms(stage: GPUCpuStage, program: GPUCpuProgram): void {
 		stage.axes.push(0);
 	}
 	grow(stage.attributes, GPU_MAX_VERTEX_ATTRIBUTES * 4);
+	grow(stage.uniforms, program.firstFeature + program.features.length);
+	for (let i = 0; i < program.features.length; i++) {
+		stage.uniforms[program.firstFeature + i] = program.features[i];
+	}
 	if (program.blocks.length == 0) {
 		return;
 	}
 	const g = bindGroupRecords.slotIndex(boundFacts.bindGroups[GPU_UNIFORM_GROUP]);
 	for (const block of program.blocks) {
 		grow(stage.uniforms, block.first + block.floats);
+		// A row of a table binds the blocks its features read, not all its program knows.
+		if (program.features.length > 0 && !holds(g, block.binding)) {
+			continue;
+		}
 		const e = entryOf(bindGroups[g], block.binding);
 		const entry = bindGroups[g].entries[e];
 		const from =
@@ -42,14 +59,17 @@ export function readUniforms(stage: GPUCpuStage, program: GPUCpuProgram): void {
 			(boundFacts.dynamicOffsets[bindGroupRecords.slots[g].dynamicIndex[e]] as int32);
 		const slot = bufferRecords.slotIndex(entry.buffer.id);
 		for (let i = 0; i < block.floats; i++) {
-			stage.uniforms[block.first + i] = floatAt(buffers[slot].bytes, from + i * 4);
+			const at = from + i * 4;
+			stage.uniforms[block.first + i] =
+				at + 4 <= buffers[slot].bytes.length ? floatAt(buffers[slot].bytes, at) : 0.0;
 		}
 	}
 }
 
-// Reads one vertex buffer's attributes, four floats a location as WebGPU fills them: 0, 0, 0, 1.
+// Reads one vertex buffer's attributes, four floats a location.
 function readBuffer(
 	stage: GPUCpuStage,
+	program: GPUCpuProgram,
 	descriptor: GPURenderPipelineDescriptor,
 	b: int32,
 	index: int32,
@@ -62,30 +82,20 @@ function readBuffer(
 		if (format == null) {
 			continue;
 		}
-		const to = attribute.shaderLocation * 4;
-		const from = at + attribute.offset;
-		const lanes = match (format) {
-			"float32" => 1,
-			"float32x2" => 2,
-			"float32x3" => 3,
-			"float32x4" | "unorm8x4" => 4,
-			_ => stopOnMember("vertex attribute format", format),
-		};
-		for (let lane = 0; lane < 4; lane++) {
-			stage.attributes[to + lane] =
-				lane >= lanes
-					? lane == 3
-						? 1.0
-						: 0.0
-					: format == "unorm8x4"
-						? (buffers[slot].bytes[from + lane] as float32) / 255.0
-						: floatAt(buffers[slot].bytes, from + lane * 4);
-		}
+		const location = attribute.shaderLocation;
+		const to = (program.inputs.length > 0 ? program.inputs[location] : location) * 4;
+		readAttribute(
+			stage.attributes[to .. to + 4],
+			buffers[slot].bytes,
+			at + attribute.offset,
+			format,
+		);
 	}
 }
 
 export function readAttributes(
 	stage: GPUCpuStage,
+	program: GPUCpuProgram,
 	descriptor: GPURenderPipelineDescriptor,
 	instance: boolean,
 	index: int32,
@@ -97,7 +107,7 @@ export function readAttributes(
 		if ((descriptor.vertex.buffers[b].stepMode == "instance") != instance) {
 			continue;
 		}
-		readBuffer(stage, descriptor, b as int32, index);
+		readBuffer(stage, program, descriptor, b as int32, index);
 	}
 }
 

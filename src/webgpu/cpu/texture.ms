@@ -5,7 +5,6 @@ import {
 	GPUTexelCopyTextureInfo,
 	GPUTexture,
 	GPUTextureDescriptor,
-	GPUTextureFormat,
 	textureFormatFacts,
 } from "../types.ms";
 import { checkedTextureWrite } from "../validate/copy.ms";
@@ -13,6 +12,7 @@ import { TextureRecord, put, slotIndex, textureRecords, vacate } from "../pool.m
 import { copyBytes, storeElements } from "../dummy/bytes.ms";
 import { createTexture as checkTexture } from "../dummy/texture";
 import { stop } from "../dummy/stop";
+import { isDrawable, texelLayout, writeTexel } from "./format";
 
 export { createView, destroyView } from "../dummy/texture";
 
@@ -22,13 +22,10 @@ struct TextureSlot {
 	levels: Vec<Vec<uint8>>;
 	// A depth texture's levels, made when a pass first tests against them (depth.ms).
 	depths: Vec<Vec<float32>>;
+	stencils: Vec<Vec<uint8>>;
 }
 
 export let textures: Vec<TextureSlot> = [{}];
-
-export function isClearable(format: GPUTextureFormat): boolean {
-	return format == "rgba8unorm" || format == "bgra8unorm";
-}
 
 export function levelSide(side: int32, level: int32): int32 { return Math.max(1, side >> level); }
 
@@ -105,38 +102,41 @@ export function writeTexture<T>(
 	}
 }
 
-function unorm(value: float64): uint8 {
-	return Math.floor(Math.min(Math.max(value, 0.0), 1.0) * 255.0 + 0.5) as uint8;
-}
-
-function fillTexels(
-	texels: Span<uint8>, first: uint8, second: uint8, third: uint8, fourth: uint8,
-): void {
-	for (let at = 0; at + 3 < texels.length; at += 4) {
-		texels[at] = first;
-		texels[at + 1] = second;
-		texels[at + 2] = third;
-		texels[at + 3] = fourth;
-	}
-}
-
 export function clearLayer(id: uint32, level: int32, layer: int32, color: GPUColor): void {
 	const index = texelSlot("a clear", id);
 	const texture = textureRecords.slots[index];
-	if (!isClearable(texture.format)) {
-		stop(`a clear of GPUTexture ${id}, which is ${texture.format}: the CPU device clears ` +
-			"rgba8unorm and bgra8unorm");
+	const layout = texelLayout(texture.format);
+	if (!isDrawable(texture.format)) {
+		stop(`a clear of GPUTexture ${id}, which is ${texture.format}`);
 	}
-	const red = unorm(color.r);
-	const blue = unorm(color.b);
-	const blueFirst = texture.format == "bgra8unorm";
 	const from = texelOffset(texture, level, 0, 0, layer) as int32;
 	const to = texelOffset(texture, level, 0, 0, layer + 1) as int32;
-	fillTexels(
-		textures[index].levels[level][from..to],
-		blueFirst ? blue : red,
-		unorm(color.g),
-		blueFirst ? red : blue,
-		unorm(color.a),
-	);
+	const texel: float32[] = [
+		color.r as float32,
+		color.g as float32,
+		color.b as float32,
+		color.a as float32,
+	];
+	writeTexel(textures[index].levels[level], from, layout, texel, 15);
+	repeatTexel(textures[index].levels[level][from .. to], layout.bytes);
+}
+
+// Fills a layer with its first texel.
+function repeatTexel(texels: Span<uint8>, bytes: int32): void {
+	if (bytes == 4) {
+		const first = texels[0];
+		const second = texels[1];
+		const third = texels[2];
+		const fourth = texels[3];
+		for (let at = 4; at + 3 < texels.length; at += 4) {
+			texels[at] = first;
+			texels[at + 1] = second;
+			texels[at + 2] = third;
+			texels[at + 3] = fourth;
+		}
+		return;
+	}
+	for (let at = bytes; at < texels.length; at++) {
+		texels[at] = texels[at - bytes];
+	}
 }

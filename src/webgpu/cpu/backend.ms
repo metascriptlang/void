@@ -44,12 +44,10 @@ export {
 	popDebugGroup,
 	pushDebugGroup,
 	setBindGroup,
-	setBlendConstant,
 	setComputeBindGroup,
 	setComputePipeline,
 	setIndexBuffer,
 	setPipeline,
-	setStencilReference,
 	setVertexBuffer,
 } from "../dummy/pass";
 export {
@@ -61,6 +59,8 @@ export {
 	endPass,
 	multiDrawIndexedIndirect,
 } from "./pass";
+export { setBlendConstant } from "./blend";
+export { setStencilReference } from "./depth";
 export { setScissorRect, setViewport } from "./raster";
 export {
 	copyBufferToBuffer,

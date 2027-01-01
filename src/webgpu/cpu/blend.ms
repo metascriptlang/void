@@ -1,5 +1,12 @@
-import { GPUBlendComponent, GPUBlendFactor, GPUColorTargetState } from "../types.ms";
+import { GPUBlendComponent, GPUBlendFactor, GPUColor, GPUColorTargetState } from "../types.ms";
 import { stopOnMember } from "../dummy/stop";
+import { TexelLayout, isNormalised, readTexel, writeTexel } from "./format";
+
+let constant: float32[] = [0.0, 0.0, 0.0, 0.0];
+
+export function setBlendConstant(color: GPUColor): void {
+	constant = [color.r as float32, color.g as float32, color.b as float32, color.a as float32];
+}
 
 function factorOf(
 	factor: GPUBlendFactor,
@@ -7,6 +14,7 @@ function factorOf(
 	sourceAlpha: float32,
 	held: float32,
 	heldAlpha: float32,
+	constant: float32,
 ): float32 {
 	return match (factor) {
 		"zero" => 0.0,
@@ -19,6 +27,8 @@ function factorOf(
 		"one-minus-dst" => 1.0 - held,
 		"dst-alpha" => heldAlpha,
 		"one-minus-dst-alpha" => 1.0 - heldAlpha,
+		"constant" => constant,
+		"one-minus-constant" => 1.0 - constant,
 		_ => stopOnMember("blend factor", factor),
 	};
 }
@@ -29,11 +39,12 @@ function mixed(
 	sourceAlpha: float32,
 	held: float32,
 	heldAlpha: float32,
+	constant: float32,
 ): float32 {
 	const from: float32 =
-		source * factorOf(part.srcFactor ?? "one", source, sourceAlpha, held, heldAlpha);
+		source * factorOf(part.srcFactor ?? "one", source, sourceAlpha, held, heldAlpha, constant);
 	const kept: float32 =
-		held * factorOf(part.dstFactor ?? "zero", source, sourceAlpha, held, heldAlpha);
+		held * factorOf(part.dstFactor ?? "zero", source, sourceAlpha, held, heldAlpha, constant);
 	const operation = part.operation ?? "add";
 	return match (operation) {
 		"add" => from + kept,
@@ -48,14 +59,6 @@ function mixed(
 // A normalised target takes 0 to 1, and a GPU clamps to it before it blends.
 function clamped(value: float32): float32 {
 	return value > 0.0 ? value < 1.0 ? value : 1.0 : 0.0;
-}
-
-function unorm(value: float32): uint8 {
-	const scaled: float32 = value * 255.0 + 0.5;
-	if (!(scaled > 0.0)) {
-		return 0;
-	}
-	return scaled >= 255.0 ? 255 : scaled as uint8;
 }
 
 function isOver(part: GPUBlendComponent): boolean {
@@ -76,32 +79,30 @@ export function isPlainOver(target: GPUColorTargetState): boolean {
 	);
 }
 
-// Writes one shaded colour over the four bytes at `at`.
+const held: float32[] = [0.0, 0.0, 0.0, 0.0];
+const mixedColor: float32[] = [0.0, 0.0, 0.0, 0.0];
+
+// Writes one shaded colour, four floats at `from`, over the texel at `at`.
 export function blendTexel(
 	texels: Span<uint8>,
 	at: int32,
-	blueFirst: boolean,
+	layout: TexelLayout,
 	target: GPUColorTargetState,
 	color: Readonly<Span<float32>>,
+	from: int32,
 ): void {
 	const mask = target.writeMask ?? 15;
-	const alpha = clamped(color[3]);
-	const heldAlpha: float32 = (texels[at + 3] as float32) / 255.0;
-	for (let c = 0; c < 4; c++) {
-		if ((mask & (1 << c)) == 0) {
-			continue;
-		}
-		const place = at + (blueFirst && c < 3 ? 2 - c : c);
-		texels[place] = unorm(
-			!target.blendEnabled
-				? color[c]
-				: mixed(
-						c == 3 ? target.blend.alpha : target.blend.color,
-						clamped(color[c]),
-						alpha,
-						(texels[place] as float32) / 255.0,
-						heldAlpha,
-					),
-		);
+	if (!target.blendEnabled) {
+		writeTexel(texels, at, layout, color[from .. from + 4], mask);
+		return;
 	}
+	readTexel(held, texels, at, layout);
+	const holds = isNormalised(layout.texels);
+	const alpha: float32 = holds ? clamped(color[from + 3]) : color[from + 3];
+	for (let c = 0; c < 4; c++) {
+		const source: float32 = holds ? clamped(color[from + c]) : color[from + c];
+		const part = c == 3 ? target.blend.alpha : target.blend.color;
+		mixedColor[c] = mixed(part, source, alpha, held[c], held[3], constant[c]);
+	}
+	writeTexel(texels, at, layout, mixedColor, mask);
 }

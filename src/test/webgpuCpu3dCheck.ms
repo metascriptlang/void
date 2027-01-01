@@ -1,7 +1,8 @@
 import { glslIr, glslLinkedIr } from "../shader/emit";
 import { cpuShaderModule } from "../shader/program/cpuModule";
-import { Vec4f, builtin, select, vec4f } from "../shader/std";
+import { Vec4f, builtin, location, select, vec4f } from "../shader/std";
 import {
+	GPUBufferUsage,
 	GPUDevice,
 	GPURenderPipelineDescriptor,
 	GPUShaderModuleDescriptor,
@@ -48,6 +49,16 @@ function placeFs(input: SolidInput): Vec4f {
 	return vec4f(input.pixel.x / 64.0, input.pixel.z, select(0.0, 1.0, input.front), 1.0);
 }
 
+struct DeepColour {
+	@location(0) color: Vec4f;
+	@builtin(fragDepth) depth: float32;
+}
+
+// The tone's blue is the depth the pixel takes, whatever its triangle's is.
+function deepFs(input: SolidInput): DeepColour {
+	return { color: vec4f(input.vTone.xy, 0.0, 1.0), depth: input.vTone.z };
+}
+
 when (voidCpu) {
 	const RED: float32[] = [1.0, 0.0, 0.0, 1.0];
 	const GREEN: float32[] = [0.0, 1.0, 0.0, 1.0];
@@ -77,7 +88,7 @@ when (voidCpu) {
 	}
 
 	// The pixels of triangles given as clip place and tone, over black, against one depth texture.
-	function drawn(device: GPUDevice, d: GPURenderPipelineDescriptor, triangles: float32[], cleared: float32 = 1.0): Vec<uint8> {
+	function drawn(device: GPUDevice, d: GPURenderPipelineDescriptor, triangles: float32[], cleared: float32 = 1.0, order: Vec<uint16> = []): Vec<uint8> {
 		const target: GPUTexture = colourTarget(device, 1);
 		const depth = device.createTexture({
 			label: "depth",
@@ -104,7 +115,18 @@ when (voidCpu) {
 		const pass = encoder.beginRenderPass(described);
 		pass.setPipeline(device.createRenderPipeline(d));
 		pass.setVertexBuffer(0, vertices, 0);
-		pass.draw(triangles.length / 8, 1, 0, 0);
+		if (order.length > 0) {
+			const indices = device.createBuffer({
+				label: "indices",
+				size: ((order.length + 1) / 2 * 4) as int64,
+				usage: (GPUBufferUsage.INDEX as int32) | (GPUBufferUsage.COPY_DST as int32),
+			});
+			device.queue.writeBuffer(indices, 0, order);
+			pass.setIndexBuffer(indices, "uint16", 0);
+			pass.drawIndexed(order.length, 1, 0, 0, 0);
+		} else {
+			pass.draw(triangles.length / 8, 1, 0, 0);
+		}
 		pass.end();
 		const bytes = readbackBuffer(device, (PITCH * SIZE) as int64);
 		encoder.copyTextureToBuffer(
@@ -193,5 +215,50 @@ when (voidCpu) {
 		assert at(drawn(device, d, front), 32, 10, 1) == 64;
 		d.primitive.cullMode = "front";
 		assert at(drawn(device, d, front), 32, 10, 1) == 0;
+	}
+
+	test "a stencil keeps what a pixel's tests said for the next triangle, each side by its own rule" {
+		const device = openTestDevice();
+		let d = described(device, solid(), "depth24plus-stencil8");
+		const near = cover(0.2, 0.2, RED);
+		const nearer = cover(0.1, 0.1, GREEN);
+		d.depthStencil.stencilFront = { compare: "equal", passOp: "increment-clamp" };
+		const once = drawn(device, d, near.concat(nearer));
+		assert at(once, 40, 20, 0) == 255 && at(once, 40, 20, 1) == 0;
+		d.depthStencil.stencilFront = { compare: "equal", passOp: "keep", depthFailOp: "increment-clamp" };
+		const hidden = cover(0.8, 0.8, RED);
+		assert at(drawn(device, d, hidden.concat(nearer), 0.5), 40, 20, 1) == 0;
+		assert at(drawn(device, d, near.concat(nearer), 0.5), 40, 20, 1) == 255;
+		const turned = nearer.slice(0, 8).concat(nearer.slice(16, 24)).concat(nearer.slice(8, 16));
+		assert at(drawn(device, d, hidden.concat(turned), 0.5), 40, 20, 1) == 255;
+	}
+
+	test "a fragment that gives its depth is tested by it" {
+		const device = openTestDevice();
+		const d = described(device, cpuShaderModule("deep", glslIr(solidVs), glslLinkedIr(deepFs, solidVs), []), "depth32float");
+		const near = cover(0.9, 0.9, [1.0, 0.0, 0.2, 1.0]);
+		const far = cover(0.1, 0.1, [0.0, 1.0, 0.8, 1.0]);
+		for (const both of [near.concat(far), far.concat(near)]) {
+			const bytes = drawn(device, d, both);
+			assert at(bytes, 40, 20, 0) == 255 && at(bytes, 40, 20, 1) == 0;
+		}
+	}
+
+	test "a strip's triangles face one way, and its largest index starts another" {
+		const device = openTestDevice();
+		let d = described(device, placed(), "depth32float");
+		d.primitive.topology = "triangle-strip";
+		d.primitive.stripIndexFormat = "uint16";
+		d.primitive.cullMode = "back";
+		const corner = (x: float32, y: float32): float32[] => [x, y, 0.5, 1.0, 1.0, 1.0, 1.0, 1.0];
+		const vertices = corner(-1.0, -1.0).concat(corner(-0.5, -1.0)).concat(corner(-1.0, 1.0))
+			.concat(corner(-0.5, 1.0)).concat(corner(0.5, -1.0)).concat(corner(1.0, -1.0))
+			.concat(corner(0.5, 1.0)).concat(corner(1.0, 1.0));
+		const order: Vec<uint16> = [0, 1, 2, 3, 65535, 4, 5, 6, 7];
+		const bytes = drawn(device, d, vertices, 1.0, order);
+		for (const x of [2, 13, 50, 61]) {
+			assert at(bytes, x, 10, 2) == 255 && at(bytes, x, 50, 2) == 255, `pixel ${x}`;
+		}
+		assert at(bytes, 32, 32, 2) == 0;
 	}
 }
