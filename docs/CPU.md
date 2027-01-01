@@ -71,7 +71,7 @@ The renderer itself, `tests/cpu/frameTime.ms`, 416x496, `--danger --lto=thin`, m
 
 The boxes shade 8488 pixels a frame, 8128 by hand.
 
-Since the texel reads serve every format, level and layer (ad108d089), a frame takes 15.25, 42.18 and 72.26 M instructions on rtx: text pays 16% more than the last column. Each read copies the larger `Image` and `Filter` of `src/webgpu/cpu/image.ms`; that this is the cost was not profiled.
+Since the reads serve every format, level and layer (ad108d089) a frame of text costs more. Both trees built with msc 6d2d7fca562, on rtx, 2027-01-01: 36.3 M instructions before it, 42.2 after, 39.0 now that a texture of one byte a texel has its four texels weighed at once (`addReds`) and an attribute of plain floats asks its format once (`floatLanes`). The boxes take 15.24 and the shadowed ones 72.25. By function (`perf record -e instructions:u`), what is left over the old tree is in `addLevel`, which works out the level's size and layer for every read. The time of a frame hardly followed: 2.07 to 2.21 ms before, 2.22 to 2.30 now.
 
 Before the areas were made, by hand: eight 392x54 cards of radius 16 at 416x496, p50 of 40 frames, `--danger --lto=thin`, msc `3d107e05216`, 2026-12-30, two runs each on rtx (Linux x86_64) and an M3 Max, both shared with other work. "Made" is the macro's output written by hand, for even borders, a solid fill and glyphs on the pixel grid.
 
