@@ -162,7 +162,8 @@ test "offsets past what one slab holds open another, and a primitive no slab hol
 	const third: StoredOffsets = stored(store, small, 160);
 	assert first.slab == 0 && second.slab == 1 && third.slab == 1 && third.first == 12;
 	const weights: Vec<float32> = [1.0, -0.5];
-	assert drawsAs(store, described(store, small, third.first, weights), small, weights, 1);
+	const row = described(store, small, third.first, weights);
+	assert drawsAs(store, row, small, weights, 1);
 	assert storeOffsets(store, morphedStrip(33, 5, 1).primitives[0], 160) === null;
 	assert store.slabs.length == 2;
 	freeOffsets(store, first);
