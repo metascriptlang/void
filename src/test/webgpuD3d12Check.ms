@@ -55,7 +55,7 @@ import { splitTextureCopy } from "../webgpu/d3d12/resources.ms";
 import { FRAMES_IN_FLIGHT } from "../webgpu/d3d12/frame.ms";
 import { PRESENT_MODE_IMMEDIATE, PRESENT_MODE_VSYNC, flipFormat, planPresent, presentCall } from "../webgpu/d3d12/surface.ms";
 import { RING_FULL, allocate, newRing, reclaim, serializeRootSignature, shaderLayout, tableEntries } from "../webgpu/d3d12/descriptor.ms";
-import { dx12CompileLog, dx12MemoryRead, dx12ObjectName, dx12Release, dx12ShaderCompile } from "../webgpu/d3d12/dx12.h";
+import { dx12CompileLog, dx12MemoryRead, dx12ObjectName, dx12Release, dx12RunsOnCpu, dx12ShaderCompile } from "../webgpu/d3d12/dx12.h";
 import { DX12_OK } from "../webgpu/d3d12/frame.ms";
 import {
 	BLUE,
@@ -130,6 +130,16 @@ test "a D3D12 device on WARP says d3d12 with a top-left origin and depth in zero
 	assert adapterDescription() == "Microsoft Basic Render Driver" && info.isFallbackAdapter;
 	assert debugLayerMessages() == 0;
 	device.destroy();
+}
+
+test "the Basic Render Driver runs on the CPU with the software flag and without it, and a GPU does not" {
+	const software: uint32 = 2;
+	const microsoft: uint32 = 0x1414;
+	assert dx12RunsOnCpu(software, microsoft, 0x8C) == 1;
+	assert dx12RunsOnCpu(0, microsoft, 0x8C) == 1;
+	assert dx12RunsOnCpu(software, 0x1002, 0x687F) == 1;
+	assert dx12RunsOnCpu(0, 0x1002, 0x687F) == 0;
+	assert dx12RunsOnCpu(0, microsoft, 0x8D) == 0;
 }
 
 test "one empty submit more than the frame slots completes its serial on allocator 0, with no debug-layer message" {

@@ -55,7 +55,8 @@ export struct GPUAdapterInfo {
 	// VkPhysicalDeviceProperties.deviceName, DXGI_ADAPTER_DESC.Description; "" with no device open.
 	device: string;
 	// WebGPU GPUAdapterInfo.isFallbackAdapter: the device runs on the CPU, by what Dawn and wgpu
-	// read: DXGI's software flag, Vulkan's CPU device type, GL_RENDERER's name.
+	// read: DXGI's software flag or the Basic Render Driver's ids, Vulkan's CPU device type,
+	// GL_RENDERER's name.
 	isFallbackAdapter: boolean;
 }
 

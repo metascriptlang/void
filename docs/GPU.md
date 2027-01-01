@@ -381,8 +381,17 @@ Where it differs from Heaps, and why:
 - **Feature level 11_0** (Dawn, `BackendD3D12.cpp:86`), not Heaps' 12_0 (`dx12.cpp:434`).
   Heaps needs 12_0 for DXIL at shader model 6; Void keeps DXBC from fxc, and the backend must
   run on the D3D11 backend's hardware floor (`host/bridgeWin.c:283`).
-- **WARP is reachable.** Heaps skips software adapters (`dx12.cpp:423-428`), but the checks run
-  on WARP, so the backend takes `IDXGIFactory4::EnumWarpAdapter` when asked for it.
+- **A PC without a GPU draws on WARP,** Windows' own CPU renderer, and the app says nothing for it:
+  `dx12DeviceCreate` takes `IDXGIFactory4::EnumWarpAdapter` once no hardware adapter opens a device, as
+  Diligent (`EngineFactoryD3D12.cpp:393`), bgfx's D3D11 backend (`renderer_d3d11.cpp:1076`) and Ion's
+  window do. Heaps skips software adapters (`dx12.cpp:423-428`) and The Forge stops. The checks ask for
+  WARP by name. It writes one line to stderr, and an app asks `onFallbackAdapter()` to leave out what
+  costs too much there; GPU particles do so by themselves. A device lost for good is rebuilt the same way.
+- **The software flag alone does not tell WARP.** Where no display driver works, Windows lists the Basic
+  Render Driver a second time as the display's own adapter, without the flag (Microsoft, "DXGI
+  overview"; wgpu skips it too, `auxil/dxgi/factory.rs:34`), and Void once took it for a GPU. Vendor 0x1414
+  with device 0x8C names it (`dx12RunsOnCpu`). `EnumWarpAdapter` gives the render-only one, which
+  Microsoft recommends and which is never lost when a driver is installed.
 - **A buffer's state decays to COMMON after a submit** (Dawn, `BufferD3D12.cpp:361-436`). Heaps
   keeps the recorded state across `ExecuteCommandLists`. Once a promoted resource has decayed, a
   barrier issued from that recorded state names the wrong before-state.

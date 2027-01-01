@@ -25,7 +25,7 @@
 
 static char s_error[512];
 static char s_adapter[256];
-static UINT s_adapterFlags;
+static int32_t s_adapterOnCpu;
 static D3D12_RESOURCE_BARRIER *s_barriers;
 static uint32_t s_barrierCount;
 static uint32_t s_barrierCapacity;
@@ -69,11 +69,17 @@ static int32_t debugFilter(ID3D12Device *device) {
 	return FAILED(hr) ? failCall("ID3D12InfoQueue::PushStorageFilter", hr) : DX12_OK;
 }
 
+// Where no display driver works, Windows lists WARP as the display's own adapter too, without the software flag
+// (learn.microsoft.com, DXGI overview, "New info about enumerating adapters for Windows 8").
+int32_t dx12RunsOnCpu(uint32_t flags, uint32_t vendorId, uint32_t deviceId) {
+	return (flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 || (vendorId == 0x1414 && deviceId == 0x8C);
+}
+
 static int32_t hardwareDevice(IDXGIFactory4 *factory, IDXGIAdapter1 **adapter, ID3D12Device **device) {
 	IDXGIAdapter1 *candidate = NULL;
 	for (UINT i = 0; IDXGIFactory4_EnumAdapters1(factory, i, &candidate) != DXGI_ERROR_NOT_FOUND; i++) {
 		DXGI_ADAPTER_DESC1 desc;
-		if (SUCCEEDED(IDXGIAdapter1_GetDesc1(candidate, &desc)) && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)
+		if (SUCCEEDED(IDXGIAdapter1_GetDesc1(candidate, &desc)) && !dx12RunsOnCpu(desc.Flags, desc.VendorId, desc.DeviceId)
 			&& SUCCEEDED(D3D12CreateDevice((IUnknown *)candidate, D3D_FEATURE_LEVEL_11_0, &IID_ID3D12Device, (void **)device))) {
 			*adapter = candidate;
 			return DX12_OK;
@@ -115,7 +121,11 @@ int32_t dx12DeviceCreate(int32_t warp, int32_t debug, uint64_t *device, uint64_t
 	if (FAILED(hr)) return failCall("CreateDXGIFactory2", hr);
 	IDXGIAdapter1 *chosen = NULL;
 	ID3D12Device *created = NULL;
-	int32_t status = warp ? warpDevice(factory, &chosen, &created) : hardwareDevice(factory, &chosen, &created);
+	int32_t status = warp ? DX12_ERROR_ADAPTER : hardwareDevice(factory, &chosen, &created);
+	if (status == DX12_ERROR_ADAPTER) {
+		if (!warp) fprintf(stderr, "void: no GPU of this PC opens a D3D12 device, so the app draws on the CPU (WARP)\n");
+		status = warpDevice(factory, &chosen, &created);
+	}
 	IDXGIFactory4_Release(factory);
 	if (status == DX12_OK && debug) status = debugFilter(created);
 	if (status != DX12_OK) {
@@ -154,14 +164,14 @@ int32_t dx12AdapterDescribe(uint64_t adapter, uint32_t *vendorId, uint32_t *devi
 	HRESULT hr = IDXGIAdapter1_GetDesc1((IDXGIAdapter1 *)(uintptr_t)adapter, &desc);
 	if (FAILED(hr)) return failCall("IDXGIAdapter1::GetDesc1", hr);
 	WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, s_adapter, sizeof s_adapter, NULL, NULL);
-	s_adapterFlags = desc.Flags;
+	s_adapterOnCpu = dx12RunsOnCpu(desc.Flags, desc.VendorId, desc.DeviceId);
 	*vendorId = desc.VendorId;
 	*deviceId = desc.DeviceId;
 	return DX12_OK;
 }
 
 const char *dx12AdapterDescription(void) { return s_adapter; }
-int32_t dx12AdapterIsSoftware(void) { return (s_adapterFlags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 ? 1 : 0; }
+int32_t dx12AdapterIsSoftware(void) { return s_adapterOnCpu; }
 
 int32_t dx12QueueCreate(uint64_t device, uint64_t *queue) {
 	D3D12_COMMAND_QUEUE_DESC desc = {0};
