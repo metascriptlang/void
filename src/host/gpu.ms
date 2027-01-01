@@ -112,6 +112,10 @@ when ((macos || windows || linux || (ios && !voidWatch) || android) && !voidDumm
 	@compile("./bridge.c");
 }
 
+when (voidCpu) {
+	@passC("-DVOID_CPU");
+}
+
 // A CPU build opens the same windows; -d:voidHeadless draws into memory and ends, for goldens and tests.
 when (voidCpu && !voidDummy && !voidWatch && !voidHeadless && (macos || windows || linux)) {
 	@passC("-DVOID_CPU_WINDOW");

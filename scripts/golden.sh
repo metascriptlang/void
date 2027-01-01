@@ -67,7 +67,7 @@ case "$backend" in
 	cpu)
 		BACKEND_DIR=cpu
 		RUNNER=out/goldenRunnerCpu.exe
-		BACKEND_FLAGS="-d:voidCpu -d:voidHeadless --passC=-DVOID_CPU"
+		BACKEND_FLAGS="-d:voidCpu -d:voidHeadless"
 		export VOID_DUMMY_FRAMES=3
 		;;
 	*) echo "golden.sh: --backend is d3d12, gl, metal, vulkan or cpu, not '$backend'" >&2; exit 2 ;;
