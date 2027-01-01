@@ -38,7 +38,10 @@ Backend per build, chosen at compile time in `src/webgpu/device.ms`:
 | Linux, Android | `gl/` | default; `-d:voidVulkan` → `vulkan/` |
 | Browser, new | `wgpu/` (WebGPU) | `--os=emcc -d:webgpu` |
 | Browser, old | `gl/` (WebGL2, ~97-98% coverage) | `--os=emcc -d:webgl2` |
-| Tests without a GPU | `dummy/` | `-d:voidDummy` |
+| Tests without a GPU, nothing drawn | `dummy/` | `-d:voidDummy` |
+| Drawing without a GPU | `cpu/` | `-d:voidCpu`; `-d:voidHeadless` draws into memory, without a window |
+
+**The CPU renderer (`-d:voidCpu`) is for a machine or device Void has no GPU driver for**, never a faster or a default way to draw: an app that has a GPU builds without the flag and carries no byte of it. Use it for three things: judging pixels on a host without a GPU (a Linux test host, CI), with the same scenes and goldens as the GPU backends; drawing on a device whose SDK declares no Metal (Apple Watch); and showing an app on a PC without a usable GPU, which its own window on macOS, Windows and Linux is for (Windows is compiled and not yet seen on a screen). It runs the same shader functions, printed as MetaScript by `src/shader/printCpu.ms`, so a change to a shader, a texture format or a pipeline state is made for it too, or is refused by name as `docs/CPU.md` "Refused" lists, because a picture that is silently wrong there makes the image tests lie. Design, costs and checks: `docs/CPU.md`.
 
 Build with **`msc`** — the synced local build on `$PATH` (`~/.metascript/bin/msc`). Native: `msc build src/examples/main2d.ms`. Web: **`scripts/build-web.sh`** (override with `MSC=…`) pins emscripten to `.emscripten-version`, builds both backends, deploys to `web/{wgpu,gl}/`; `web/void2d.html` loads `wgpu/` when `navigator.gpu` exists, else `gl/` (`?gl` / `?wgpu` force). **The emscripten pin is load-bearing:** under sokol an older emdawnwebgpu port's WGPU enums skewed against the headers, the swapchain depth format resolved to `BC3RGBAUnormSrgb` and WebGPU rendered black. A stray `emsdk activate <older>` re-introduces the risk; the build script re-activates the pin.
 
