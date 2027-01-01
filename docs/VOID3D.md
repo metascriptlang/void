@@ -7429,8 +7429,17 @@ On 28 December both are ahead, in a quiet window, three rounds turned about, voi
 The same day in a second window, Bevy `451aa55b1` on Vulkan with the `stress-test` profile and an even camera:
 `many_lights`, 100 000, 4.81, 4.80 and 4.75 ms against 7.26, 7.22 and 7.18; `many_morph_targets`, 1024, 1.24, 1.20 and
 1.20 ms against 2.08, one round. The GPU's watchdog reset the card three times in that window, and Bevy's other two
-rounds of the morphs stood at a second a frame. The last round of both came after the last reset. Not measured there:
-the cubes and the hierarchy.
+rounds of the morphs stood at a second a frame. The last round of both came after the last reset. 
+The cubes on 2 January 2027, the same way, void `ed9947d82` (msc 7f6d99d6ae9), 160 000 of them, and no reset of the card:
+
+| `many_cubes` of | void | Bevy |
+|---|---|---|
+| one mesh | 0.70, 0.66, 0.69 ms | 3.27, 3.27, 3.23 ms |
+| 1000 meshes | 1.61, 1.68, 1.70 ms | 3.29, 3.23, 3.24 ms |
+| 10 000 meshes | 6.93, 6.87, 6.95 ms | 3.22, 3.23, 3.26 ms |
+
+Bevy draws many meshes in one multi-draw, so its frame does not grow with them; a mesh more costs void a draw, under
+a microsecond here. Read off the two ends, the frames meet at about 3000 different meshes in view.
 
 ### Beside Bevy on Metal (2026-12-27)
 
