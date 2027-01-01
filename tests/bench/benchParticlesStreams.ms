@@ -3,6 +3,7 @@
 // frame ending in a readback. benchParticlesTarget.ms times the same question where a native build has compute.
 // Prints a system's cost in milliseconds, the frame with no system taken off, the best and the median of FRAMES.
 
+import "../../src/test/everyRow";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec4, identity, vec3 } from "../../src/math/math3d";
 import { Program, VERTEX_UNIFORM_LENGTH, LIGHT_UNIFORM_LENGTH, VertexLayout } from "../../src/void3d/gpu3d";

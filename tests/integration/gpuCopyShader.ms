@@ -2,6 +2,7 @@
 // over void3d's fullscreen vertex stage. tools/irPrograms.ms prints it into
 // gpuCopyModules.ms.
 
+import "../../src/test/everyRow";
 import { CopyBindings, CopyInput } from "../../src/void3d/shader3d";
 import {
 	Vec4f,

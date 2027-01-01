@@ -1,3 +1,4 @@
+import "../../src/test/everyRow";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { RenderState, FilterMode, Wrap, Face } from "../../src/gpu/state";

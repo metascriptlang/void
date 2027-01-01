@@ -1,6 +1,6 @@
 import { GPUShaderModuleDescriptor } from "../webgpu/types.ms";
 import { PROGRAM_IR_ROWS } from "../void3d/programIrRows.ms";
-import { gpu3dShaderModule } from "../void3d/programModules.ms";
+import { stockModule } from "./stockModule";
 
 export function programNamed(name: string): GPUShaderModuleDescriptor {
 	const at = PROGRAM_IR_ROWS.findIndex((row) => row.startsWith(name + " "));
@@ -8,5 +8,5 @@ export function programNamed(name: string): GPUShaderModuleDescriptor {
 		console.error("no keyed program named " + name);
 		unreachable;
 	}
-	return gpu3dShaderModule(at as int32);
+	return stockModule(at as int32);
 }

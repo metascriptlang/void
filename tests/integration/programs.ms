@@ -1,5 +1,6 @@
 // Every program of the `readback` and `integration` steps in one build: VOID_PROGRAM names the one to
 // run, and only that one's module body runs (tools/build/runs.ms).
+import "../../src/test/everyRow";
 import { env, exit } from "std/process";
 
 // What only some builds have: compute, a host view and the depth buffer of a window lack in a CPU

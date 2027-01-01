@@ -4,6 +4,7 @@
 // cascades. BENCH_MATERIALS_GRID is many_materials' --grid-size; _SECONDS, _SAMPLES, _PHASES and
 // _GPU are benchFoxes' settings.
 
+import "../../src/test/everyRow";
 import { env, exit } from "std/process";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick, lastFrameSeconds } from "./frameTimeLog";
 import { startGpuPasses, readGpuPasses, printGpuPasses } from "./gpuPasses";

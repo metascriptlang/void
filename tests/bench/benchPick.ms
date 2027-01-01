@@ -2,6 +2,7 @@
 // GPU: BENCH_PICK_COUNT boxes on a grid (default 10000), each its own pickable mesh node, a ray
 // straight down onto one of them, BENCH_PICK_RUNS picks timed one by one and the median printed.
 
+import "../../src/test/everyRow";
 import { vec3 } from "../../src/math/math3d";
 import { MeshData, Rgba, addBox } from "../../src/void3d/meshData";
 import { Material, Phase } from "../../src/void3d/material";

@@ -4,6 +4,7 @@
 // runs it, printing the frame_time lines scripts/frameTime.sh reads. BENCH_HIERARCHY names the
 // configuration; BENCH_HIERARCHY_SECONDS how many lines to print before exiting.
 
+import "../../src/test/everyRow";
 import { env, exit } from "std/process";
 import { vec3 } from "../../src/math/math3d";
 import { DrawContext } from "../../src/void3d/draw";

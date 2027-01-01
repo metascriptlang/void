@@ -3,6 +3,7 @@
 // quarter tells the scene depth it read, and a copy flipped or shifted reads the wrong one. The
 // control draws the same particle hard.
 
+import "../../src/test/everyRow";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import {
 	Vec4, vec3, identity, scaling, translation, srgbToLinear, linearToSrgb,

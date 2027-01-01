@@ -3,6 +3,7 @@
 // one plane, whose later one loses, a wireframe (none in a browser) with a box behind it and a half clear square, drawn
 // without it, in a frame given no culls, which draws as without it, in one with no depth before it, in
 // the next, and in one whose camera jumped to the other side; then all of it reversed.
+import "../../src/test/everyRow";
 import { gfxSetup } from "../../src/host/gpu";
 import { Vec4, quatBetween, vec3 } from "../../src/math/math3d";
 import { MeshData, Rgba } from "../../src/void3d/meshData";

@@ -1,6 +1,7 @@
 // A box on a floor in a forward frame with setScalableAo: under the light around it alone the floor
 // at the box's foot darkens, and the open floor and the box's top keep their colour; under the sun
 // alone nothing does. VOID_SAO_OFF=1 leaves it off, where the foot is as light as the open floor.
+import "../../src/test/everyRow";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3, translation } from "../../src/math/math3d";
 import { RenderState } from "../../src/gpu/state";

@@ -8,6 +8,7 @@
 // VOID_PARTICLE_SCENE_CONTROL=1 leaves the sort out of the GPU's puffs, 2 the depth out of the falling
 // system, 3 the noise out of the GPU's torch; each has to fail.
 
+import "../../src/test/everyRow";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Mat4, Vec3, Vec4, identity, translation, vec3 } from "../../src/math/math3d";
 import { FilterMode, Wrap } from "../../src/gpu/state";

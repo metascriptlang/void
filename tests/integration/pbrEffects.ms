@@ -2,6 +2,7 @@
 // same: a sheet's second frame beside that frame, a keyed and a dissolved half beside half a card,
 // colour and shadow. Then a card an app's segments light: each of its lights and the ambient replaced by
 // a colour of theirs. VOID_PBR_EFFECTS_CONTROL=1 leaves every effect off and the lights Void's.
+import "../../src/test/everyRow";
 import { gfxSetup } from "../../src/host/gpu";
 import { Vec4f, mix, vec4f } from "../../src/shader/std";
 import { AmbientIncoming, PbrLightIncoming } from "../../src/void3d/shader3d";

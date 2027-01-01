@@ -19,6 +19,7 @@
 // rasterizes its glyphs into the atlas — and then twice, into the two capture slots. The two
 // captures must be identical before either is written out.
 
+import "../../src/test/everyRow";
 import {
 	SceneRow,
 	sceneRows,

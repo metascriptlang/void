@@ -1,6 +1,7 @@
 // A floor that runs away from the camera and a wall at its far end in a forward frame with setFog: the
 // floor takes each falloff's share of the fog's colour at its own distance, and the wall, whose
 // material is not fogged, keeps its own. VOID_FOG_OFF=1 sets none, and the floor is one colour.
+import "../../src/test/everyRow";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, linearToSrgb, srgbToLinear, vec3, translation } from "../../src/math/math3d";
 import { RenderState } from "../../src/gpu/state";

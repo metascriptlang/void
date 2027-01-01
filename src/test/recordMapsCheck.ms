@@ -24,15 +24,15 @@ test "the program of a frame with no spot map, cube map or cookie reads none of 
 	}
 }
 
-test "a Core lit key drops its record maps, linked once, and no other key changes" {
+// The stored module keeps every binding, as Metal and D3D12 draw it: the constant folds the reads.
+test "a Core lit key fixes its record maps off, once, and no other key changes" {
 	const cut: ProgramKey = forFrameLights(RECEIVER, false, true);
 	assert cut.noRecordMaps == linksWhileRunning();
 	if (cut.noRecordMaps) {
 		const whole: int32 = doorProgram(RECEIVER);
 		const linked: int32 = doorProgram(cut);
 		assert linked != whole && doorProgram(cut) == linked;
-		assert (textureSlotMask(linked) & ~textureSlotMask(whole)) == 0;
-		assert textureSlotMask(linked) != textureSlotMask(whole);
+		assert textureSlotMask(linked) == textureSlotMask(whole);
 		assert uniformSlotMask(linked) == uniformSlotMask(whole);
 	}
 	assert !forFrameLights(ProgramKey.of(Program.UnlitTextured), false, false).noRecordMaps;

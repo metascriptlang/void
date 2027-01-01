@@ -1,4 +1,5 @@
 // Every isolated test in one build; `msc build isolated` runs each file in a process of its own.
+import "../../src/test/everyRow";
 import "./batcherPortCheck";
 import "./bufferReuse";
 import "./clearApart";

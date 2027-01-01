@@ -1,3 +1,4 @@
+import "../../src/test/everyRow";
 import {
 	embedRegister, viewCreate, viewFrame, viewSwapChain, setScreenDepth, setViewSampleCount,
 	fbWidth, fbHeight, gfxSetup, ViewId,

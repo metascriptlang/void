@@ -35,6 +35,7 @@
 // expect view.idAfterRecreate: void: voidViewResize: view 33 was destroyed; a view id names one view only
 // expect block.neverApplied: gpu door: draw with a pipeline that declares a uniform block at slot
 // expect block.afterPipelineChange: gpu door: draw with a pipeline that declares a uniform block at slot
+import "../../../src/test/everyRow";
 import { argv } from "std/process";
 import { gfxSetup, viewCreate, viewResize, viewDestroy, ViewId } from "../../../src/host/gpu";
 import { Vec4, identity } from "../../../src/math/math3d";

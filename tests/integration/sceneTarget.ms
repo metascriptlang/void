@@ -1,3 +1,4 @@
+import "../../src/test/everyRow";
 import { env } from "std/process";
 import { gfxSetup } from "../../src/host/gpu";
 import { RenderTarget, beginScreenPass } from "../../src/gpu/target";

@@ -4,6 +4,7 @@
 // ambient brightness of 1000. The model is Bevy's and not committed: BENCH_MORPHS_GLTF names it.
 // BENCH_MORPHS_COUNT, _SECONDS, _SAMPLES and _PHASES are benchFoxes' settings.
 
+import "../../src/test/everyRow";
 import { env, exit } from "std/process";
 import { readFile } from "std/fs";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick, lastFrameSeconds } from "./frameTimeLog";

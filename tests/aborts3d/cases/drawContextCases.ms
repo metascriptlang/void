@@ -64,6 +64,7 @@
 // expect material.kindWithoutCutout: void3d: MaterialKind.AlphaKill for Copy, which has no cutout
 // expect material.movingDefaultsStill: void3d: movingDefaults for Core LitTextured, which does not move
 // expect camera.orthoBoundsPerspective: void3d: orthoBounds asked of a perspective camera
+import "../../../src/test/everyRow";
 import { argv } from "std/process";
 import { identity, vec3 } from "../../../src/math/math3d";
 import { FilterMode, Wrap, RenderState } from "../../../src/gpu/state";

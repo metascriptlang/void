@@ -1,6 +1,7 @@
 // T4 entry: the SoA simulation of src/particles/system.ms against benchParticlesAos.ms, one
 // workload (docs/TESTING.md "Particle bench"). CPU only: no window, no upload.
 
+import "../../src/test/everyRow";
 import { Vec3, vec3, translation } from "../../src/math/math3d";
 import { NoiseQuality, ParticleSystemAsset, SimulationSpace, ShapeType, ParticleSortMode } from "../../src/particles/asset";
 import { constantCurve, linearCurve, curveOf, key, gradientOf, rgbaColor, GradientMode, ParticleColorSpace } from "../../src/particles/curve";

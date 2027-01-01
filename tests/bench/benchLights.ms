@@ -11,6 +11,7 @@
 // BENCH_LIGHTS_GPU=1 reads the GPU time of each pass through the door's timer and prints the
 // medians as `lights.gpu` lines at exit.
 
+import "../../src/test/everyRow";
 import { env, exit } from "std/process";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick, lastFrameSeconds } from "./frameTimeLog";
 import { STEP_NAMES } from "./stepNames";

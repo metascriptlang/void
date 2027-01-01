@@ -6,6 +6,7 @@
 // BENCH_BATCH=60 runs that many GPU frames to one wait, on a pixel of the target when they draw, as the VFX Graph
 // player it is timed beside does (vfx-graph-speed.md); gpu.frame is then one of them.
 
+import "../../src/test/everyRow";
 import {
 	COUNTERS, COUNT_ALIVE, GpuSimState, GpuStepPlan, endPart, firstPart, planStep, recordPart,
 } from "../../src/particles/gpuExecutor";

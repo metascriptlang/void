@@ -16,6 +16,7 @@
 // `flow.collectVisibleCulled <opaque>` times the same walk over the scene's cull rows, and
 // `flow.cullRanges` its batches alone, so the rest is placing the kept rows.
 
+import "../../src/test/everyRow";
 import { env, exit } from "std/process";
 import { Mat4, Vec3, vec3, identity, identityQuat } from "../../src/math/math3d";
 import { Frustum3D } from "../../src/void3d/frustum";

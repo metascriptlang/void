@@ -1,3 +1,4 @@
+import "../../src/test/everyRow";
 import {
 	registrationPreload,
 	foreignProgram,

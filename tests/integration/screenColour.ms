@@ -3,6 +3,7 @@
 // or white. A flat colour through a matrix, then through a matrix with a mask mixing back toward
 // the source: each reads back as the CPU's materialColorMatrixRaw gives for the stored texels.
 
+import "../../src/test/everyRow";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Mat4, Vec4, vec4 } from "../../src/math/math3d";
 import { FilterMode, Wrap } from "../../src/gpu/state";

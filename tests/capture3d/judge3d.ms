@@ -8,6 +8,7 @@
 //   anchor <forward> <anchored>         a bottom-left anchor moves the flame right by one shift
 //   hud <campfire> <over> <under>       the HUD changes only its own pixels, and by its own colours
 
+import "../../src/test/everyRow";
 import { ensureDir } from "std/fs";
 import { argv, exit } from "std/process";
 import {

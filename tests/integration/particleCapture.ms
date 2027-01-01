@@ -2,6 +2,7 @@
 // three assets played on both, every captured slot read back and compared with the CPU particle of its seed,
 // as src/test/particlePairs.ms does where there is compute. The ring of slots goes round in each run.
 
+import "../../src/test/everyRow";
 import { gfxSetup } from "../../src/host/gpu";
 import { ParticleSystemAsset, NoiseQuality, ShapeType, SimTarget, SimulationSpace, TextureSheetAnimationType, TextureSheetTimeMode } from "../../src/particles/asset";
 import { constantCurve, curveOf, key, twoConstants } from "../../src/particles/curve";

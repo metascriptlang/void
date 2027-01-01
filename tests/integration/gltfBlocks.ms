@@ -1,3 +1,4 @@
+import "../../src/test/everyRow";
 import { gfxSetup } from "../../src/host/gpu";
 import { PixelFormat } from "../../src/gpu/door";
 import { blockFormatOn } from "../../src/gpu/doorGpu.ms";

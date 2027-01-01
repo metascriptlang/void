@@ -1,3 +1,4 @@
+import "../../src/test/everyRow";
 import { gfxSetup } from "../../src/host/gpu";
 import { RenderState, BlendMode } from "../../src/gpu/state";
 import { SWAPCHAIN_LAYOUT, TargetLayout } from "../../src/gpu/target";

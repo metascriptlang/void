@@ -1,3 +1,4 @@
+import "../../src/test/everyRow";
 import { env } from "std/process";
 import { contextGeneration, loseContext } from "../../src/gpu/door";
 import { initTextured, frameTextured, configureTextured } from "./texturedFrame";

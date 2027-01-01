@@ -1,6 +1,7 @@
 // expect reserveScreenBlock: void3d: ProbePass.reserve found no room for a block it was checked
 // expect addScreenMaterial: void3d: ProbePass.reserve could not add its screen material
 // expect stopOnFailedWrite: void3d: ProbePass.draw could not write its uniform block: Released
+import "../../../src/test/everyRow";
 import { argv } from "std/process";
 import { Program } from "../../../src/void3d/gpu3d";
 import { TypedBlock } from "../../../src/void3d/material";

@@ -12,6 +12,7 @@
 // and, at exit, the median CPU time of each frame phase and prepareFrame's steps as benchLights does.
 // BENCH_FOXES_GPU=1 prints the GPU time of each pass at exit (gpuPasses.ms).
 
+import "../../src/test/everyRow";
 import { env, exit } from "std/process";
 import { readFileBytes } from "std/fs";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick, lastFrameSeconds } from "./frameTimeLog";

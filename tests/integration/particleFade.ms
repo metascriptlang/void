@@ -1,3 +1,4 @@
+import "../../src/test/everyRow";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec4, vec3, identity, srgbToLinear, linearToSrgb } from "../../src/math/math3d";
 import { Material, MaterialKind } from "../../src/void3d/material";

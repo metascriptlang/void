@@ -92,6 +92,7 @@
 // expect closedScene.syncMeshFrame: void3d: syncMeshFrame on a scene that was closed
 // expect instanced.setMeshColor: void3d: setMeshColor on instanced node 1, whose rows hold their colours
 // expect coloured.setMeshInstances: void3d: setMeshInstances on node 1, which setMeshColor gave a colour; the rows hold their own
+import "../../../src/test/everyRow";
 import { argv } from "std/process";
 import { vec3, vec4 } from "../../../src/math/math3d";
 import { RenderState } from "../../../src/gpu/state";

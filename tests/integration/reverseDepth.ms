@@ -1,5 +1,6 @@
 // Two walls a centimetre apart, 100 units from a camera with planes at 0.05 and 4000: the green one is
 // nearer. The depth as made ties them, so red shows through; setReverseDepth keeps them apart.
+import "../../src/test/everyRow";
 import { gfxSetup } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3 } from "../../src/math/math3d";
 import { MeshData, Rgba } from "../../src/void3d/meshData";

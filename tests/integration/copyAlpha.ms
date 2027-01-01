@@ -1,4 +1,5 @@
 // Program.Copy is a data-preserving RGBA copy, not an opaque presentation policy.
+import "../../src/test/everyRow";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { FilterMode, Wrap } from "../../src/gpu/state";
 import { endPass, commit } from "../../src/gpu/door";

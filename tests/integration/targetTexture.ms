@@ -1,3 +1,4 @@
+import "../../src/test/everyRow";
 import { env } from "std/process";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec4, vec3, srgbToLinear, linearToSrgb } from "../../src/math/math3d";

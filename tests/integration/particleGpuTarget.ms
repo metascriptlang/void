@@ -5,6 +5,7 @@
 // the first on the GPU where AUTO_GPU_BACKEND holds; elsewhere it is forced there, so a backend can
 // pass this before Auto takes it.
 
+import "../../src/test/everyRow";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec4, vec3, translation } from "../../src/math/math3d";
 import { Material, MaterialKind } from "../../src/void3d/material";

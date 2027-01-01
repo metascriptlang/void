@@ -66,6 +66,7 @@
 // expect outline.closed.setOutlineBlend: void3d: setOutlineBlend on a forward preset that was closed
 // expect outline.settingsWidth: void3d: setOutlineSettings needs finite straight RGBA [0,1]
 // expect outline.uniformBudget: void3d: setOutlineBlend needs FORWARD_OUTLINE_PASS_UNIFORM_LENGTH
+import "../../../src/test/everyRow";
 import { argv } from "std/process";
 import { gfxSetup } from "../../../src/host/gpu";
 import { Vec4, identity } from "../../../src/math/math3d";

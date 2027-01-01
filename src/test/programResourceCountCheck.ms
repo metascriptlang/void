@@ -1,6 +1,6 @@
 import { GPUShaderModuleDescriptor, GPUSupportedLimits, GPU_MAX_BIND_GROUP_ENTRIES, GPU_MAX_SHADER_BINDINGS, shaderBindingsRefusal, shaderStageRefusal } from "../webgpu/types.ms";
 import { PROGRAM_IR_ROWS } from "../void3d/programIrRows.ms";
-import { gpu3dShaderModule } from "../void3d/programModules.ms";
+import { stockModule } from "./stockModule";
 
 const OLD_RESOURCE_ARRAY = 8;
 
@@ -29,7 +29,7 @@ test "no keyed program is refused for its resource count under WebGPU's per-stag
 	let mostAt = 0;
 	const limits = webgpuDefaultLimits();
 	for (let i = 0; i < (PROGRAM_IR_ROWS.length as int32); i++) {
-		const descriptor = gpu3dShaderModule(i);
+		const descriptor = stockModule(i);
 		const count = resourceCount(descriptor);
 		if (count > most) { most = count; mostAt = i; }
 		const name = PROGRAM_IR_ROWS[i].split(" ")[0];

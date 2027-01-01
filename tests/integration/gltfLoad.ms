@@ -1,3 +1,4 @@
+import "../../src/test/everyRow";
 import { gfxSetup } from "../../src/host/gpu";
 import { contextGeneration, loseContext } from "../../src/gpu/door";
 import { FilterMode, RenderState, Wrap } from "../../src/gpu/state";

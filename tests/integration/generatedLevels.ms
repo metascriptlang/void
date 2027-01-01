@@ -1,3 +1,4 @@
+import "../../src/test/everyRow";
 import { gfxSetup } from "../../src/host/gpu";
 import { Vec4, normalized, vec3 } from "../../src/math/math3d";
 import { RenderState } from "../../src/gpu/state";

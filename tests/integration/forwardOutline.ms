@@ -1,4 +1,5 @@
 // Real-renderer RGBA/visibility/width/motion/lifetime pins, never a phone performance claim.
+import "../../src/test/everyRow";
 import { prepareOutlineOutput } from "./forwardOutlineOutput";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3, identity, translation } from "../../src/math/math3d";

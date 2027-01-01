@@ -1,7 +1,13 @@
 import { GPUShaderModuleDescriptor } from "../webgpu/types.ms";
 import { bindingFields } from "../shader/descriptor";
 import { ShaderTarget } from "../shader/layout";
-import { gpu3dShaderModule } from "../void3d/programModules.ms";
+import { stockModule } from "./stockModule";
+import { readFile } from "std/fs";
+import { linkedProgram } from "../shader/link";
+import { specializedStage } from "../shader/openFeatures";
+import { programSourceOrAbsent, shaderModuleDescriptor } from "../shader/descriptor";
+import { programEffects } from "../void3d/programEffects";
+import { programRow, programStageText } from "../void3d/programRow";
 import { programModuleFor } from "../void3d/programIr.ms";
 import { PROGRAM_IR_ROWS } from "../void3d/programIrRows.ms";
 import { GPU3D_PROGRAM_TABLE_LENGTH } from "../void3d/programTableData.ms";
@@ -27,6 +33,44 @@ function nativeTarget(): ShaderTarget {
 	} else {
 		return ShaderTarget.Glsl430;
 	}
+}
+
+// The generator's rule for the rows that keep their light code behind constants.
+function frameLit(index: int32): boolean {
+	const read = readFile("src/void3d/programKeys.txt");
+	if (!read.ok) { stop("cannot read programKeys.txt"); }
+	let at: int32 = 0;
+	for (const line of read.value.replaceAll("\r", "").split("\n")) {
+		const columns = line.trim().split(" ").filter((c) => c != "");
+		if (columns.length == 0 || columns[0].startsWith("#")) { continue; }
+		if (at == index) {
+			return columns[2] == "CORE" && (columns[1] == "LIT" || columns[1] == "LIT_TEXTURED" ||
+				columns[1] == "LIT_RESIDENT");
+		}
+		at++;
+	}
+	return false;
+}
+
+// What a stock row of `target` holds: the linked program, its light code behind constants where
+// the row is lit and the language is compiled while running.
+function storedProgram(index: int32, target: ShaderTarget): GPUShaderModuleDescriptor {
+	if (target == ShaderTarget.Msl || target == ShaderTarget.Hlsl5 || !frameLit(index)) {
+		return programModuleFor(index, target);
+	}
+	const read = programRow(index);
+	if (!read.ok) { stop(read.error); }
+	const row = read.value;
+	const flags: string[] = ["NO_RECORD_MAPS", "POINT_LIGHTS_ONLY"];
+	const vertex = specializedStage(programStageText(row.source, row.vertex), flags);
+	const fragment = specializedStage(programStageText(row.source, row.fragment), flags);
+	if (!vertex.ok || !fragment.ok) { stop("row " + row.name + " does not specialize"); }
+	const linked = linkedProgram(vertex.value, fragment.value, row.features,
+		programEffects(row.source, row.fragment, row.features));
+	if (!linked.ok) { stop(linked.error); }
+	const source = programSourceOrAbsent(linked.value, target, row.needsVertexStorage);
+	if (!source.ok) { stop(source.error); }
+	return shaderModuleDescriptor(row.name, source.value);
 }
 
 function sameDescriptor(generated: GPUShaderModuleDescriptor,
@@ -74,7 +118,7 @@ test "each preset, stage and feature's program linked and printed from its stage
 	assert PROGRAM_IR_ROWS.length == (GPU3D_PROGRAM_TABLE_LENGTH as int64);
 	const target = nativeTarget();
 	for (const i of representativePrograms()) {
-		const difference = sameDescriptor(gpu3dShaderModule(i), programModuleFor(i, target));
+		const difference = sameDescriptor(stockModule(i), storedProgram(i, target));
 		if (difference != "") {
 			console.error("program " + String(i) + " " + PROGRAM_IR_ROWS[i] + ": " + difference);
 		}

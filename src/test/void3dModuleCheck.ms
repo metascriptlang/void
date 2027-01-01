@@ -1,5 +1,5 @@
 import { GPUShaderModuleDescriptor, GPUVertexBufferLayout } from "../webgpu/types.ms";
-import { gpu3dShaderModule } from "../void3d/programModules.ms";
+import { stockModule } from "./stockModule";
 import { programNamed } from "./programNamed";
 import { GPU3D_PROGRAM_TABLE_LENGTH, PROGRAM_LAYOUTS } from "../void3d/programTableData.ms";
 import { gpu3dVertexLayout } from "../void3d/vertexLayouts.ms";
@@ -30,7 +30,7 @@ function feeds(buffers: GPUVertexBufferLayout[2], location: int32): boolean {
 
 test "every void3d program reads only vertex attributes its layout feeds" {
 	for (let i = 0; i < GPU3D_PROGRAM_TABLE_LENGTH; i++) {
-		const module = gpu3dShaderModule(i);
+		const module = stockModule(i);
 		const buffers = gpu3dVertexLayout(PROGRAM_LAYOUTS[i]);
 		for (let a = 0; a < 16; a++) {
 			assert feeds(buffers, module.attributes[a].location);

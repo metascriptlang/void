@@ -1,3 +1,4 @@
+import "../../src/test/everyRow";
 import { gfxSetup } from "../../src/host/gpu";
 import { LoadState, settleLoads } from "../../src/loader/load";
 import { WireWriter, wireWrite } from "../../src/loader/wire";

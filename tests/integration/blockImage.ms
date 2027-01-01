@@ -1,3 +1,4 @@
+import "../../src/test/everyRow";
 import { fbHeight, fbWidth, gfxSetup } from "../../src/host/gpu";
 import { PixelFormat, commit, endPass } from "../../src/gpu/door";
 import { blockFormatOn } from "../../src/gpu/doorGpu.ms";

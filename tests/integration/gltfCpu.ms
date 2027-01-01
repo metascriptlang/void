@@ -1,3 +1,4 @@
+import "../../src/test/everyRow";
 import { loadGltf, loadGlb } from "../../src/void3d/gltf";
 
 const loaded = loadGltf(

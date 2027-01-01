@@ -2,6 +2,7 @@
 // texture whole (textureBudget.ms). The one out of sight gives its red level up; back in sight it is
 // blue, the levels it kept, until its file is read, then red. VOID_TEXTURE_BUDGET_CONTROL=1 asks for
 // room enough for both.
+import "../../src/test/everyRow";
 import { Buffer } from "std/core/buffer";
 import { gfxSetup } from "../../src/host/gpu";
 import { Vec3, Vec4, vec3 } from "../../src/math/math3d";

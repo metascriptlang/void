@@ -2,6 +2,7 @@
 // expect specularThenCube: void3d: Core LitTextured pbr specular-texture has no cube map variant
 // expect specularWithoutPbr: void3d: Core LitTextured has no specular texture variant
 // expect specularUntextured: void3d: Core Lit pbr has no specular texture variant
+import "../../../src/test/everyRow";
 import { argv } from "std/process";
 import { Program, ProgramKey } from "../../../src/void3d/gpu3d";
 

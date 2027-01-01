@@ -5,6 +5,7 @@
 // timed arms print pulseJoints.<arm>.nsPerJoint, pose prints the worst joint-local deviation
 // between the two over BENCH_PULSE_TICKS ticks. CPU only: build with -d:voidDummy.
 
+import "../../src/test/everyRow";
 import { env } from "std/process";
 import { readFileBytes } from "std/fs";
 import { DrawContext } from "../../src/void3d/draw";

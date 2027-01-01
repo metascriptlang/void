@@ -1,4 +1,5 @@
 // Reaches every function tools/allocation3d.ms names; it is emitted as C and never run.
+import "../../src/test/everyRow";
 import "./captures";
 import "../integration/cardTable";
 import "../integration/dirShadow";

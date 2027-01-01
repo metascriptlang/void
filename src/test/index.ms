@@ -1,5 +1,6 @@
 import "../host/gpu";
 import "../host/window";
+import "./everyRow";
 import "./transformCheck";
 import "./tileCheck";
 import "./graphicsCheck";
@@ -358,6 +359,7 @@ import "./shaderStatementCheck";
 import "./shaderProgramCheck";
 import "./shaderModuleCheck";
 import "./void3dModuleCheck";
+import "./specializedCheck";
 import "./programIrCheck";
 import "./shaderComputeCheck";
 import "./shaderComputeProgramCheck";

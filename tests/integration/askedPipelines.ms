@@ -1,3 +1,4 @@
+import "../../src/test/everyRow";
 import { gfxSetup } from "../../src/host/gpu";
 import { Vec4 } from "../../src/math/math3d";
 import { shaderProgram } from "../../src/shader/program";

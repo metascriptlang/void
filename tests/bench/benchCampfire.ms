@@ -3,6 +3,7 @@
 // row that prices the door's per-draw uniform path; present.ms is the CPU time of one frame's
 // recording and submission, frame.ms the wall time between frames.
 
+import "../../src/test/everyRow";
 import {
 	initCampfire,
 	frameCampfire,

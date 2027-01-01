@@ -1,3 +1,4 @@
+import "../../src/test/everyRow";
 import { gfxSetup } from "../../src/host/gpu";
 import {
 	contextGeneration, imageAlive, viewAlive, liveImages, liveViews, destroyImage,

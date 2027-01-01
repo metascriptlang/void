@@ -12,6 +12,7 @@
 // commit, run one by one as renderFrame runs them), prepareFrame's sub-steps (src/void3d/frameSteps.ms,
 // with `other` for the rest of prepareFrame) and the door's counts of the last frame.
 
+import "../../src/test/everyRow";
 import { env, exit } from "std/process";
 import { FrameTimeLog, positiveEnv, startFrameTimeLog, tick } from "./frameTimeLog";
 import { STEP_NAMES } from "./stepNames";

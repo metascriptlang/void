@@ -1,3 +1,4 @@
+import "../../src/test/everyRow";
 import { gfxSetup, fbWidth, fbHeight } from "../../src/host/gpu";
 import {
 	Vec3, Vec4, vec3, scaling, rotationX, translation, srgbToLinear, linearToSrgb,

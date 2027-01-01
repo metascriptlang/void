@@ -1,5 +1,6 @@
 // Every row of programKeys.txt has a program in a CPU build, and takes its attributes where the row's
 // own module declares them.
+import "../../src/test/everyRow";
 import { gpu3dShaderModule } from "../../src/void3d/cpuPrograms";
 import { PROGRAM_IR_ROWS } from "../../src/void3d/programIrRows.ms";
 
