@@ -5,20 +5,42 @@ import {
 	Mat4x4f,
 	Vec4f,
 	acos,
+	acosh,
+	all,
+	any,
 	asin,
+	asinh,
+	atan,
+	atanh,
 	builtin,
 	ceil,
+	cosh,
 	cross,
+	degrees,
+	determinant,
 	distance,
+	dot,
+	exp2,
+	faceForward,
+	fma,
 	fract,
+	inverse,
 	inverseSqrt,
 	log,
 	log2,
+	lt,
 	mat4x4f,
 	normalize,
+	radians,
 	reflect,
+	refract,
+	round,
 	saturate,
+	select,
+	sinh,
+	smoothstep,
 	tan,
+	tanh,
 	transpose,
 	trunc,
 	upperLeft3x3,
@@ -93,6 +115,45 @@ function mathProgram(): GPUCpuProgram {
 	return module.cpu;
 }
 
+// The rest of the functions, the ones an app's own shader may call among them.
+function moreColor(a: Vec4f, b: Vec4f): Vec4f {
+	const n = normalize(a.xyz + vec3f(3.0, 0.0, 0.0));
+	const bent = refract(normalize(b.xyz + vec3f(0.0, 0.0, 2.0)), n, 1.4);
+	const turned = inverse(
+		mat4x4f(
+			vec4f(3.0, a.x, 0.0, b.x),
+			vec4f(a.y, 3.0, b.y, 0.0),
+			vec4f(0.0, a.z, 3.0, b.z),
+			vec4f(a.w, 0.0, b.w, 3.0),
+		),
+	);
+	const near = lt(a, b);
+	const arcs =
+		atan(a.x) + sinh(a.y) + cosh(a.z) + tanh(a.w) + asinh(b.x) + atanh(saturate(b.y) * 0.5);
+	const turns = radians(b.z * 90.0) + degrees(a.x * 0.01) + acosh(b.w + 4.0);
+	const eased = smoothstep(vec4f(-0.5), vec4f(0.5), a) + exp2(b) + round(a * 3.0);
+	return vec4f(
+		bent.x + bent.y + faceForward(n, b.xyz, a.xyz).z,
+		(turned * b).x + determinant(upperLeft3x3(turned)) * 10.0,
+		arcs + turns + select(0.0, 1.0, any(near)) + select(0.0, 2.0, all(near)),
+		dot(eased, vec4f(1.0)) + dot(select(a, b, near), fma(a, b, a)),
+	);
+}
+
+function moreFs(input: MathVaryings): Vec4f {
+	return moreColor(input.vFirst, input.vSecond);
+}
+
+function moreProgram(): GPUCpuProgram {
+	const module: GPUCpuModuleDescriptor = cpuShaderModule(
+		"more",
+		glslIr(mathVs),
+		glslLinkedIr(moreFs, mathVs),
+		[],
+	);
+	return module.cpu;
+}
+
 // Every other instance changes along one side alone, so some squares have an answer to hold.
 function setMath(stage: GPUCpuStage, n: int32): void {
 	setLane(stage, 0, ZERO);
@@ -118,13 +179,27 @@ function coordinateTexture(
 
 function newStage(program: GPUCpuProgram): GPUCpuStage {
 	const one = (_stage: GPUCpuStage, _texture: int32): int32 => 1;
-	const stage = new GPUCpuStage(
-		coordinateTexture,
-		(stage, texture, x, y, _layer): void =>
+	const oneAt = (_stage: GPUCpuStage, _texture: int32, _level: int32): int32 => 1;
+	const atPlace = (stage: GPUCpuStage, texture: int32, sampler: int32, _level: float32): void =>
+		coordinateTexture(stage, texture, sampler, stage.place[0], stage.place[1]);
+	const still = (_stage: GPUCpuStage, _value: float32): float32 => 0.0;
+	const stage = new GPUCpuStage({
+		sample: coordinateTexture,
+		sampleBias: atPlace,
+		sampleLevel: atPlace,
+		compare: (_stage, _texture, _sampler, _depth): float32 => 1.0,
+		load: (stage, texture, x, y, _layer, _level): void =>
 			coordinateTexture(stage, texture, 0, x as float32, y as float32),
-		one,
-		one,
-	);
+		widthOf: oneAt,
+		heightOf: oneAt,
+		layersOf: one,
+		levelsOf: one,
+		wordsOf: one,
+		wordAt: (_stage, _buffer, at): uint32 => at as uint32,
+		floatAt: (_stage, _buffer, at): float32 => at as float32,
+		slopeX: still,
+		slopeY: still,
+	});
 	for (let i = 0; i < LOCATIONS * 4; i++) {
 		stage.attributes.push(0.0);
 	}
@@ -470,20 +545,34 @@ test "a square a CPU build calls even is even, pixel by pixel" {
 	}
 }
 
-test "what a lit surface computes is what the shader's own source computes" {
-	const program = mathProgram();
+// How far the program's pixels lie from the source run as it is.
+function apart(program: GPUCpuProgram, wanted: (a: Vec4f, b: Vec4f) => Vec4f): float64 {
 	const vertex = program.vertex;
 	const fragment = program.fragment;
-	assert vertex != null && fragment != null;
+	if (vertex == null || fragment == null) {
+		return 1.0;
+	}
 	const stage = newStage(program);
+	let most: float64 = 0.0;
 	for (let n = 0; n < 2000; n++) {
 		setMath(stage, n as int32);
 		vertex(stage);
-		assert fragment(stage);
-		const color = mathColor(lane(stage, 1), lane(stage, 2));
-		assert furthest(color, stage.color) <= 1.0e-5;
+		fragment(stage);
+		most = Math.max(most, furthest(wanted(lane(stage, 1), lane(stage, 2)), stage.color));
 	}
-	const found = areasOf(program, setMath, 300);
+	return most;
+}
+
+test "what a lit surface computes is what the shader's own source computes" {
+	const most = apart(mathProgram(), mathColor);
+	assert most <= 1.0e-5, `${most} apart`;
+	const found = areasOf(mathProgram(), setMath, 300);
 	assert found.wrong == 0;
 	assert found.same >= 100 && found.oneAxis >= 100;
+}
+
+test "the other functions an app's shader may call compute what its source computes" {
+	const most = apart(moreProgram(), moreColor);
+	assert most <= 1.0e-4, `${most} apart`;
+	assert areasOf(moreProgram(), setMath, 300).wrong == 0;
 }

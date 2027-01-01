@@ -10,6 +10,7 @@ import {
 	floatNode,
 	identifier,
 	literalLeaf,
+	literalNode,
 	variableNode,
 } from "./leaf";
 import {
@@ -244,19 +245,56 @@ export class AreaPrinter extends CpuPrinter {
 		]);
 	}
 
+	fourOf(texel: Leaf): Leaf[] {
+		const one = this.held(texel);
+		return [one, one, one, one];
+	}
+
 	sampled(_texture: int32, _sampler: int32, u: Leaf, v: Leaf): Leaf[] {
-		const texel = this.held(this.ruled(ScalarKind.F32, bindSym("rangeTexel"), [u, v]));
-		return [texel, texel, texel, texel];
+		return this.fourOf(this.ruled(ScalarKind.F32, bindSym("rangeTexel"), [u, v]));
 	}
 
-	loaded(_texture: int32, scalar: ScalarKind, x: Leaf, y: Leaf, layer: Leaf): Leaf[] {
-		const place = this.held(this.ruled(ScalarKind.F32, bindSym("rangeUnknown"), [x, y]));
-		const texel = this.held(this.ruled(scalar, bindSym("rangeLoaded"), [place, layer]));
-		return [texel, texel, texel, texel];
+	loose(from: Leaf[]): Leaf {
+		let all = from[0];
+		for (const leaf of from) {
+			all = this.held(this.ruled(ScalarKind.F32, bindSym("rangeUnknown"), [all, leaf]));
+		}
+		return all;
 	}
 
-	size(name: string, texture: int32, scalar: ScalarKind): Leaf {
-		return this.made(scalar, bindSym("rangeCount"), [this.sizeNode(name, texture)]);
+	sampledAt(_name: string, texture: int32, sampler: int32, place: Leaf[], amount: Leaf): Leaf[] {
+		return place.length == 2 && amount.name == "" && amount.node == null
+			? this.sampled(texture, sampler, place[0], place[1])
+			: this.fourOf(this.loose(place.concat([amount])));
+	}
+
+	compared(_texture: int32, _sampler: int32, place: Leaf[], depth: Leaf): Leaf {
+		return this.loose(place.concat([depth]));
+	}
+
+	loaded(_texture: int32, scalar: ScalarKind, place: Leaf[]): Leaf[] {
+		const at = this.held(
+			this.ruled(ScalarKind.F32, bindSym("rangeUnknown"), [place[0], place[1]]),
+		);
+		return this.fourOf(this.ruled(scalar, bindSym("rangeLoaded"), [at, place[2]]));
+	}
+
+	counted(name: string, resource: int32, level: Leaf[]): Leaf {
+		if (level.some((leaf) => leaf.name != "" || leaf.node != null)) {
+			return this.loose(level);
+		}
+		const args = [integerNode(resource, this.at)].concat(
+			level.map((leaf) => literalNode(ScalarKind.I32, leaf.value, this.at)),
+		);
+		return this.made(ScalarKind.I32, bindSym("rangeCount"), [this.asked(name, args)]);
+	}
+
+	stored(_buffer: int32, scalar: ScalarKind, at: Leaf): Leaf {
+		return this.ruled(scalar, bindSym("rangeUnknown"), [at, at]);
+	}
+
+	derived(_name: string, value: Leaf): Leaf {
+		return this.loose([value]);
 	}
 
 	discard(): void {

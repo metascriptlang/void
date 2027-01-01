@@ -17,6 +17,7 @@ import {
 	Leaf,
 	breakNode,
 	blockNode,
+	computedLeaf,
 	leafScalars,
 	literalLeaf,
 	literalNode,
@@ -145,7 +146,9 @@ export class CpuPrinter extends CpuWriter {
 	}
 
 	discard(): void {
-		this.give(literalNode(ScalarKind.Bool, 0.0, this.at));
+		const helps = computedLeaf(ScalarKind.Bool, this.stageField("helps"));
+		const away = this.within(() => this.give(literalNode(ScalarKind.Bool, 0.0, this.at)));
+		this.fork(this.use(helps), [], away);
 	}
 
 	leaveTo(labels: string[]): void {

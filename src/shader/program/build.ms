@@ -24,6 +24,7 @@ import {
 	shaderProgramRegister,
 	shaderProgramRegisterEither,
 } from "./register";
+import { cpuDescriptor } from "./cpuModule";
 import { StageBytecode, descriptorNode } from "./descriptorNode";
 import {
 	ObjectFields,
@@ -119,10 +120,19 @@ export macro shaderBuild(
 		linkedProgram(stringValue(vertex), stringValue(fragment), on, segmentTexts);
 	if (!module.ok) { refused(module.error); }
 	const linked: ShaderModule = module.value;
-	const twoBackends = twoBackendBuild();
-	const armIndex = twoBackends ? armOfLanguage("spirv") : buildArmIndex();
+	const cpu = define("voidCpu") != "";
+	const twoBackends = !cpu && twoBackendBuild();
+	if (cpu && compute) { refused("a CPU build (-d:voidCpu) runs no compute"); }
+	const armIndex = cpu ? 0 : twoBackends ? armOfLanguage("spirv") : buildArmIndex();
 	if (armIndex < 0) { error(kind + ": no shader target for this build's target", name); }
 	function descriptorOf(armIndex: int32): Node {
+		if (cpu) {
+			// A surface is drawn against depth, which never asks for whole areas.
+			const surface = kind == "segmentModule" || kind == "materialModule" || stored;
+			const made = cpuDescriptor(linked, base, name, !surface);
+			if (!made.ok) { refused(made.error); }
+			return made.value;
+		}
 		const arm = targetArms()[armIndex];
 		const source = stored ? programSourceOrAbsent(linked, arm.target, true) :
 			programSource(linked, arm.target);

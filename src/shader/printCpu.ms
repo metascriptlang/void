@@ -6,38 +6,65 @@ import {
 	ScalarKind,
 	ShaderIo,
 	ShaderModule,
+	ShaderResource,
 	ShaderStage,
 } from "./ir";
 import { ioLocation } from "./irWalk";
 import { blockMembers } from "./layout";
+import { OPEN_FEATURES } from "./openFeatures";
+import { GPU_MAX_COLOR_ATTACHMENTS } from "../webgpu/types.ms";
 import { ObjectFields, addField, arrayNode, integerNode, objectNode } from "./nodes";
 import { AreaPrinter } from "./printCpu/areaPrinter";
 import { CpuPrinter } from "./printCpu/cpuPrinter";
 import { UniformBlock } from "./printCpu/cpuWriter";
 import {
+	binaryNode,
 	castNode,
 	computedLeaf,
+	flagNode,
 	identifier,
 	leafScalars,
 	literalLeaf,
 	literalNode,
 	memberNode,
+	stepNode,
 } from "./printCpu/leaf";
 import { robust } from "./robust";
 
+function isSameBlock(a: ShaderResource, b: ShaderResource): boolean {
+	return (
+		a.kind == ResourceKind.UniformBlock &&
+		b.kind == ResourceKind.UniformBlock &&
+		a.binding == b.binding &&
+		(a.name == OPEN_FEATURES) == (b.name == OPEN_FEATURES)
+	);
+}
+
+// The blocks at one binding are the layouts the rows of a table choose between, so they share
+// their floats, as many as the largest has.
 function blocksOf(m: ShaderModule): Result<UniformBlock[], string> {
-	let floats = 0;
 	const out: UniformBlock[] = [];
 	for (let i = 0; i < m.resources.length; i++) {
 		const block = new UniformBlock();
 		if (m.resources[i].kind == ResourceKind.UniformBlock) {
-			block.first = floats;
 			block.members = try blockMembers(m, i as int32);
 			const last = block.members[block.members.length - 1];
 			block.floats = ((last.offset + last.count + 3) / 4) * 4;
-			floats += block.floats;
 		}
 		out.push(block);
+	}
+	let floats = 0;
+	for (let i = 0; i < out.length; i++) {
+		const same = out.filter((_, k) => isSameBlock(m.resources[k], m.resources[i]));
+		const most = same.map((block) => block.floats).reduce((a, b) => Math.max(a, b), 0);
+		if (m.resources.slice(0, i).some((r) => isSameBlock(r, m.resources[i]))) {
+			continue;
+		}
+		for (const block of same) {
+			block.first = floats;
+			block.floats = most;
+		}
+		floats += most;
 	}
 	return Result.ok(out);
 }
@@ -113,12 +140,20 @@ function storeOutputs(p: CpuPrinter): int32 {
 					? "position"
 					: "varyings";
 		if (
-			(io.builtin != Builtin.None && io.builtin != Builtin.Position) ||
-			(field == "color" && io.location > 0)
+			(io.builtin != Builtin.None &&
+				io.builtin != Builtin.Position &&
+				io.builtin != Builtin.FragDepth) ||
+			(field == "color" && io.location >= GPU_MAX_COLOR_ATTACHMENTS)
 		) {
 			p.fail("the output '" + io.name + "'");
 		}
-		const first = field == "varyings" ? varying : 0;
+		if (io.builtin == Builtin.FragDepth) {
+			const place = memberNode(identifier("stage", p.at), "depth", p.at);
+			p.out.push(stepNode(binaryNode("=", place, p.use(p.ios[i][0]), p.at), p.at));
+			continue;
+		}
+		const target = field == "color" && io.location > 0 ? io.location * 4 : 0;
+		const first = field == "varyings" ? varying : target;
 		for (let lane = 0; lane < p.ios[i].length; lane++) {
 			const leaf = p.ios[i][lane];
 			p.storeStage(
@@ -139,6 +174,7 @@ function storeOutputs(p: CpuPrinter): int32 {
 struct StageFunction {
 	node: Node;
 	varyings: int32;
+	derives: boolean;
 }
 
 function entryBody(p: CpuPrinter, m: ShaderModule, blocks: UniformBlock[]): void {
@@ -171,6 +207,7 @@ function overStage(p: CpuPrinter, varyings: int32): Result<StageFunction, string
 			p.at.location,
 		),
 		varyings,
+		derives: p.derives,
 	});
 }
 
@@ -190,29 +227,35 @@ function stageFunction(
 
 function areaFunction(
 	m: ShaderModule,
+	color: int32,
 	blocks: UniformBlock[],
 	at: Node,
 ): Result<StageFunction, string> {
 	const p = new AreaPrinter(at);
 	p.stage = ShaderStage.Fragment;
 	entryBody(p, m, blocks);
-	const color = m.ios.findIndex(
-		(io) => io.stage == ShaderStage.Fragment && io.direction == IoDirection.Out,
-	);
 	p.giveColor(p.ios[color]);
 	return overStage(p, 0);
 }
 
-// The two stages of a linked program as a GPUCpuProgram literal.
-export function cpuProgramNode(linked: ShaderModule, at: Node): Result<Node, string> {
+// The two stages of a linked program as a GPUCpuProgram literal. `withArea` asks for the function
+// that answers for whole areas, which only a draw without a depth test uses.
+export function cpuProgramNode(
+	linked: ShaderModule,
+	at: Node,
+	withArea: boolean = true,
+): Result<Node, string> {
 	const m = robust(linked);
 	const blocks = try blocksOf(m);
 	const vertex = try stageFunction(m, ShaderStage.Vertex, blocks, at);
 	const fragment = try stageFunction(m, ShaderStage.Fragment, blocks, at);
-	const area = try areaFunction(m, blocks, at);
 	const placed: Node[] = [];
 	for (let i = 0; i < blocks.length; i++) {
-		if (m.resources[i].kind != ResourceKind.UniformBlock) {
+		if (
+			m.resources[i].kind != ResourceKind.UniformBlock ||
+			m.resources[i].name == OPEN_FEATURES ||
+			m.resources.slice(0, i).some((r) => isSameBlock(r, m.resources[i]))
+		) {
 			continue;
 		}
 		const block = new ObjectFields();
@@ -224,7 +267,21 @@ export function cpuProgramNode(linked: ShaderModule, at: Node): Result<Node, str
 	const program = new ObjectFields();
 	addField(program, "vertex", vertex.node);
 	addField(program, "fragment", fragment.node);
-	addField(program, "area", area.node);
+	addField(program, "derives", flagNode(fragment.derives, at));
+	const setsDepth = m.ios.some(
+		(io) => io.stage == ShaderStage.Fragment && io.builtin == Builtin.FragDepth,
+	);
+	addField(program, "setsDepth", flagNode(setsDepth, at));
+	const color = m.ios.findIndex(
+		(io) => io.stage == ShaderStage.Fragment && io.direction == IoDirection.Out,
+	) as int32;
+	if (withArea && !setsDepth && color >= 0) {
+		addField(program, "area", (try areaFunction(m, color, blocks, at)).node);
+	}
+	const open = m.resources.findIndex((r) => r.name == OPEN_FEATURES);
+	if (open >= 0) {
+		addField(program, "firstFeature", integerNode(blocks[open].first, at));
+	}
 	addField(program, "varyings", integerNode(vertex.varyings, at));
 	addField(program, "blocks", arrayNode(placed, at));
 	return Result.ok(objectNode(program, at));

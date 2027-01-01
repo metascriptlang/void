@@ -1,6 +1,7 @@
 import { Node } from "std/meta";
 import { BinaryOp, ScalarKind, ShaderExpr, ShaderFunction, ShaderModule, ShaderStage } from "../ir";
 import { BlockMember } from "../blockMember";
+import { StructLayout, storageElementLayout } from "../layout";
 import { callNode, integerNode } from "../nodes";
 import { binaryOperator } from "../spelling";
 import {
@@ -13,6 +14,7 @@ import {
 	elementNode,
 	identifier,
 	ifNode,
+	isLiteral,
 	literalLeaf,
 	literalNode,
 	loopNode,
@@ -67,6 +69,7 @@ export abstract class CpuWriter {
 	ios: Leaf[][] = [];
 	frame: Frame = new Frame();
 	names: int32 = 0;
+	derives: boolean = false;
 
 	constructor(at: Node) {
 		this.at = at;
@@ -90,6 +93,19 @@ export abstract class CpuWriter {
 			none.push(literalLeaf(ScalarKind.F32, 0.0));
 		}
 		return none;
+	}
+
+	elementOf(resource: int32): StructLayout {
+		const layout = storageElementLayout(this.module, resource);
+		if (!layout.ok) {
+			this.fail(layout.error);
+			return { name: "", offsets: [], size: 4, align: 4 };
+		}
+		return layout.value;
+	}
+
+	elementBytes(resource: int32): int32 {
+		return this.elementOf(resource).size;
 	}
 
 	newName(prefix: string): string {
@@ -199,10 +215,19 @@ export abstract class CpuWriter {
 		);
 	}
 
+	// Of a number and no number, the number (D3D11.3 functional specification, 22.10.10).
 	extreme(op: BinaryOp, a: Leaf, b: Leaf): Leaf {
 		const left = this.held(a);
 		const right = this.held(b);
-		return this.chosen(this.combined(op, left, right), left, right);
+		const first = this.combined(op, left, right);
+		if (isLiteral(right) || left.scalar != ScalarKind.F32) {
+			return this.chosen(first, left, right);
+		}
+		if (isLiteral(left)) {
+			return this.chosen(this.combined(op, right, left), right, left);
+		}
+		const none = this.combined(BinaryOp.NotEqual, right, right);
+		return this.chosen(this.combined(BinaryOp.LogicalOr, first, none), left, right);
 	}
 
 	absolute(a: Leaf): Leaf {
@@ -273,34 +298,14 @@ export abstract class CpuWriter {
 		return computedLeaf(ScalarKind.F32, elementNode(uniforms, place, this.at));
 	}
 
-	sampled(texture: int32, sampler: int32, u: Leaf, v: Leaf): Leaf[] {
+	// A question to the device the stage runs on (GPUCpuReads).
+	asked(name: string, args: Node[]): Node {
 		const stage = identifier("stage", this.at);
-		const call = callNode(
-			memberNode(stage, "sample", this.at),
-			[
-				stage,
-				integerNode(texture, this.at),
-				integerNode(sampler, this.at),
-				this.use(u),
-				this.use(v),
-			],
-			this.at,
-		);
-		this.out.push(stepNode(call, this.at));
-		return [0, 1, 2, 3].map((i) =>
-			this.held(computedLeaf(ScalarKind.F32, this.stageElement("texel", i as int32))),
-		);
+		const device = memberNode(stage, "device", this.at);
+		return callNode(memberNode(device, name, this.at), [stage].concat(args), this.at);
 	}
 
-	// One texel, unfiltered, at whole coordinates of a layer of the bound view's first level.
-	loaded(texture: int32, scalar: ScalarKind, x: Leaf, y: Leaf, layer: Leaf): Leaf[] {
-		const stage = identifier("stage", this.at);
-		const call = callNode(
-			memberNode(stage, "load", this.at),
-			[stage, integerNode(texture, this.at), this.use(x), this.use(y), this.use(layer)],
-			this.at,
-		);
-		this.out.push(stepNode(call, this.at));
+	texel(scalar: ScalarKind): Leaf[] {
 		const field = scalar == ScalarKind.F32 ? "texel" : "words";
 		return [0, 1, 2, 3].map((i) => {
 			const read = this.stageElement(field, i as int32);
@@ -309,19 +314,64 @@ export abstract class CpuWriter {
 		});
 	}
 
-	// A texture's "widthOf" or "heightOf".
-	sizeNode(name: string, texture: int32): Node {
-		const stage = identifier("stage", this.at);
-		return callNode(
-			memberNode(stage, name, this.at),
-			[stage, integerNode(texture, this.at)],
-			this.at,
-		);
+	bindings(texture: int32, sampler: int32): Node[] {
+		return [integerNode(texture, this.at), integerNode(sampler, this.at)];
 	}
 
-	size(name: string, texture: int32, scalar: ScalarKind): Leaf {
-		const count = this.sizeNode(name, texture);
-		return computedLeaf(scalar, scalar == ScalarKind.I32 ? count : castNode(scalar, count, this.at));
+	sampled(texture: int32, sampler: int32, u: Leaf, v: Leaf): Leaf[] {
+		const args = this.bindings(texture, sampler).concat([this.use(u), this.use(v)]);
+		this.out.push(stepNode(this.asked("sample", args), this.at));
+		return this.texel(ScalarKind.F32);
+	}
+
+	// `name` is "sampleBias" or "sampleLevel", and `amount` what it is given.
+	sampledAt(name: string, texture: int32, sampler: int32, place: Leaf[], amount: Leaf): Leaf[] {
+		const given = this.held(amount);
+		this.setPlace(place);
+		const args = this.bindings(texture, sampler).concat([this.use(given)]);
+		this.out.push(stepNode(this.asked(name, args), this.at));
+		return this.texel(ScalarKind.F32);
+	}
+
+	compared(texture: int32, sampler: int32, place: Leaf[], depth: Leaf): Leaf {
+		const given = this.held(depth);
+		this.setPlace(place);
+		const args = this.bindings(texture, sampler).concat([this.use(given)]);
+		return this.held(computedLeaf(ScalarKind.F32, this.asked("compare", args)));
+	}
+
+	setPlace(place: Leaf[]): void {
+		for (let i = 0; i < place.length; i++) {
+			this.storeStage("place", i as int32, place[i]);
+		}
+	}
+
+	// One texel, unfiltered, at the whole coordinates x, y, layer and level.
+	loaded(texture: int32, scalar: ScalarKind, place: Leaf[]): Leaf[] {
+		const args = [integerNode(texture, this.at)].concat(place.map((leaf) => this.use(leaf)));
+		this.out.push(stepNode(this.asked("load", args), this.at));
+		return this.texel(scalar);
+	}
+
+	// What `name` of GPUCpuReads counts of a texture or a storage buffer.
+	counted(name: string, resource: int32, level: Leaf[]): Leaf {
+		const args = [integerNode(resource, this.at)].concat(level.map((leaf) => this.use(leaf)));
+		return computedLeaf(ScalarKind.I32, this.asked(name, args));
+	}
+
+	stored(buffer: int32, scalar: ScalarKind, at: Leaf): Leaf {
+		const args = [integerNode(buffer, this.at), this.use(at)];
+		if (scalar == ScalarKind.F32) {
+			return computedLeaf(scalar, this.asked("floatAt", args));
+		}
+		const word = this.asked("wordAt", args);
+		return computedLeaf(scalar, scalar == ScalarKind.I32 ? castNode(scalar, word, this.at) : word);
+	}
+
+	// How much a computed value changes to the quad's next pixel: "slopeX" right, "slopeY" down.
+	derived(name: string, value: Leaf): Leaf {
+		this.derives = true;
+		return this.held(computedLeaf(ScalarKind.F32, this.asked(name, [this.use(value)])));
 	}
 
 	give(value: Node): void {

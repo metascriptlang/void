@@ -1,4 +1,35 @@
+import { GPU_MAX_COLOR_ATTACHMENTS } from "./constants.ms";
 import { GPUShaderModuleDescriptor } from "./descriptors.ms";
+
+// What a stage asks of the device that runs it. A texture's texel is left in GPUCpuStage.texel.
+export interface GPUCpuReads {
+	// A 2D texture at the level the quad's slopes ask for.
+	sample: (stage: GPUCpuStage, texture: int32, sampler: int32, u: float32, v: float32) => void;
+	// Any texture at GPUCpuStage.place: at that level moved by a bias, or at a level given.
+	sampleBias: (stage: GPUCpuStage, texture: int32, sampler: int32, bias: float32) => void;
+	sampleLevel: (stage: GPUCpuStage, texture: int32, sampler: int32, level: float32) => void;
+	// How much of the depths around GPUCpuStage.place, 0 to 1, passes the sampler's comparison.
+	compare: (stage: GPUCpuStage, texture: int32, sampler: int32, depth: float32) => float32;
+	load: (
+		stage: GPUCpuStage,
+		texture: int32,
+		x: int32,
+		y: int32,
+		layer: int32,
+		level: int32,
+	) => void;
+	widthOf: (stage: GPUCpuStage, texture: int32, level: int32) => int32;
+	heightOf: (stage: GPUCpuStage, texture: int32, level: int32) => int32;
+	layersOf: (stage: GPUCpuStage, texture: int32) => int32;
+	levelsOf: (stage: GPUCpuStage, texture: int32) => int32;
+	// A storage buffer by four bytes.
+	wordsOf: (stage: GPUCpuStage, buffer: int32) => int32;
+	wordAt: (stage: GPUCpuStage, buffer: int32, at: int32) => uint32;
+	floatAt: (stage: GPUCpuStage, buffer: int32, at: int32) => float32;
+	// How much a value changes to the quad's next pixel right, and to the next one down.
+	slopeX: (stage: GPUCpuStage, value: float32) => float32;
+	slopeY: (stage: GPUCpuStage, value: float32) => float32;
+}
 
 // What one stage of a program reads and writes when a CPU build (-d:voidCpu) runs it as a function
 // that src/shader/printCpu.ms makes from the shader IR.
@@ -33,28 +64,21 @@ export class GPUCpuStage {
 	texel: float32[] = [0.0, 0.0, 0.0, 0.0];
 	// The same of a texture of whole numbers.
 	words: uint32[] = [0, 0, 0, 0];
-	color: float32[] = [0.0, 0.0, 0.0, 0.0];
-	sample: (stage: GPUCpuStage, texture: int32, sampler: int32, u: float32, v: float32) => void;
-	load: (stage: GPUCpuStage, texture: int32, x: int32, y: int32, layer: int32) => void;
-	widthOf: (stage: GPUCpuStage, texture: int32) => int32;
-	heightOf: (stage: GPUCpuStage, texture: int32) => int32;
+	// The depth a fragment that gives one gave.
+	depth: float32 = 0.0;
+	// Four floats a colour target.
+	color: float32[] = [];
+	// A place in a texture, or a direction from a cube's middle, then the layer.
+	place: float32[] = [0.0, 0.0, 0.0, 0.0];
+	// A fragment run for its neighbours' slopes alone, which goes on after a discard.
+	helps: boolean = false;
+	device: GPUCpuReads;
 
-	constructor(
-		sample: (
-			stage: GPUCpuStage,
-			texture: int32,
-			sampler: int32,
-			u: float32,
-			v: float32,
-		) => void,
-		load: (stage: GPUCpuStage, texture: int32, x: int32, y: int32, layer: int32) => void,
-		widthOf: (stage: GPUCpuStage, texture: int32) => int32,
-		heightOf: (stage: GPUCpuStage, texture: int32) => int32,
-	) {
-		this.sample = sample;
-		this.load = load;
-		this.widthOf = widthOf;
-		this.heightOf = heightOf;
+	constructor(device: GPUCpuReads) {
+		this.device = device;
+		for (let i = 0; i < GPU_MAX_COLOR_ATTACHMENTS * 4; i++) {
+			this.color.push(0.0);
+		}
 	}
 }
 
@@ -73,6 +97,24 @@ export struct GPUCpuProgram {
 	area: ((stage: GPUCpuStage) => int32) | null;
 	varyings: int32;
 	blocks: Vec<GPUCpuBlock>;
+	// Whether the fragment asks how a value it computes changes from pixel to pixel.
+	derives: boolean;
+	// Whether the fragment gives its pixel's depth.
+	setsDepth: boolean;
+	// For a row of a GPUCpuTable: 1 for each of the table's features it has, where they lie in the
+	// uniforms, and the input each of its attributes fills, by location.
+	features: Vec<float32>;
+	firstFeature: int32;
+	inputs: Vec<int32>;
+}
+
+// The rows of a program table that differ in features alone, which one program draws
+// (src/shader/openFeatures.ms).
+export struct GPUCpuTable {
+	program: GPUCpuProgram;
+	features: string[];
+	// The feature that declares each input a buffer fills, by place in `features`, -1 for all rows.
+	gates: Vec<int32>;
 }
 
 // What a CPU build calls GPUShaderModuleDescriptor (../types.ms): the stages as functions, where another backend compiles

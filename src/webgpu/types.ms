@@ -79,7 +79,14 @@ export {
 	GPUVertexBufferLayout,
 	GPUVertexState,
 } from "./types/descriptors.ms";
-export { GPUCpuBlock, GPUCpuModuleDescriptor, GPUCpuProgram, GPUCpuStage } from "./types/cpuStage.ms";
+export {
+	GPUCpuBlock,
+	GPUCpuModuleDescriptor,
+	GPUCpuProgram,
+	GPUCpuReads,
+	GPUCpuStage,
+	GPUCpuTable,
+} from "./types/cpuStage.ms";
 when (voidCpu) {
 	export { GPUCpuModuleDescriptor as GPUShaderModuleDescriptor } from "./types/cpuStage.ms";
 } else {

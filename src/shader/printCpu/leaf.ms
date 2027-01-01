@@ -19,6 +19,10 @@ export function literalLeaf(scalar: ScalarKind, value: float64): Leaf {
 	return leaf;
 }
 
+export function isLiteral(leaf: Leaf): boolean {
+	return leaf.node == null && leaf.name == "";
+}
+
 export function namedLeaf(scalar: ScalarKind, name: string, fixed: boolean): Leaf {
 	const leaf = literalLeaf(scalar, 0.0);
 	leaf.name = name;
