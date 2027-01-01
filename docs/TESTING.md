@@ -347,6 +347,27 @@ land that changes src/loader or src/assets. The gate's `backends` step checks An
 `--full`, about 20 s more each on d87 (2026-12-24), because no host of the gate builds them; the desktop systems keep
 the plain check, because the gate builds the tests on each.
 
+**A change to a shader, void2d or void3d is looked at on the CPU before it lands.** The CPU renderer
+(`-d:voidCpu`, [CPU.md](CPU.md)) draws the same scenes on any Linux host, with no GPU, window or driver, and testing
+is what it is mainly for. `gate` draws no picture, and nothing else holds void3d's frames to the committed ones on
+Linux. Run the scenes the change reaches; `tools/build/captures.ms` pairs each 3D configuration with its golden:
+
+```
+sh scripts/golden.sh --backend cpu prim/ text/runSizes            # 2D, rows by the start of their name
+F="-d:voidCpu -d:voidHeadless --release"                          # 3D: one program draws every configuration
+msc build tests/capture3d/captures.ms $F --output=out/caps
+msc build tests/capture3d/judge3d.ms $F --output=out/judge
+mkdir -p out/look; VOID_DUMMY_FRAMES=1000 VOID_CAPTURE3D=look CAPTURE_PREFIX=out/look/frame out/caps
+out/judge golden cpu m11look out/look
+```
+
+On rtx, 2027-01-01: two 2D scenes 124 s, nearly all of it the build; 3D 49 s to build, then 5 to 9 s a
+configuration. The whole sets are `goldens` and `captures3d`, over three minutes each, for `gate2d` and `gate3d`.
+A budget lets a small fault through: 108,624 pixels of `campfire` differ from the D3D12 frame and pass. So where a change must
+not alter the picture, draw the scene on `main` too and compare the files with `cmp`: this renderer gives the
+same bytes each time (two builds, 16 frames of `campfire`, `look`, `particles` and `textured`, 2027-01-01). What it cannot see is a fault of one backend or of a driver, which that system's own run
+finds.
+
 A part that opens a window draws with the system's own backend: GL core on Linux, into `xvfb-run`'s
 display, which Mesa's software device draws; Metal on a Mac; D3D12 on Windows, from the console session
 only, because ssh there has no display. So build with `run-remote.sh --windows` and run the step from
