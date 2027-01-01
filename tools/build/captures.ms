@@ -4,6 +4,7 @@ import {
 	BuildNode,
 	Executable,
 	LazyPath,
+	Optimize,
 	addArgs,
 	addFileArg,
 	executable,
@@ -127,7 +128,13 @@ function judged(
 }
 
 export function captureChecks(inputs: LazyPath[], screen: Screen, backend: string): BuildNode[] {
-	const program = executable({ entry: path("../../tests/capture3d/captures.ms") });
+	const defines = screen.defines ?? [];
+	const program = executable({
+		entry: path("../../tests/capture3d/captures.ms"),
+		// Every pixel of a build into memory is this program's own work.
+		optimize: defines.length > 0 ? Optimize.ReleaseSafe : Optimize.Debug,
+		defines,
+	});
 	const judge = executable({ entry: path("../../tests/capture3d/judge3d.ms") });
 	const nodes: BuildNode[] = [];
 	const frames = new Map<string, LazyPath>();

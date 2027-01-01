@@ -34,8 +34,8 @@ import { basename, dirname } from "std/fs/path";
 import { allocations, benchCounters, modulesOff } from "./tools/build/budgets";
 import { captureChecks } from "./tools/build/captures";
 import { integrationChecks, shownWindowChecks } from "./tools/build/integration";
-import { readbackChecks } from "./tools/build/readback";
-import { Screen, XVFB_SCREEN, windowsConsole } from "./tools/build/runs";
+import { readbackChecks, readbackCpuChecks } from "./tools/build/readback";
+import { MEMORY, Screen, XVFB_SCREEN, windowsConsole } from "./tools/build/runs";
 import { stops, stopsAnswers } from "./tools/build/stops";
 
 project({
@@ -515,6 +515,11 @@ export const readback = step({
 			: readbackChecks(evidence, screen),
 });
 
+export const readbackCpu = step({
+	description: "the readback programs drawn by a CPU build (-d:voidCpu), on any system",
+	inputs: readbackCpuChecks(evidence),
+});
+
 export const integration = step({
 	description: "void2d, the door, host views and device loss, each with its named misuse",
 	inputs:
@@ -561,9 +566,10 @@ export const demo = step({
 
 export const captures3d = step({
 	description: "the void3d frames against the committed ones and against each other",
+	// GL core has no committed frames, and the @cpu budgets were recorded on x86_64 Linux.
 	inputs:
 		hostOs == "linux"
-			? [fail("captures3d has no committed frames for GL core; run it on Windows or a Mac")]
+			? captureChecks(evidence, MEMORY, "cpu")
 			: captureChecks(evidence, screen, hostOs == "windows" ? "d3d12" : "metal"),
 });
 
@@ -779,7 +785,9 @@ function onDevice(name: string, define: string): BuildNode {
 
 export const cpu = step({
 	description: "the device of a CPU build, on any system",
-	inputs: [onDevice("webgpuCpuCheck", "-d:voidCpu"), onDevice("webgpuCpu3dCheck", "-d:voidCpu")],
+	inputs: ["webgpuCpuCheck", "webgpuCpu3dCheck", "webgpuCpuTexturesCheck"].map(
+		(check: string): BuildNode => onDevice(check, "-d:voidCpu"),
+	),
 });
 
 const DEVICE_TESTS: string[][] =

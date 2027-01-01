@@ -147,8 +147,8 @@ function madeMaterial(image: TextureId, lit: boolean, tinted: boolean): Material
 }
 
 export function initUnlit(): void {
-	if (voidCaptureBackend() != 7 && voidCaptureBackend() != 5) {
-		console.log("SKIP unlit frame: this consumer requires D3D12 or Metal readback");
+	if (![5, 7, 9].includes(voidCaptureBackend())) {
+		console.log("SKIP unlit frame: this consumer requires D3D12, Metal or CPU readback");
 		voidCaptureExit(3);
 	}
 	gfxSetup();
@@ -206,8 +206,9 @@ function checkPixels(view: CameraView, lit: boolean): void {
 				const offset: int32 = corner * 3 + component;
 				const expected: int32 = quad == 2 && !lit
 					? 0 : quad == 1 ? expectedTinted[offset] : expectedPlain[offset];
-				if (Math.abs(channel(pixel, PIXEL_SHIFTS[component]) - expected) > 1) {
-					fail(`quad ${quad} texel ${corner} channel ${component} is not ${expected}`);
+				const drawn: int32 = channel(pixel, PIXEL_SHIFTS[component]);
+				if (Math.abs(drawn - expected) > 1) {
+					fail(`quad ${quad} texel ${corner} channel ${component} is ${drawn}, not ${expected}`);
 				}
 			}
 		}

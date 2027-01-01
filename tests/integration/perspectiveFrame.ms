@@ -84,8 +84,8 @@ function fail(message: string): void {
 }
 
 export function initPerspective(): void {
-	if (voidCaptureBackend() != 7 && voidCaptureBackend() != 5) {
-		console.log("SKIP perspective frame: this consumer requires D3D12 or Metal readback");
+	if (![5, 7, 9].includes(voidCaptureBackend())) {
+		console.log("SKIP perspective frame: this consumer requires D3D12, Metal or CPU readback");
 		voidCaptureExit(3);
 	}
 	gfxSetup();

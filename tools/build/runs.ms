@@ -8,6 +8,7 @@ import {
 	Command,
 	Executable,
 	LazyPath,
+	LtoMode,
 	Optimize,
 	addArgs,
 	addArtifactArg,
@@ -32,11 +33,16 @@ export interface Run {
 // An X server starts over when its last client leaves, and refuses the client that comes meanwhile.
 export const XVFB_SCREEN = "-screen 0 1280x1024x24 -noreset";
 
-// Where a run draws: into Xvfb's display on Linux, and after the session check on Windows.
+// Where a run draws: into Xvfb's display on Linux, and after the session check on Windows. A build
+// with `defines` of its own draws where they say.
 export interface Screen {
 	xvfb: string;
 	needs: BuildNode[];
+	defines?: string[];
 }
+
+// A CPU build into memory, which needs no display and no GPU and ends by itself.
+export const MEMORY: Screen = { xvfb: "", needs: [], defines: ["voidCpu", "voidHeadless"] };
 
 export interface Check {
 	name: string;
@@ -93,7 +99,11 @@ function judgeCommand(
 	what: string,
 	script: string,
 ): Command {
-	const env: Record<string, Arg> = { VOID_QUIET_WINDOW: "1", VOID_XVFB: screen.xvfb };
+	const env: Record<string, Arg> = {
+		VOID_QUIET_WINDOW: "1",
+		VOID_XVFB: screen.xvfb,
+		VOID_DUMMY_FRAMES: "100000",
+	};
 	for (const pair of run.env ?? []) {
 		const at = pair.indexOf("=");
 		env[pair.slice(0, at)] = pair.slice(at + 1);
@@ -137,17 +147,31 @@ export function captured(
 
 const PROGRAMS = path("../../tests/integration/programs.ms");
 const programsText = readFile(PROGRAMS.resolved());
-const together = executable({ entry: PROGRAMS, trimpath: true });
-const togetherReleased = executable({
-	entry: PROGRAMS,
-	optimize: Optimize.ReleaseSafe,
-	trimpath: true,
-});
+const builtTogether = new Map<string, Executable>();
 
-function builtAlone(check: Check): Executable {
+// One program holds them all, so its build is asked for once a screen and a mode.
+function together(released: boolean, defines: string[]): Executable {
+	const key = [String(released), ...defines].join(" ");
+	const held = builtTogether.get(key);
+	if (held != null) {
+		return held;
+	}
+	const made = executable({
+		entry: PROGRAMS,
+		optimize: released ? Optimize.ReleaseSafe : Optimize.Debug,
+		defines,
+		// Measured on rtx, 2027-01-01: linking all the CPU's programs as one took over 20 minutes.
+		lto: defines.length > 0 ? LtoMode.None : null,
+		trimpath: true,
+	});
+	builtTogether.set(key, made);
+	return made;
+}
+
+function builtAlone(check: Check, defines: string[]): Executable {
 	return executable({
 		entry: path(`../../tests/integration/${check.name}.ms`),
-		defines: check.defines ?? [],
+		defines: [...(check.defines ?? []), ...defines],
 		optimize: (check.release ?? false) ? Optimize.ReleaseSafe : Optimize.Debug,
 		trimpath: true,
 	});
@@ -158,11 +182,12 @@ export function judged(check: Check, inputs: LazyPath[], screen: Screen): BuildN
 	if (!alone && !(programsText.ok && programsText.value.includes(`import("./${check.name}")`))) {
 		throw new Error(`${check.name} has a row, so tests/integration/programs.ms has to import it`);
 	}
+	const defines = screen.defines ?? [];
+	// Every pixel of a build into memory is this program's own work, minutes of it unoptimised.
+	const released = (check.release ?? false) || defines.length > 0;
 	const program = alone
-		? builtAlone(check)
-		: (check.release ?? false)
-			? togetherReleased
-			: together;
+		? builtAlone({ ...check, release: released }, defines)
+		: together(released, defines);
 	const named = alone ? [] : [`VOID_PROGRAM=${check.name}`];
 	return check.runs.map((run: Run): BuildNode => {
 		const picked: Run = { ...run, env: [...named, ...(run.env ?? [])] };

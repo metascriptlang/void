@@ -1,6 +1,6 @@
 // The void3d programs of tests/integration, and the rows each is judged by (tools/build/runs.ms).
 import { BuildNode, LazyPath, host } from "std/build";
-import { Check, Run, Screen, judgeAnswers, judged, passes, refused } from "./runs";
+import { Check, MEMORY, Run, Screen, judgeAnswers, judged, passes, refused } from "./runs";
 
 const hostOs = host().os;
 
@@ -670,5 +670,29 @@ export function readbackChecks(inputs: LazyPath[], screen: Screen): BuildNode[] 
 	return [
 		judgeAnswers(),
 		...CHECKS.flatMap((check: Check): BuildNode[] => judged(check, inputs, screen)),
+	];
+}
+
+// The same programs drawn into memory by a CPU build, which has no compute, no block-compressed
+// texture and no depth buffer of a window.
+const GPU_ONLY: string[] = [
+	"blockFrame",
+	"gltfBlocks",
+	"occlusion",
+	"particleGpuTarget",
+	"particleScene",
+	"screenDepth",
+	"textureBudget",
+];
+
+const CPU_ONLY: Check[] = [{ name: "cpuPrograms", runs: passes("CPU programs:") }];
+
+export function readbackCpuChecks(inputs: LazyPath[]): BuildNode[] {
+	const shared = CHECKS.filter((check: Check): boolean => !GPU_ONLY.includes(check.name));
+	return [
+		judgeAnswers(),
+		...CPU_ONLY.concat(shared).flatMap(
+			(check: Check): BuildNode[] => judged(check, inputs, MEMORY),
+		),
 	];
 }

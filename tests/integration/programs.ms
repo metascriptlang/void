@@ -2,7 +2,38 @@
 // run, and only that one's module body runs (tools/build/runs.ms).
 import { env, exit } from "std/process";
 
+// What only some builds have: compute, a host view and the depth buffer of a window lack in a CPU
+// build into memory, and the CPU's program tables everywhere else.
+async function runOfThisBuild(name: string): Promise<boolean> {
+	when (!voidCpu) {
+		match (name) {
+			"nodeDepth" => await import("./nodeDepth"),
+			"coveringBoxes" => await import("./coveringBoxes"),
+			"particleGpuTarget" => await import("./particleGpuTarget"),
+			"particleScene" => await import("./particleScene"),
+			"windowDepth" => await import("./windowDepth"),
+			"viewSamples" => await import("./viewSamples"),
+			"twoViews" => await import("./twoViews"),
+			"screenDepth" => await import("./screenDepth"),
+			_ => {
+				return false;
+			},
+		};
+		return true;
+	}
+	when (voidCpu) {
+		if (name == "cpuPrograms") {
+			await import("./cpuPrograms");
+			return true;
+		}
+	}
+	return false;
+}
+
 async function run(name: string): Promise<void> {
+	if (await runOfThisBuild(name)) {
+		return;
+	}
 	match (name) {
 		"alphaKill" => await import("./alphaKill"),
 		"alternatingSprites" => await import("./alternatingSprites"),
@@ -59,16 +90,12 @@ async function run(name: string): Promise<void> {
 		"mixedFrame" => await import("./mixedFrame"),
 		"movingMaterial" => await import("./movingMaterial"),
 		"mrtBlend" => await import("./mrtBlend"),
-		"nodeDepth" => await import("./nodeDepth"),
-		"coveringBoxes" => await import("./coveringBoxes"),
 		"occlusion" => await import("./occlusion"),
 		"outlinePbr" => await import("./outlinePbr"),
 		"paintedSlots" => await import("./paintedSlots"),
 		"parallaxFrame" => await import("./parallaxFrame"),
 		"particleFade" => await import("./particleFade"),
-		"particleGpuTarget" => await import("./particleGpuTarget"),
 		"particleMesh" => await import("./particleMesh"),
-		"particleScene" => await import("./particleScene"),
 		"particleVisual" => await import("./particleVisual"),
 		"pbrCrowdedKey" => await import("./pbrCrowdedKey"),
 		"pbrEffects" => await import("./pbrEffects"),
@@ -87,7 +114,6 @@ async function run(name: string): Promise<void> {
 		"sceneOcclusion" => await import("./sceneOcclusion"),
 		"sceneTarget" => await import("./sceneTarget"),
 		"screenColour" => await import("./screenColour"),
-		"screenDepth" => await import("./screenDepth"),
 		"screenOver" => await import("./screenOver"),
 		"screenRect" => await import("./screenRect"),
 		"shadowFlags" => await import("./shadowFlags"),
@@ -105,11 +131,8 @@ async function run(name: string): Promise<void> {
 		"targetTexture" => await import("./targetTexture"),
 		"textureBudget" => await import("./textureBudget"),
 		"trailDraw" => await import("./trailDraw"),
-		"twoViews" => await import("./twoViews"),
 		"viewPaint" => await import("./viewPaint"),
-		"viewSamples" => await import("./viewSamples"),
 		"viewTeardown" => await import("./viewTeardown"),
-		"windowDepth" => await import("./windowDepth"),
 		"worldLabel" => await import("./worldLabel"),
 		_ => {
 			console.log(`FAIL programs: none is named '${name}'`);
