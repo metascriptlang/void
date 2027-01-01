@@ -40,7 +40,7 @@ A CPU build opens the window core of the other backends on macOS, Windows and Li
 - **The screen is BGRA8**, the byte order all three systems show, so a present is a copy and no conversion.
 - **One sample, whatever `voidRunConfigured` asks for** on Windows and Linux: the raster has no multisampling. macOS refuses another count, as its Metal window does.
 - **No host views** (`voidViewCreate`): a CPU build draws in Void's own window only.
-- `tests/integration/cpuWindow.ms` judges it from outside Void: what the system shows, a click and a new size. It passes in Xvfb on Linux and on macOS 2x, 2027-01-01. **Windows is compiled and has never been shown**: d87, the only Windows desk, is held for windows because of its graphics card.
+- `tests/integration/cpuWindow.ms` judges it from outside Void: what the system shows, a click and a new size. It passes in Xvfb on Linux and on macOS 2x, 2027-01-01. **Windows is compiled and has never been shown.**
 
 ## Whole areas
 
