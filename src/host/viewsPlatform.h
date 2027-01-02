@@ -68,6 +68,9 @@ const char *vulkanAndroidDeviceMake(uint64_t surface, int32_t *doorFormat);
 void vulkanAndroidDoorSetup(int32_t doorFormat);
 void *vulkanAndroidSurfaceAdopt(uint64_t surface, int w, int h);
 void vulkanAndroidClose(void);
+
+// Whether this device's EGL makes a GLES context with bounded buffer reads.
+int32_t androidGlesBoundsReads(void);
 #endif
 
 #endif

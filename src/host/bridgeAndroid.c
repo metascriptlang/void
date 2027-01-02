@@ -40,9 +40,22 @@ static bool hasExtension(const char *ext, const char *extensions) {
 	}
 }
 
-static EGLint robustAccessAttrib(EGLint major, EGLint minor) {
+// The context attribute that asks for bounded buffer reads, EGL_NONE where EGL has none.
+static EGLint robustAccess(EGLint major, EGLint minor) {
 	if (major > 1 || minor >= 5) return EGL_CONTEXT_OPENGL_ROBUST_ACCESS;
 	if (hasExtension("EGL_EXT_create_context_robustness", eglQueryString(g_dpy, EGL_EXTENSIONS))) return EGL_CONTEXT_OPENGL_ROBUST_ACCESS_EXT;
+	return EGL_NONE;
+}
+
+int32_t androidGlesBoundsReads(void) {
+	g_dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+	EGLint major = 0, minor = 0;
+	return g_dpy != EGL_NO_DISPLAY && eglInitialize(g_dpy, &major, &minor) && robustAccess(major, minor) != EGL_NONE;
+}
+
+static EGLint robustAccessAttrib(EGLint major, EGLint minor) {
+	const EGLint attrib = robustAccess(major, minor);
+	if (attrib != EGL_NONE) return attrib;
 	voidFail("EGL %d.%d without EGL_EXT_create_context_robustness: Void needs bounded buffer reads", major, minor);
 	return EGL_NONE;
 }

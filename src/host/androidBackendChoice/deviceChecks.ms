@@ -3,6 +3,7 @@
 // android_context_dynamic_impeller.cc:96-155, impeller/renderer/backend/vulkan/driver_info_vk.cc:378-440.
 
 @include("sys/system_properties.h");
+@include("../viewsPlatform.h");
 
 import { exists, readDirNames } from "std/fs";
 import {
@@ -15,6 +16,7 @@ import {
 
 extern struct prop_info;
 extern function propertyRead(name: cstring, value: Ptr<uint8>): int32 from "__system_property_get";
+extern function androidGlesBoundsReads(): int32;
 extern function propertyFind(name: cstring): Readonly<Ptr<prop_info>> | null from "__system_property_find";
 
 const PROP_VALUE_MAX: int32 = 92;
@@ -43,17 +45,13 @@ export function apiMinor(api: uint32): uint32 { return (api >> 12) & 0x3FF; }
 export function apiPatch(api: uint32): uint32 { return api & 0xFFF; }
 
 // flutter_main.cc:268-299 and android_context_dynamic_impeller.cc:96-155; "" lets Vulkan be tried.
+// An emulator whose GLES has no bounded buffer reads keeps Vulkan, the one Void can draw with there.
 export function platformRefusal(): string {
 	const apiLevel = Number(property("ro.build.version.sdk")) as int32;
 	if (apiLevel < MINIMUM_API_LEVEL) { return `check 1: Android API level ${apiLevel} is below ${MINIMUM_API_LEVEL}`; }
 	if (property("ro.hardware.egl") == "VIVANTE") { return "check 1: ro.hardware.egl is VIVANTE"; }
-	const hardware = property("ro.hardware");
-	if (hardware == "goldfish" || hardware == "ranchu" || hardware == "qemu") {
-		return `check 2: emulator, ro.hardware=${hardware}`;
-	}
-	const model = property("ro.product.model");
-	if (model.includes("gphone")) { return `check 2: emulator, ro.product.model=${model}`; }
-	if (exists("/dev/qemu_pipe")) { return "check 2: emulator, /dev/qemu_pipe exists"; }
+	const emulator = emulatorSign();
+	if (emulator != "" && androidGlesBoundsReads() != 0) { return `check 2: emulator, ${emulator}`; }
 	if (property("ro.com.google.clientidbase") == "android-huawei") {
 		return "check 2: Huawei, ro.com.google.clientidbase=android-huawei";
 	}
@@ -67,6 +65,14 @@ export function platformRefusal(): string {
 	const board = property("ro.product.board");
 	if (badSocs().includes(board)) { return `check 2: known bad SoC, ro.product.board=${board}`; }
 	return "";
+}
+
+function emulatorSign(): string {
+	const hardware = property("ro.hardware");
+	if (hardware == "goldfish" || hardware == "ranchu" || hardware == "qemu") { return `ro.hardware=${hardware}`; }
+	const model = property("ro.product.model");
+	if (model.includes("gphone")) { return `ro.product.model=${model}`; }
+	return exists("/dev/qemu_pipe") ? "/dev/qemu_pipe exists" : "";
 }
 
 function badSocs(): string[] {
