@@ -1,12 +1,16 @@
+import { at } from "std/serialize/json/accessors";
 import { Node, expansionFile, stringValue } from "std/meta";
-import { readDir } from "std/fs";
+import { mkdir, readDir, readFile, writeFileBytes } from "std/fs";
 import { dirname, join } from "std/fs/path";
 import {
 	ObjectFields, addField, arrayNode, integerNode, objectNode, textNode,
 } from "../shader/nodes";
 import { useDraco } from "../void3d/draco";
 import { GltfError, GltfMaterialImport } from "../void3d/gltf";
-import { GltfBuildMaterial, gltfFileMaterials, gltfSpecOf } from "../void3d/gltfRows";
+import { arrayOf, stringField } from "../void3d/gltfJson";
+import {
+	GltfBuildMaterial, documentOfText, gltfFileMaterials, gltfSpecOf,
+} from "../void3d/gltfRows";
 import { useMeshopt } from "../void3d/meshopt";
 import { specRows } from "../void3d/stockRows";
 import { FileRows, loadedFile, missingRows } from "./gltfFileRows";
@@ -67,4 +71,53 @@ test "a build holds every row the glTF files it read are drawn with" {
 		}
 	}
 	assert FILES.length >= 12;
+}
+
+function word(ref out: uint8[], value: int32): void {
+	for (let shift = 0; shift < 32; shift += 8) { out.push(((value >> shift) & 255) as uint8); }
+}
+
+// A .glb of `json` and a chunk of `length` bytes, each of them `fill`.
+function glbOf(json: string, kind: int32, length: int32, fill: uint8): uint8[] {
+	const text: uint8[] = [...json.asBytes()];
+	while (text.length % 4 != 0) { text.push(32); }
+	let out: uint8[] = [];
+	word(out, 0x46546C67);
+	word(out, 2);
+	word(out, 28 + (text.length as int32) + length);
+	word(out, text.length as int32);
+	word(out, 0x4E4F534A);
+	out = out.concat(text);
+	word(out, length);
+	word(out, kind);
+	for (let i = 0; i < length; i++) { out.push(fill); }
+	return out;
+}
+
+const BIN_CHUNK: int32 = 0x004E4942;
+const OTHER_CHUNK: int32 = 0x7D7D7D7D;
+
+// The names of the document's materials, as the build reads the file `glb` makes.
+function namesRead(glb: uint8[]): string {
+	const file = "out/gltfFileRows.glb";
+	if (!writeFileBytes(file, glb).ok) { return "not written"; }
+	const read = readFile(file);
+	if (!read.ok) { return "not read"; }
+	const root = documentOfText(read.value, file);
+	if (!root.ok) { return root.error.cause; }
+	return stringField(arrayOf(root.value, "materials").at(0), "name");
+}
+
+test "the build finds a .glb's JSON whatever its chunk lengths and bytes are" {
+	const name = "đèn CABIN } \u{1F525}";
+	const json = `{"asset":{"version":"2.0"},"materials":[{"name":"${name}"}]}`;
+	const _made = mkdir("out");
+	// Every low byte a length can have, and a second byte that is no UTF-8 or a "}".
+	for (let low = 0; low < 256; low += 4) {
+		assert namesRead(glbOf(json, BIN_CHUNK, low, 0xFF)) == name, `length ${low}`;
+		assert namesRead(glbOf(json, BIN_CHUNK, 0x7D00 + low, 0x80)) == name, `length 7D ${low}`;
+		assert namesRead(glbOf(json, BIN_CHUNK, 0xC300 + low, 0x7D)) == name, `length C3 ${low}`;
+	}
+	assert namesRead(glbOf(json, OTHER_CHUNK, 0x7D00, 0x7D)) == name, "a chunk of another kind";
+	assert namesRead(glbOf(json, BIN_CHUNK, 0x7D7D7C, 0xC3)) == name, "past 8 MB";
 }

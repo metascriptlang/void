@@ -8,6 +8,7 @@ import { TextureMipFilter } from "./textureMip";
 import { JsonValue } from "std/serialize/json/types";
 import { arrayOf, countOf, fieldOf, isNull } from "./gltfJson";
 import { parsedGltf } from "./gltf/container";
+import { GltfDiagnostic } from "./gltf/diagnostic";
 import { loadMaterials } from "./gltf/materials";
 import { primitiveMaterial } from "./gltf/meshes";
 import { substituteWhites } from "./gltf/whites";
@@ -92,40 +93,42 @@ export struct GltfFileMaterials {
 	return { data: data, materials: materials };
 }
 
-const CHUNK_LENGTH_BYTES: int32 = 4;
+const CHUNK_HEADER_BYTES: int32 = 8;
 
-// The document of `file`. A macro reads a file's bytes one step each and stops past 5 MB (compiler
-// card 2027-01-02-a-macro-reads-a-files-bytes-one-step-each), so a .glb is read as text, where its
-// chunk lengths do not survive: JSON holds no NUL, so "BIN\0" is the next chunk's head, and the
-// length before it may itself hold a "}".
-@comptime function documentRoot(file: string, at: Node): JsonValue {
-	const read = readFile(file);
-	if (!read.ok) { error("gltfFileMaterials: there is no file " + file, at); }
-	let text = read.value;
-	if (text.startsWith("glTF")) {
-		const start = text.indexOf("JSON") + 4;
-		const next = text.indexOf("BIN\u0000", start);
-		text = next < 0 ? text.slice(start) : text.slice(start, next);
-	}
-	let root = parsedGltf(text.slice(0, text.lastIndexOf("}") + 1), file);
-	for (let i = 0; i < CHUNK_LENGTH_BYTES && !root.ok; i++) {
+// The document of a glTF file read as text. A macro reads a file's bytes one step each and stops
+// past 5 MB (compiler card 2027-01-02-a-macro-reads-a-files-bytes-one-step-each), and as text the
+// chunk lengths of a .glb do not survive. Its JSON holds no NUL and the header after it does, so
+// the JSON ends before the first, at a "}" with at most a header's bytes behind it, which may be
+// "}" too.
+export function documentOfText(
+	read: string, source: string,
+): Result<JsonValue, GltfDiagnostic> {
+	if (!read.startsWith("glTF")) { return parsedGltf(read, source); }
+	let text = read.slice(read.indexOf("JSON") + 4);
+	const header = text.indexOf("\u0000");
+	if (header >= 0) { text = text.slice(0, header); }
+	const whole = parsedGltf(text.slice(0, text.lastIndexOf("}") + 1), source);
+	if (whole.ok) { return whole; }
+	for (let i = 0; i < CHUNK_HEADER_BYTES; i++) {
 		text = text.slice(0, text.lastIndexOf("}"));
-		const shorter = parsedGltf(text.slice(0, text.lastIndexOf("}") + 1), file);
-		if (shorter.ok) { root = shorter; }
+		const shorter = parsedGltf(text.slice(0, text.lastIndexOf("}") + 1), source);
+		if (shorter.ok) { return shorter; }
 	}
-	if (!root.ok) { error("gltfFileMaterials: " + file + ": " + root.error.cause, at); }
-	return root.value;
+	return whole;
 }
 
 // The materials of the glTF file `file` under every import model, since a build does not read which
 // one the run asks for.
 export @comptime function gltfFileMaterials(file: string, at: Node): GltfFileMaterials[] {
-	const root = documentRoot(file, at);
+	const read = readFile(file);
+	if (!read.ok) { error("gltfFileMaterials: there is no file " + file, at); }
+	const root = documentOfText(read.value, file);
+	if (!root.ok) { error("gltfFileMaterials: " + file + ": " + root.error.cause, at); }
 	const found: GltfFileMaterials[] = [];
 	for (const model of [
 		GltfMaterialImport.Pbr, GltfMaterialImport.Legacy, GltfMaterialImport.Physical,
 	]) {
-		const made = materialsUnder(root, model, file);
+		const made = materialsUnder(root.value, model, file);
 		if (made !== null) { found.push(made!); }
 	}
 	return found;
