@@ -3,7 +3,7 @@
 # an arm packed below is stored as base64 of its zstd frame, named <hash>.<bytes>.zst, when that
 # is smaller than the stage as printed. The hash is of the stage as printed, and a stage <prior>
 # already holds under that hash is copied as it is, so which zstd a host has never changes a file.
-set -e
+set -eo pipefail
 printed=$1 prior=$2 out=$3
 rm -rf "$out"
 cp -R "$printed" "$out"
@@ -31,6 +31,8 @@ for arm in spirv glsl300es hlsl5; do
 			size=$(wc -c < "$plain" | tr -d " ")
 			name=$key.$size.zst
 			zstd -19 --no-check -q -c "$plain" | base64 | tr -d "\n" > "$out/$arm/$name"
+			base64 -d < "$out/$arm/$name" | zstd -dqc | cmp -s - "$plain" ||
+				{ echo "pack-stages: $arm/$name does not unpack to its stage" >&2; exit 1; }
 			if [ "$(wc -c < "$out/$arm/$name")" -ge "$(wc -c < "$file")" ]; then
 				rm "$out/$arm/$name"
 				continue

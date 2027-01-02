@@ -1,4 +1,4 @@
-// A shader stage a build holds zstd-compressed (scripts/pack-stages.sh, scripts/pack-modules.sh),
+// A shader stage a build holds zstd-compressed (scripts/pack-stages.sh, zstdCache.ms),
 // unpacked when its module is made. The decoded bytes are the module's and are not kept.
 
 import { zstdDecode } from "../assets/zstd";

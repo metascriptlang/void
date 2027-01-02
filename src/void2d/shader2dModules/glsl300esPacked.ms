@@ -42,10 +42,10 @@ export function blurShaderReflection(): GPUShaderModuleDescriptor {
 export function blurShaderModule(): GPUShaderModuleDescriptor {
 	return {
 		label: "blur",
-		vertexCode: unpackedText(TEXT_b71676362120f3023a18135fdf2163584be5fe796d108e1b7b8ca08327c48c9b, 303, "shader2dModules"),
+		vertexCode: unpackedText(TEXT_b71676362120f3023a18135fdf2163584be5fe796d108e1b7b8ca08327c48c9b, 303, "TEXT_b71676362120f3023a18135fdf2163584be5fe796d108e1b7b8ca08327c48c9b"),
 		vertexEntryPoint: "main",
 		vertexBytecode: [],
-		fragmentCode: unpackedText(TEXT_b989f463c095a2eeebd49216757eddbd9af27e194cc999ba0a3f3ad2d3a6db59, 650, "shader2dModules"),
+		fragmentCode: unpackedText(TEXT_b989f463c095a2eeebd49216757eddbd9af27e194cc999ba0a3f3ad2d3a6db59, 650, "TEXT_b989f463c095a2eeebd49216757eddbd9af27e194cc999ba0a3f3ad2d3a6db59"),
 		fragmentEntryPoint: "main",
 		fragmentBytecode: [],
 		bindings: blurBindings(),
@@ -71,10 +71,10 @@ export function spriteShaderReflection(): GPUShaderModuleDescriptor {
 export function spriteShaderModule(): GPUShaderModuleDescriptor {
 	return {
 		label: "sprite",
-		vertexCode: unpackedText(TEXT_5b55bf96b6e98f0668b4d8f79702730238822b8a13c54d96f101f8d5cce83b91, 1874, "shader2dModules"),
+		vertexCode: unpackedText(TEXT_5b55bf96b6e98f0668b4d8f79702730238822b8a13c54d96f101f8d5cce83b91, 1874, "TEXT_5b55bf96b6e98f0668b4d8f79702730238822b8a13c54d96f101f8d5cce83b91"),
 		vertexEntryPoint: "main",
 		vertexBytecode: [],
-		fragmentCode: unpackedText(TEXT_d1ff8023aaef38560a282c02d4f756493515fa9fc0de229721a9ef3fca55067f, 2175, "shader2dModules"),
+		fragmentCode: unpackedText(TEXT_d1ff8023aaef38560a282c02d4f756493515fa9fc0de229721a9ef3fca55067f, 2175, "TEXT_d1ff8023aaef38560a282c02d4f756493515fa9fc0de229721a9ef3fca55067f"),
 		fragmentEntryPoint: "main",
 		fragmentBytecode: [],
 		bindings: spriteBindings(),
@@ -131,10 +131,10 @@ export function spriteMultiShaderReflection(): GPUShaderModuleDescriptor {
 export function spriteMultiShaderModule(): GPUShaderModuleDescriptor {
 	return {
 		label: "spriteMulti",
-		vertexCode: unpackedText(TEXT_d893c530c0a05f02efbe032af27400c3f788cb1f33bf950bfe76d84c2848a873, 2757, "shader2dModules"),
+		vertexCode: unpackedText(TEXT_d893c530c0a05f02efbe032af27400c3f788cb1f33bf950bfe76d84c2848a873, 2757, "TEXT_d893c530c0a05f02efbe032af27400c3f788cb1f33bf950bfe76d84c2848a873"),
 		vertexEntryPoint: "main",
 		vertexBytecode: [],
-		fragmentCode: unpackedText(TEXT_eac9c9f689f916befa2afa21619aac86d3722d267e2382200f13365a295dcb2a, 4721, "shader2dModules"),
+		fragmentCode: unpackedText(TEXT_eac9c9f689f916befa2afa21619aac86d3722d267e2382200f13365a295dcb2a, 4721, "TEXT_eac9c9f689f916befa2afa21619aac86d3722d267e2382200f13365a295dcb2a"),
 		fragmentEntryPoint: "main",
 		fragmentBytecode: [],
 		readsVertexIndex: true,
@@ -165,10 +165,10 @@ export function uiShaderReflection(): GPUShaderModuleDescriptor {
 export function uiShaderModule(): GPUShaderModuleDescriptor {
 	return {
 		label: "ui",
-		vertexCode: unpackedText(TEXT_e0fe6a98b717a37b6d98f7bca04ab5be827deb0347d0ec453feff1fafacdaf18, 7602, "shader2dModules"),
+		vertexCode: unpackedText(TEXT_e0fe6a98b717a37b6d98f7bca04ab5be827deb0347d0ec453feff1fafacdaf18, 7602, "TEXT_e0fe6a98b717a37b6d98f7bca04ab5be827deb0347d0ec453feff1fafacdaf18"),
 		vertexEntryPoint: "main",
 		vertexBytecode: [],
-		fragmentCode: unpackedText(TEXT_13824dd698c07c5c54f3a0eab9ee6aafeaad0b964c968f5690856f43a62701df, 28508, "shader2dModules"),
+		fragmentCode: unpackedText(TEXT_13824dd698c07c5c54f3a0eab9ee6aafeaad0b964c968f5690856f43a62701df, 28508, "TEXT_13824dd698c07c5c54f3a0eab9ee6aafeaad0b964c968f5690856f43a62701df"),
 		fragmentEntryPoint: "main",
 		fragmentBytecode: [],
 		bindings: uiBindings(),
@@ -204,10 +204,10 @@ export function void2dShaderReflection(): GPUShaderModuleDescriptor {
 export function void2dShaderModule(): GPUShaderModuleDescriptor {
 	return {
 		label: "void2d",
-		vertexCode: unpackedText(TEXT_8c83323c734dd71e82cc9130d0bb702f4d32119b7c0a39de85714f53fc56d49e, 1884, "shader2dModules"),
+		vertexCode: unpackedText(TEXT_8c83323c734dd71e82cc9130d0bb702f4d32119b7c0a39de85714f53fc56d49e, 1884, "TEXT_8c83323c734dd71e82cc9130d0bb702f4d32119b7c0a39de85714f53fc56d49e"),
 		vertexEntryPoint: "main",
 		vertexBytecode: [],
-		fragmentCode: unpackedText(TEXT_ab37e7bf6272ebe1ffb9fb29f2a28a1bbf978c4f80472e425890f288d6a79af7, 12767, "shader2dModules"),
+		fragmentCode: unpackedText(TEXT_ab37e7bf6272ebe1ffb9fb29f2a28a1bbf978c4f80472e425890f288d6a79af7, 12767, "TEXT_ab37e7bf6272ebe1ffb9fb29f2a28a1bbf978c4f80472e425890f288d6a79af7"),
 		fragmentEntryPoint: "main",
 		fragmentBytecode: [],
 		bindings: void2dBindings(),
@@ -235,10 +235,10 @@ export function void2dPlainShaderReflection(): GPUShaderModuleDescriptor {
 export function void2dPlainShaderModule(): GPUShaderModuleDescriptor {
 	return {
 		label: "void2dPlain",
-		vertexCode: unpackedText(TEXT_b590f3b127233951fc935365dd10cf60d7bc80a3c3dbbceb23a0810927d50b38, 2164, "shader2dModules"),
+		vertexCode: unpackedText(TEXT_b590f3b127233951fc935365dd10cf60d7bc80a3c3dbbceb23a0810927d50b38, 2164, "TEXT_b590f3b127233951fc935365dd10cf60d7bc80a3c3dbbceb23a0810927d50b38"),
 		vertexEntryPoint: "main",
 		vertexBytecode: [],
-		fragmentCode: unpackedText(TEXT_a9c61752687b7cff774a00e3da0f9ad9594e06e153b234c78a688035af309dab, 12139, "shader2dModules"),
+		fragmentCode: unpackedText(TEXT_a9c61752687b7cff774a00e3da0f9ad9594e06e153b234c78a688035af309dab, 12139, "TEXT_a9c61752687b7cff774a00e3da0f9ad9594e06e153b234c78a688035af309dab"),
 		fragmentEntryPoint: "main",
 		fragmentBytecode: [],
 		bindings: void2dPlainBindings(),
@@ -265,10 +265,10 @@ export function spritePlainShaderReflection(): GPUShaderModuleDescriptor {
 export function spritePlainShaderModule(): GPUShaderModuleDescriptor {
 	return {
 		label: "spritePlain",
-		vertexCode: unpackedText(TEXT_456ac71eec2d2ff34e179b2a6bb738251794ef0d259dfc5557068d521989714f, 2099, "shader2dModules"),
+		vertexCode: unpackedText(TEXT_456ac71eec2d2ff34e179b2a6bb738251794ef0d259dfc5557068d521989714f, 2099, "TEXT_456ac71eec2d2ff34e179b2a6bb738251794ef0d259dfc5557068d521989714f"),
 		vertexEntryPoint: "main",
 		vertexBytecode: [],
-		fragmentCode: unpackedText(TEXT_940f4aac6062f247e849f004a6a4a32ae165eba664d3c4360b7cdf34e6890eed, 1068, "shader2dModules"),
+		fragmentCode: unpackedText(TEXT_940f4aac6062f247e849f004a6a4a32ae165eba664d3c4360b7cdf34e6890eed, 1068, "TEXT_940f4aac6062f247e849f004a6a4a32ae165eba664d3c4360b7cdf34e6890eed"),
 		fragmentEntryPoint: "main",
 		fragmentBytecode: [],
 		bindings: spritePlainBindings(),
@@ -325,10 +325,10 @@ export function spriteMultiPlainShaderReflection(): GPUShaderModuleDescriptor {
 export function spriteMultiPlainShaderModule(): GPUShaderModuleDescriptor {
 	return {
 		label: "spriteMultiPlain",
-		vertexCode: unpackedText(TEXT_a950b3962ee9453c596ab706d302195438411cb14c8ba0360c0e1d2561d858ce, 3034, "shader2dModules"),
+		vertexCode: unpackedText(TEXT_a950b3962ee9453c596ab706d302195438411cb14c8ba0360c0e1d2561d858ce, 3034, "TEXT_a950b3962ee9453c596ab706d302195438411cb14c8ba0360c0e1d2561d858ce"),
 		vertexEntryPoint: "main",
 		vertexBytecode: [],
-		fragmentCode: unpackedText(TEXT_8667df0c5e3a0062cb5ce683406a32de2ed3528d3a83b090ff5807d104deacf3, 3614, "shader2dModules"),
+		fragmentCode: unpackedText(TEXT_8667df0c5e3a0062cb5ce683406a32de2ed3528d3a83b090ff5807d104deacf3, 3614, "TEXT_8667df0c5e3a0062cb5ce683406a32de2ed3528d3a83b090ff5807d104deacf3"),
 		fragmentEntryPoint: "main",
 		fragmentBytecode: [],
 		readsVertexIndex: true,
@@ -359,10 +359,10 @@ export function uiPlainShaderReflection(): GPUShaderModuleDescriptor {
 export function uiPlainShaderModule(): GPUShaderModuleDescriptor {
 	return {
 		label: "uiPlain",
-		vertexCode: unpackedText(TEXT_6ba89dfd7bd86d0aaf75ea8d1e18a5ec0b9d4672cea41bd3bee2e9bf1638e20b, 8011, "shader2dModules"),
+		vertexCode: unpackedText(TEXT_6ba89dfd7bd86d0aaf75ea8d1e18a5ec0b9d4672cea41bd3bee2e9bf1638e20b, 8011, "TEXT_6ba89dfd7bd86d0aaf75ea8d1e18a5ec0b9d4672cea41bd3bee2e9bf1638e20b"),
 		vertexEntryPoint: "main",
 		vertexBytecode: [],
-		fragmentCode: unpackedText(TEXT_1adc5bee99256803bf1de64eb933a337c3e5099c1a251e90c59c36e4925d28e6, 29307, "shader2dModules"),
+		fragmentCode: unpackedText(TEXT_1adc5bee99256803bf1de64eb933a337c3e5099c1a251e90c59c36e4925d28e6, 29307, "TEXT_1adc5bee99256803bf1de64eb933a337c3e5099c1a251e90c59c36e4925d28e6"),
 		fragmentEntryPoint: "main",
 		fragmentBytecode: [],
 		bindings: uiPlainBindings(),
@@ -398,10 +398,10 @@ export function void2dProjectiveShaderReflection(): GPUShaderModuleDescriptor {
 export function void2dProjectiveShaderModule(): GPUShaderModuleDescriptor {
 	return {
 		label: "void2dProjective",
-		vertexCode: unpackedText(TEXT_c786d808b022bcb1bf52bf7843cb5448bf9687ce21a60140e6d3cf4b70af673e, 1898, "shader2dModules"),
+		vertexCode: unpackedText(TEXT_c786d808b022bcb1bf52bf7843cb5448bf9687ce21a60140e6d3cf4b70af673e, 1898, "TEXT_c786d808b022bcb1bf52bf7843cb5448bf9687ce21a60140e6d3cf4b70af673e"),
 		vertexEntryPoint: "main",
 		vertexBytecode: [],
-		fragmentCode: unpackedText(TEXT_580ab8a43518eaf22532e7b2d6f11374eb0c89fe170f89b3d1f658e4b00180e5, 13342, "shader2dModules"),
+		fragmentCode: unpackedText(TEXT_580ab8a43518eaf22532e7b2d6f11374eb0c89fe170f89b3d1f658e4b00180e5, 13342, "TEXT_580ab8a43518eaf22532e7b2d6f11374eb0c89fe170f89b3d1f658e4b00180e5"),
 		fragmentEntryPoint: "main",
 		fragmentBytecode: [],
 		bindings: void2dProjectiveBindings(),
@@ -426,10 +426,10 @@ export function boxInsideShaderReflection(): GPUShaderModuleDescriptor {
 export function boxInsideShaderModule(): GPUShaderModuleDescriptor {
 	return {
 		label: "boxInside",
-		vertexCode: unpackedText(TEXT_b4b773c4c47d9603f579ed0b996686779c8b4cb0bd379947b0a80c4a6268c901, 1018, "shader2dModules"),
+		vertexCode: unpackedText(TEXT_b4b773c4c47d9603f579ed0b996686779c8b4cb0bd379947b0a80c4a6268c901, 1018, "TEXT_b4b773c4c47d9603f579ed0b996686779c8b4cb0bd379947b0a80c4a6268c901"),
 		vertexEntryPoint: "main",
 		vertexBytecode: [],
-		fragmentCode: unpackedText(TEXT_60457b2cbd4600e3378e918ce00f9cd71f536004e3bfc96b71c21bb83de522ee, 181, "shader2dModules"),
+		fragmentCode: unpackedText(TEXT_60457b2cbd4600e3378e918ce00f9cd71f536004e3bfc96b71c21bb83de522ee, 181, "TEXT_60457b2cbd4600e3378e918ce00f9cd71f536004e3bfc96b71c21bb83de522ee"),
 		fragmentEntryPoint: "main",
 		fragmentBytecode: [],
 		bindings: boxInsideBindings(),

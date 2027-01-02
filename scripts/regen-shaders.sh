@@ -205,9 +205,6 @@ blobCache() {
 [ "$CHECK" = 1 ] || echo "Regenerating shader modules..."
 irModules
 programTable
-for arm in spirvPacked glsl300esPacked; do
-	scripts/pack-modules.sh "$IR/packed2d" "src/void2d/shader2dModules/$arm.ms" "$IR/shader2dModules/$arm.ms"
-done
 for module in programModules programReflection programIrRows programStageTexts shader2dModules gpuCopyModules timestampModules; do
 	cp "$IR/$module.ms" "$SCRATCH/$module.ms"
 done
@@ -232,6 +229,7 @@ else
 fi
 blobCache "$DXBC" dxbc
 blobCache "$METALLIB" metallib
+blobCache src/shader/zstd zst
 
 [ "$CHECK" = 1 ] && exit "$STALE"
 echo "OK: shader modules regenerated"

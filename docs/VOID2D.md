@@ -181,10 +181,14 @@ Call sites build a `UiInstance` record (`instance.ms`) with named lanes in place
 `drawUiInstance`'s 25 positional ones (#19).
 
 **An Android build holds void2d's SPIR-V and GLSL ES compressed** (`shader2dModules/*Packed.ms`,
-filled by `scripts/pack-modules.sh`, unpacked by `src/shader/packedStage.ms` when a program's module
-is made); every other target holds them as printed, because a server compresses a web build and the
-decoder would cost more than it saves. `-d:voidRawShaders` takes the printed arms on Android too.
-The door reads a program's bindings from its `...ShaderReflection`, so a stage is built once.
+each stage a zstd frame of `src/shader/zstdCache.ms`, unpacked by `src/shader/packedStage.ms` when a
+program's module is made). Measured on a 2D Neon app, 2027-01-02: the Android `.so` is 7.8% smaller
+and its cold start on a Seeker the same within the spread (Vulkan 264 against 266 ms, GLES 240
+against 246, 10 starts each). Windows holds DXBC as printed because packing it took 4.0% off the
+`.exe`, under the 5% asked of it; a web build's download is compressed by the server, and Metal was
+not measured. `-d:voidRawShaders` takes the printed arms on Android too. The door reads void2d's own
+programs from their `...ShaderReflection`, so each of their stages is built once; an app's own 2D
+shader still builds its module to answer for its bindings.
 
 Two things the estimate got wrong, kept because the phase says *do not defend the estimate*:
 
