@@ -2304,6 +2304,19 @@ arms, an app material family and a frame without record maps link their programs
 of an app lowers no stage of void3d. A stage edited without `regen-shaders.sh` therefore draws the old
 shader on every backend, WebGPU included; `--check`, the gate's `shaders`, names the stale file.
 
+**A native build holds only the registered rows.** Web and CPU builds make a program while
+running and hold all of them; a native build holds a row's shaders only if the code registers it,
+so that what ships is what the source can draw (camp's arm64 `.so`: 58.9 MB with every row, 6.7 MB
+with its own, tree of `4d7d5a64e`). A row nobody registered stops at its first draw and names
+itself. The maker of a key registers its rows, and most makers do it for the author
+(`Material.plain` and `ofKind`, every pass and effect, `addGltfAssets`, Neon's `createMaterial`
+and `useGltf`). An author registers when they build a key themselves (`Material.keyed`, a `with*`
+on a key, a feature or a skin on a `plain`/`ofKind` material), with `registerStockRows` by name or
+`registerStockGroup` by program, preset and features (`src/void3d/stockRows.ms`; names are the
+first column of `programKeys.txt`). Registration is a runtime call on the thread that draws, made
+before the first draw; `scripts/regen-shaders.sh` writes the per-row files in
+`src/void3d/stockStages/` that it reads.
+
 **One source per base and preset.** The shader sources use sokol-shdc's `--defines` and
 `--module`, not a separate shader language. A per-key input includes only its two stages:
 sokol-shdc otherwise embeds every stage it receives. The earlier stage-source comparison
