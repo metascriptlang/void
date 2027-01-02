@@ -1,23 +1,21 @@
 // The stock rows a glTF file's materials draw in, read at build from the file, as Godot's shader
 // baker reads a project's materials (editor/export/shader_baker @a7f39f7).
 
-import { Node, NodeKind, bindSym, createNodeAt, error, expansionFile, stringValue } from "std/meta";
+import { Node, error } from "std/meta";
 import { readFile } from "std/fs";
-import { dirname, join, normalize } from "std/fs/path";
 import { FilterMode, Wrap } from "../gpu/state";
 import { TextureMipFilter } from "./textureMip";
 import { JsonValue } from "std/serialize/json/types";
 import { arrayOf, countOf, fieldOf, intValue, isNull } from "./gltfJson";
 import { parsedGltf } from "./gltf/container";
 import { loadMaterials } from "./gltf/materials";
-import { GltfData } from "./gltf/data";
+import { GltfData, GltfMaterial } from "./gltf/data";
 import { GltfMaterialImport } from "./gltf/inputs";
 import { gltfProgramOf } from "./gltfScene/programs";
 import { ProgramKey } from "./gpu3d";
 import { stockEntries } from "./stockKeys";
-import { registerStockGroup, registerStockSpec } from "./stockRows";
 import { describe } from "./gpu3d";
-import { stockRowRegistered } from "./gpu3d/programs";
+import { declares, stockRowRegistered } from "./gpu3d/programs";
 
 // The mesh features each material of the document is drawn with, by its place in `materials`.
 @comptime function meshAxes(root: JsonValue, material: int32): string[] {
@@ -44,17 +42,29 @@ import { stockRowRegistered } from "./gpu3d/programs";
 	return axes;
 }
 
-// The entries (stockKeys.ms) of every material of the glTF file `file`: as the file says and, for
-// a textured one, as an edit that turns it unlit does. Both import models, since a build does not
-// read which one the run asks for.
-export @comptime function gltfSpec(file: string, at: Node): string {
+// One material of a file and the mesh features it is drawn with.
+export struct GltfBuildMaterial {
+	material: GltfMaterial;
+	meshes: string[];
+}
+
+// What the file holds of materials under one material import: `data` has them and their textures,
+// `materials` pairs each with its meshes' features.
+export struct GltfFileMaterials {
+	data: GltfData;
+	materials: GltfBuildMaterial[];
+}
+
+// The materials of the glTF file `file` under both import models, since a build does not read which
+// one the run asks for.
+export @comptime function gltfFileMaterials(file: string, at: Node): GltfFileMaterials[] {
 	const read = readFile(file);
-	if (!read.ok) { error("gltfSpec: there is no file " + file, at); }
+	if (!read.ok) { error("gltfFileMaterials: there is no file " + file, at); }
 	const glb = read.value;
 	const text = glb.slice(glb.indexOf("{"), glb.lastIndexOf("}", glb.indexOf("BIN")) + 1);
 	const root = parsedGltf(text, file);
-	if (!root.ok) { error("gltfSpec: " + root.error.cause, at); }
-	const entries: string[] = [];
+	if (!root.ok) { error("gltfFileMaterials: " + root.error.cause, at); }
+	const found: GltfFileMaterials[] = [];
 	for (const model of [GltfMaterialImport.Pbr, GltfMaterialImport.Legacy]) {
 		let data: GltfData = {
 			skins: [], skinMeshes: [], morphs: [], meshes: [], meshMaterials: [], materials: [],
@@ -68,56 +78,34 @@ export @comptime function gltfSpec(file: string, at: Node): string {
 		const loaded = loadMaterials(data, root.value, model, [], file);
 		// The legacy model refuses what only the pbr one reads.
 		if (!loaded.ok) { continue; }
+		const materials: GltfBuildMaterial[] = [];
 		for (let i = 0; i < (data.materials.length as int32); i++) {
-			const material = data.materials[i];
-			const mesh = meshAxes(root.value, i);
-			let keys: ProgramKey[] = [gltfProgramOf(material)];
-			if (material.texture >= 0 && !material.unlit) {
-				let edited = material;
-				edited.unlit = true;
-				edited.pbr = null;
-				edited.physical = null;
-				keys.push(gltfProgramOf(edited));
-			}
-			for (const key of keys) {
-				for (const entry of stockEntries(key, true, true, mesh)) {
-					if (!entries.includes(entry)) { entries.push(entry); }
-				}
-			}
+			materials.push({ material: data.materials[i], meshes: meshAxes(root.value, i) });
+		}
+		found.push({ data: data, materials: materials });
+	}
+	return found;
+}
+
+// The entries (stockKeys.ms) those materials draw in.
+export @comptime function gltfSpecOf(materials: GltfBuildMaterial[]): string {
+	const entries: string[] = [];
+	for (const one of materials) {
+		for (const entry of stockEntries(gltfProgramOf(one.material), true, true, one.meshes)) {
+			if (!entries.includes(entry)) { entries.push(entry); }
 		}
 	}
 	return entries.join(";");
 }
 
-// The first material of `data` whose program this build cannot make, described; "" when it holds
-// them all. A file replaced after the build is caught here, where its name is still known.
+// The first material of `data` whose program this build does not hold, described; "" when it holds
+// them all. A key no row declares is left to addGltfAssets, which refuses it. A file replaced after the build is caught here, where its name is still known.
 export function gltfUnbuiltRow(data: GltfData): string {
 	for (const material of data.materials) {
 		const key = gltfProgramOf(material);
-		if (!stockRowRegistered(key)) { return key.describe(); }
+		if (declares(key) && !stockRowRegistered(key)) { return key.describe(); }
 	}
 	return "";
 }
 
-// gltfRows("../assets/board.glb") registers, in the function that calls it, the rows of that
-// file's materials.
-// Every row a glTF file's materials and meshes can be drawn with, for a file the build cannot read.
-export function registerGltfStock(): void {
-	registerStockGroup("LIT", "*", "*");
-	registerStockGroup("LIT_TEXTURED", "*", "*");
-	registerStockGroup("UNLIT_TEXTURED", "*", "*");
-	registerStockGroup("LIT_RESIDENT", "*", "*");
-	registerStockGroup("LINE", "*", "*");
-}
-
-export macro gltfRows(path: Node): Node {
-	const file = normalize(join(dirname(expansionFile()), stringValue(path)));
-	const register = bindSym("registerStockSpec");
-	if (register == null) { error("gltfRows: registerStockSpec is not in scope", path); }
-	const call: Node = createNodeAt(NodeKind.CallExpr,
-		{
-			callee: register, arguments: [], isDirectCall: true, resolvedOverloadIdx: -1,
-		}, path.location);
-	call.typeArg = "\"" + gltfSpec(file, path) + "\"";
-	return createNodeAt(NodeKind.ExprStmt, { expr: call }, path.location);
-}
+export { registerGltfStock } from "./gltfStock";

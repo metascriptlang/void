@@ -2,6 +2,7 @@
 // material import, decoded on the pool, ready once every file it names is. Its `data` is a glTF's,
 // so addGltfAssets, addGltfNodes and the rest draw it.
 
+import { registerGltfStock } from "./gltfStock";
 import { FileEntry, loadFile, prefetchFile, releaseFile } from "../loader/file";
 import { LoadEntry, LoadState, LoadTable } from "../loader/load";
 import {
@@ -323,6 +324,7 @@ function held(url: string, materials: GltfMaterialImport, queued: boolean): Mode
 export function loadModelFile(
 	url: string, materials: GltfMaterialImport = GltfMaterialImport.Legacy,
 ): ModelEntry {
+	registerGltfStock();
 	const entry = held(url, materials, false);
 	if (entry.state == LoadState.Pending) { entry.hurry(); }
 	return entry;
@@ -332,6 +334,7 @@ export function loadModelFile(
 export function prefetchModelFiles(
 	urls: readonly string[], materials: GltfMaterialImport = GltfMaterialImport.Legacy,
 ): ModelEntry[] {
+	registerGltfStock();
 	const entries: ModelEntry[] = [];
 	for (const url of urls) { entries.push(held(url, materials, true)); }
 	return entries;

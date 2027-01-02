@@ -1,4 +1,4 @@
-import { registerGltfStock } from "../gltfRows";
+import { registerGltfStock } from "../gltfStock";
 import { GltfData, GltfMaterial, validateGltfGraph, DEFAULT_MATERIAL } from "../gltf";
 import {
 	DrawContext,
@@ -49,8 +49,8 @@ export function addGltfAssets(
 	return addRegisteredGltfAssets(context, data, setup);
 }
 
-// addGltfAssets for a caller that has registered the rows of `data`, by gltfRows of its file or
-// as Neon's useGltf does, or that draws every material with one of its own.
+// addGltfAssets for a caller that has registered the rows of `data`, as Neon's useGltf does, or
+// that draws every material with one of its own.
 export function addRegisteredGltfAssets(
 	context: DrawContext,
 	data: GltfData,

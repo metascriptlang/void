@@ -1175,7 +1175,10 @@ The textured cube of `tests/integration/texturedFrame.ms` is the real renderer's
   extensions on a texture reference), `MissingTexCoord`, `BadReference`, `NotGlb`. A node scale
   whose product is not positive stays `Unsupported`, so the loader makes no mirrored node.
 - **Shaders.** `addGltfAssets` adds every shader row a glTF can be drawn with to a native build;
-  `addRegisteredGltfAssets` is the same call for a caller that registered its model's rows.
+  `addRegisteredGltfAssets` is the same call for a caller that registered its model's rows. `loadGltfFile`,
+  `prefetchGltfFiles`, `loadModelFile` and `prefetchModelFiles` add them too, and
+  `loadRegisteredGltfFile` and `prefetchRegisteredGltfFiles` do not. The loaders that answer a
+  `GltfData` from bytes add none: reading a model is not drawing it with its own materials.
 - **Into the context** (`src/void3d/gltfScene.ms`). `addGltfAssets(context, data, setup)` refuses
   a lit block of the wrong length (`BadSetup`) and inconsistent data (`InvalidData`) before it
   makes anything. It makes one context texture per glTF texture, one material per glTF material

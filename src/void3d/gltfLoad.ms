@@ -35,6 +35,7 @@ import {
 	openDocument,
 	readDocument,
 } from "./gltf";
+import { registerGltfStock } from "./gltfStock";
 import { shared } from "./gltfCrossing";
 import { besideOf } from "./gltfLoad/beside";
 import { imagesArrived, meshBytes, outdateFile } from "./gltfLoad/entry";
@@ -369,6 +370,15 @@ function held(url: string, materials: GltfMaterialImport, queued: boolean): Gltf
 export function loadGltfFile(
 	url: string, materials: GltfMaterialImport = GltfMaterialImport.Legacy,
 ): GltfEntry {
+	registerGltfStock();
+	return loadRegisteredGltfFile(url, materials);
+}
+
+// loadGltfFile for a caller that has registered the model's rows, or draws it with materials of its
+// own.
+export function loadRegisteredGltfFile(
+	url: string, materials: GltfMaterialImport = GltfMaterialImport.Legacy,
+): GltfEntry {
 	const entry = held(url, materials, false);
 	if (entry.state == LoadState.Pending) { entry.hurry(); }
 	return entry;
@@ -376,6 +386,14 @@ export function loadGltfFile(
 
 // As prefetchImages, for documents and the image files they name.
 export function prefetchGltfFiles(
+	urls: readonly string[], materials: GltfMaterialImport = GltfMaterialImport.Legacy,
+): GltfEntry[] {
+	registerGltfStock();
+	return prefetchRegisteredGltfFiles(urls, materials);
+}
+
+// prefetchGltfFiles as loadRegisteredGltfFile is loadGltfFile.
+export function prefetchRegisteredGltfFiles(
 	urls: readonly string[], materials: GltfMaterialImport = GltfMaterialImport.Legacy,
 ): GltfEntry[] {
 	const entries: GltfEntry[] = [];
