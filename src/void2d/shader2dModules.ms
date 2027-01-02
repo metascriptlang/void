@@ -80,8 +80,13 @@ export function void2d_fxMembers(): BlockMember[] {
 when (android && !voidVulkan && !voidGles3) {
 	import { GPUShaderModuleDescriptor } from "../webgpu/types.ms";
 	import { runningVulkan } from "../webgpu/running.ms";
-	import * as vulkanArm from "./shader2dModules/spirv.ms";
-	import * as glesArm from "./shader2dModules/glsl300es.ms";
+	when (voidRawShaders) {
+		import * as vulkanArm from "./shader2dModules/spirv.ms";
+		import * as glesArm from "./shader2dModules/glsl300es.ms";
+	} else {
+		import * as vulkanArm from "./shader2dModules/spirvPacked.ms";
+		import * as glesArm from "./shader2dModules/glsl300esPacked.ms";
+	}
 
 	export function blurShaderModule(): GPUShaderModuleDescriptor {
 		return runningVulkan() ? vulkanArm.blurShaderModule() : glesArm.blurShaderModule();
@@ -170,6 +175,31 @@ when (android && !voidVulkan && !voidGles3) {
 	export function boxInsideShaderReflection(): GPUShaderModuleDescriptor {
 		return runningVulkan() ? vulkanArm.boxInsideShaderReflection() : glesArm.boxInsideShaderReflection();
 	}
+} else when (android && !voidRawShaders && (voidVulkan)) {
+	export {
+		blurShaderModule,
+		spriteShaderModule,
+		spriteMultiShaderModule,
+		uiShaderModule,
+		void2dShaderModule,
+		void2dPlainShaderModule,
+		spritePlainShaderModule,
+		spriteMultiPlainShaderModule,
+		uiPlainShaderModule,
+		void2dProjectiveShaderModule,
+		boxInsideShaderModule,
+		blurShaderReflection,
+		spriteShaderReflection,
+		spriteMultiShaderReflection,
+		uiShaderReflection,
+		void2dShaderReflection,
+		void2dPlainShaderReflection,
+		spritePlainShaderReflection,
+		spriteMultiPlainShaderReflection,
+		uiPlainShaderReflection,
+		void2dProjectiveShaderReflection,
+		boxInsideShaderReflection,
+	} from "./shader2dModules/spirvPacked.ms";
 } else when (voidVulkan) {
 	export {
 		blurShaderModule,
@@ -220,6 +250,31 @@ when (android && !voidVulkan && !voidGles3) {
 		void2dProjectiveShaderReflection,
 		boxInsideShaderReflection,
 	} from "./shader2dModules/wgsl.ms";
+} else when (android && !voidRawShaders && (webgl2 || android || (linux && voidGles3))) {
+	export {
+		blurShaderModule,
+		spriteShaderModule,
+		spriteMultiShaderModule,
+		uiShaderModule,
+		void2dShaderModule,
+		void2dPlainShaderModule,
+		spritePlainShaderModule,
+		spriteMultiPlainShaderModule,
+		uiPlainShaderModule,
+		void2dProjectiveShaderModule,
+		boxInsideShaderModule,
+		blurShaderReflection,
+		spriteShaderReflection,
+		spriteMultiShaderReflection,
+		uiShaderReflection,
+		void2dShaderReflection,
+		void2dPlainShaderReflection,
+		spritePlainShaderReflection,
+		spriteMultiPlainShaderReflection,
+		uiPlainShaderReflection,
+		void2dProjectiveShaderReflection,
+		boxInsideShaderReflection,
+	} from "./shader2dModules/glsl300esPacked.ms";
 } else when (webgl2 || android || (linux && voidGles3)) {
 	export {
 		blurShaderModule,

@@ -35,17 +35,7 @@ function blurBindings(): Vec<GPUShaderBinding> {
 }
 
 export function blurShaderReflection(): GPUShaderModuleDescriptor {
-	return {
-		label: "blur",
-		vertexCode: "",
-		vertexEntryPoint: "main",
-		vertexBytecode: [],
-		fragmentCode: "",
-		fragmentEntryPoint: "main",
-		fragmentBytecode: [],
-		bindings: blurBindings(),
-		attributes: [],
-	};
+	return { label: "blur", bindings: blurBindings() };
 }
 
 export function blurShaderModule(): GPUShaderModuleDescriptor {
@@ -74,17 +64,7 @@ function spriteBindings(): Vec<GPUShaderBinding> {
 }
 
 export function spriteShaderReflection(): GPUShaderModuleDescriptor {
-	return {
-		label: "sprite",
-		vertexCode: "",
-		vertexEntryPoint: "main",
-		vertexBytecode: [],
-		fragmentCode: "",
-		fragmentEntryPoint: "main",
-		fragmentBytecode: [],
-		bindings: spriteBindings(),
-		attributes: [],
-	};
+	return { label: "sprite", bindings: spriteBindings() };
 }
 
 export function spriteShaderModule(): GPUShaderModuleDescriptor {
@@ -130,17 +110,7 @@ function spriteMultiBindings(): Vec<GPUShaderBinding> {
 }
 
 export function spriteMultiShaderReflection(): GPUShaderModuleDescriptor {
-	return {
-		label: "spriteMulti",
-		vertexCode: "",
-		vertexEntryPoint: "main",
-		vertexBytecode: [],
-		fragmentCode: "",
-		fragmentEntryPoint: "main",
-		fragmentBytecode: [],
-		bindings: spriteMultiBindings(),
-		attributes: [],
-	};
+	return { label: "spriteMulti", bindings: spriteMultiBindings() };
 }
 
 export function spriteMultiShaderModule(): GPUShaderModuleDescriptor {
@@ -174,17 +144,7 @@ function uiBindings(): Vec<GPUShaderBinding> {
 }
 
 export function uiShaderReflection(): GPUShaderModuleDescriptor {
-	return {
-		label: "ui",
-		vertexCode: "",
-		vertexEntryPoint: "main",
-		vertexBytecode: [],
-		fragmentCode: "",
-		fragmentEntryPoint: "main",
-		fragmentBytecode: [],
-		bindings: uiBindings(),
-		attributes: [],
-	};
+	return { label: "ui", bindings: uiBindings() };
 }
 
 export function uiShaderModule(): GPUShaderModuleDescriptor {
@@ -223,17 +183,7 @@ function void2dBindings(): Vec<GPUShaderBinding> {
 }
 
 export function void2dShaderReflection(): GPUShaderModuleDescriptor {
-	return {
-		label: "void2d",
-		vertexCode: "",
-		vertexEntryPoint: "main",
-		vertexBytecode: [],
-		fragmentCode: "",
-		fragmentEntryPoint: "main",
-		fragmentBytecode: [],
-		bindings: void2dBindings(),
-		attributes: [],
-	};
+	return { label: "void2d", bindings: void2dBindings() };
 }
 
 export function void2dShaderModule(): GPUShaderModuleDescriptor {
@@ -264,17 +214,7 @@ function void2dPlainBindings(): Vec<GPUShaderBinding> {
 }
 
 export function void2dPlainShaderReflection(): GPUShaderModuleDescriptor {
-	return {
-		label: "void2dPlain",
-		vertexCode: "",
-		vertexEntryPoint: "main",
-		vertexBytecode: [],
-		fragmentCode: "",
-		fragmentEntryPoint: "main",
-		fragmentBytecode: [],
-		bindings: void2dPlainBindings(),
-		attributes: [],
-	};
+	return { label: "void2dPlain", bindings: void2dPlainBindings() };
 }
 
 export function void2dPlainShaderModule(): GPUShaderModuleDescriptor {
@@ -304,17 +244,7 @@ function spritePlainBindings(): Vec<GPUShaderBinding> {
 }
 
 export function spritePlainShaderReflection(): GPUShaderModuleDescriptor {
-	return {
-		label: "spritePlain",
-		vertexCode: "",
-		vertexEntryPoint: "main",
-		vertexBytecode: [],
-		fragmentCode: "",
-		fragmentEntryPoint: "main",
-		fragmentBytecode: [],
-		bindings: spritePlainBindings(),
-		attributes: [],
-	};
+	return { label: "spritePlain", bindings: spritePlainBindings() };
 }
 
 export function spritePlainShaderModule(): GPUShaderModuleDescriptor {
@@ -360,17 +290,7 @@ function spriteMultiPlainBindings(): Vec<GPUShaderBinding> {
 }
 
 export function spriteMultiPlainShaderReflection(): GPUShaderModuleDescriptor {
-	return {
-		label: "spriteMultiPlain",
-		vertexCode: "",
-		vertexEntryPoint: "main",
-		vertexBytecode: [],
-		fragmentCode: "",
-		fragmentEntryPoint: "main",
-		fragmentBytecode: [],
-		bindings: spriteMultiPlainBindings(),
-		attributes: [],
-	};
+	return { label: "spriteMultiPlain", bindings: spriteMultiPlainBindings() };
 }
 
 export function spriteMultiPlainShaderModule(): GPUShaderModuleDescriptor {
@@ -404,17 +324,7 @@ function uiPlainBindings(): Vec<GPUShaderBinding> {
 }
 
 export function uiPlainShaderReflection(): GPUShaderModuleDescriptor {
-	return {
-		label: "uiPlain",
-		vertexCode: "",
-		vertexEntryPoint: "main",
-		vertexBytecode: [],
-		fragmentCode: "",
-		fragmentEntryPoint: "main",
-		fragmentBytecode: [],
-		bindings: uiPlainBindings(),
-		attributes: [],
-	};
+	return { label: "uiPlain", bindings: uiPlainBindings() };
 }
 
 export function uiPlainShaderModule(): GPUShaderModuleDescriptor {
@@ -453,17 +363,7 @@ function void2dProjectiveBindings(): Vec<GPUShaderBinding> {
 }
 
 export function void2dProjectiveShaderReflection(): GPUShaderModuleDescriptor {
-	return {
-		label: "void2dProjective",
-		vertexCode: "",
-		vertexEntryPoint: "main",
-		vertexBytecode: [],
-		fragmentCode: "",
-		fragmentEntryPoint: "main",
-		fragmentBytecode: [],
-		bindings: void2dProjectiveBindings(),
-		attributes: [],
-	};
+	return { label: "void2dProjective", bindings: void2dProjectiveBindings() };
 }
 
 export function void2dProjectiveShaderModule(): GPUShaderModuleDescriptor {
@@ -491,17 +391,7 @@ function boxInsideBindings(): Vec<GPUShaderBinding> {
 }
 
 export function boxInsideShaderReflection(): GPUShaderModuleDescriptor {
-	return {
-		label: "boxInside",
-		vertexCode: "",
-		vertexEntryPoint: "main",
-		vertexBytecode: [],
-		fragmentCode: "",
-		fragmentEntryPoint: "main",
-		fragmentBytecode: [],
-		bindings: boxInsideBindings(),
-		attributes: [],
-	};
+	return { label: "boxInside", bindings: boxInsideBindings() };
 }
 
 export function boxInsideShaderModule(): GPUShaderModuleDescriptor {

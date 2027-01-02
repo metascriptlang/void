@@ -114,11 +114,7 @@ export function descriptorSource(
 	const apart: string = reflected ? "\tfunction " + name + "Bindings(): Vec<GPUShaderBinding> {\n" +
 		"\t\treturn [\n\t\t\t" + bindings.join(",\n\t\t\t") + ",\n\t\t];\n\t}\n\n" +
 		"\texport function " + name + "ShaderReflection(): GPUShaderModuleDescriptor {\n" +
-		"\t\treturn {\n\t\t\tlabel: " + quotedSource(name) + ",\n\t\t\tvertexCode: \"\",\n" +
-		"\t\t\tvertexEntryPoint: " + quotedSource(s.entryPoint) + ",\n\t\t\tvertexBytecode: [],\n" +
-		"\t\t\tfragmentCode: \"\",\n\t\t\tfragmentEntryPoint: " + quotedSource(s.entryPoint) + ",\n" +
-		"\t\t\tfragmentBytecode: [],\n\t\t\tbindings: " + name + "Bindings(),\n" +
-		"\t\t\tattributes: [],\n\t\t};\n\t}\n\n" : "";
+		"\t\treturn { label: " + quotedSource(name) + ", bindings: " + name + "Bindings() };\n\t}\n\n" : "";
 	return refused + apart + "\texport function " + name + "ShaderModule(): GPUShaderModuleDescriptor {\n" +
 		"\t\treturn {\n" +
 		"\t\t\tlabel: " + quotedSource(name) + ",\n" +

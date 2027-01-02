@@ -180,6 +180,12 @@ check that compared two hand-written copies is gone with the second copy (REVIEW
 Call sites build a `UiInstance` record (`instance.ms`) with named lanes in place of
 `drawUiInstance`'s 25 positional ones (#19).
 
+**An Android build holds void2d's SPIR-V and GLSL ES compressed** (`shader2dModules/*Packed.ms`,
+filled by `scripts/pack-modules.sh`, unpacked by `src/shader/packedStage.ms` when a program's module
+is made); every other target holds them as printed, because a server compresses a web build and the
+decoder would cost more than it saves. `-d:voidRawShaders` takes the printed arms on Android too.
+The door reads a program's bindings from its `...ShaderReflection`, so a stage is built once.
+
 Two things the estimate got wrong, kept because the phase says *do not defend the estimate*:
 
 - **"~92 B packed" did not match the field list printed beside it.** Six `FLOAT4` lanes plus

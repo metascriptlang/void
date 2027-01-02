@@ -364,6 +364,7 @@ import "./specializedCheck";
 import "./programIrCheck";
 import "./stockPackedCheck";
 import "./shader2dReflectionCheck";
+import "./shader2dPackedCheck";
 import "./shaderComputeCheck";
 import "./shaderComputeProgramCheck";
 import "./shaderComputeOpsCheck";
