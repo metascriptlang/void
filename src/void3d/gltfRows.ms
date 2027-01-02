@@ -99,7 +99,8 @@ export @comptime function gltfSpecOf(materials: GltfBuildMaterial[]): string {
 }
 
 // The first material of `data` whose program this build does not hold, described; "" when it holds
-// them all. A key no row declares is left to addGltfAssets, which refuses it. A file replaced after the build is caught here, where its name is still known.
+// them all. A key no row declares is left to addGltfAssets, which refuses
+// it. A file replaced after the build is caught here, where its name is still known.
 export function gltfUnbuiltRow(data: GltfData): string {
 	for (const material of data.materials) {
 		const key = gltfProgramOf(material);

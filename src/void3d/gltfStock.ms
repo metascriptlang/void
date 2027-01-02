@@ -1,4 +1,5 @@
-// Every row a glTF file's materials and meshes can be drawn with, for a model the build did not read.
+// Every row a glTF file's materials and meshes can be drawn with, for a model the build did not
+// read.
 
 when (raiser) {} else {
 	import { registerStockGroup } from "./stockRows";

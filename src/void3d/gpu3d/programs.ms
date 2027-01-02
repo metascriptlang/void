@@ -64,8 +64,9 @@ when (voidCpu || webgpu || webgl2) {
 	function rowModule(row: int32): GPUShaderModuleDescriptor {
 		const source = rowSources.get(row);
 		if (source === undefined) {
-			stop(`programKeys.txt row ${row} (${PROGRAM_IR_ROWS[row]}) was not registered; for a model you ` +
-				"loaded yourself, pass it through Neon's gltfData(), or call registerGltfStock()");
+			const named: string = `programKeys.txt row ${row} (${PROGRAM_IR_ROWS[row]})`;
+			stop(`${named} was not registered; for a model you loaded ` +
+				"yourself, pass it through Neon's gltfData(), or call registerGltfStock()");
 		}
 		return source();
 	}
