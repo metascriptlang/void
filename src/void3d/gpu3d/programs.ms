@@ -296,3 +296,14 @@ export function pipelineFor(
 		format,
 	);
 }
+
+// Whether this build can make `key`'s program, without making it.
+export function stockRowRegistered(key: ProgramKey): boolean {
+	const row: int32 = programRow(key);
+	if (row < 0) { return false; }
+	when (voidCpu || webgpu || webgl2) {
+		return true;
+	} else {
+		return rowSources.has(row);
+	}
+}

@@ -16,6 +16,8 @@ import { gltfProgramOf } from "./gltfScene/programs";
 import { ProgramKey } from "./gpu3d";
 import { stockEntries } from "./stockKeys";
 import { registerStockGroup, registerStockSpec } from "./stockRows";
+import { describe } from "./gpu3d";
+import { stockRowRegistered } from "./gpu3d/programs";
 
 // The mesh features each material of the document is drawn with, by its place in `materials`.
 @comptime function meshAxes(root: JsonValue, material: int32): string[] {
@@ -85,6 +87,16 @@ export @comptime function gltfSpec(file: string, at: Node): string {
 		}
 	}
 	return entries.join(";");
+}
+
+// The first material of `data` whose program this build cannot make, described; "" when it holds
+// them all. A file replaced after the build is caught here, where its name is still known.
+export function gltfUnbuiltRow(data: GltfData): string {
+	for (const material of data.materials) {
+		const key = gltfProgramOf(material);
+		if (!stockRowRegistered(key)) { return key.describe(); }
+	}
+	return "";
 }
 
 // gltfRows("../assets/board.glb") registers, in the function that calls it, the rows of that
