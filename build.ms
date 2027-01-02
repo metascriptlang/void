@@ -456,6 +456,11 @@ export const isolated = step({
 			[DUMMY],
 			"a build tells which stock rows it holds",
 		),
+		ran(
+			path("tests/isolated/stockRegistered/gltfAssets.ms"),
+			[DUMMY],
+			"glTF assets bring the rows of a model loaded while running",
+		),
 		...(hostOs == "windows"
 			? [ran(path("tests/isolated/removedDevice/wakesTheWindow.ms"), [], "a removed device wakes the window")]
 			: []),

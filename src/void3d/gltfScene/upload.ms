@@ -1,3 +1,4 @@
+import { registerGltfStock } from "../gltfRows";
 import { GltfData, GltfMaterial, validateGltfGraph, DEFAULT_MATERIAL } from "../gltf";
 import {
 	DrawContext,
@@ -37,7 +38,20 @@ enum MeshUse {
 	Skinned,
 }
 
+// A native build holds only registered shaders, and it cannot read a model handed over while
+// running, so every row a glTF file can be drawn with comes along.
 export function addGltfAssets(
+	context: DrawContext,
+	data: GltfData,
+	setup: GltfMaterialSetup,
+): Result<GltfAssets, GltfSceneError> {
+	registerGltfStock();
+	return addRegisteredGltfAssets(context, data, setup);
+}
+
+// addGltfAssets for a caller that has registered the rows of `data`, by gltfRows of its file or
+// as Neon's useGltf does, or that draws every material with one of its own.
+export function addRegisteredGltfAssets(
 	context: DrawContext,
 	data: GltfData,
 	setup: GltfMaterialSetup,
