@@ -250,6 +250,14 @@ are the oracle; the GLSL 450 printer's text is only a regression pin.
   (`ShaderCompilerService.cpp:772-796`). Unity URP builds variants instead. The D3D11 reason left
   with sokol's D3D11 backend, and Metal and D3D12 builds draw a lit row whole: `linksWhileRunning`
   (`void3d/gpu3d/programs.ms`) is false for their targets, `Msl` and `Hlsl5`.
+- **Reopened: compressed stage text** (the person, 2027-01-02: native builds compress the shaders they
+  hold by default, a flag turns it off). Each stage of void3d's SPIR-V, GLSL ES and DXBC is a zstd
+  frame unpacked when its module is made, as Godot @a7f39f7 stores one
+  (`rendering_shader_container.cpp:999-1025`; its smol-v step before it,
+  `rendering_shader_container_vulkan.cpp:54-79`, is not ported). UnderRealm's Android `.so` went
+  from 44.6 to 38.4 MB and a Windows build holding every row from 84.5 to 29.5. void2d's are packed
+  on Android alone ([VOID2D.md](VOID2D.md)), web and Metal hold theirs as printed, and
+  `-d:voidRawShaders` embeds every stage as printed.
 - **Dropped as a NEW MECHANISM no consumer needs.** A shared effect hoist for HLSL and GLSL: the
   IR has no statement-insertion slot and void2d's real arms would change bytes on every target,
   so HLSL keeps its refusal. A CPU grid-dispatch helper (shady's `runComputeOnCpu`): honouring
