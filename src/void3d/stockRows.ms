@@ -321,20 +321,26 @@ export function registerStockSpec<Spec>(): void {
 }
 
 export macro stockSpecRows(at: Node): Node {
+	const keys = stockKeys(at);
+	return registrations(specRows(stringValue(getTypeArg()), at).map((row) => keys[row][0]), at);
+}
+
+// The rows of programKeys.txt, by number, that the entries of `spec` (stockKeys.ms) name.
+export @comptime function specRows(spec: string, at: Node): int32[] {
 	const wanted: string[] = [];
-	for (const one of stringValue(getTypeArg()).split(";")) {
+	for (const one of spec.split(";")) {
 		const parts = one.split("/");
 		if (parts.length != 3) { continue; }
 		wanted.push(rowSignature(parts[0], parts[1], parts[2].split(":")));
 	}
-	const names: string[] = [];
-	for (const columns of stockKeys(at)) {
+	const keys = stockKeys(at);
+	const rows: int32[] = [];
+	for (let row = 0; row < (keys.length as int32); row++) {
+		const columns = keys[row];
 		const features: string[] = columns[3] == "-" ? [] : columns[3].split(":");
-		if (wanted.includes(rowSignature(columns[2], columns[1], features))) {
-			names.push(columns[0]);
-		}
+		if (wanted.includes(rowSignature(columns[2], columns[1], features))) { rows.push(row); }
 	}
-	return registrations(names, at);
+	return rows;
 }
 
 // The same text for the same features in any order.

@@ -204,6 +204,7 @@ import "./meshLodDrawCheck";
 import "./meshLodSceneCheck";
 import "./drawCheck";
 import "./gltfCheck";
+import "./gltfFileRowsCheck";
 import "./gltfIndexCheck";
 import "./gltfDiagnosticCheck";
 import "./gltfSkinCheck";

@@ -58,13 +58,24 @@ function loadMesh(
 	return Result.ok(move run);
 }
 
+// The material `primitive` is drawn with: the one it names, or the one made for it. The build asks
+// the same of each primitive (gltfRows.ms), so a material made here is one it holds the shaders of.
+export function primitiveMaterial(
+	ref data: GltfData, primitive: JsonValue, ref materials: MaterialReads,
+): Result<int32, GltfError> {
+	const named: int32 = try materialIndexOf(primitive, materials.named);
+	const material: int32 = drawnMaterial(data, materials, named);
+	return Result.ok(lineModeOf(primitive) === null ?
+		material : lineMaterial(data, materials, material));
+}
+
 function loadPrimitive(
 	ref data: GltfData, primitive: JsonValue, table: AccessorTable, ref materials: MaterialReads,
 	ref morph: MorphRead, place: GltfPlace,
 ): Result<void, GltfDiagnostic> {
-	const named = materialIndexOf(primitive, materials.named);
-	if (!named.ok) { return Result.err(place.failure(named.error, ".material")); }
-	const material: int32 = drawnMaterial(data, materials, named.value);
+	const drawnWith = primitiveMaterial(data, primitive, materials);
+	if (!drawnWith.ok) { return Result.err(place.failure(drawnWith.error, ".material")); }
+	const material: int32 = drawnWith.value;
 	if (lineModeOf(primitive) !== null) {
 		return addLines(data, primitive, table, materials, material, morph.wanted, place);
 	}
@@ -86,17 +97,17 @@ function loadPrimitive(
 }
 
 function addLines(
-	ref data: GltfData, primitive: JsonValue, table: AccessorTable, ref materials: MaterialReads,
+	ref data: GltfData, primitive: JsonValue, table: AccessorTable,
+	materials: Readonly<MaterialReads>,
 	material: int32, morphed: boolean, place: GltfPlace,
 ): Result<void, GltfDiagnostic> {
 	if (morphed) {
 		return Result.err(place.failure(GltfError.Unsupported, "",
 			"a POINTS or LINES primitive beside morph targets"));
 	}
-	const drawnWith: int32 = lineMaterial(data, materials, material);
 	let cause: string = "";
-	const lines = loadLines(primitive, materials.reads[drawnWith], table, cause);
+	const lines = loadLines(primitive, materials.reads[material], table, cause);
 	if (!lines.ok) { return Result.err(place.failure(lines.error, "", cause)); }
-	const _mesh = addMesh(data, lines.value, drawnWith);
+	const _mesh = addMesh(data, lines.value, material);
 	return Result.ok(null);
 }
