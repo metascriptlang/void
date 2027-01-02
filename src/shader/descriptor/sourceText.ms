@@ -93,6 +93,7 @@ export function descriptorSource(
 	s: ProgramSource,
 	code: string[],
 	bytecode: string[],
+	reflected: boolean = false,
 ): string {
 	const refused = s.refusal != "" ? "\t// " + s.refusal + "\n" : "";
 	const stages = isComputeSource(s) ?
@@ -109,11 +110,20 @@ export function descriptorSource(
 		"\t\t\tfragmentBytecode: " + bytecode[1] + ",\n" +
 		(s.reflection.readsVertexIndex ? "\t\t\treadsVertexIndex: true,\n" : "") +
 		(s.reflection.readsInstanceIndex ? "\t\t\treadsInstanceIndex: true,\n" : "");
-	return refused + "\texport function " + name + "ShaderModule(): GPUShaderModuleDescriptor {\n" +
+	const bindings = bindingSource(s.reflection);
+	const apart: string = reflected ? "\tfunction " + name + "Bindings(): Vec<GPUShaderBinding> {\n" +
+		"\t\treturn [\n\t\t\t" + bindings.join(",\n\t\t\t") + ",\n\t\t];\n\t}\n\n" +
+		"\texport function " + name + "ShaderReflection(): GPUShaderModuleDescriptor {\n" +
+		"\t\treturn {\n\t\t\tlabel: " + quotedSource(name) + ",\n\t\t\tvertexCode: \"\",\n" +
+		"\t\t\tvertexEntryPoint: " + quotedSource(s.entryPoint) + ",\n\t\t\tvertexBytecode: [],\n" +
+		"\t\t\tfragmentCode: \"\",\n\t\t\tfragmentEntryPoint: " + quotedSource(s.entryPoint) + ",\n" +
+		"\t\t\tfragmentBytecode: [],\n\t\t\tbindings: " + name + "Bindings(),\n" +
+		"\t\t\tattributes: [],\n\t\t};\n\t}\n\n" : "";
+	return refused + apart + "\texport function " + name + "ShaderModule(): GPUShaderModuleDescriptor {\n" +
 		"\t\treturn {\n" +
 		"\t\t\tlabel: " + quotedSource(name) + ",\n" +
 		stages +
-		listSource("bindings", bindingSource(s.reflection)) +
+		(reflected ? "\t\t\tbindings: " + name + "Bindings(),\n" : listSource("bindings", bindings)) +
 		listSource("attributes", attributeSource(s.reflection)) +
 		"\t\t};\n\t}\n";
 }

@@ -87,44 +87,88 @@ when (android && !voidVulkan && !voidGles3) {
 		return runningVulkan() ? vulkanArm.blurShaderModule() : glesArm.blurShaderModule();
 	}
 
+	export function blurShaderReflection(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.blurShaderReflection() : glesArm.blurShaderReflection();
+	}
+
 	export function spriteShaderModule(): GPUShaderModuleDescriptor {
 		return runningVulkan() ? vulkanArm.spriteShaderModule() : glesArm.spriteShaderModule();
+	}
+
+	export function spriteShaderReflection(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.spriteShaderReflection() : glesArm.spriteShaderReflection();
 	}
 
 	export function spriteMultiShaderModule(): GPUShaderModuleDescriptor {
 		return runningVulkan() ? vulkanArm.spriteMultiShaderModule() : glesArm.spriteMultiShaderModule();
 	}
 
+	export function spriteMultiShaderReflection(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.spriteMultiShaderReflection() : glesArm.spriteMultiShaderReflection();
+	}
+
 	export function uiShaderModule(): GPUShaderModuleDescriptor {
 		return runningVulkan() ? vulkanArm.uiShaderModule() : glesArm.uiShaderModule();
+	}
+
+	export function uiShaderReflection(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.uiShaderReflection() : glesArm.uiShaderReflection();
 	}
 
 	export function void2dShaderModule(): GPUShaderModuleDescriptor {
 		return runningVulkan() ? vulkanArm.void2dShaderModule() : glesArm.void2dShaderModule();
 	}
 
+	export function void2dShaderReflection(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.void2dShaderReflection() : glesArm.void2dShaderReflection();
+	}
+
 	export function void2dPlainShaderModule(): GPUShaderModuleDescriptor {
 		return runningVulkan() ? vulkanArm.void2dPlainShaderModule() : glesArm.void2dPlainShaderModule();
+	}
+
+	export function void2dPlainShaderReflection(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.void2dPlainShaderReflection() : glesArm.void2dPlainShaderReflection();
 	}
 
 	export function spritePlainShaderModule(): GPUShaderModuleDescriptor {
 		return runningVulkan() ? vulkanArm.spritePlainShaderModule() : glesArm.spritePlainShaderModule();
 	}
 
+	export function spritePlainShaderReflection(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.spritePlainShaderReflection() : glesArm.spritePlainShaderReflection();
+	}
+
 	export function spriteMultiPlainShaderModule(): GPUShaderModuleDescriptor {
 		return runningVulkan() ? vulkanArm.spriteMultiPlainShaderModule() : glesArm.spriteMultiPlainShaderModule();
+	}
+
+	export function spriteMultiPlainShaderReflection(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.spriteMultiPlainShaderReflection() : glesArm.spriteMultiPlainShaderReflection();
 	}
 
 	export function uiPlainShaderModule(): GPUShaderModuleDescriptor {
 		return runningVulkan() ? vulkanArm.uiPlainShaderModule() : glesArm.uiPlainShaderModule();
 	}
 
+	export function uiPlainShaderReflection(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.uiPlainShaderReflection() : glesArm.uiPlainShaderReflection();
+	}
+
 	export function void2dProjectiveShaderModule(): GPUShaderModuleDescriptor {
 		return runningVulkan() ? vulkanArm.void2dProjectiveShaderModule() : glesArm.void2dProjectiveShaderModule();
 	}
 
+	export function void2dProjectiveShaderReflection(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.void2dProjectiveShaderReflection() : glesArm.void2dProjectiveShaderReflection();
+	}
+
 	export function boxInsideShaderModule(): GPUShaderModuleDescriptor {
 		return runningVulkan() ? vulkanArm.boxInsideShaderModule() : glesArm.boxInsideShaderModule();
+	}
+
+	export function boxInsideShaderReflection(): GPUShaderModuleDescriptor {
+		return runningVulkan() ? vulkanArm.boxInsideShaderReflection() : glesArm.boxInsideShaderReflection();
 	}
 } else when (voidVulkan) {
 	export {
@@ -139,6 +183,17 @@ when (android && !voidVulkan && !voidGles3) {
 		uiPlainShaderModule,
 		void2dProjectiveShaderModule,
 		boxInsideShaderModule,
+		blurShaderReflection,
+		spriteShaderReflection,
+		spriteMultiShaderReflection,
+		uiShaderReflection,
+		void2dShaderReflection,
+		void2dPlainShaderReflection,
+		spritePlainShaderReflection,
+		spriteMultiPlainShaderReflection,
+		uiPlainShaderReflection,
+		void2dProjectiveShaderReflection,
+		boxInsideShaderReflection,
 	} from "./shader2dModules/spirv.ms";
 } else when (webgpu) {
 	export {
@@ -153,6 +208,17 @@ when (android && !voidVulkan && !voidGles3) {
 		uiPlainShaderModule,
 		void2dProjectiveShaderModule,
 		boxInsideShaderModule,
+		blurShaderReflection,
+		spriteShaderReflection,
+		spriteMultiShaderReflection,
+		uiShaderReflection,
+		void2dShaderReflection,
+		void2dPlainShaderReflection,
+		spritePlainShaderReflection,
+		spriteMultiPlainShaderReflection,
+		uiPlainShaderReflection,
+		void2dProjectiveShaderReflection,
+		boxInsideShaderReflection,
 	} from "./shader2dModules/wgsl.ms";
 } else when (webgl2 || android || (linux && voidGles3)) {
 	export {
@@ -167,6 +233,17 @@ when (android && !voidVulkan && !voidGles3) {
 		uiPlainShaderModule,
 		void2dProjectiveShaderModule,
 		boxInsideShaderModule,
+		blurShaderReflection,
+		spriteShaderReflection,
+		spriteMultiShaderReflection,
+		uiShaderReflection,
+		void2dShaderReflection,
+		void2dPlainShaderReflection,
+		spritePlainShaderReflection,
+		spriteMultiPlainShaderReflection,
+		uiPlainShaderReflection,
+		void2dProjectiveShaderReflection,
+		boxInsideShaderReflection,
 	} from "./shader2dModules/glsl300es.ms";
 } else when (ios) {
 	export {
@@ -181,6 +258,17 @@ when (android && !voidVulkan && !voidGles3) {
 		uiPlainShaderModule,
 		void2dProjectiveShaderModule,
 		boxInsideShaderModule,
+		blurShaderReflection,
+		spriteShaderReflection,
+		spriteMultiShaderReflection,
+		uiShaderReflection,
+		void2dShaderReflection,
+		void2dPlainShaderReflection,
+		spritePlainShaderReflection,
+		spriteMultiPlainShaderReflection,
+		uiPlainShaderReflection,
+		void2dProjectiveShaderReflection,
+		boxInsideShaderReflection,
 	} from "./shader2dModules/metalIos.ms";
 } else when (macos) {
 	export {
@@ -195,6 +283,17 @@ when (android && !voidVulkan && !voidGles3) {
 		uiPlainShaderModule,
 		void2dProjectiveShaderModule,
 		boxInsideShaderModule,
+		blurShaderReflection,
+		spriteShaderReflection,
+		spriteMultiShaderReflection,
+		uiShaderReflection,
+		void2dShaderReflection,
+		void2dPlainShaderReflection,
+		spritePlainShaderReflection,
+		spriteMultiPlainShaderReflection,
+		uiPlainShaderReflection,
+		void2dProjectiveShaderReflection,
+		boxInsideShaderReflection,
 	} from "./shader2dModules/metalMacos.ms";
 } else when (voidGlCore || linux) {
 	export {
@@ -209,6 +308,17 @@ when (android && !voidVulkan && !voidGles3) {
 		uiPlainShaderModule,
 		void2dProjectiveShaderModule,
 		boxInsideShaderModule,
+		blurShaderReflection,
+		spriteShaderReflection,
+		spriteMultiShaderReflection,
+		uiShaderReflection,
+		void2dShaderReflection,
+		void2dPlainShaderReflection,
+		spritePlainShaderReflection,
+		spriteMultiPlainShaderReflection,
+		uiPlainShaderReflection,
+		void2dProjectiveShaderReflection,
+		boxInsideShaderReflection,
 	} from "./shader2dModules/glsl430.ms";
 } else when (windows) {
 	export {
@@ -223,5 +333,16 @@ when (android && !voidVulkan && !voidGles3) {
 		uiPlainShaderModule,
 		void2dProjectiveShaderModule,
 		boxInsideShaderModule,
+		blurShaderReflection,
+		spriteShaderReflection,
+		spriteMultiShaderReflection,
+		uiShaderReflection,
+		void2dShaderReflection,
+		void2dPlainShaderReflection,
+		spritePlainShaderReflection,
+		spriteMultiPlainShaderReflection,
+		uiPlainShaderReflection,
+		void2dProjectiveShaderReflection,
+		boxInsideShaderReflection,
 	} from "./shader2dModules/hlsl5.ms";
 }

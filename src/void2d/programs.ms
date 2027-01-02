@@ -3,7 +3,7 @@
 // clip-free variants of vertex, sprite, ui and spriteMulti, vertex through a homography, and the
 // inside of a covering box, which reuse those layouts. Locations are the
 // attribute locations shader2dModules.ms reflects.
-import { DoorAttribute, doorLayout, doorRegisterLayouts, doorRegisterPrograms } from "../gpu/doorGpu.ms";
+import { DoorAttribute, doorLayout, doorRegisterLayouts, doorRegisterReflectedPrograms } from "../gpu/doorGpu.ms";
 import {
 	INSTANCE_CORNER_LOCATION, SPRITE_FORMATS, SPRITE_LOCATIONS, UI_FORMATS, UI_LOCATIONS,
 } from "./instanceLayout.ms";
@@ -25,6 +25,12 @@ when (voidCpu) {
 		blurShaderModule, boxInsideShaderModule, spriteMultiPlainShaderModule, spriteMultiShaderModule, spritePlainShaderModule,
 		spriteShaderModule, uiPlainShaderModule, uiShaderModule, void2dPlainShaderModule,
 		void2dProjectiveShaderModule, void2dShaderModule,
+	} from "./shader2dModules.ms";
+	import {
+		blurShaderReflection, boxInsideShaderReflection, spriteMultiPlainShaderReflection,
+		spriteMultiShaderReflection, spritePlainShaderReflection, spriteShaderReflection,
+		uiPlainShaderReflection, uiShaderReflection, void2dPlainShaderReflection,
+		void2dProjectiveShaderReflection, void2dShaderReflection,
 	} from "./shader2dModules.ms";
 }
 
@@ -102,8 +108,35 @@ function void2dModule(index: int32): GPUShaderModuleDescriptor {
 	};
 }
 
-export const programBase: int32 = doorRegisterPrograms(
+// What the door and an app shader's registration read of program `index`: its bindings, with no
+// stage built, so a stage is built once, for its shader module.
+function void2dReflection(index: int32): GPUShaderModuleDescriptor {
+	when (voidCpu) {
+		return void2dModule(index);
+	} else {
+		if (index < 0 || index > 10) {
+			console.error(`void2dReflection: no program ${index}`);
+			unreachable;
+		}
+		return match (index) {
+			0 => void2dShaderReflection(),
+			1 => spriteShaderReflection(),
+			2 => uiShaderReflection(),
+			3 => blurShaderReflection(),
+			4 => spriteMultiShaderReflection(),
+			5 => void2dPlainShaderReflection(),
+			6 => spritePlainShaderReflection(),
+			7 => uiPlainShaderReflection(),
+			8 => spriteMultiPlainShaderReflection(),
+			9 => void2dProjectiveShaderReflection(),
+			_ => boxInsideShaderReflection(), // 10
+		};
+	}
+}
+
+export const programBase: int32 = doorRegisterReflectedPrograms(
 	void2dModule,
+	void2dReflection,
 	[
 		layoutBase, layoutBase + 1, layoutBase + 2, layoutBase + 3, layoutBase + 4, layoutBase + 5,
 		layoutBase + 6, layoutBase + 7, layoutBase + 8, layoutBase + 9, layoutBase + 10,
@@ -203,7 +236,7 @@ export function registerShader2d(
 		const skip: boolean = ownProgram(p) || (textures >= 2 && hasMultiProgram(p));
 		unbuilt.push(skip);
 		if (!skip) {
-			const base: GPUShaderModuleDescriptor = void2dModule(p);
+			const base: GPUShaderModuleDescriptor = void2dReflection(p);
 			const linked: GPUShaderModuleDescriptor = linkedOf(modules, p);
 			for (const b of linked.bindings) {
 				if (b.kind == null || declares(base, b)) { continue; }
@@ -243,9 +276,11 @@ export function registerShader2d(
 	shaderNames.push(name);
 	shaderFloats.push(floats);
 	shaderTextures.push(textures);
-	shaderBases.push(doorRegisterPrograms(
+	shaderBases.push(doorRegisterReflectedPrograms(
 		(index: int32): GPUShaderModuleDescriptor =>
 			unbuilt[index] ? void2dModule(index) : linkedOf(modules, index),
+		(index: int32): GPUShaderModuleDescriptor =>
+			unbuilt[index] || ownProgram(index) ? void2dReflection(index) : linkedOf(modules, index),
 		layouts,
 	));
 	const shader: int32 = (shaderBases.length as int32) - 1;

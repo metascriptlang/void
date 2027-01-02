@@ -363,6 +363,7 @@ import "./void3dModuleCheck";
 import "./specializedCheck";
 import "./programIrCheck";
 import "./stockPackedCheck";
+import "./shader2dReflectionCheck";
 import "./shaderComputeCheck";
 import "./shaderComputeProgramCheck";
 import "./shaderComputeOpsCheck";
