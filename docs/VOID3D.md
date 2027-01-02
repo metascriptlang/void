@@ -2324,8 +2324,8 @@ stage, not one for several rows: eight rows in a frame are 3.4 MB of DXBC agains
 but the frame is fixed by `regen-shaders.sh` and would bring rows an app did not register. The
 hash in a file's name is of the stage as printed and a packed file is kept while that hash is, so
 the zstd of the host that regenerates does not change the tree. `-d:voidRawShaders` embeds the
-stages unpacked; the build then unpacks them itself, which took a check of the textured lit rows
-from 5 s to 67 s.
+stages unpacked; the build then unpacks them itself and is much slower, not hung: a check of the
+textured lit rows went from 5 s to 67 s.
 
 **One source per base and preset.** The shader sources use sokol-shdc's `--defines` and
 `--module`, not a separate shader language. A per-key input includes only its two stages:
