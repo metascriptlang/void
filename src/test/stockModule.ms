@@ -6,6 +6,7 @@ import { dirname, join } from "std/fs/path";
 import { expansionFile } from "std/meta";
 import { buildTarget } from "../shader/buildTarget";
 import { shaderBytecodeFromBase64 } from "../shader/dxbc.ms";
+import { unpackedStage, unpackedText } from "../void3d/stockPacked";
 import { ShaderTarget } from "../shader/layout";
 import {
 	GPUBufferBindingType, GPUSamplerBindingType, GPUShaderAttribute, GPUShaderBinding, GPUShaderBindingKind,
@@ -26,6 +27,24 @@ function armFolder(): string {
 	} else {
 		return "metalMacos";
 	}
+}
+
+// The unpacked size of a packed file <hash>.<bytes>.zst; -1 for one stored as printed.
+function packedSize(name: string): int32 {
+	if (!name.endsWith(".zst")) { return -1; }
+	const parts = name.split(".");
+	return Number(parts[parts.length - 2]) as int32;
+}
+
+function textOf(arm: string, name: string): string {
+	const size = packedSize(name);
+	return size < 0 ? stockFile(arm, name) : unpackedText(stockFile(arm, name), size, arm + "/" + name);
+}
+
+function bytesOf(arm: string, name: string): Vec<uint8> {
+	const size = packedSize(name);
+	return size < 0 ? shaderBytecodeFromBase64(stockFile(arm, name)) :
+		unpackedStage(stockFile(arm, name), size, arm + "/" + name);
 }
 
 function stockFile(arm: string, name: string): string {
@@ -110,10 +129,10 @@ export function stockModule(row: int32): GPUShaderModuleDescriptor {
 		label: columns[0], vertexEntryPoint: lines[0], fragmentEntryPoint: lines[0],
 		readsVertexIndex: (reads & 1) != 0, readsInstanceIndex: (reads & 2) != 0,
 	};
-	if (columns[1] != "-") { out.vertexCode = stockFile(arm, columns[1]); }
-	if (columns[2] != "-") { out.fragmentCode = stockFile(arm, columns[2]); }
-	if (columns[3] != "-") { out.vertexBytecode = shaderBytecodeFromBase64(stockFile(arm, columns[3])); }
-	if (columns[4] != "-") { out.fragmentBytecode = shaderBytecodeFromBase64(stockFile(arm, columns[4])); }
+	if (columns[1] != "-") { out.vertexCode = textOf(arm, columns[1]); }
+	if (columns[2] != "-") { out.fragmentCode = textOf(arm, columns[2]); }
+	if (columns[3] != "-") { out.vertexBytecode = bytesOf(arm, columns[3]); }
+	if (columns[4] != "-") { out.fragmentBytecode = bytesOf(arm, columns[4]); }
 	if (columns[6] != "") {
 		for (const at of columns[6].split(",")) { out.bindings.push(bindingOf(lines[firstBinding + (Number(at) as int32)])); }
 	}

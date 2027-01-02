@@ -2317,6 +2317,16 @@ first column of `programKeys.txt`). Registration is a runtime call on the thread
 before the first draw; `scripts/regen-shaders.sh` writes the per-row files in
 `src/void3d/stockStages/` that it reads.
 
+**SPIR-V, GLSL ES and DXBC stages are stored compressed** (`scripts/pack-stages.sh`,
+`src/void3d/stockPacked.ms`): a zstd frame a stage, unpacked when the row's module is first made.
+Metal stays as printed: an installed app would shrink 1 to 3% and its download grow. A frame a
+stage, not one for several rows: eight rows in a frame are 3.4 MB of DXBC against 8.7 a stage each,
+but the frame is fixed by `regen-shaders.sh` and would bring rows an app did not register. The
+hash in a file's name is of the stage as printed and a packed file is kept while that hash is, so
+the zstd of the host that regenerates does not change the tree. `-d:voidRawShaders` embeds the
+stages unpacked; the build then unpacks them itself, which took a check of the textured lit rows
+from 5 s to 67 s.
+
 **One source per base and preset.** The shader sources use sokol-shdc's `--defines` and
 `--module`, not a separate shader language. A per-key input includes only its two stages:
 sokol-shdc otherwise embeds every stage it receives. The earlier stage-source comparison

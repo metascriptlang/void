@@ -10,6 +10,9 @@ import { dirname, join } from "std/fs/path";
 import { armOfLanguage, buildArmIndex, twoBackendBuild } from "../shader/program/build";
 import { targetArms } from "../shader/descriptor";
 import { shaderBytecodeFromBase64 } from "../shader/dxbc";
+import { unpackedStage, unpackedText } from "./stockPacked";
+import { zstdDecode } from "../assets/zstd";
+import { encodeBase64 } from "std/crypto/encoding";
 import { GPUShaderModuleDescriptor } from "../webgpu/types.ms";
 import { runningVulkan } from "../webgpu/running.ms";
 import {
@@ -64,6 +67,44 @@ export struct StockIndex {
 	lines: string[];
 }
 
+// The unpacked size a packed file's name carries, <hash>.<bytes>.zst; -1 for one stored as printed.
+@comptime function packedSize(name: string): int32 {
+	if (!name.endsWith(".zst")) { return -1; }
+	const parts = name.split(".");
+	return Number(parts[parts.length - 2]) as int32;
+}
+
+// What a packed file holds, unpacked by the build: -d:voidRawShaders keeps every stage as printed.
+@comptime function unpackedAtBuild(stored: string, size: int32, name: string, bytes: boolean,
+	at: Node): string {
+	const packed: uint8[] = [...Buffer.fromString(stored, "base64")];
+	const plain = zstdDecode(packed, size);
+	if (plain === null) { error("stock rows: " + name + " does not decompress", at); }
+	const held: uint8[] = plain!;
+	return bytes ? held.encodeBase64() : Buffer.from(held).toString();
+}
+
+// Stage `name` of `arm` as its module's field: the text or base64 as stored, or the call that
+// unpacks it while running.
+@comptime function stageNode(arm: string, name: string, bytes: boolean, at: Node): Node {
+	let stored = stockFile(arm, name, at);
+	let size = packedSize(name);
+	if (size >= 0 && define("voidRawShaders") != "") {
+		stored = unpackedAtBuild(stored, size, arm + "/" + name, bytes, at);
+		size = -1;
+	}
+	if (size < 0) {
+		if (!bytes) { return textNode(stored, at); }
+		const decode = bindSym("shaderBytecodeFromBase64");
+		if (decode == null) { error("stock rows: shaderBytecodeFromBase64 is not in scope", at); }
+		return callNode(decode, [textNode(stored, at)], at);
+	}
+	const unpack = bindSym(bytes ? "unpackedStage" : "unpackedText");
+	if (unpack == null) { error("stock rows: the unpackers are not in scope", at); }
+	return callNode(unpack,
+		[textNode(stored, at), integerNode(size, at), textNode(arm + "/" + name, at)], at);
+}
+
 // The GPUShaderModuleDescriptor literal of programKeys.txt row `row` in that language.
 @comptime function descriptorOf(index: StockIndex, row: int32, at: Node): Node {
 	const arm = index.arm;
@@ -80,21 +121,11 @@ export struct StockIndex {
 	addField(fields, "label", textNode(columns[0], at));
 	addField(fields, "vertexEntryPoint", textNode(lines[0], at));
 	addField(fields, "fragmentEntryPoint", textNode(lines[0], at));
-	if (columns[1] != "-") {
-		addField(fields, "vertexCode", textNode(stockFile(arm, columns[1], at), at));
-	}
-	if (columns[2] != "-") {
-		addField(fields, "fragmentCode", textNode(stockFile(arm, columns[2], at), at));
-	}
-	const decode = bindSym("shaderBytecodeFromBase64");
-	if (decode == null) { error("stock rows: shaderBytecodeFromBase64 is not in scope", at); }
-	if (columns[3] != "-") {
-		addField(fields, "vertexBytecode",
-			callNode(decode, [textNode(stockFile(arm, columns[3], at), at)], at));
-	}
-	if (columns[4] != "-") {
-		addField(fields, "fragmentBytecode",
-			callNode(decode, [textNode(stockFile(arm, columns[4], at), at)], at));
+	const stages = ["vertexCode", "fragmentCode", "vertexBytecode", "fragmentBytecode"];
+	for (let i = 0; i < stages.length; i++) {
+		if (columns[i + 1] != "-") {
+			addField(fields, stages[i], stageNode(arm, columns[i + 1], i >= 2, at));
+		}
 	}
 	addField(fields, "bindings", listNode(lines, firstBinding, columns[6], at));
 	addField(fields, "attributes", listNode(lines, firstAttribute, columns[7], at));

@@ -220,11 +220,12 @@ settleArms shader2dModules src/void2d/shader2dModules
 settleArms gpuCopyModules tests/integration/gpuCopyModules
 settleArms timestampModules src/webgpu/timestampModules
 STOCK=src/void3d/stockStages
+scripts/pack-stages.sh "$IR/stockStages" "$STOCK" "$IR/packedStages"
 if [ "$CHECK" = 1 ]; then
-	diff -rq --strip-trailing-cr "$IR/stockStages" "$STOCK" || { echo "stale $STOCK"; STALE=1; }
+	diff -rq --strip-trailing-cr "$IR/packedStages" "$STOCK" || { echo "stale $STOCK"; STALE=1; }
 else
 	rm -rf "$STOCK"
-	cp -R "$IR/stockStages" "$STOCK"
+	cp -R "$IR/packedStages" "$STOCK"
 fi
 blobCache "$DXBC" dxbc
 blobCache "$METALLIB" metallib

@@ -361,6 +361,7 @@ import "./shaderModuleCheck";
 import "./void3dModuleCheck";
 import "./specializedCheck";
 import "./programIrCheck";
+import "./stockPackedCheck";
 import "./shaderComputeCheck";
 import "./shaderComputeProgramCheck";
 import "./shaderComputeOpsCheck";
