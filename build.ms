@@ -451,6 +451,11 @@ export const isolated = step({
 			["-d:voidColourEmoji"],
 			"a malformed colour PNG stays refused",
 		),
+		ran(
+			path("tests/isolated/stockRegistered/check.ms"),
+			[DUMMY],
+			"a build tells which stock rows it holds",
+		),
 		...(hostOs == "windows"
 			? [ran(path("tests/isolated/removedDevice/wakesTheWindow.ms"), [], "a removed device wakes the window")]
 			: []),

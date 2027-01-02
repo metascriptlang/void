@@ -1,11 +1,11 @@
-// A process of its own: src/test/index.ms registers every stock row, which leaves nothing to miss.
+// A build of its own (`msc build isolated`): the other test binaries register every stock row, which leaves nothing to miss.
 
-import { doorSetup } from "../../src/gpu/doorGpu";
-import { loadGltf } from "../../src/void3d/gltf";
-import { gltfProgramOf } from "../../src/void3d/gltfScene";
-import { gltfUnbuiltRow } from "../../src/void3d/gltfRows";
-import { stockRowRegistered } from "../../src/void3d/gpu3d/programs";
-import { registerStockGroup } from "../../src/void3d/stockRows";
+import { doorSetup } from "../../../src/gpu/doorGpu";
+import { loadGltf } from "../../../src/void3d/gltf";
+import { gltfProgramOf } from "../../../src/void3d/gltfScene";
+import { gltfUnbuiltRow } from "../../../src/void3d/gltfRows";
+import { stockRowRegistered } from "../../../src/void3d/gpu3d/programs";
+import { registerStockGroup } from "../../../src/void3d/stockRows";
 
 when (voidDummy) {
 	doorSetup(null, null, 2, 0, 1);
