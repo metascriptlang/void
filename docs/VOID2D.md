@@ -229,8 +229,10 @@ returns the fill and nothing else (`boxInsideFs`): with the UI program there it 
 (Seeker, Mali-G615, 2026-12-29) the same page in Chrome, still at the editor's 2560x1600: 17.6 and
 14.2 ms a frame before, 3.2 and 3.2 drawn this way; a screen of text alone 5.34 and 5.43, 300 cards
 side by side 4.85 and 4.84. With the UI program for the insides it saved nothing there (16.6 and
-15.9). No app was timed on the phone, and nothing on an AMD GPU (`traces/void2d-gpui/occlusion.md`
-R8 to R13).
+15.9). On Windows (d87, Radeon RX Vega, 2027-01-02) the page in Chrome, over D3D11: 1.34 and 1.14 ms a
+frame before, 0.44 and 0.46 drawn this way; text alone 0.50 both ways, 300 cards 0.53 and 0.38. Void's
+own D3D12 backend draws the twelve pictures of `coveringBoxes.ms` the same there, and was not timed. No
+app was timed on the phone or on Windows (`traces/void2d-gpui/occlusion.md` R8 to R14).
 
 **Each UI instance carries its own clip rect** (arc void2d-gpui, 2026-11). The recorder writes
 the active Mask's rect into the clip lane when the instance is recorded: snapped outward to device
