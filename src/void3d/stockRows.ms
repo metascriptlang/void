@@ -13,7 +13,9 @@ import { shaderBytecodeFromBase64 } from "../shader/dxbc";
 import { unpackedStage, unpackedText } from "./stockPacked";
 import { zstdDecode } from "../assets/zstd";
 import { encodeBase64 } from "std/crypto/encoding";
-import { GPUShaderModuleDescriptor } from "../webgpu/types.ms";
+import {
+	GPU_MAX_VERTEX_ATTRIBUTES, GPUShaderAttribute, GPUShaderBinding, GPUShaderModuleDescriptor,
+} from "../webgpu/types.ms";
 import { runningVulkan } from "../webgpu/running.ms";
 import {
 	ObjectFields,
@@ -51,13 +53,10 @@ const STOCK_DIR: string = @comptime { return join(dirname(expansionFile()), "sto
 	return objectNode(fields, at);
 }
 
-@comptime function listNode(lines: string[], first: int32, places: string, at: Node): Node {
+// The `count` lines from `first` as one array literal.
+@comptime function listNode(lines: string[], first: int32, count: int32, at: Node): Node {
 	const elements: Node[] = [];
-	if (places != "") {
-		for (const place of places.split(",")) {
-			elements.push(fieldsNode(lines[first + (Number(place) as int32)], at));
-		}
-	}
+	for (let i = 0; i < count; i++) { elements.push(fieldsNode(lines[first + i], at)); }
 	return arrayNode(elements, at);
 }
 
@@ -105,6 +104,56 @@ export struct StockIndex {
 		[textNode(stored, at), integerNode(size, at), textNode(arm + "/" + name, at)], at);
 }
 
+@comptime function indexNamed(folder: string, at: Node): StockIndex {
+	return { arm: folder, lines: stockFile(folder, "rows", at).split("\n") };
+}
+
+// Every distinct binding, and every distinct attribute, of the arm the type argument names.
+export macro armBindings(at: Node): Node {
+	const lines = indexNamed(stringValue(getTypeArg()), at).lines;
+	const rows = Number(lines[1]) as int32;
+	return listNode(lines, 3 + rows, Number(lines[2 + rows]) as int32, at);
+}
+
+export macro armAttributes(at: Node): Node {
+	const lines = indexNamed(stringValue(getTypeArg()), at).lines;
+	const rows = Number(lines[1]) as int32;
+	const first = 3 + rows + (Number(lines[2 + rows]) as int32);
+	return listNode(lines, first + 1, Number(lines[first]) as int32, at);
+}
+
+// A row names its bindings and attributes by their places in its arm's two tables, so that each is
+// built by one function of the program and not by every row.
+export function rowBindings<Arm>(places: string): Vec<GPUShaderBinding> {
+	const all: Vec<GPUShaderBinding> = armBindings<Arm>(0);
+	let out: Vec<GPUShaderBinding> = [];
+	if (places != "") {
+		for (const place of places.split(",")) { out.push(all[Number(place) as int32]); }
+	}
+	return out;
+}
+
+export function rowAttributes<Arm>(places: string): GPUShaderAttribute[GPU_MAX_VERTEX_ATTRIBUTES] {
+	const all: Vec<GPUShaderAttribute> = armAttributes<Arm>(0);
+	let out: GPUShaderAttribute[GPU_MAX_VERTEX_ATTRIBUTES] = [];
+	if (places != "") {
+		let i = 0;
+		for (const place of places.split(",")) {
+			out[i] = all[Number(place) as int32];
+			i++;
+		}
+	}
+	return out;
+}
+
+@comptime function tableCall(name: string, arm: string, places: string, at: Node): Node {
+	const table = bindSym(name);
+	if (table == null) { error("stock rows: " + name + " is not in scope", at); }
+	const call: Node = callNode(table, [textNode(places, at)], at);
+	call.typeArg = "\"" + arm + "\"";
+	return call;
+}
+
 // The GPUShaderModuleDescriptor literal of programKeys.txt row `row` in that language.
 @comptime function descriptorOf(index: StockIndex, row: int32, at: Node): Node {
 	const arm = index.arm;
@@ -112,9 +161,6 @@ export struct StockIndex {
 	const count = Number(lines[1]) as int32;
 	if (row < 0 || row >= count) { error("no stock program row " + String(row), at); }
 	const columns = lines[2 + row].split("\t");
-	const bindingCount = Number(lines[2 + count]) as int32;
-	const firstBinding = 3 + count;
-	const firstAttribute = firstBinding + bindingCount + 1;
 	const reads = Number(columns[5]) as int32;
 
 	const fields = new ObjectFields();
@@ -127,8 +173,8 @@ export struct StockIndex {
 			addField(fields, stages[i], stageNode(arm, columns[i + 1], i >= 2, at));
 		}
 	}
-	addField(fields, "bindings", listNode(lines, firstBinding, columns[6], at));
-	addField(fields, "attributes", listNode(lines, firstAttribute, columns[7], at));
+	addField(fields, "bindings", tableCall("rowBindings", arm, columns[6], at));
+	addField(fields, "attributes", tableCall("rowAttributes", arm, columns[7], at));
 	if ((reads & 1) != 0) { addField(fields, "readsVertexIndex", trueNode(at)); }
 	if ((reads & 2) != 0) { addField(fields, "readsInstanceIndex", trueNode(at)); }
 	return objectNode(fields, at);
