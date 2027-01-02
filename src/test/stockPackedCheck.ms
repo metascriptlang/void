@@ -4,7 +4,7 @@
 import { readDir, readFile } from "std/fs";
 import { sha256 } from "std/crypto/sha256";
 import { encodeBase64 } from "std/crypto/encoding";
-import { unpackedStage } from "../void3d/stockPacked";
+import { unpackedStage } from "../shader/packedStage";
 import { stockModuleOf } from "../void3d/stockRows";
 import { GPUShaderModuleDescriptor } from "../webgpu/types.ms";
 import { stockModule } from "./stockModule";

@@ -6,7 +6,7 @@ import { dirname, join } from "std/fs/path";
 import { expansionFile } from "std/meta";
 import { buildTarget } from "../shader/buildTarget";
 import { shaderBytecodeFromBase64 } from "../shader/dxbc.ms";
-import { unpackedStage, unpackedText } from "../void3d/stockPacked";
+import { unpackedStage, unpackedText } from "../shader/packedStage";
 import { ShaderTarget } from "../shader/layout";
 import {
 	GPUBufferBindingType, GPUSamplerBindingType, GPUShaderAttribute, GPUShaderBinding, GPUShaderBindingKind,

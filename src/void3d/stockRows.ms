@@ -10,7 +10,7 @@ import { dirname, join } from "std/fs/path";
 import { armOfLanguage, buildArmIndex, twoBackendBuild } from "../shader/program/build";
 import { targetArms } from "../shader/descriptor";
 import { shaderBytecodeFromBase64 } from "../shader/dxbc";
-import { unpackedStage, unpackedText } from "./stockPacked";
+import { unpackedStage, unpackedText } from "../shader/packedStage";
 import { zstdDecode } from "../assets/zstd";
 import { encodeBase64 } from "std/crypto/encoding";
 import {

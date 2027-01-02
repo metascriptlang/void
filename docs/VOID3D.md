@@ -2318,7 +2318,7 @@ before the first draw; `scripts/regen-shaders.sh` writes the per-row files in
 `src/void3d/stockStages/` that it reads.
 
 **SPIR-V, GLSL ES and DXBC stages are stored compressed** (`scripts/pack-stages.sh`,
-`src/void3d/stockPacked.ms`): a zstd frame a stage, unpacked when the row's module is first made.
+`src/shader/packedStage.ms`): a zstd frame a stage, unpacked when the row's module is first made.
 Metal stays as printed: an installed app would shrink 1 to 3% and its download grow. A frame a
 stage, not one for several rows: eight rows in a frame are 3.4 MB of DXBC against 8.7 a stage each,
 but the frame is fixed by `regen-shaders.sh` and would bring rows an app did not register. The
