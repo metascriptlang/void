@@ -195,7 +195,16 @@ export function linksWhileRunning(): boolean {
 	}
 }
 
-const framePrograms: Map<int32, int32> = new Map();
+const NOT_LINKED: int32 = -1;
+
+function noneLinked(): Vec<int32> {
+	let ids: Vec<int32> = [];
+	for (let i = 0; i < GPU3D_PROGRAM_TABLE_LENGTH * 4; i++) { ids.push(NOT_LINKED); }
+	return ids;
+}
+
+// By frameSlot, the door id. Read at every draw of a lit material, so an array and not a Map.
+let framePrograms: Vec<int32> = noneLinked();
 
 function frameSlot(key: ProgramKey, row: int32): int32 {
 	return row * 4 + (key.noRecordMaps ? 1 : 0) + (key.pointLightsOnly ? 2 : 0);
@@ -207,16 +216,15 @@ export function builtDoorProgram(key: ProgramKey): int32 {
 	const row: int32 = programRow(key);
 	if (row < 0) { return key.stopOnUndeclared(); }
 	if (!key.noRecordMaps && !key.pointLightsOnly) { return programBase + row; }
-	const held = framePrograms.get(frameSlot(key, row));
-	return held !== undefined ? held : -1;
+	return framePrograms[frameSlot(key, row)];
 }
 
 // Row `row` linked without what `key` says the frame's lights lack, registered at its first draw
 // on the row's own layout.
 function frameProgram(key: ProgramKey, row: int32): int32 {
 	const slot: int32 = frameSlot(key, row);
-	const held = framePrograms.get(slot);
-	return held !== undefined ? held : linkFrameProgram(key, row, slot);
+	const held: int32 = framePrograms[slot];
+	return held != NOT_LINKED ? held : linkFrameProgram(key, row, slot);
 }
 
 // The door id of the form of row `row` that `slot` names, registered at its first draw on the
@@ -224,7 +232,7 @@ function frameProgram(key: ProgramKey, row: int32): int32 {
 function registerFrameProgram(made: GPUShaderModuleDescriptor, row: int32, slot: int32): int32 {
 	const id: int32 = doorRegisterPrograms((index: int32): GPUShaderModuleDescriptor => made,
 		[layoutBase + PROGRAM_LAYOUTS[row]]);
-	framePrograms.set(slot, id);
+	framePrograms[slot] = id;
 	return id;
 }
 
